@@ -1423,3 +1423,33 @@ def test_a_switched_off_plugin_gives_its_reason(monkeypatch, capsys):
                         lambda require_auth=True: make_client(handler))
     assert main(["jobs", "list"]) == 1
     assert reason in capsys.readouterr().err
+
+
+# ── Deploying an app again, and its settings ───────────────────────────────
+
+
+def test_deploys_redeploy_settings_and_list(monkeypatch, capsys):
+    calls: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        calls.append((request.method, request.url.raw_path.decode().removeprefix("/api/v1"), body))
+        if request.url.path.endswith("/settings"):
+            return httpx.Response(200, json={"branch": "live", "folder": "", "health_seconds": 60})
+        if request.method == "GET":
+            return httpx.Response(200, json=[{"id": "dep-1", "project": "blog", "ref": "main", "status": "ready"}])
+        return httpx.Response(200, json={"deployment_id": "dep-12345"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["deploys", "redeploy", "blog", "--commit", "abc"]) == 0
+    assert main(["deploys", "settings", "blog"]) == 0
+    assert main(["deploys", "settings", "blog", "--branch", "live", "--folder", "", "--health-seconds", "30"]) == 0
+    assert main(["deploys", "list", "--app", "blog", "--limit", "5"]) == 0
+    assert calls == [
+        ("POST", "/deploys/blog/redeploy", {"commit": "abc"}),
+        ("GET", "/deploys/blog/settings", None),
+        ("PATCH", "/deploys/blog/settings", {"branch": "live", "folder": "", "health_seconds": 30}),
+        ("GET", "/deploys?limit=5&project=blog", None),
+    ]
+    out = capsys.readouterr().out
+    assert "live" in out and "used from the next deployment" in out

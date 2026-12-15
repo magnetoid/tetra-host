@@ -1151,6 +1151,7 @@ class DeploysService:
                 return False
             stack = preview.preview_project
             await session.delete(preview)
+            await forget_app(session, tenant_id, stack)
         await self._remove_preview(stack)
         return True
 
@@ -1163,6 +1164,7 @@ class DeploysService:
                 return False
             stack = preview.preview_project
             await session.delete(preview)
+            await forget_app(session, tenant_id, stack)
         await self._remove_preview(stack)
         return True
 
@@ -1274,19 +1276,17 @@ class DeploysService:
             return None
         return await self.diagnose_deployment(deployment, diagnoser=diagnoser)
 
-    async def list_deployments_for_tenant(
+    async def page_of_deployments(
         self, session: AsyncSession, tenant_id: str | None, *, project: str | None = None,
-        environment_id: str | None = None, since: datetime | None = None,
-        limit: int | None = None, offset: int = 0,
-    ) -> list[Deployment]:
-        """Newest first. ``project`` is an app's stack name."""
-        query = select(Deployment).where(
-            Deployment.tenant_id == (tenant_id or ""), Deployment.removed_at.is_(None)
-        )
+        environment_id: str | None = None, since: datetime | None = None, limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Deployment], int]:
+        """Newest first, and how many there are in all. ``project`` is an app's stack name."""
+        wanted = [Deployment.tenant_id == (tenant_id or ""), Deployment.removed_at.is_(None)]
         if project is not None:
-            query = query.where(Deployment.project == project)
+            wanted.append(Deployment.project == project)
         if environment_id is not None:
-            query = query.where(
+            wanted.append(
                 Deployment.project.in_(
                     select(WorkspaceApp.external_id).where(
                         WorkspaceApp.tenant_id == (tenant_id or ""),
@@ -1295,8 +1295,10 @@ class DeploysService:
                 )
             )
         if since is not None:
-            query = query.where(Deployment.created_at >= since)
+            wanted.append(Deployment.created_at >= since)
+        total = await session.scalar(select(func.count()).select_from(Deployment).where(*wanted))
         rows = await session.scalars(
-            query.order_by(Deployment.created_at.desc()).offset(offset).limit(limit)
+            select(Deployment).where(*wanted).order_by(Deployment.created_at.desc())
+            .offset(offset).limit(limit)
         )
-        return list(rows.all())
+        return list(rows), int(total or 0)

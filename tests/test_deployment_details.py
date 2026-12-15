@@ -232,7 +232,8 @@ def test_a_new_app_doesnt_inherit_the_history_of_a_removed_one(client, host):  #
         assert host.built[-1].options.folder == ""
         service = DeploysService(None)
         async with session_scope() as session:
-            assert [d.id for d in await service.list_deployments_for_tenant(session, team)] == [new]
+            rows, total = await service.page_of_deployments(session, team)
+            assert ([d.id for d in rows], total) == ([new], 1)
         with pytest.raises(DockerEngineError, match="Deployment not found."):
             await service.rollback_for_tenant(team, old)
 

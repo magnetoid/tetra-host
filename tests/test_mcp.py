@@ -69,7 +69,7 @@ def test_tools_list_read_only_by_default():
     tools = server.handle_message(_rpc("tools/list"))["result"]["tools"]
     names = {tool["name"] for tool in tools}
     assert "list_apps" in names and "list_previews" in names and "get_deployment" in names
-    assert not names & {"deploy_git", "rollback_deployment", "teardown_preview", "set_env_var"}
+    assert not names & {"deploy_git", "redeploy_app", "rollback_deployment", "teardown_preview", "set_env_var"}
     for tool in tools:  # every tool is fully typed
         assert tool["description"] and tool["inputSchema"]["type"] == "object"
 
@@ -77,7 +77,7 @@ def test_tools_list_read_only_by_default():
 def test_tools_list_includes_writes_when_enabled():
     server = MCPServer(_noop_client(), allow_writes=True)
     names = {t["name"] for t in server.handle_message(_rpc("tools/list"))["result"]["tools"]}
-    assert {"deploy_git", "rollback_deployment", "teardown_preview", "set_env_var"} <= names
+    assert {"deploy_git", "redeploy_app", "rollback_deployment", "teardown_preview", "set_env_var"} <= names
 
 
 # ── Read tools ─────────────────────────────────────────────────────────────

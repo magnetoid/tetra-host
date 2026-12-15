@@ -286,6 +286,19 @@ _TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "redeploy_app",
+        "description": "Build an app from Git again and put it live (async; returns the deployment id).",
+        "inputSchema": _schema(
+            {"project": {"type": "string", "description": "App stack name"},
+             "commit": {"type": "string",
+                        "description": "Optional; an earlier deployed commit (default: newest of its branch)"},
+             **_CONFIRM},
+            ["project", "confirm"],
+        ),
+        "write": True,
+        "handler": lambda c, a: c.redeploy(a["project"], commit=a.get("commit", "")),
+    },
+    {
         "name": "rollback_deployment",
         "description": "Instant rollback: redeploy a prior successful deployment's image (no rebuild).",
         "inputSchema": _schema(

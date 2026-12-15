@@ -1401,7 +1401,7 @@ def cmd_deploys_git(args: argparse.Namespace) -> int:
 
 
 def cmd_deploys_list(args: argparse.Namespace) -> int:
-    rows = client_from_config().native_deploys()
+    rows = client_from_config().native_deploys(project=args.app, limit=args.limit)
     if not isinstance(rows, list) or not rows:
         print(c("no deployments", "90"))
         return 0
@@ -1459,6 +1459,39 @@ def cmd_ai_explain_error(args: argparse.Namespace) -> int:
         culprit = f"  ({d['culprit']})" if d.get("culprit") else ""
         print(c(f"⚠ {d['title']}", "1;33") + culprit)
     _print_diagnosis(d)
+    return 0
+
+
+def cmd_deploys_redeploy(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    result = client.redeploy(args.project, commit=args.commit)
+    new_id = result.get("deployment_id", "") if isinstance(result, dict) else ""
+    if not new_id:
+        return die("deployment did not start")
+    print(c("✓", "32") + f" deploying {args.project} (deployment {new_id[:8]})")
+    return 0
+
+
+_APP_SETTINGS = (
+    ("repository", "Git repository"),
+    ("branch", "branch that is deployed"),
+    ("folder", "folder of the app inside the repository"),
+    ("build_command", "build command"),
+    ("start_command", "start command"),
+    ("health_path", "page that must answer before a new version goes live"),
+    ("health_seconds", "how long to wait for it"),
+)
+
+
+def cmd_deploys_settings(args: argparse.Namespace) -> int:
+    """Show an app's settings, or change those that were given."""
+    client = client_from_config()
+    changes = {name: getattr(args, name) for name, _ in _APP_SETTINGS if getattr(args, name) is not None}
+    settings = client.app_settings_update(args.project, changes) if changes else client.app_settings(args.project)
+    for name, _ in _APP_SETTINGS:
+        print(f"{c(name.replace('_', '-'), '1;36')}  {settings.get(name) or c('not set', '90')}")
+    if changes:
+        print(c("✓", "32") + " saved; used from the next deployment")
     return 0
 
 
@@ -2381,7 +2414,18 @@ def build_parser() -> argparse.ArgumentParser:
         dest="deploys_cmd", required=True
     )
     sp = deploys.add_parser("list", help="list recent deployments")
+    sp.add_argument("--app", help="only this app's")
+    sp.add_argument("--limit", type=int, default=20)
     sp.set_defaults(func=cmd_deploys_list)
+    sp = deploys.add_parser("redeploy", help="deploy an app from Git again")
+    sp.add_argument("project")
+    sp.add_argument("--commit", default="", help="an earlier commit (default: the newest of its branch)")
+    sp.set_defaults(func=cmd_deploys_redeploy)
+    sp = deploys.add_parser("settings", help="show or change how an app is fetched, built and checked")
+    sp.add_argument("project")
+    for name, text in _APP_SETTINGS:
+        sp.add_argument(f"--{name.replace('_', '-')}", type=int if name == "health_seconds" else str, help=text)
+    sp.set_defaults(func=cmd_deploys_settings)
     sp = deploys.add_parser("git", help="build and deploy a git repo (Dockerfile or Nixpacks)")
     sp.add_argument("git_url")
     sp.add_argument("--name", required=True)

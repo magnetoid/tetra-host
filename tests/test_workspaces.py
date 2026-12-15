@@ -239,3 +239,58 @@ def test_a_locked_sync_answers_from_the_existing_index(seeded, monkeypatch):
     monkeypatch.setattr(WorkspaceService, "sync", locked)
     assert "shop" in _apps(seeded, alpha, "alpha")
     assert seeded.get("/api/v1/teams/alpha/projects", headers=alpha).status_code == 200
+
+
+async def _edit(work) -> None:
+    async with session_scope() as session:
+        tenant = await session.scalar(select(Tenant).where(Tenant.slug == "alpha"))
+        await work(session, tenant.id)
+
+
+def test_a_preview_follows_its_app_to_another_project(seeded):
+    alpha = _login(seeded, "alpha@x.test")
+    shop = _apps(seeded, alpha, "alpha")["shop"]
+    site = seeded.post("/api/v1/teams/alpha/projects", headers=alpha, json={"name": "Site"}).json()
+    envs = seeded.get("/api/v1/teams/alpha/projects/site/environments", headers=alpha).json()
+    moved = seeded.post(
+        f"/api/v1/teams/alpha/apps/{shop['id']}/move", headers=alpha, json={"environment_id": envs[0]["id"]}
+    )
+    assert moved.status_code == 200
+    preview = _apps(seeded, alpha, "alpha")["shop-pr-x"]
+    assert preview["project"]["id"] == site["id"]
+    assert (preview["environment"]["kind"], preview["environment"]["name"]) == ("preview", "feature/x")
+    # Its old, now empty environment is gone.
+    old = seeded.get("/api/v1/teams/alpha/projects/shop/environments", headers=alpha).json()
+    assert [e["slug"] for e in old] == ["production"]
+
+
+def test_a_deleted_preview_leaves_no_environment(seeded, monkeypatch):
+    from app.config import get_settings
+
+    async def nothing(*_, **__):
+        return None
+
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.remove_stack", nothing)
+    alpha = _login(seeded, "alpha@x.test")
+    assert "shop-pr-x" in _apps(seeded, alpha, "alpha")
+    preview = seeded.get("/api/v1/previews", headers=alpha).json()[0]
+    assert seeded.delete(f"/api/v1/previews/{preview['id']}", headers=alpha).status_code == 200
+    assert "shop-pr-x" not in _apps(seeded, alpha, "alpha")
+    envs = seeded.get("/api/v1/teams/alpha/projects/shop/environments", headers=alpha).json()
+    assert [e["slug"] for e in envs] == ["production"]
+
+
+def test_a_removed_git_app_stays_gone_and_a_failed_first_one_stays(seeded):
+    alpha = _login(seeded, "alpha@x.test")
+
+    async def work(session, tenant_id):
+        # Removed before removals were written down: deployed once, but there is no app record.
+        session.add(Deployment(tenant_id=tenant_id, project="gone", git_url="g", status="ready"))
+        session.add(Deployment(tenant_id=tenant_id, project="gone", git_url="g", status="error"))
+        # Its first deployment failed, so it has no app record yet.
+        session.add(Deployment(tenant_id=tenant_id, project="new", git_url="g", status="error"))
+
+    asyncio.run(_edit(work))
+    apps = _apps(seeded, alpha, "alpha")
+    assert "gone" not in apps and "new" in apps

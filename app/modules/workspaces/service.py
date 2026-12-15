@@ -32,6 +32,7 @@ from app.models import (
     WorkspaceProject,
 )
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.deployment import STATUS_READY
 from app.models.team import ROLE_ADMIN
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import (
@@ -46,6 +47,8 @@ from app.models.workspace import (
 
 # Where sync puts a database that was not created into an environment.
 DATABASES_PROJECT = "databases"
+# How the environments that sync makes for previews begin.
+PREVIEW_SLUG = "preview-"
 
 logger = logging.getLogger(__name__)
 
@@ -324,6 +327,13 @@ class WorkspaceService:
                 db.environment_id = env.id
         self._audit(actor, "app.move", f"{tenant_id}/{app.name}", env.id)
         await self.session.flush()
+        for preview in await self.session.scalars(
+            select(PreviewEnv).where(
+                PreviewEnv.tenant_id == tenant_id, PreviewEnv.project == app.external_id
+            )
+        ):
+            await self._file_preview(preview)
+        await self._drop_empty_previews()
         return app
 
     # ── Placement at creation ─────────────────────────────────────
@@ -385,13 +395,22 @@ class WorkspaceService:
         )
         for tenant_id, stack in resources.all():
             latest.setdefault((tenant_id, stack), "")
-        rows = await self.session.execute(
-            select(Deployment.tenant_id, Deployment.project, Deployment.domain)
-            .order_by(Deployment.created_at)
-        )
-        for tenant_id, stack, domain in rows.all():
+        rows = (
+            await self.session.execute(
+                select(Deployment.tenant_id, Deployment.project, Deployment.domain, Deployment.status)
+                .where(Deployment.removed_at.is_(None))
+                .order_by(Deployment.created_at)
+            )
+        ).all()
+        # An app that was live once but has no app record any more was removed. One without
+        # either is new: its first deployment is running or failed, and can be tried again.
+        removed = {
+            (row.tenant_id, row.project) for row in rows if row.status == STATUS_READY
+        } - latest.keys()
+        for tenant_id, stack, domain, _ in rows:
             key = (tenant_id, stack)
-            latest[key] = domain or latest.get(key, "")
+            if key not in removed:
+                latest[key] = domain or latest.get(key, "")
 
         live: set[tuple[str, str]] = set()
         for (tenant_id, stack), domain in latest.items():
@@ -404,14 +423,7 @@ class WorkspaceService:
 
         for preview in previews:
             live.add((preview.tenant_id, preview.preview_project))
-            project = await self._ensure_project(preview.tenant_id, preview.project, preview.project)
-            env = await self._ensure_env(
-                project, slugify(f"preview-{preview.branch}"), preview.branch, ENV_PREVIEW
-            )
-            await self._upsert_app(
-                preview.tenant_id, DRIVER_ENGINE, preview.preview_project,
-                env=env, name=preview.preview_project, domain=preview.domain,
-            )
+            await self._file_preview(preview)
 
         databases = (await self.session.scalars(select(ManagedDatabase))).all()
         env_ids = {db.environment_id for db in databases if db.environment_id}
@@ -436,6 +448,41 @@ class WorkspaceService:
             if (row.tenant_id, row.external_id) not in live:
                 await self.session.delete(row)
         await self.session.flush()
+        await self._drop_empty_previews()
+
+    async def _file_preview(self, preview: PreviewEnv) -> None:
+        """A preview belongs to its app: it goes where the app goes."""
+        project = await self._project_of(preview.tenant_id, preview.project)
+        env = await self._ensure_env(
+            project, slugify(f"{PREVIEW_SLUG}{preview.branch}"), preview.branch, ENV_PREVIEW
+        )
+        app = await self._upsert_app(
+            preview.tenant_id, DRIVER_ENGINE, preview.preview_project,
+            env=env, name=preview.preview_project, domain=preview.domain,
+        )
+        app.environment_id = env.id
+
+    async def _drop_empty_previews(self) -> None:
+        """The environments that sync made for branches that no longer have a preview."""
+        for env in await self.session.scalars(
+            select(Environment).where(
+                Environment.kind == ENV_PREVIEW,
+                Environment.slug.startswith(PREVIEW_SLUG, autoescape=True),
+                Environment.id.not_in(select(WorkspaceApp.environment_id)),
+            )
+        ):
+            await self.session.delete(env)
+        await self.session.flush()
+
+    async def _project_of(self, tenant_id: str, stack: str) -> WorkspaceProject:
+        """The project that the app ``stack`` is in."""
+        project = await self.session.scalar(
+            select(WorkspaceProject)
+            .join(Environment, Environment.project_id == WorkspaceProject.id)
+            .join(WorkspaceApp, WorkspaceApp.environment_id == Environment.id)
+            .where(WorkspaceApp.tenant_id == tenant_id, WorkspaceApp.external_id == stack)
+        )
+        return project or await self._ensure_project(tenant_id, stack, stack)
 
     # ── Helpers ───────────────────────────────────────────────────
 

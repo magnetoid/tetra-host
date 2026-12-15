@@ -382,6 +382,12 @@ class DeploymentStatus(BaseModel):
     log: str = ""
     error: str = ""
     created_at: str = ""
+    kind: str = "deployment"  # deployment | rollback | made_live (from a preview)
+    commit_message: str = ""
+    commit_author: str = ""
+    started_by: str = ""  # who asked for it in the panel; empty for a push
+    steps: list[dict[str, str | float | None]] = Field(default_factory=list)
+    live_at: str = ""  # when visitors started seeing it
 
 
 class AppEnvVarRequest(BaseModel):

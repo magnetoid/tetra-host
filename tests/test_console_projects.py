@@ -1,0 +1,341 @@
+"""`/api/v1/console/projects`: what the new console shows about projects, and who may change it."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select, update
+
+from app.config import get_settings
+from app.db import session_scope
+from app.models import Deployment, Domain, ManagedDatabase, Plan, Tenant, TenantResource
+from app.modules.deploys.service import DeploysService
+from tests.deploy_fakes import FIRST, GIT, SECOND, first_deploy, host, settled  # noqa: F401
+from tests.plugin_people import seed_people, team_id
+
+API = "/api/v1/console/projects"
+
+
+def wait(client, headers, project: str, deployment_id: str) -> dict:
+    """The deployment once it has ended. It runs in the app's own event loop."""
+    for _ in range(300):
+        d = client.get(f"{API}/{project}/deployments/{deployment_id}", headers=headers).json()
+        if d["status"] not in ("queued", "building"):
+            return d
+    raise AssertionError(f"still {d['status']}")
+
+
+async def _allow(apps: int) -> None:
+    """Teams without a plan may have one app."""
+    async with session_scope() as session:
+        plan = Plan(
+            key=f"up-to-{apps}", name=f"Up to {apps}", max_apps=apps, max_domains=1,
+            cpu_millicores=500, mem_mb=512, disk_mb=2048,
+        )
+        session.add(plan)
+        await session.flush()
+        await session.execute(update(Tenant).where(Tenant.slug == "acme").values(plan_id=plan.id))
+
+
+@pytest.fixture
+def shop(client, host):  # noqa: F811
+    """The project "Shop" of the team Acme, with one app that is live."""
+    people = seed_people(client)
+    asyncio.run(_allow(3))
+    answer = client.post(
+        API, headers=people.owner, json={"name": "Shop", "repository": GIT, "branch": "main"}
+    )
+    assert answer.status_code == 201, answer.text
+    made = answer.json()
+    wait(client, people.owner, "shop", made["deploymentId"])
+
+    def call(method, path="", body=None, who=people.owner, **params):
+        return client.request(method, f"{API}/shop{path}", headers=who, json=body, params=params)
+
+    return SimpleNamespace(people=people, call=call, made=made, host=host)
+
+
+def test_a_project_from_git_goes_live(client, shop):
+    assert shop.made["slug"] == "shop" and shop.made["app"] == "shop"
+    detail = shop.call("GET").json()
+    live = detail.pop("live")
+    assert [s.pop("id") != "" for s in detail["services"]] == [True]
+    assert detail == {
+        "slug": "shop", "name": "Shop",
+        "environments": [{"slug": "production", "name": "Production", "kind": "production"}],
+        "environment": {"slug": "production", "name": "Production", "kind": "production"},
+        "address": "shop.apps.example", "mainApp": "shop",
+        "services": [
+            {"kind": "app", "name": "shop", "detail": "App from Git", "state": "running", "origin": "git"}
+        ],
+    }
+    assert {k: live[k] for k in ("id", "app", "kind", "status", "message", "author", "branch", "commit")} == {
+        "id": shop.made["deploymentId"], "app": "shop", "kind": "deployment", "status": "ready",
+        "message": "Change 1", "author": "Acme Owner", "branch": "main", "commit": FIRST,
+    }
+    assert [s["name"] for s in live["steps"]] == ["code", "build", "health", "live"]
+    assert live["createdAt"].endswith("Z") and live["liveAt"].endswith("Z")
+    assert live["seconds"] is not None and live["canRollBack"] is False
+    assert live["log"] == ""  # only the deployment itself carries it
+    listed = client.get(API, headers=shop.people.owner).json()
+    assert [(p["slug"], p["state"], p["address"], len(p["deployments"])) for p in listed] == [
+        ("shop", "live", "shop.apps.example", 1)
+    ]
+
+
+def test_deploy_fail_and_roll_back(client, shop):
+    shop.host.next = SECOND
+    answer = shop.call("POST", "/deploy", {"env": "production", "app": "shop"})
+    assert answer.status_code == 201 and answer.json()["status"] == "queued"
+    assert wait(client, shop.people.owner, "shop", answer.json()["id"])["status"] == "ready"
+
+    shop.host.next, shop.host.broken = "3" * 40, {"3" * 40}
+    broken = wait(client, shop.people.owner, "shop", shop.call("POST", "/deploy", {}).json()["id"])
+    assert broken["status"] == "error" and broken["liveAt"] is None
+    assert broken["failure"]["title"] == "The new version stopped right after it started."
+    assert "no such table" in broken["log"]
+
+    rows = shop.call("GET", "/deployments").json()
+    assert [(d["commit"][0], d["status"], d["canRollBack"]) for d in rows] == [
+        ("3", "error", False), ("2", "ready", False), ("1", "ready", True),
+    ]
+    back = shop.call("POST", f"/deployments/{rows[2]['id']}/rollback")
+    assert back.status_code == 201 and back.json()["kind"] == "rollback"
+    wait(client, shop.people.owner, "shop", back.json()["id"])
+    detail = shop.call("GET").json()
+    assert (detail["live"]["commit"], detail["live"]["kind"]) == (FIRST, "rollback")
+    # Try again what failed: that commit, not the newest.
+    again = shop.call("POST", "/deploy", {"commit": "3" * 40}).json()
+    assert wait(client, shop.people.owner, "shop", again["id"])["commit"] == "3" * 40
+
+
+def test_a_build_that_fails_says_why(client, shop):
+    shop.host.next, shop.host.unbuildable = SECOND, {SECOND}
+    failed = wait(client, shop.people.owner, "shop", shop.call("POST", "/deploy", {}).json()["id"])
+    assert [s["state"] for s in failed["steps"]] == ["done", "failed", "waiting", "waiting"]
+    assert failed["failure"]["title"] and failed["failure"]["advice"]
+
+
+def test_previews(client, shop):
+    team = asyncio.run(team_id("acme"))
+    shop.host.next = SECOND
+
+    async def preview():
+        await DeploysService(None).deploy_preview_for_tenant(
+            team, git_url=GIT, branch="new-menu", project="shop", port=3000
+        )
+        await settled()
+
+    asyncio.run(preview())
+    detail = shop.call("GET", env="preview-new-menu").json()
+    assert detail["environment"] == {"slug": "preview-new-menu", "name": "new-menu", "kind": "preview"}
+    assert (detail["mainApp"], detail["live"]["commit"]) == ("shop-git-new-menu", SECOND)
+    assert [e["kind"] for e in detail["environments"]] == ["production", "preview"]
+
+    assert shop.call("PUT", "/variables", {"variables": [{"key": "A", "value": "1", "secret": False}]}).status_code == 200
+    seen = shop.call("GET", "/variables", env="preview-new-menu").json()
+    assert seen["readOnly"] is True and [v["key"] for v in seen["variables"]] == ["A"]
+    refused = shop.call("PUT", "/variables", {"variables": []}, env="preview-new-menu")
+    assert refused.status_code == 409
+
+    left = shop.call("DELETE")
+    assert (left.status_code, sorted(left.json()["left"])) == (409, ["shop", "shop-git-new-menu"])
+    made = shop.call("POST", "/make-live", {"env": "preview-new-menu"})
+    assert made.status_code == 201
+    live = wait(client, shop.people.owner, "shop", made.json()["id"])
+    assert (live["kind"], live["app"], live["branch"], live["commit"]) == ("made_live", "shop", "new-menu", SECOND)
+    assert shop.call("POST", "/make-live", {"env": "production"}).status_code == 404
+
+
+def test_settings(client, shop):
+    expected = {
+        "general": {"name": "Shop", "mainApp": "shop"},
+        "git": {"repository": GIT, "branch": "main", "pushes": "no"},
+        "build": {"folder": "", "build": "", "start": ""},
+        "health-check": {"path": "", "seconds": "60"},
+    }
+    for section, values in expected.items():
+        assert shop.call("GET", f"/settings/{section}").json() == values
+    assert shop.call("PATCH", "/settings/build", {"folder": "web", "build": "make"}).json() == {
+        "folder": "web", "build": "make", "start": "",
+    }
+    assert shop.call("PATCH", "/settings/health-check", {"path": "/ok", "seconds": "5"}).json() == {
+        "path": "/ok", "seconds": "5",
+    }
+    refused = shop.call("PATCH", "/settings/health-check", {"seconds": "soon"})
+    assert refused.status_code == 422 and refused.json()["detail"].startswith("Enter a whole number")
+    assert shop.call("PATCH", "/settings/git", {"branch": "live"}).json()["branch"] == "live"
+    client.post("/api/v1/deploy-hooks", headers=shop.people.owner, json={"project": "shop", "git_url": GIT})
+    assert shop.call("GET", "/settings/git").json()["pushes"] == "previews"
+    assert shop.call("PATCH", "/settings/general", {"name": " The shop "}).json()["name"] == "The shop"
+    assert shop.call("PATCH", "/settings/general", {"name": " "}).status_code == 422
+    assert shop.call("GET", "/settings/alerts").status_code == 404
+
+
+def test_variables(client, shop):
+    values = [{"key": "PLAIN", "value": "a$b", "secret": False}, {"key": "KEY", "value": "hush", "secret": True}]
+    saved = shop.call("PUT", "/variables", {"variables": values})
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == {
+        "variables": [
+            {"key": "KEY", "value": None, "secret": True}, {"key": "PLAIN", "value": "a$b", "secret": False},
+        ],
+        "readOnly": False, "references": [],
+    }
+    assert "hush" not in shop.call("GET", "/variables").text
+    for bad in ("1A", "A-B", "", "A B"):
+        # One bad name stops all of them.
+        body = {"variables": [{"key": "GOOD", "value": "", "secret": False}, {"key": bad, "value": "x", "secret": False}]}
+        assert shop.call("PUT", "/variables", body).status_code == 422
+    assert len(shop.call("GET", "/variables").json()["variables"]) == 2
+    assert [v["key"] for v in shop.call("DELETE", "/variables/KEY").json()["variables"]] == ["PLAIN"]
+    assert shop.call("DELETE", "/variables/KEY").status_code == 404
+
+
+def test_logs_and_a_silent_docker(client, shop):
+    assert shop.call("GET", "/logs").json() == {"lines": ["started", "Error: no such table"]}
+    shop.host.down = True
+    assert shop.call("GET").json()["services"][0]["state"] == "unknown"
+    assert client.get(API, headers=shop.people.owner).json()[0]["state"] == "live"
+    shop.host.down = False
+    shop.host.images.clear()
+    assert shop.call("GET").json()["services"][0]["state"] == "stopped"
+    assert client.get(API, headers=shop.people.owner).json()[0]["state"] == "stopped"
+
+
+def test_more_than_one_app(client, shop):
+    added = shop.call("POST", "/apps", {"name": "API server", "repository": GIT, "branch": "main"})
+    assert added.status_code == 201, added.text
+    assert added.json()["app"] == "api-server"
+    wait(client, shop.people.owner, "shop", added.json()["deploymentId"])
+    detail = shop.call("GET").json()
+    assert ([s["name"] for s in detail["services"]], detail["mainApp"]) == (["shop", "api-server"], "shop")
+    assert [d["app"] for d in shop.call("GET", "/deployments", app="api-server").json()] == ["api-server"]
+    assert shop.call("PATCH", "/settings/general", {"mainApp": "api-server"}).json()["mainApp"] == "api-server"
+    assert shop.call("GET").json()["mainApp"] == "api-server"
+    assert shop.call("PATCH", "/settings/general", {"mainApp": "nothing"}).status_code == 422
+    assert shop.call("GET", "/deployments", app="nothing").status_code == 404
+    # The name is taken on this server, so the app gets another one.
+    same = client.post(API, headers=shop.people.other, json={"name": "Shop", "repository": GIT, "branch": "main"})
+    assert (same.status_code, same.json()["slug"], same.json()["app"]) == (201, "shop", "shop-2")
+    again = client.post(API, headers=shop.people.owner, json={"name": "shop", "repository": GIT, "branch": "main"})
+    assert again.status_code == 409
+
+
+def test_a_project_whose_first_deployment_failed(client, shop):
+    shop.host.next, shop.host.unbuildable = SECOND, {SECOND}
+    made = client.post(API, headers=shop.people.owner, json={"name": "New", "repository": GIT, "branch": "main"}).json()
+    wait(client, shop.people.owner, "new", made["deploymentId"])
+    detail = client.get(f"{API}/new", headers=shop.people.owner).json()
+    assert (detail["mainApp"], detail["live"], detail["address"]) == ("new", None, None)
+    # Nothing of it ever ran, so nothing stands in the way of deleting it.
+    assert client.delete(f"{API}/new", headers=shop.people.owner).status_code == 204
+    assert [p["slug"] for p in client.get(API, headers=shop.people.owner).json()] == ["shop"]
+
+
+def test_a_project_that_cannot_start_leaves_nothing_behind(client, shop, monkeypatch):
+    body = {"name": "Next", "repository": GIT, "branch": "main"}
+    for change in ({"repository": "nonsense"}, {"branch": "a b"}, {"name": "  "}):
+        assert client.post(API, headers=shop.people.owner, json={**body, **change}).status_code == 422
+    asyncio.run(_allow(1))
+    full = client.post(API, headers=shop.people.owner, json=body)
+    assert (full.status_code, full.json()["detail"]) == (
+        402, "Your plan allows 1 app. Remove one, or ask for a larger plan.",
+    )
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", False)
+    assert client.post(API, headers=shop.people.owner, json=body).status_code == 403
+    assert [p["slug"] for p in client.get(API, headers=shop.people.owner).json()] == ["shop"]
+
+
+def test_roles(client, shop):
+    member = shop.people.member
+    for method, path, body in (
+        ("DELETE", "", None), ("PATCH", "/settings/general", {"name": "x"}),
+        ("POST", "/apps", {"name": "x", "repository": GIT, "branch": "main"}),
+    ):
+        assert shop.call(method, path, body, who=member).status_code == 403, path
+    new = {"name": "Mine", "repository": GIT, "branch": "main"}
+    assert client.post(API, headers=member, json=new).status_code == 403
+    assert shop.call("GET", who=member).status_code == 200
+    assert shop.call("POST", "/deploy", {}, who=member).status_code == 201
+
+
+def test_another_team_sees_nothing(client, shop):
+    deployment = shop.made["deploymentId"]
+    assert client.get(API, headers=shop.people.other).json() == []
+    for method, path, body in (
+        ("GET", "", None), ("DELETE", "", None), ("GET", "/deployments", None),
+        ("GET", f"/deployments/{deployment}", None), ("POST", f"/deployments/{deployment}/cancel", None),
+        ("POST", f"/deployments/{deployment}/rollback", None), ("POST", "/deploy", {}),
+        ("POST", "/make-live", {"env": "x"}), ("GET", "/logs", None), ("GET", "/variables", None),
+        ("PUT", "/variables", {"variables": []}), ("DELETE", "/variables/A", None),
+        ("GET", "/settings/git", None), ("PATCH", "/settings/git", {"branch": "x"}),
+        ("POST", "/apps", {"name": "x", "repository": GIT, "branch": "main"}),
+    ):
+        assert shop.call(method, path, body, who=shop.people.other).status_code == 404, (method, path)
+        assert client.request(method, f"{API}/shop{path}", json=body).status_code == 401, (method, path)
+    # The same project name of one's own doesn't open another team's deployment.
+    made = client.post(API, headers=shop.people.other, json={"name": "Shop", "repository": GIT, "branch": "main"})
+    assert made.status_code == 201
+    assert shop.call("GET", f"/deployments/{deployment}", who=shop.people.other).status_code == 404
+
+
+def test_old_rows_imports_databases_and_domains(client, shop):
+    """What was there before this console."""
+    long_ago = datetime.now(UTC) - timedelta(days=90)
+
+    async def seed():
+        team = await team_id("acme")
+        async with session_scope() as session:
+            session.add_all([
+                TenantResource(tenant_id=team, provider="docker", resource_type="app", external_id="wiki", display_name="wiki"),
+                Deployment(tenant_id=team, project="wiki", builder="import", status="ready", domain="wiki.example", created_at=long_ago, updated_at=long_ago),
+                ManagedDatabase(tenant_id=team, name="data", engine="postgres", version="16", project="db-data"),
+                Domain(tenant_id=team, project="wiki", hostname="www.wiki.example", status="verified"),
+                Domain(tenant_id=team, project="wiki", hostname="later.wiki.example", status="pending"),
+            ])
+            await session.flush()
+            await session.execute(update(Deployment).where(Deployment.project == "shop").values(created_at=long_ago, live_at=long_ago))
+
+    asyncio.run(seed())
+    listed = {p["slug"]: p for p in client.get(API, headers=shop.people.owner).json()}
+    # The version that was live when the 30 days began is still part of them.
+    assert [len(listed[s]["deployments"]) for s in ("shop", "wiki", "databases")] == [1, 1, 0]
+    assert listed["wiki"]["address"] == "www.wiki.example"
+    wiki = client.get(f"{API}/wiki", headers=shop.people.owner).json()
+    assert wiki["services"][0]["origin"] == "imported"
+    assert wiki["live"]["message"] is None and wiki["live"]["liveAt"] is not None
+    refused = client.post(f"{API}/wiki/deploy", headers=shop.people.owner, json={})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Deploying from Git isn't available for this app.")
+    assert client.get(f"{API}/wiki/settings/git", headers=shop.people.owner).status_code == 404
+    variable = {"variables": [{"key": "A", "value": "1"}]}
+    assert client.put(f"{API}/wiki/variables", headers=shop.people.owner, json=variable).status_code == 409
+    data = client.get(f"{API}/databases", headers=shop.people.owner).json()
+    assert (data["mainApp"], data["services"][0]["detail"]) == (None, "Postgres 16")
+    client.put("/api/v1/plugins/databases", headers=shop.people.owner, json={"enabled": False})
+    assert client.get(f"{API}/databases", headers=shop.people.owner).json()["services"] == []
+    # Switched off isn't gone.
+    assert client.delete(f"{API}/databases", headers=shop.people.owner).json()["left"] == ["data"]
+
+
+def test_cancel(client, shop):
+    team = asyncio.run(team_id("acme"))
+
+    async def waiting():
+        async with session_scope() as session:
+            row = Deployment(tenant_id=team, project="shop", git_url=GIT, status="queued")
+            session.add(row)
+            await session.flush()
+            return row.id
+
+    row = asyncio.run(waiting())
+    assert shop.call("POST", "/deploy", {}).status_code == 409
+    assert shop.call("POST", f"/deployments/{row}/cancel").json()["status"] == "cancelled"
+    assert shop.call("POST", f"/deployments/{shop.made['deploymentId']}/cancel").status_code == 409
+
+    async def status():
+        async with session_scope() as session:
+            return await session.scalar(select(Deployment.status).where(Deployment.id == row))
+
+    assert asyncio.run(status()) == "cancelled"

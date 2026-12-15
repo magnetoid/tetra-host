@@ -1,0 +1,227 @@
+"""`/api/v1/console/projects`: projects the way ``apps/console`` shows them.
+
+The team is always the signed-in person's own. ``env`` is the slug of an environment and ``app``
+the name of an app in it; left out, they mean production and its main app.
+"""
+
+from collections.abc import AsyncIterator
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_api_admin
+from app.db import get_db_session
+from app.models import AdminUser
+from app.models.workspace import ENV_PRODUCTION
+from app.modules.console import view
+from app.modules.console.service import ConsoleService, ProjectNotEmpty, Variable
+from app.modules.workspaces.service import WorkspaceError
+from app.services.docker_engine import DockerEngineError
+from app.services.quota import QuotaExceeded
+
+router = APIRouter(prefix="/api/v1/console/projects", tags=["api"])
+
+
+class In(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class NewApp(In):
+    name: str
+    repository: str
+    branch: str = "main"
+
+
+class DeployIn(In):
+    env: str = ENV_PRODUCTION
+    app: str | None = None
+    commit: str = ""
+
+
+class MakeLiveIn(In):
+    env: str
+
+
+class GeneralIn(In):
+    name: str | None = None
+    main_app: str | None = None
+
+
+class VariableIn(In):
+    key: str
+    value: str = Field(max_length=65_536)
+    secret: bool = False
+
+
+class VariablesIn(In):
+    variables: list[VariableIn] = Field(max_length=200)
+
+
+async def get_console(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    admin: AdminUser = Depends(get_current_api_admin),
+) -> AsyncIterator[ConsoleService]:
+    """The service, with its refusals turned into answers."""
+    try:
+        yield ConsoleService(session, admin, request)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except DockerEngineError as exc:
+        raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
+    except QuotaExceeded as exc:
+        # Plans only limit how many apps there are.
+        apps = "1 app" if exc.limit == 1 else f"{exc.limit} apps"
+        raise HTTPException(
+            status_code=402, detail=f"Your plan allows {apps}. Remove one, or ask for a larger plan."
+        ) from exc
+
+
+Console = Depends(get_console)
+
+
+@router.get("", response_model=list[view.ProjectSummaryOut])
+async def api_console_projects(console: ConsoleService = Console) -> list[view.ProjectSummaryOut]:
+    return await console.projects()
+
+
+@router.post("", response_model=view.AppAddedOut, status_code=201)
+async def api_console_create_project(payload: NewApp, console: ConsoleService = Console) -> view.AppAddedOut:
+    """A new project with one app, whose first deployment starts right away."""
+    return await console.create(payload.name, payload.repository, payload.branch)
+
+
+@router.get("/{slug}", response_model=view.ProjectDetailOut)
+async def api_console_project(
+    slug: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> view.ProjectDetailOut:
+    return await console.project(slug, env)
+
+
+@router.delete("/{slug}", status_code=204, response_class=Response)
+async def api_console_delete_project(slug: str, console: ConsoleService = Console) -> Response:
+    """Only an empty project. Otherwise 409, with what is ``left`` in it."""
+    try:
+        await console.delete(slug)
+    except ProjectNotEmpty as exc:
+        return JSONResponse({"detail": str(exc), "left": exc.left}, status_code=409)
+    return Response(status_code=204)
+
+
+@router.post("/{slug}/apps", response_model=view.AppAddedOut, status_code=201)
+async def api_console_add_app(
+    slug: str, payload: NewApp, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> view.AppAddedOut:
+    return await console.add_app(slug, env, payload.name, payload.repository, payload.branch)
+
+
+@router.get("/{slug}/deployments", response_model=list[view.DeploymentOut])
+async def api_console_deployments(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> list[view.DeploymentOut]:
+    """Newest first, without logs."""
+    return await console.deployments(slug, env, app)
+
+
+@router.get("/{slug}/deployments/{deployment_id}", response_model=view.DeploymentOut)
+async def api_console_deployment(
+    slug: str, deployment_id: str, console: ConsoleService = Console
+) -> view.DeploymentOut:
+    return await console.deployment(slug, deployment_id)
+
+
+@router.post("/{slug}/deployments/{deployment_id}/cancel", response_model=view.DeploymentOut)
+async def api_console_cancel(
+    slug: str, deployment_id: str, console: ConsoleService = Console
+) -> view.DeploymentOut:
+    return await console.cancel(slug, deployment_id)
+
+
+@router.post("/{slug}/deployments/{deployment_id}/rollback", response_model=view.DeploymentOut, status_code=201)
+async def api_console_roll_back(
+    slug: str, deployment_id: str, console: ConsoleService = Console
+) -> view.DeploymentOut:
+    return await console.roll_back(slug, deployment_id)
+
+
+@router.post("/{slug}/deploy", response_model=view.DeploymentOut, status_code=201)
+async def api_console_deploy(
+    slug: str, payload: DeployIn, console: ConsoleService = Console
+) -> view.DeploymentOut:
+    return await console.deploy(slug, payload.env, payload.app, payload.commit)
+
+
+@router.post("/{slug}/make-live", response_model=view.DeploymentOut, status_code=201)
+async def api_console_make_live(
+    slug: str, payload: MakeLiveIn, console: ConsoleService = Console
+) -> view.DeploymentOut:
+    """Deploy the version of a preview to the app it was made from."""
+    return await console.make_live(slug, payload.env)
+
+
+@router.get("/{slug}/logs", response_model=view.LogsOut)
+async def api_console_logs(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> view.LogsOut:
+    """The newest lines an app wrote, oldest first."""
+    return await console.logs(slug, env, app)
+
+
+@router.get("/{slug}/variables", response_model=view.VariablesOut)
+async def api_console_variables(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> view.VariablesOut:
+    return await console.variables(slug, env, app)
+
+
+@router.put("/{slug}/variables", response_model=view.VariablesOut)
+async def api_console_set_variables(
+    slug: str, payload: VariablesIn, env: str = ENV_PRODUCTION, app: str | None = None,
+    console: ConsoleService = Console,
+) -> view.VariablesOut:
+    """Add or change the given ones; the others stay. They count from the next deployment."""
+    return await console.set_variables(
+        slug, env, app, [Variable(v.key, v.value, v.secret) for v in payload.variables]
+    )
+
+
+@router.delete("/{slug}/variables/{key}", response_model=view.VariablesOut)
+async def api_console_delete_variable(
+    slug: str, key: str, env: str = ENV_PRODUCTION, app: str | None = None,
+    console: ConsoleService = Console,
+) -> view.VariablesOut:
+    return await console.delete_variable(slug, env, app, key)
+
+
+@router.get("/{slug}/settings/general", response_model=dict[str, str])
+async def api_console_general(
+    slug: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> dict[str, str]:
+    return await console.general(slug, env)
+
+
+@router.patch("/{slug}/settings/general", response_model=dict[str, str])
+async def api_console_change_general(
+    slug: str, payload: GeneralIn, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> dict[str, str]:
+    return await console.change_general(slug, env, payload.name, payload.main_app)
+
+
+@router.get("/{slug}/settings/{section}", response_model=dict[str, str])
+async def api_console_settings(
+    slug: str, section: str, env: str = ENV_PRODUCTION, app: str | None = None,
+    console: ConsoleService = Console,
+) -> dict[str, str]:
+    """``git``, ``build`` or ``health-check``, for an app from Git."""
+    return await console.app_settings(slug, env, app, section, {})
+
+
+@router.patch("/{slug}/settings/{section}", response_model=dict[str, str])
+async def api_console_change_settings(
+    slug: str, section: str, payload: dict[str, str], env: str = ENV_PRODUCTION,
+    app: str | None = None, console: ConsoleService = Console,
+) -> dict[str, str]:
+    return await console.app_settings(slug, env, app, section, payload)

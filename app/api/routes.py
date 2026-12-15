@@ -1,5 +1,6 @@
 import json
 from dataclasses import asdict
+from datetime import datetime
 from typing import TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -1848,6 +1849,10 @@ def _deployment_status(deployment) -> DeploymentStatus:
         image=deployment.image, commit=deployment.commit, port=deployment.port,
         domain=deployment.domain, log=deployment.log, error=deployment.error,
         created_at=deployment.created_at.isoformat() if deployment.created_at else "",
+        kind=deployment.kind, commit_message=deployment.commit_message,
+        commit_author=deployment.commit_author, started_by=deployment.started_by,
+        steps=deployment.steps or [],
+        live_at=deployment.live_at.isoformat() if deployment.live_at else "",
     )
 
 
@@ -1863,7 +1868,7 @@ async def api_deploy_git(
         deployment_id = await service.start_deploy_for_tenant(
             current_admin.tenant_id,
             git_url=payload.git_url, ref=payload.ref, name=payload.name, port=payload.port,
-            environment_id=payload.environment_id,
+            environment_id=payload.environment_id, started_by=current_admin.full_name,
         )
     except (ProviderAPIError, DockerEngineError, BuildError) as exc:
         raise _engine_exc_to_http(exc) from exc
@@ -1874,15 +1879,21 @@ async def api_deploy_git(
 async def api_list_deploys(
     request: Request,
     response: Response,
-    limit: int = Query(500, ge=1, le=1000),
+    limit: int = Query(20, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    project: str | None = Query(None, description="The stack name of an app."),
+    environment: str | None = Query(None, description="The id of an environment."),
+    since: datetime | None = Query(None, description="Started at this time or later."),
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DeploymentStatus]:
-    service = DeploysService(request)
-    deployments = await service.list_deployments_for_tenant(session, current_admin.tenant_id)
-    items = [_deployment_status(deployment) for deployment in deployments]
-    return _paginate(response, items, limit, offset)
+    """Newest first. ``X-Total-Count`` says how many there are in all."""
+    deployments, total = await DeploysService(request).page_of_deployments(
+        session, current_admin.tenant_id, project=project, environment_id=environment, since=since,
+        limit=limit, offset=offset,
+    )
+    response.headers["X-Total-Count"] = str(total)
+    return [_deployment_status(deployment) for deployment in deployments]
 
 
 @router.get("/deploys/{deployment_id}", response_model=DeploymentStatus)
@@ -1961,7 +1972,9 @@ async def api_rollback_deploy(
     """Instant rollback: redeploy a prior successful deployment's image (no rebuild)."""
     service = DeploysService(request)
     try:
-        new_id = await service.rollback_for_tenant(current_admin.tenant_id, deployment_id)
+        new_id = await service.rollback_for_tenant(
+            current_admin.tenant_id, deployment_id, started_by=current_admin.full_name
+        )
     except (ProviderAPIError, DockerEngineError, BuildError) as exc:
         raise _engine_exc_to_http(exc) from exc
     return DeployStartResponse(deployment_id=new_id)

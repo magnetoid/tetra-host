@@ -71,7 +71,7 @@ def without_password(repository: str) -> str:
     return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1]))
 
 
-def _clean(name: str, value: str | int) -> str | int:
+def clean_setting(name: str, value: str | int) -> str | int:
     if name == "health_seconds":
         try:
             seconds = int(value)
@@ -117,7 +117,7 @@ class AppSettingsService:
     async def update(
         self, tenant_id: str | None, project: str, changes: dict[str, str | int]
     ) -> AppConfig:
-        cleaned = {name: _clean(name, value) for name, value in changes.items()}
+        cleaned = {name: clean_setting(name, value) for name, value in changes.items()}
         row = await self._row(tenant_id, project)
         if row is None:
             row = AppSettings(tenant_id=tenant_id or "", project=project)
