@@ -2,11 +2,12 @@ import { later, laterPage } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
 import { PluginsScreen } from "./plugins-screen"
+import { ProjectsScreen } from "./projects-screen"
 import { SettingsHome } from "./settings-home"
 
 export const screens: Screens = {
   menu: {
-    "core.projects": laterPage("Projects", "Your projects", "Every project and what is live."),
+    "core.projects": ProjectsScreen,
     "core.activity": laterPage("Activity", "What happened, and who did it", "Everything that happened in your projects, and who did it."),
     "core.settings": SettingsHome,
   },
