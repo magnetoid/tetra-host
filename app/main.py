@@ -140,11 +140,11 @@ def create_app() -> FastAPI:
     async def inject_core_context(request: Request, call_next):
         request.state.settings = settings
         session = request.scope.get("session", {})
-        # Full nav set (minus public/auth); the template filters platform_admin_only
+        # Full nav set (minus public/auth); the template filters platform admin
         # entries by request.state.current_admin_role, which get_current_admin sets
         # authoritatively from the DB on protected routes (session role is the fallback).
         request.state.nav_items = [
-            item for item in registry.nav_items() if item.name not in {"public", "auth"}
+            item for item in registry.nav_items() if item.key not in {"public", "auth"}
         ]
         request.state.plugins = registry.plugins()
         request.state.current_admin_email = session.get("admin_email") if isinstance(session, dict) else None

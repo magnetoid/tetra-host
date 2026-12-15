@@ -20,8 +20,8 @@ export function resolveItems(
   )
   const itemsFor = (place: Place) =>
     visible
-      .flatMap((m) => m.contributes[place] ?? [])
-      .filter((item) => !item.roles || item.roles.includes(role))
+      .flatMap((m) => m.contributes[place])
+      .filter((item) => item.roles.length === 0 || item.roles.includes(role))
       .sort((a, b) => a.order - b.order)
   return Object.fromEntries(PLACES.map((place) => [place, itemsFor(place)])) as Record<Place, Item[]>
 }

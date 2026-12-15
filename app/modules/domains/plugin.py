@@ -1,13 +1,21 @@
 from fastapi import FastAPI
 
-from app.plugins import PluginMeta
+from app.modules.dns.routes import router as dns_router
+from app.plugins import Contributes, Item, PluginMeta
 
 
 class DomainsPlugin:
-    # No nav entry (empty nav_href): domains surface per-app in the console, and the
-    # JSON endpoints live on the central /api/v1 contract.
-    meta = PluginMeta("domains", "Domains", "Custom domains for native apps", "", "")
+    # Custom domains and DNS are one plugin to people. The JSON endpoints live on the central
+    # /api/v1 contract; the old server-rendered /dns pages are registered here.
+    meta = PluginMeta(
+        "domains", "Domains", "Custom domains, DNS records and certificates",
+        contributes=Contributes(
+            menu=(Item("domains.domains", "Domains", 20),),
+            project_tabs=(Item("domains.domains", "Domains", 50),),
+            new_items=(Item("domains.domain", "Domain", 20, "Connect a domain you own"),),
+        ),
+        nav_label="DNS", nav_href="/dns",
+    )
 
     def register(self, app: FastAPI) -> None:
-        # API routes are part of app/api/routes.py (central /api/v1 contract).
-        return None
+        app.include_router(dns_router)

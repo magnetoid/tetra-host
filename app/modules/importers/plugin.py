@@ -10,9 +10,7 @@ class ImportersPlugin:
         "importers",
         "Importers",
         "Move existing Coolify apps onto the Tetra Engine",
-        "",
-        "",
-        platform_admin_only=True,
+        audience="platform_admin",
     )
 
     def register(self, app: FastAPI) -> None:

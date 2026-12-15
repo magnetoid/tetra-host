@@ -35,6 +35,9 @@ export const screens: Screens = {
     "core.members": later("Members", "Invite people and choose what they can do."),
     "core.plugins": PluginsScreen,
   },
+  admin_sections: {
+    "core.plugins": later("Plugins", "Which plugins exist on this platform."),
+  },
   new_items: {
     "core.project": later("Project from Git", "Connect a repository, and every push is deployed."),
   },

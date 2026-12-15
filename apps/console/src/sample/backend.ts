@@ -37,7 +37,7 @@ const viewAll = (project: StoredProject, env: string, app: string | null, now: D
 }
 
 function pluginStates(store: Store): PluginState[] {
-  return MANIFESTS.map(({ startsOff, ...m }) => ({ ...m, enabled: isOn(m, MANIFESTS, store.off) }))
+  return MANIFESTS.filter((m) => !m.core && m.audience === "team").map((m) => ({ ...m, enabled: isOn(m, MANIFESTS, store.off) }))
 }
 
 function switchPlugin(store: Store, key: string, body: { enabled?: boolean; with?: string[] }): Answer {

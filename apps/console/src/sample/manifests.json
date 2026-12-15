@@ -1,0 +1,583 @@
+[
+  {
+    "key": "core",
+    "label": "Core",
+    "description": "Projects, deployments, settings and plugins",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": true,
+    "pauses": "",
+    "contributes": {
+      "menu": [
+        {
+          "id": "core.projects",
+          "label": "Projects",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.activity",
+          "label": "Activity",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.settings",
+          "label": "Settings",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_tabs": [
+        {
+          "id": "core.overview",
+          "label": "Overview",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.deployments",
+          "label": "Deployments",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.logs",
+          "label": "Logs",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.variables",
+          "label": "Variables",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.settings",
+          "label": "Settings",
+          "order": 70,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "overview_cards": [],
+      "project_settings": [
+        {
+          "id": "core.general",
+          "label": "General",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.git",
+          "label": "Git",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true
+        },
+        {
+          "id": "core.build",
+          "label": "Build",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true
+        },
+        {
+          "id": "core.health-check",
+          "label": "Health check",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true
+        }
+      ],
+      "team_settings": [
+        {
+          "id": "core.general",
+          "label": "General",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.members",
+          "label": "Members",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "core.plugins",
+          "label": "Plugins",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "admin_sections": [
+        {
+          "id": "core.plugins",
+          "label": "Plugins",
+          "order": 90,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "new_items": [
+        {
+          "id": "core.project",
+          "label": "Project from Git",
+          "order": 10,
+          "description": "Connect a repository and deploy it",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "mail",
+    "label": "Mail",
+    "description": "Mailboxes and forwarding on your domains",
+    "version": "1.0.0",
+    "requires": [
+      "domains"
+    ],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": [
+        {
+          "id": "mail.mailbox",
+          "label": "Mailbox",
+          "order": 30,
+          "description": "Create an address on your domain",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "domains",
+    "label": "Domains",
+    "description": "Custom domains, DNS records and certificates",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [
+        {
+          "id": "domains.domains",
+          "label": "Domains",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_tabs": [
+        {
+          "id": "domains.domains",
+          "label": "Domains",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "overview_cards": [],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": [
+        {
+          "id": "domains.domain",
+          "label": "Domain",
+          "order": 20,
+          "description": "Connect a domain you own",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "databases",
+    "label": "Databases",
+    "description": "Postgres, MySQL, MariaDB and Redis with backups",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [
+        {
+          "id": "databases.backups",
+          "label": "Backups",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": [
+        {
+          "id": "databases.database",
+          "label": "Database",
+          "order": 40,
+          "description": "Postgres, MySQL, MariaDB or Redis",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "analytics",
+    "label": "Analytics",
+    "description": "Visitors and top pages for each project",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [
+        {
+          "id": "analytics.analytics",
+          "label": "Analytics",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "overview_cards": [
+        {
+          "id": "analytics.visitors",
+          "label": "Visitors",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": []
+    }
+  },
+  {
+    "key": "uptime",
+    "label": "Uptime",
+    "description": "Checks your sites and alerts you when one is down",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "Checks and alerts stop until you switch it on again.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [
+        {
+          "id": "uptime.uptime",
+          "label": "Uptime",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_settings": [
+        {
+          "id": "uptime.alerts",
+          "label": "Alerts",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": []
+    }
+  },
+  {
+    "key": "errors",
+    "label": "Errors",
+    "description": "Collects crashes from your apps",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [
+        {
+          "id": "errors.errors",
+          "label": "Errors",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": []
+    }
+  },
+  {
+    "key": "cron",
+    "label": "Cron jobs",
+    "description": "Runs tasks on a schedule",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "Scheduled jobs stop running until you switch it on again.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [
+        {
+          "id": "cron.cron-jobs",
+          "label": "Cron jobs",
+          "order": 70,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": []
+    }
+  },
+  {
+    "key": "templates",
+    "label": "Templates",
+    "description": "Ready-made apps such as WordPress and Ghost",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": [
+        {
+          "id": "templates.template",
+          "label": "App from a template",
+          "order": 50,
+          "description": "WordPress, Ghost and others",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "usage",
+    "label": "Usage and billing",
+    "description": "Plans, limits and what you use",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [
+        {
+          "id": "usage.usage",
+          "label": "Usage",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": []
+    }
+  },
+  {
+    "key": "storage",
+    "label": "File storage",
+    "description": "Space for uploads and large files",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [
+        {
+          "id": "storage.storage",
+          "label": "File storage",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": [
+        {
+          "id": "storage.storage",
+          "label": "File storage",
+          "order": 60,
+          "description": "Space for uploads and media",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "ai",
+    "label": "AI models",
+    "description": "Model access and spending limits for your apps",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "Existing keys keep working and costing money.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [
+        {
+          "id": "ai.ai-access",
+          "label": "AI access",
+          "order": 80,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": [
+        {
+          "id": "ai.ai-access",
+          "label": "AI model access",
+          "order": 70,
+          "description": "Create a key with a spending limit",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ]
+    }
+  },
+  {
+    "key": "addons",
+    "label": "Add-ons",
+    "description": "Cloudflare plans and other paid extras",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "team_settings": [
+        {
+          "id": "addons.add-ons",
+          "label": "Add-ons",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
+      "admin_sections": [],
+      "new_items": []
+    }
+  },
+  {
+    "key": "importers",
+    "label": "Importers",
+    "description": "Move existing Coolify apps onto the Tetra Engine",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "platform_admin",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "new_items": []
+    }
+  }
+]

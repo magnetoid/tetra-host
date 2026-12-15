@@ -1,12 +1,24 @@
 import { expect, it } from "vitest"
 
-import type { Place, PluginManifest, Role } from "@/contract/plugins"
+import { PLACES, type Item, type Place, type PluginManifest, type Role } from "@/contract/plugins"
 
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, resolveItems } from "./resolve"
 
 const labels = (off: string[], place: Place, role: Role = "owner") =>
   resolveItems(MANIFESTS, new Set(off), role)[place].map((i) => i.label)
+
+/** A plugin that adds one item. */
+const demo = (place: Place, item: Partial<Item>, audience: PluginManifest["audience"] = "team"): PluginManifest => ({
+  ...MANIFESTS[0],
+  key: "demo",
+  core: false,
+  audience,
+  contributes: {
+    ...(Object.fromEntries(PLACES.map((p) => [p, []])) as unknown as PluginManifest["contributes"]),
+    [place]: [{ id: "demo.item", label: "Item", order: 1, description: "", roles: [], for_git_apps: false, ...item }],
+  },
+})
 
 it("builds the menu in order", () => {
   expect(labels([], "menu")).toEqual(["Projects", "Domains", "Activity", "Usage", "Settings"])
@@ -33,20 +45,14 @@ it("never switches core off", () => {
 })
 
 it("hides an item from a role it isn't for", () => {
-  const manifest: PluginManifest = {
-    key: "demo", version: "1", label: "Demo", description: "", requires: [], audience: "team", core: false,
-    contributes: { team_settings: [{ id: "demo.secrets", label: "Secrets", order: 1, roles: ["owner"] }] },
-  }
+  const manifest = demo("team_settings", { roles: ["owner"] })
   const seenBy = (role: Role) => resolveItems([manifest], new Set(), role).team_settings.length
   expect(seenBy("owner")).toBe(1)
   expect(seenBy("member")).toBe(0)
 })
 
 it("keeps plugins for platform admins from everyone else", () => {
-  const manifest: PluginManifest = {
-    key: "demo", version: "1", label: "Demo", description: "", requires: [], audience: "platform_admin", core: false,
-    contributes: { admin_sections: [{ id: "demo.plans", label: "Plans", order: 1 }] },
-  }
+  const manifest = demo("admin_sections", {}, "platform_admin")
   expect(resolveItems([manifest], new Set(), "owner").admin_sections).toEqual([])
   expect(resolveItems([manifest], new Set(), "platform_admin").admin_sections).toHaveLength(1)
 })

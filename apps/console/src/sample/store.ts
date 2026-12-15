@@ -1,6 +1,6 @@
 import type { CronJob, Environment, Service } from "@/contract/projects"
 
-import { MANIFESTS } from "./manifests"
+import { STARTS_OFF } from "./manifests"
 
 /** In-memory data for trying the console. Everything here is invented. */
 
@@ -55,7 +55,7 @@ const database = (detail: string) => ({
 
 export function createStore(now: Date): Store {
   const store: Store = {
-    off: new Set(MANIFESTS.filter((m) => m.startsOff).map((m) => m.key)),
+    off: new Set(STARTS_OFF),
     projects: [],
     counter: 0,
   }

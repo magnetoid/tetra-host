@@ -19,7 +19,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: Prop
         const { project, app } = props
         const origin = project.services.find((s) => s.kind === "app" && s.name === app)?.origin ?? null
         const items = capabilities.items.project_settings
-        const fits = (item: Item) => !item.forGitApps || origin === "git"
+        const fits = (item: Item) => !item.for_git_apps || origin === "git"
         const content = items.filter(fits).some((item) => segmentOf(item) === section) ? (
           screen
         ) : app ? (

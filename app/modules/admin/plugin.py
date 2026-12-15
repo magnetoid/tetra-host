@@ -6,8 +6,8 @@ from app.plugins import PluginMeta
 
 class AdminPlugin:
     meta = PluginMeta(
-        "admin", "Admin", "Platform administration", "Admin", "/admin",
-        platform_admin_only=True,
+        "admin", "Admin", "Platform administration",
+        audience="platform_admin", core=True, nav_label="Admin", nav_href="/admin",
     )
 
     def register(self, app: FastAPI) -> None:

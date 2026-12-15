@@ -22,11 +22,11 @@ export type Item = {
   id: string
   label: string
   order: number
-  description?: string
-  /** Who may see it. Everyone when absent. */
-  roles?: Role[]
+  description: string
+  /** Who may see it. Everyone when empty. */
+  roles: Role[]
   /** Project settings that only make sense for an app deployed from Git. */
-  forGitApps?: boolean
+  for_git_apps: boolean
 }
 
 export type PluginManifest = {
@@ -39,7 +39,9 @@ export type PluginManifest = {
   audience: "team" | "platform_admin"
   /** Core can't be switched off. */
   core: boolean
-  contributes: Partial<Record<Place, Item[]>>
+  /** What stops or goes on when it is switched off, shown before confirming. Empty when nothing does. */
+  pauses: string
+  contributes: Record<Place, Item[]>
 }
 
 /** Answer of `GET /meta/capabilities`: only what is on, and only what this person may see. */
@@ -52,8 +54,6 @@ export type Capabilities = {
 /** One entry of `GET /plugins`. */
 export type PluginState = PluginManifest & {
   enabled: boolean
-  /** What stops when it is switched off, shown before confirming. Null when nothing does. */
-  pauses: string | null
 }
 
 export function segmentOf(item: Item): string {

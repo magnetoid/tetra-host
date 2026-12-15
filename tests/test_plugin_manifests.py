@@ -1,0 +1,90 @@
+"""What every plugin declares: the rules, and the copy the console is built and tested with."""
+
+import json
+import os
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+
+import app.main  # noqa: F401  (loads the plugins)
+from app.plugins import Contributes, Item, PluginMeta, problems, registry
+
+CONSOLE_COPY = Path(__file__).parents[1] / "apps/console/src/sample/manifests.json"
+
+
+def shop(**fields) -> PluginMeta:
+    return PluginMeta("shop", "Shop", "", **fields)
+
+
+def test_every_manifest_follows_the_rules():
+    assert problems([p.meta for p in registry.plugins()]) == []
+
+
+@pytest.mark.parametrize(
+    ("meta", "problem"),
+    [
+        (
+            shop(contributes=Contributes(menu=(Item("shop.shop", "Shop", 1),))),
+            "shop may not add to the menu",
+        ),
+        (
+            shop(contributes=Contributes(new_items=(Item("mail.box", "Box", 1),))),
+            "mail.box doesn't start with shop.",
+        ),
+        (shop(requires=("nope",)), "shop needs nope, which doesn't exist"),
+        (
+            shop(contributes=Contributes(new_items=(Item("shop.a", "A", 1, roles=("boss",)),))),
+            "shop.a names an unknown role: boss",
+        ),
+    ],
+)
+def test_a_broken_manifest_is_named(meta, problem):
+    assert problems([meta]) == [problem]
+
+
+def test_two_items_cannot_share_an_address():
+    metas = [
+        PluginMeta(key, key, "", contributes=Contributes(new_items=(Item(f"{key}.x", "X", 1),)))
+        for key in ("shop", "store")
+    ]
+    assert problems(metas) == ["new_items has two items at x"]
+
+
+def test_two_plugins_cannot_share_a_key():
+    assert problems([shop(), shop()]) == ["two plugins are called shop"]
+
+
+def test_plugins_cannot_need_each_other_in_a_circle():
+    metas = [PluginMeta("a", "A", "", requires=("b",)), PluginMeta("b", "B", "", requires=("a",))]
+    assert problems(metas) == ["a and b need each other"]
+
+
+def test_switchable_plugins():
+    assert {m.key for m in registry.switchable()} == {
+        "domains", "mail", "databases", "analytics", "errors", "uptime", "cron", "templates",
+        "storage", "ai", "addons", "usage", "importers",
+    }
+
+
+def test_the_old_menu_is_unchanged():
+    assert [(m.nav_label, m.nav_href) for m in registry.nav_items()] == [
+        ("Home", "/"), ("Login", "/auth/login"), ("Dashboard", "/dashboard"), ("Mail", "/mail"),
+        ("DNS", "/dns"), ("Admin", "/admin"),
+    ]
+
+
+def test_the_console_reads_these_manifests():
+    """The console's sample data and its "every item has a screen" test use this file.
+
+    After an intended change: UPDATE_SNAPSHOTS=1 pytest tests/test_plugin_manifests.py
+    """
+    manifests = []
+    for meta in [registry.get("core"), *registry.switchable()]:
+        fields = asdict(meta)
+        del fields["nav_label"], fields["nav_href"]
+        manifests.append(fields)
+    current = json.loads(json.dumps(manifests))  # tuples become lists, as in the file
+    if os.environ.get("UPDATE_SNAPSHOTS"):
+        CONSOLE_COPY.write_text(json.dumps(current, indent=2) + "\n")
+    assert json.loads(CONSOLE_COPY.read_text()) == current

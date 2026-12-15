@@ -46,7 +46,7 @@ function missing(plugin: PluginState, all: PluginState[]): PluginState[] {
 
 function questionFor({ plugin, enabled, others }: Change): { title: string; text?: string; confirm: string } {
   const verb = enabled ? "Switch on" : "Switch off"
-  const text = enabled ? undefined : [plugin, ...others].flatMap((p) => p.pauses ?? []).join(" ") || undefined
+  const text = enabled ? undefined : [plugin, ...others].flatMap((p) => p.pauses || []).join(" ") || undefined
   if (others.length === 0) return { title: `${verb} ${plugin.label}?`, text, confirm: verb }
   const both = others.length === 1 ? "both" : "all"
   const needs = enabled

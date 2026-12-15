@@ -80,7 +80,7 @@
       </div>
       <nav class="mt-8 space-y-1 text-sm">
         {% for item in request.state.nav_items %}
-        {% if not item.platform_admin_only or request.state.current_admin_role == 'platform_admin' %}
+        {% if item.audience != 'platform_admin' or request.state.current_admin_role == 'platform_admin' %}
         <a class="block rounded-lg px-3 py-2 text-zinc-300 hover:bg-zinc-800 hover:text-white" href="{{ item.nav_href }}">{{ item.nav_label }}</a>
         {% endif %}
         {% endfor %}

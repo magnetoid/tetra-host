@@ -11,7 +11,7 @@ it("has a screen for everything a plugin declares", () => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   const missing = MANIFESTS.flatMap((m) =>
     PLACES.flatMap((place) =>
-      (m.contributes[place] ?? []).filter((item) => !screenFor(place, item.id)).map((item) => `${place} ${item.id}`),
+      m.contributes[place].filter((item) => !screenFor(place, item.id)).map((item) => `${place} ${item.id}`),
     ),
   )
   expect(missing).toEqual([])
