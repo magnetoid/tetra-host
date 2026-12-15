@@ -1,3 +1,5 @@
+import { PageHeader } from "./page-header"
+
 /** Stands in for a screen that a later stage builds. */
 export function Later({ title, text }: { title: string; text: string }) {
   return (
@@ -12,5 +14,17 @@ export function Later({ title, text }: { title: string; text: string }) {
 export function later(title: string, text: string) {
   return function LaterScreen() {
     return <Later title={title} text={text} />
+  }
+}
+
+/** The same for a page in the main menu, which brings its own heading. */
+export function laterPage(heading: string, title: string, text: string) {
+  return function LaterPage() {
+    return (
+      <>
+        <PageHeader title={heading} />
+        <Later title={title} text={text} />
+      </>
+    )
   }
 }

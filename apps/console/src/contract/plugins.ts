@@ -57,3 +57,8 @@ export type PluginState = PluginManifest & {
 export function segmentOf(item: Item): string {
   return item.id.slice(item.id.indexOf(".") + 1)
 }
+
+/** Owners and admins of a team may switch its plugins. */
+export function canManagePlugins(role: Role): boolean {
+  return role !== "member"
+}

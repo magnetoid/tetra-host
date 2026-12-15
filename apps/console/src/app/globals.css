@@ -184,6 +184,8 @@
 
   /* Radius — explicit tight scale so the ubiquitous rounded-xl / rounded-2xl
      cards read crisp (10px) rather than pillowy (16px). */
+  --breakpoint-wide: 821px;
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -195,7 +197,8 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist), system-ui, sans-serif;
+  font: 14px/1.5 var(--font-geist), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Base layer so link-color utilities (text-muted-foreground, text-background, …) win.
@@ -205,6 +208,11 @@ body {
   a {
     color: inherit;
     text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 

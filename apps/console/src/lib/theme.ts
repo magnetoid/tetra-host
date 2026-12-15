@@ -22,10 +22,3 @@ export function getTheme(): Theme {
   if (typeof document === "undefined") return "light"
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light"
 }
-
-/** Client-only: flip + persist the theme; returns the new value. */
-export function toggleTheme(): Theme {
-  const next: Theme = getTheme() === "dark" ? "light" : "dark"
-  applyTheme(next)
-  return next
-}

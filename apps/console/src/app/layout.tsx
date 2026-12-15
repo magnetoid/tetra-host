@@ -10,7 +10,7 @@ const geistSans = Geist({ variable: "--font-geist", subsets: ["latin"] })
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: { default: "Tetra", template: "%s | Tetra" },
+  // Titles come from PageHeader and ProjectHeader, next to the heading they repeat.
   description: "Deploy and run your sites and apps.",
 }
 

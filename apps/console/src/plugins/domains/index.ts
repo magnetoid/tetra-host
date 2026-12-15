@@ -1,10 +1,10 @@
-import { later } from "@/components/shell/later"
+import { later, laterPage } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
 
 export const screens: Screens = {
   menu: {
-    "domains.domains": later("Your domains", "Manage DNS records, and see which project each domain opens."),
+    "domains.domains": laterPage("Domains", "Your domains", "Manage DNS records, and see which project each domain opens."),
   },
   project_tabs: {
     "domains.domains": later("Domains", "The addresses that open this project, and their certificates."),
