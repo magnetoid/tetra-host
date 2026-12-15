@@ -3,7 +3,7 @@ import { later, laterPage } from "@/components/shell/later"
 import type { Screens } from "../registry"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
-import { SettingsHome } from "./settings-home"
+import { ProjectSettingsHome, SettingsHome } from "./settings-home"
 
 export const screens: Screens = {
   menu: {
@@ -16,7 +16,7 @@ export const screens: Screens = {
     "core.deployments": later("Deployments", "Every version, with its steps and log."),
     "core.logs": later("Logs", "Live output from your app, with search and a filter for errors."),
     "core.variables": later("Variables", "Secrets and settings your app reads, one set for each environment."),
-    "core.settings": later("Settings", "How this project is built and checked."),
+    "core.settings": ProjectSettingsHome,
   },
   project_settings: {
     "core.general": later("General", "The project's name."),
