@@ -19,6 +19,14 @@ class StepLog:
         self._began = 0.0
         self._steps = [{"name": name, "state": "waiting", "seconds": None} for name in names]
 
+    @classmethod
+    def saved(cls, steps: list[dict]) -> "StepLog":
+        """Goes on where a deployment was left. Time counts from now."""
+        log = cls(())
+        log._began = log._clock()
+        log._steps = [dict(step) for step in steps]
+        return log
+
     def start(self, name: StepName) -> None:
         self.finish()
         self._began = self._clock()

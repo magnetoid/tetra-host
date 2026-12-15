@@ -121,6 +121,16 @@ async def _default_stream_runner(
     return rc or 0, "\n".join(captured)
 
 
+# A web or ssh address. Not a path on this server, not an option, and not a helper program.
+_GIT_ADDRESS = re.compile(
+    r"(?:(?:https?|ssh|git)://[^\s-]\S*|[A-Za-z0-9_][\w.-]*@[A-Za-z0-9_][\w.-]*:[^\s-]\S*)"
+)
+
+
+def is_git_address(value: str) -> bool:
+    return _GIT_ADDRESS.fullmatch(value) is not None
+
+
 class Builder:
     def __init__(
         self,
@@ -186,14 +196,17 @@ class Builder:
         A missing-credentials failure on an unauthenticated clone gets a clear hint."""
         if commit and not _WHOLE_SHA.match(commit):
             raise BuildError(message="That isn't a whole commit id.", code=422)
+        # Checked here as well as when it is saved: rows can be older than that check.
+        if not is_git_address(git_url):
+            raise BuildError(message="That isn't the address of a Git repository.", code=422)
         url = self._auth_url(git_url)
         try:
             if commit:
                 await self._exec([self.git, "init", "--quiet", dest])
-                await self._exec([self.git, "-C", dest, "fetch", "--depth", "1", url, commit])
+                await self._exec([self.git, "-C", dest, "fetch", "--depth", "1", "--", url, commit])
                 await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
             else:
-                await self._exec([self.git, "clone", "--depth", "1", "--branch", ref, url, dest])
+                await self._exec([self.git, "clone", "--depth", "1", "--branch", ref, "--", url, dest])
         except BuildError as exc:
             message = self._scrub(exc.message)
             if not self.github_token and "could not read Username" in exc.message:

@@ -417,6 +417,11 @@ class WorkspaceService:
             if stack in preview_stacks:
                 continue
             live.add((tenant_id, stack))
+            app = await self._app(tenant_id, DRIVER_ENGINE, stack)
+            if app is not None:
+                app.name, app.domain, app.kind = stack, domain or app.domain, KIND_APP
+                continue
+            # Nobody has put it anywhere yet, so it gets a project of its own.
             project = await self._ensure_project(tenant_id, stack, stack)
             env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
             await self._upsert_app(tenant_id, DRIVER_ENGINE, stack, env=env, name=stack, domain=domain)

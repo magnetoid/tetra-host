@@ -5,12 +5,13 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.contracts import DeployStartResponse
 from app.api.deps import get_current_api_admin
 from app.db import get_db_session
-from app.models import AdminUser
+from app.models import AdminUser, PreviewEnv
 from app.modules.deploys.app_settings import AppSettingsService, shown
 from app.modules.deploys.service import DeploysService
 from app.services.app_origin import app_origin, refuse_other_origins
@@ -95,6 +96,12 @@ async def api_update_app_settings(
     """Change some of them. They count from the next deployment."""
     try:
         await _require_app(session, admin, project)
+        if await session.scalar(
+            select(PreviewEnv.id).where(
+                PreviewEnv.tenant_id == (admin.tenant_id or ""), PreviewEnv.preview_project == project
+            )
+        ):
+            raise DockerEngineError(message="A preview uses the settings of its app.", code=409)
         config = await AppSettingsService(session).update(
             admin.tenant_id, project, payload.model_dump(exclude_none=True)
         )

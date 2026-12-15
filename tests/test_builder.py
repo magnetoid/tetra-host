@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.services.builder import Builder, BuildError, BuildOptions
+from app.services.builder import Builder, BuildError, BuildOptions, is_git_address
 
 
 def make_runner(record, *, has_dockerfile=True, sha="abcdef1234567890"):
@@ -204,3 +204,42 @@ def test_a_folder_that_leads_out_of_the_repository_is_refused(tmp_path):
             )
         assert folder in str(exc.value)
     assert not any(a[:2] == ["docker", "build"] for a in rec)
+
+
+@pytest.mark.parametrize("commit", ["", "1" * 40])
+def test_an_address_never_becomes_an_option_of_git(tmp_path, commit):
+    """Git runs what ``--upload-pack`` names."""
+    mark = tmp_path / "ran"
+    builder = Builder(workdir=str(tmp_path / "work"))
+    with pytest.raises(BuildError) as refused:
+        asyncio.run(builder.clone(f"--upload-pack=touch {mark};", "main", str(tmp_path / "src"), commit=commit))
+    assert refused.value.code == 422
+    assert not mark.exists()
+
+
+@pytest.mark.parametrize("commit", ["", "1" * 40])
+def test_options_end_before_the_address(commit):
+    calls = []
+
+    async def runner(argv, cwd):
+        calls.append(argv)
+        return 0, "1" * 40, ""
+
+    asyncio.run(Builder(runner=runner).clone("https://git.example/a/b", "main", "/w", commit=commit))
+    command = next(c for c in calls if "https://git.example/a/b" in c)
+    assert command[command.index("https://git.example/a/b") - 1] == "--"
+
+
+@pytest.mark.parametrize(
+    ("address", "fine"),
+    [
+        ("https://github.com/acme/shop.git", True), ("http://git.example:3000/a/b", True),
+        ("https://someone:word@git.example/a/b", True), ("ssh://git@git.example/a/b", True),
+        ("git@github.com:acme/shop.git", True), ("git://git.example/a/b", True),
+        ("-x", False), ("", False), ("/etc", False), ("../x", False), ("file:///etc", False),
+        ("ext::sh -c id", False), ("ssh://-oProxyCommand=id/x", False), ("https://git.example/a b", False),
+        ("git@-x:a", False), ("https://git.example/a\n--x", False),
+    ],
+)
+def test_which_addresses_git_gets(address, fine):
+    assert is_git_address(address) is fine

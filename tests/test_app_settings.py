@@ -1,10 +1,16 @@
 """An app's Git, build and health check settings, deploying it again, and listing deployments."""
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 
+from app.db import session_scope
+from app.models import WorkspaceApp
 from app.modules.deploys.app_settings import clean_repository, without_password
+from app.modules.deploys.service import DeploysService
+from app.modules.workspaces.service import WorkspaceService
 from app.services.docker_engine import DockerEngineError
 from tests.deploy_fakes import GIT, SECOND, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
@@ -42,6 +48,7 @@ def test_repository_addresses(typed, kept):
         "", "shop", "/etc", "file:///etc", "ext::sh -c id", "--upload-pack=x", "https://", "https://github.com",
         "https://git hub.com/a", "ftp://git.example/a", "https://me:secret@github.com/a/b",
         "https://token@github.com/a/b", "http://[::1", "git@github.com:a;b",
+        f"https://git.example/{'a' * 500}",
     ],
 )
 def test_other_addresses_are_refused(typed):
@@ -126,4 +133,40 @@ def test_redeploy_and_list(client, people, host):  # noqa: F811
     assert client.get(f"{API}/deploys?project=shop", headers=people.owner).json() == []
     after = client.get(f"{API}/deploys", params={"since": row["created_at"]}, headers=people.owner).json()
     assert [d["id"] for d in after] == [row["id"]]
+    # The same moment, written in another time zone.
+    moment = datetime.fromisoformat(row["created_at"])
+    moment = (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(timezone(timedelta(hours=2)))
+    after = client.get(f"{API}/deploys", params={"since": moment.isoformat()}, headers=people.owner).json()
+    assert [d["id"] for d in after] == [row["id"]]
     assert client.get(f"{API}/deploys?offset=1", headers=people.owner).json() == every[1:]
+
+
+def test_listing_one_environment(client, people):
+    async def environment():
+        async with session_scope() as session:
+            await WorkspaceService(session).sync()
+            return await session.scalar(select(WorkspaceApp.environment_id).where(WorkspaceApp.external_id == "blog"))
+
+    where = f"{API}/deploys?environment={asyncio.run(environment())}"
+    assert [d["project"] for d in client.get(where, headers=people.owner).json()] == ["blog"]
+    assert client.get(where, headers=people.other).json() == []
+    assert client.get(f"{API}/deploys?environment=nothing", headers=people.owner).json() == []
+
+
+def test_a_preview_has_no_settings_of_its_own(client, people, host):  # noqa: F811
+    async def preview():
+        await DeploysService(None).deploy_preview_for_tenant(
+            await team_id("acme"), git_url=GIT, branch="menu", project="blog", port=3000
+        )
+        await settled()
+
+    asyncio.run(preview())
+    answer = client.patch(f"{API}/deploys/blog-git-menu/settings", headers=people.owner, json={"folder": "web"})
+    assert (answer.status_code, answer.json()["detail"]) == (409, "A preview uses the settings of its app.")
+
+
+@pytest.mark.parametrize("address", ["--upload-pack=id;", "/etc", "ext::sh -c id"])
+def test_addresses_that_are_not_a_repository_are_refused_everywhere(client, people, address):
+    for path, body in (("/deploys/git", {"name": "new", "ref": "main"}), ("/deploy-hooks", {"project": "blog"})):
+        answer = client.post(API + path, headers=people.owner, json={"git_url": address, **body})
+        assert answer.status_code == 422, (path, answer.text)

@@ -25,7 +25,7 @@ from app.services.app_catalog import (
     render_service_vars,
 )
 from app.services.compute import ComputeSample, parse_compute_samples
-from app.services.deployment_history import forget_app
+from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
@@ -221,8 +221,11 @@ class AppsService:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        result = await self.engine.remove_stack(project, volumes=volumes)
+        from app.modules.deploys.service import stop_deployments
+
         clean_project = sanitize_project_name(project)
+        await stop_deployments(tenant_id, clean_project)
+        result = await self.engine.remove_stack(project, volumes=volumes)
         await session.execute(
             delete(TenantResource).where(
                 TenantResource.tenant_id == (tenant_id or ""),
@@ -239,7 +242,7 @@ class AppsService:
                 Deployment.builder == BUILDER_TEMPLATE,
             )
         )
-        await forget_app(session, tenant_id, clean_project)
+        await remove_app_data(session, tenant_id, clean_project)
         return result
 
     async def logs_for_tenant(

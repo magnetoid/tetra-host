@@ -47,7 +47,8 @@ export type ProjectSummary = {
   slug: string
   name: string
   address: string | null
-  state: "live" | "stopped" | "empty"
+  /** Unknown when the server couldn't be asked. */
+  state: "live" | "stopped" | "unknown" | "empty"
   deployments: Deployment[]
 }
 

@@ -46,7 +46,7 @@ from app.modules.deploys.service import DeploysService
 from app.modules.workspaces.references import ServiceReferences
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services.app_origin import app_origin, origin_from
-from app.services.deployment_history import forget_app
+from app.services.deployment_history import remove_app_data
 from app.services.docker_engine import DockerEngineError
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
@@ -326,15 +326,18 @@ class ConsoleService:
             app = main.get(project.id)
             rows = recent.get(app.external_id, []) if app else []
             deployed = view.live_version(rows) is not None
-            online = deployed
-            if app and deployed and stacks is not None:
-                online = stacks.get(app.external_id, False)
+            if project.id not in filled:
+                state = "empty"
+            elif app and deployed and stacks is None:
+                state = "unknown"
+            else:
+                state = "live" if app and deployed and stacks.get(app.external_id) else "stopped"
             out.append(
                 view.ProjectSummaryOut(
                     slug=project.slug,
                     name=project.name,
                     address=(addresses[app.external_id] or None) if app and deployed else None,
-                    state="empty" if project.id not in filled else "live" if online else "stopped",
+                    state=state,
                     deployments=[view.view_deployment(d, can_roll_back=False) for d in rows],
                 )
             )
@@ -437,7 +440,7 @@ class ConsoleService:
         name = self._clean_name(name)
         source = self._clean_source(repository, branch)
         project = await self.workspaces.create_project(
-            self.team, name=name, slug=None, actor=self.admin.email
+            self.team, name=name, slug=await self._slug_without_letters(name), actor=self.admin.email
         )
         env = await self._environment(project, ENV_PRODUCTION)
         slug, project_id, env_id = project.slug, project.id, env.id
@@ -461,6 +464,19 @@ class ConsoleService:
             raise WorkspaceError("A preview holds only the app it was made from.", 409)
         source = self._clean_source(repository, branch)
         return await self._add_app(slug, env.id, slugify(self._clean_name(name), fallback="app"), source)
+
+    async def _slug_without_letters(self, name: str) -> str | None:
+        """Addresses have Latin letters and digits only. A name without any gets a number instead
+        of being refused because of a word that nobody typed."""
+        if slugify(name, fallback=""):
+            return None
+        taken = set(
+            await self.session.scalars(
+                select(WorkspaceProject.slug).where(WorkspaceProject.tenant_id == self.team)
+            )
+        )
+        names = ("project" if n == 1 else f"project-{n}" for n in range(1, len(taken) + 2))
+        return next(slug for slug in names if slug not in taken)
 
     @staticmethod
     def _clean_name(name: str) -> str:
@@ -513,7 +529,7 @@ class ConsoleService:
         if left:
             raise ProjectNotEmpty(left)
         for service in never_ran:
-            await forget_app(self.session, self.team, service.external_id)
+            await remove_app_data(self.session, self.team, service.external_id)
             await self.session.delete(service)
         await self.session.flush()
         await self.workspaces.delete_project(project, actor=self.admin.email)

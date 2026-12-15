@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
@@ -52,6 +52,20 @@ it("shows what is live", async () => {
   expect(screen.getByRole("link", { name: "See the build log" })).toHaveAttribute(
     "href", expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=d\d+$/),
   )
+})
+
+it.each([
+  ["running", "Live"],
+  ["stopped", "Stopped"],
+  ["unknown", "The server can't say if this is running"],
+])("says so when the main app is %s", async (state, heading) => {
+  await open("harbor-cafe")
+  cleanup()
+  const store = (globalThis as unknown as { __tetraSample: { projects: { slug: string; services: { state: string }[] }[] } }).__tetraSample
+  store.projects.find((p) => p.slug === "harbor-cafe")!.services[0].state = state
+  await open("harbor-cafe")
+  expect(screen.getByRole("heading", { level: 2, name: heading })).toBeInTheDocument()
+  expect(fact("Version")).toHaveTextContent("Christmas opening hours")
 })
 
 it("leaves out what isn't known", async () => {

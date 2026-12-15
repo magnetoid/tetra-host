@@ -198,7 +198,7 @@ def test_logs_and_a_silent_docker(client, shop):
     assert shop.call("GET", "/logs").json() == {"lines": ["started", "Error: no such table"]}
     shop.host.down = True
     assert shop.call("GET").json()["services"][0]["state"] == "unknown"
-    assert client.get(API, headers=shop.people.owner).json()[0]["state"] == "live"
+    assert client.get(API, headers=shop.people.owner).json()[0]["state"] == "unknown"
     shop.host.down = False
     shop.host.images.clear()
     assert shop.call("GET").json()["services"][0]["state"] == "stopped"
@@ -220,8 +220,21 @@ def test_more_than_one_app(client, shop):
     # The name is taken on this server, so the app gets another one.
     same = client.post(API, headers=shop.people.other, json={"name": "Shop", "repository": GIT, "branch": "main"})
     assert (same.status_code, same.json()["slug"], same.json()["app"]) == (201, "shop", "shop-2")
+    wait(client, shop.people.other, "shop", same.json()["deploymentId"])
+    for who in (shop.people.owner, shop.people.other):
+        assert [p["slug"] for p in client.get(API, headers=who).json()] == ["shop"]
     again = client.post(API, headers=shop.people.owner, json={"name": "shop", "repository": GIT, "branch": "main"})
     assert again.status_code == 409
+
+
+def test_names_without_latin_letters(client, shop):
+    slugs = []
+    for name in ("Кафа", "Пекара"):
+        made = client.post(API, headers=shop.people.owner, json={"name": name, "repository": GIT, "branch": "main"})
+        assert made.status_code == 201, made.text
+        slugs.append(made.json()["slug"])
+        wait(client, shop.people.owner, made.json()["slug"], made.json()["deploymentId"])
+    assert slugs == ["project", "project-2"]
 
 
 def test_a_project_whose_first_deployment_failed(client, shop):

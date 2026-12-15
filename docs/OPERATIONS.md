@@ -108,8 +108,13 @@ systemctl restart tetra-host
   part of one that answers, or don't move it to this version yet.
 - For a moment both versions run, so a server needs memory for one more app than it hosts.
 - Changes of the database schema must work with the version before, which keeps running meanwhile.
-- Deployments that were running when the panel stopped are marked failed at the next start, and their
-  `_next-` stacks are removed.
+- Stopping the panel doesn't wait for a deployment. At the next start, one that was already replacing
+  the old version is finished, because its version passed the check. Every other one is marked
+  failed, the old version still runs, and the `_next-` stack is removed. This needs `KillMode=mixed`
+  from `systemd/tetra-host.service`; copy that unit to servers installed before, then run
+  `systemctl daemon-reload`.
+- Removing an app also deletes its variables, push hooks and build settings, so that a new app of the
+  same name starts clean. Its domains and volumes are handled as before.
 - Migration `0010_deployment_details` adds the columns and `app_settings`.
 
 ## Plugins

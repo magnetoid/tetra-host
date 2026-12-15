@@ -37,6 +37,13 @@ it("says when the last deployment failed", () => {
   expect(row("Field Notes")).toHaveTextContent("Failed 15 Dec, old version still live")
 })
 
+it("doesn't say live when the server couldn't be asked", () => {
+  open(projects.map((p) => ({ ...p, state: "unknown" })))
+  expect(row("Harbor Cafe")).toHaveTextContent("Deployed 13 Dec")
+  expect(row("Field Notes")).toHaveTextContent(/Failed 15 Dec$/)
+  expect(screen.queryByText(/[Ll]ive since|still live/)).not.toBeInTheDocument()
+})
+
 it("shows what is known about an imported project", () => {
   open()
   expect(row("Old Journal")).toHaveTextContent("Imported version")

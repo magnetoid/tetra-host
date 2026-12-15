@@ -13,7 +13,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from secrets import token_hex
 from typing import TYPE_CHECKING
 from weakref import WeakValueDictionary
@@ -45,8 +45,8 @@ from app.modules.deploys.app_settings import AppConfig, AppSettingsService, with
 from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_origin import refuse_other_origins
-from app.services.builder import Builder, BuildError, Source
-from app.services.deployment_history import forget_app
+from app.services.builder import Builder, BuildError, Source, is_git_address
+from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import app_hostname, apply_edge
 from app.services.health import HealthCheck
@@ -79,6 +79,61 @@ _background_tasks: set[asyncio.Task] = set()
 _deploy_tasks: dict[str, asyncio.Task] = {}
 _cancellable: set[str] = set()
 
+# Deployments whose app is being removed. They end without starting anything.
+_removed: set[str] = set()
+
+# The panel is stopping. What was running stays as it is in the database, so that the next start
+# finds it (``recovery.py``), instead of being recorded as cancelled or failed.
+_leaving = False
+
+
+class AppRemoved(Exception):
+    """The app was removed while it was being deployed."""
+
+
+async def leave_deployments() -> None:
+    """Call while the panel stops, before the database closes."""
+    global _leaving
+    _leaving = True
+    tasks = set(_background_tasks)
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=10)
+
+
+def accept_deployments() -> None:
+    global _leaving
+    _leaving = False
+
+
+async def stop_deployments(tenant_id: str | None, project: str) -> None:
+    """The app or preview is being removed. Call before its stack is taken down: a build ends at
+    once, and a version that is already being started is taken down again by its deployment."""
+    async with session_scope() as session:
+        running = list(
+            await session.scalars(
+                select(Deployment.id).where(
+                    Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+                    Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)),
+                )
+            )
+        )
+    tasks = {i: _deploy_tasks[i] for i in running if i in _deploy_tasks}
+    _removed.update(tasks)
+    stopped = {task for i, task in tasks.items() if i in _cancellable}
+    for task in stopped:
+        task.cancel()
+    if stopped:
+        await asyncio.wait(stopped, timeout=10)
+    async with session_scope() as session:
+        for i in running:
+            row = await session.get(Deployment, i)
+            # Without a task, or cancelled before its first step: nobody else ends it.
+            if row and row.status not in _TERMINAL_STATES and (i not in tasks or tasks[i].done()):
+                _mark_cancelled(row, "the app was removed")
+
+
 # One deployment of an app at a time: builds share a folder, and the last push must win.
 _app_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -110,8 +165,20 @@ def _spawn_background(coro, *, deployment_id: str | None = None, cancellable: bo
         def _forget(_task: asyncio.Task) -> None:
             _deploy_tasks.pop(deployment_id, None)
             _cancellable.discard(deployment_id)
+            _removed.discard(deployment_id)
 
         task.add_done_callback(_forget)
+
+async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    return await session.scalar(
+        select(Deployment.id)
+        .where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+            Deployment.status == STATUS_READY, Deployment.removed_at.is_(None),
+        )
+        .limit(1)
+    ) is not None
+
 
 def _mark_cancelled(deployment: Deployment, reason: str) -> None:
     deployment.status = STATUS_CANCELLED
@@ -230,6 +297,14 @@ class DeploysService:
                 message="Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).", code=403
             )
 
+    @staticmethod
+    def _require_git_address(git_url: str) -> None:
+        if not is_git_address(git_url) or len(git_url) > 500:
+            raise DockerEngineError(
+                message="Enter the address of the repository, such as https://github.com/acme/shop.",
+                code=422,
+            )
+
     async def start_deploy_for_tenant(
         self,
         tenant_id: str | None,
@@ -248,6 +323,7 @@ class DeploysService:
         With ``environment_id`` the new service is recorded in that environment (ADR 0019).
         """
         self._require_actions()
+        self._require_git_address(git_url)
         project = sanitize_project_name(name)
         async with session_scope() as session:
             placement = await placement_environment(session, tenant_id, environment_id)
@@ -261,6 +337,7 @@ class DeploysService:
             allocation = await quota.plan_allocation()
             await quota.check_and_reserve(project, allocation, name)
             await forget_app(session, tenant_id, project)
+            await drop_other_hooks(session, tenant_id, project, git_url)
 
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
@@ -286,6 +363,8 @@ class DeploysService:
         return deployment_id
 
     async def _set(self, deployment_id: str, log: list[str], *, status: str | None = None, **fields) -> None:
+        if _leaving:
+            return
         async with session_scope() as session:
             deployment = await session.get(Deployment, deployment_id)
             if deployment is None:
@@ -417,6 +496,10 @@ class DeploysService:
             await save(status=STATUS_CANCELLED, error="Cancelled by user.")
             await self._release_reservation(tenant_id, project, release_on_failure)
             raise
+        except AppRemoved:
+            steps.fail()
+            log.append("✗ the app was removed")
+            await save(status=STATUS_CANCELLED, error="The app was removed.")
         except (BuildError, DockerEngineError) as exc:
             logger.warning("deployment %s failed for project '%s': %s", deployment_id, project, exc)
             steps.fail()
@@ -448,6 +531,39 @@ class DeploysService:
         env: dict[str, str], config: AppConfig, steps: StepLog, say: Callable[[str], Awaitable[None]],
     ) -> str:
         """Check the new version beside the old one, then replace it. Returns the address."""
+        plain, finished, extra_hosts, network = await self._stack(tenant_id, project, image, port, env)
+        if network:
+            await say("→ joining the private network shared with this team's databases")
+        if deployment_id in _removed:
+            raise AppRemoved
+        steps.start("health")
+        await self.health.run(
+            health_copy_name(project, deployment_id), finished(plain), port=port,
+            path=config.health_path, seconds=config.health_seconds,
+            host=(extra_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
+        )
+        steps.start("live")
+        await say("→ sending visitors to the new version")
+        return await self._replace(
+            deployment_id, project, finished(apply_edge(plain, project=project, port=str(port), extra_hosts=extra_hosts)),
+            steps,
+        )
+
+    async def _replace(self, deployment_id: str, project: str, compose: str, steps: StepLog) -> str:
+        if deployment_id in _removed:
+            raise AppRemoved
+        await self.engine.deploy_stack(project, compose, {})
+        if deployment_id in _removed:
+            await self.engine.remove_stack(project, volumes=True)
+            raise AppRemoved
+        steps.finish()
+        return f"{project}.{self.base_domain}" if self.base_domain else ""
+
+    async def _stack(
+        self, tenant_id: str | None, project: str, image: str, port: int, env: dict[str, str]
+    ) -> tuple[str, Callable[[str], str], list[str], str]:
+        """What runs the image, how to finish that with limits and network, its own domains, and
+        the team's network."""
         extra_hosts = await self._custom_hosts(tenant_id, project)
         cpu, mem = await self._limits_for(tenant_id, project)
         network = await self._tenant_network(tenant_id)
@@ -457,28 +573,48 @@ class DeploysService:
             compose = apply_resource_limits(compose, cpu_millicores=cpu, mem_mb=mem)
             return apply_tenant_network(compose, network)
 
-        if network:
-            await say("→ joining the private network shared with this team's databases")
-        steps.start("health")
-        await self.health.run(
-            health_copy_name(project, deployment_id), finished(plain), port=port,
-            path=config.health_path, seconds=config.health_seconds,
-            host=(extra_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
-        )
-        steps.start("live")
-        await say("→ sending visitors to the new version")
-        await self.engine.deploy_stack(
-            project,
-            finished(apply_edge(plain, project=project, port=str(port), extra_hosts=extra_hosts)),
-            {},
-        )
-        steps.finish()
-        return f"{project}.{self.base_domain}" if self.base_domain else ""
+        return plain, finished, extra_hosts, network
+
+    def go_on(self, deployment_id: str) -> None:
+        """Finish a deployment that the panel stopped in while it replaced the old version."""
+        _spawn_background(self._go_on(deployment_id), deployment_id=deployment_id)
+
+    async def _go_on(self, deployment_id: str) -> None:
+        async with session_scope() as session:
+            row = await session.get(Deployment, deployment_id)
+            assert row is not None
+            tenant_id, project, image, port = row.tenant_id, row.project, row.image, row.port
+            log, steps = [*row.log.split("\n"), "→ the panel restarted here, going on"], StepLog.saved(row.steps)
+            preview = await self._preview(session, tenant_id, project)
+            env_project = preview.project if preview else project
+            first = preview is None and not await was_live(session, tenant_id, project)
+        try:
+            async with _one_at_a_time(project):
+                env = await self.env_map_for_deploy(tenant_id, env_project)
+                plain, finished, extra_hosts, _ = await self._stack(tenant_id, project, image, port, env)
+                compose = finished(apply_edge(plain, project=project, port=str(port), extra_hosts=extra_hosts))
+                domain = await self._replace(deployment_id, project, compose, steps)
+                log.append(f"✓ live at https://{domain}" if domain else "✓ running")
+                await self._set(
+                    deployment_id, log, steps=steps.view(), status=STATUS_READY, domain=domain,
+                    live_at=utc_now(),
+                )
+        except Exception as exc:  # never leave a deployment stuck in "building"
+            logger.warning("deployment %s could not go on after a restart: %s", deployment_id, exc)
+            steps.fail()
+            removed = isinstance(exc, AppRemoved)
+            error = "The app was removed." if removed else str(exc)[:500]
+            log.append(f"✗ {error}")
+            await self._set(
+                deployment_id, log, steps=steps.view(), error=error,
+                status=STATUS_CANCELLED if removed else STATUS_ERROR,
+            )
+            await self._release_reservation(tenant_id, project, first)
 
     async def _release_reservation(
         self, tenant_id: str | None, project: str, release: bool
     ) -> None:
-        if not release:
+        if not release or _leaving:
             return
         # _run_deploy runs after the request session is closed, so open a fresh scope.
         async with session_scope() as session:
@@ -1013,6 +1149,10 @@ class DeploysService:
                     deployment_id, tenant_id, project=project, image=image, port=port,
                     log=log, steps=steps, save=save, say=say,
                 )
+        except AppRemoved:
+            steps.fail()
+            log.append("✗ the app was removed")
+            await save(status=STATUS_CANCELLED, error="The app was removed.")
         except (BuildError, DockerEngineError) as exc:
             steps.fail()
             log.append(f"✗ {exc}")
@@ -1149,11 +1289,8 @@ class DeploysService:
             )
             if preview is None:
                 return False
-            stack = preview.preview_project
-            await session.delete(preview)
-            await forget_app(session, tenant_id, stack)
-        await self._remove_preview(stack)
-        return True
+            preview_id = preview.id
+        return await self.delete_preview_for_tenant(tenant_id, preview_id)
 
     async def delete_preview_for_tenant(self, tenant_id: str | None, preview_id: str) -> bool:
         """Tear down a preview by id (console/CLI delete path), tenant-scoped."""
@@ -1163,7 +1300,11 @@ class DeploysService:
             if preview is None or preview.tenant_id != (tenant_id or ""):
                 return False
             stack = preview.preview_project
-            await session.delete(preview)
+        await stop_deployments(tenant_id, stack)
+        async with session_scope() as session:
+            preview = await session.get(PreviewEnv, preview_id)
+            if preview is not None:
+                await session.delete(preview)
             await forget_app(session, tenant_id, stack)
         await self._remove_preview(stack)
         return True
@@ -1191,6 +1332,7 @@ class DeploysService:
     ) -> tuple[DeployHook, str]:
         """Create a webhook for a project; returns (hook, raw_secret). The raw secret is
         shown to the owner once (to paste into GitHub) and stored only as ciphertext."""
+        self._require_git_address(git_url)
         await refuse_other_origins(session, tenant_id, project)
         raw_secret = token_hex(20)
         hook = DeployHook(
@@ -1295,6 +1437,8 @@ class DeploysService:
                 )
             )
         if since is not None:
+            # SQLite keeps no time zone: what is stored is UTC.
+            since = since.replace(tzinfo=since.tzinfo or UTC).astimezone(UTC)
             wanted.append(Deployment.created_at >= since)
         total = await session.scalar(select(func.count()).select_from(Deployment).where(*wanted))
         rows = await session.scalars(

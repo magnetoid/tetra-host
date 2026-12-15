@@ -117,6 +117,8 @@ export function DeploymentDetail({
             {d.failure.advice}{" "}
             {!liveId
               ? "Nothing is online yet."
+              : d.steps.some((s) => s.name === "live" && s.state === "failed")
+              ? "The old version may have stopped. Open the site to check."
               : env === "production" ? "Visitors still see the old version." : "The old version is still running."}
           </p>
         </div>

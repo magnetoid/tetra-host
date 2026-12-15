@@ -1,4 +1,4 @@
-import { act, cleanup, screen, within } from "@testing-library/react"
+import { act, cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -10,6 +10,8 @@ import { ApiError } from "@/lib/errors"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
+
+import { DeploymentDetail } from "./deployment-detail"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
@@ -155,6 +157,17 @@ describe("steps and log", () => {
   it("opens the newest when the one in the address doesn't exist", async () => {
     await open("harbor-cafe", { id: "d999" })
     expect(list().getByRole("link", { current: true })).toHaveTextContent("Christmas opening hours")
+  })
+
+  it("doesn't promise the old version when the failure came while it was being replaced", async () => {
+    const d = { ...((await backend("/console/projects/field-notes/deployments")) as Deployment[])[0] }
+    const whole = (await backend(`/console/projects/field-notes/deployments/${d.id}`)) as Deployment
+    const steps = whole.steps.map((s) => ({ ...s, state: s.name === "live" ? ("failed" as const) : ("done" as const) }))
+    render(
+      <DeploymentDetail project="field-notes" env="production" mainApp="web" deployment={{ ...whole, steps }} liveId="other" />,
+    )
+    expect(screen.getByText(/The old version may have stopped\. Open the site to check\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Visitors still see the old version/)).not.toBeInTheDocument()
   })
 
   it("puts the reason of a failure above the log", async () => {

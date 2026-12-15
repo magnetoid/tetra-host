@@ -56,7 +56,7 @@ def clean_repository(value: str) -> str:
         raise _refuse(problem) from exc
     if parts.scheme not in {"https", "http", "ssh"} or not host or "." not in host and host != "localhost":
         raise _refuse(problem)
-    if not parts.path.strip("/") or re.search(r"[\s\x00-\x1f]", value):
+    if len(value) > 500 or not parts.path.strip("/") or re.search(r"[\s\x00-\x1f]", value):
         raise _refuse(problem)
     if parts.password or (parts.username and parts.scheme != "ssh"):
         raise _refuse("Leave the user name and password out of the repository address.")

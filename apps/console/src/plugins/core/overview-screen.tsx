@@ -30,7 +30,8 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
       </div>
     )
   }
-  const origin = services.find((s) => s.kind === "app" && s.name === mainApp)?.origin ?? null
+  const service = services.find((s) => s.kind === "app" && s.name === mainApp)
+  const origin = service?.origin ?? null
   const preview = environment.kind === "preview"
   const deployments = await api<Deployment[]>(
     `/console/projects/${encodeURIComponent(slug)}/deployments?${new URLSearchParams({ env: environment.slug, app: mainApp })}`,
@@ -61,7 +62,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
           </span>
         </p>
       )}
-      <Live project={project} origin={origin} />
+      <Live project={project} origin={origin} state={service?.state ?? "unknown"} />
       {!preview && deployments.length > 0 && (
         <VersionHistory
           project={slug}
@@ -81,7 +82,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
   )
 }
 
-function Live({ project, origin }: { project: ProjectDetail; origin: Service["origin"] }) {
+function Live({ project, origin, state }: { project: ProjectDetail; origin: Service["origin"]; state: Service["state"] }) {
   const { slug, environment, mainApp, live, address } = project
   const kind = environment.kind
   if (!live) {
@@ -96,8 +97,12 @@ function Live({ project, origin }: { project: ProjectDetail; origin: Service["or
   return (
     <section>
       <h2 className="mb-3.5 flex items-center gap-2 text-base font-semibold">
-        <StatusDot tone="ok" />
-        {kind === "production" ? "Live" : `${kind === "preview" ? "Preview" : environment.name} is ready`}
+        <StatusDot tone={state === "running" ? "ok" : "off"} />
+        {state === "stopped"
+          ? "Stopped"
+          : state === "unknown"
+            ? "The server can't say if this is running"
+            : kind === "production" ? "Live" : `${kind === "preview" ? "Preview" : environment.name} is ready`}
       </h2>
       <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-4 gap-y-2 wide:grid-cols-[110px_minmax(0,1fr)]">
         {address && (

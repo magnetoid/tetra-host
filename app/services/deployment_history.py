@@ -1,9 +1,11 @@
 """Putting the history of an app that is gone out of sight."""
 
-from sqlalchemy import delete, update
+import re
+
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AppSettings, Deployment
+from app.models import AppEnvVar, AppSettings, DeployHook, Deployment
 from app.models.deployment import utc_now
 
 
@@ -19,8 +21,37 @@ async def forget_app(session: AsyncSession, tenant_id: str | None, project: str)
         )
         .values(removed_at=utc_now(), updated_at=Deployment.updated_at)
     )
-    await session.execute(
-        delete(AppSettings).where(
-            AppSettings.tenant_id == (tenant_id or ""), AppSettings.project == project
+    await _delete_all(session, AppSettings, tenant_id, project)
+
+
+async def remove_app_data(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+    """The app was removed. Besides its history, its variables and push hooks go, or the next app
+    of this name would get the old secrets and be deployed from the old repository."""
+    await forget_app(session, tenant_id, project)
+    await _delete_all(session, AppEnvVar, tenant_id, project)
+    await _delete_all(session, DeployHook, tenant_id, project)
+
+
+async def drop_other_hooks(
+    session: AsyncSession, tenant_id: str | None, project: str, git_url: str
+) -> None:
+    """A new app is deployed from ``git_url``. Push hooks for other repositories are left from an
+    app that had this name before; one for the same repository was made ahead."""
+    for hook in await session.scalars(
+        select(DeployHook).where(
+            DeployHook.tenant_id == (tenant_id or ""), DeployHook.project == project
         )
+    ):
+        if _repository(hook.git_url) != _repository(git_url):
+            await session.delete(hook)
+
+
+def _repository(git_url: str) -> str:
+    """"acme/shop", however the address is written."""
+    return "/".join(re.split(r"[/:]", git_url.rstrip("/").removesuffix(".git"))[-2:]).lower()
+
+
+async def _delete_all(session: AsyncSession, model, tenant_id: str | None, project: str) -> None:
+    await session.execute(
+        delete(model).where(model.tenant_id == (tenant_id or ""), model.project == project)
     )

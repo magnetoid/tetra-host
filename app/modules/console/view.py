@@ -68,7 +68,8 @@ class ProjectSummaryOut(Out):
     slug: str
     name: str
     address: str | None
-    state: Literal["live", "stopped", "empty"]
+    # Unknown when the server can't be asked.
+    state: Literal["live", "stopped", "unknown", "empty"]
     deployments: list[DeploymentOut]
 
 

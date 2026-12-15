@@ -21,6 +21,7 @@ from app.db import close_db, init_db, session_scope
 from app.modules import load_plugins
 from app.modules.auth.service import AuthService
 from app.modules.deploys.recovery import close_interrupted_deployments
+from app.modules.deploys.service import leave_deployments
 from app.observability import (
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
@@ -59,6 +60,7 @@ async def lifespan(app: FastAPI):
     finally:
         if settings.scheduler_enabled:
             await stop_scheduler(app)
+        await leave_deployments()
         await app.state.http_client.aclose()
         await close_db()
 
