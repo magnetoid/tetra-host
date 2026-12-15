@@ -1,0 +1,259 @@
+import type { Capabilities, PluginState } from "@/contract/plugins"
+import type { ProjectDetail, ProjectSummary } from "@/contract/projects"
+
+import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
+import { MANIFESTS } from "./manifests"
+import { dependentsOf, isOn, resolveItems } from "./resolve"
+import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
+
+export type Answer = { status: number; body: unknown }
+
+const ok = (body: unknown, status = 200): Answer => ({ status, body })
+const refuse = (status: number, detail: string, more: object = {}): Answer => ({ status, body: { detail, ...more } })
+
+const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
+const TEAM = { slug: "northlight", name: "Northlight Studio" }
+const WINDOW_DAYS = 30
+
+/** Settings that belong to one app. They exist only for apps that come from Git. */
+const PER_APP = new Set(["git", "build", "health-check"])
+const CARD_OWNER: Record<string, string> = {
+  visitors: "analytics", uptime: "uptime", errors: "errors", storage: "storage",
+}
+
+const isPluginOn = (store: Store, key: string) => {
+  const manifest = MANIFESTS.find((m) => m.key === key)
+  return manifest !== undefined && isOn(manifest, MANIFESTS, store.off)
+}
+
+const inApp = (project: StoredProject, env: string, app: string | null) =>
+  project.deployments.filter((d) => d.env === env && d.app === app)
+
+const viewAll = (project: StoredProject, env: string, app: string | null, now: Date) => {
+  const all = inApp(project, env, app)
+  return [...all]
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+    .map((d) => viewDeployment(d, all, now))
+}
+
+function pluginStates(store: Store): PluginState[] {
+  return MANIFESTS.map(({ startsOff, ...m }) => ({ ...m, enabled: isOn(m, MANIFESTS, store.off) }))
+}
+
+function switchPlugin(store: Store, key: string, body: { enabled?: boolean; with?: string[] }): Answer {
+  const manifest = MANIFESTS.find((m) => m.key === key)
+  if (!manifest) return refuse(404, "Plugin not found.")
+  if (manifest.core) return refuse(409, "The core can't be switched off.")
+  const label = (k: string) => MANIFESTS.find((m) => m.key === k)?.label ?? k
+  if (body.enabled) {
+    const missing = manifest.requires.filter((k) => !isPluginOn(store, k))
+    if (missing.length) return refuse(409, `${manifest.label} needs ${missing.map(label).join(" and ")}.`)
+    store.off.delete(key)
+  } else {
+    const dependents = dependentsOf(key, MANIFESTS, store.off).map((m) => m.key)
+    const unnamed = dependents.filter((k) => !body.with?.includes(k))
+    if (unnamed.length) return refuse(409, `${unnamed.map(label).join(" and ")} needs ${manifest.label}.`)
+    for (const k of [key, ...dependents]) store.off.add(k)
+  }
+  return ok(pluginStates(store))
+}
+
+function summary(project: StoredProject, now: Date): ProjectSummary {
+  const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000)
+  const all = inApp(project, "production", project.mainApp)
+  // The version that was live when the window opened started before it.
+  const before = liveVersions(all.filter((d) => d.startedAt < since), now)[0]
+  return {
+    slug: project.slug,
+    name: project.name,
+    address: project.address,
+    state: project.services.length === 0 ? "empty" : liveVersions(all, now).length ? "live" : "stopped",
+    deployments: viewAll(project, "production", project.mainApp, now).filter(
+      (d) => new Date(d.createdAt) >= since || d.id === before?.id,
+    ),
+  }
+}
+
+function detail(store: Store, project: StoredProject, envSlug: string, now: Date): Answer {
+  const environment = project.environments.find((e) => e.slug === envSlug)
+  if (!environment) return refuse(404, "This environment no longer exists.")
+  const services = project.services.filter((s) => s.env === envSlug)
+  const all = inApp(project, envSlug, project.mainApp)
+  const live = liveVersions(all, now)[0]
+  const strip = <T extends { address: string | null }>({ address, ...rest }: T) => rest
+  return ok({
+    slug: project.slug,
+    name: project.name,
+    environments: project.environments.map(strip),
+    environment: strip(environment),
+    address: environment.address,
+    services: services
+      .filter((s) => s.kind !== "database" || isPluginOn(store, "databases"))
+      .map(({ env, ...s }) => s),
+    mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
+    live: live ? viewDeployment(live, all, now) : null,
+  } satisfies ProjectDetail)
+}
+
+function start(
+  store: Store,
+  project: StoredProject,
+  env: string,
+  app: string,
+  what: Pick<StoredDeployment, "kind" | "message" | "branch" | "commit" | "outcome">,
+  now: Date,
+): Answer {
+  const service = project.services.find((s) => s.env === env && s.kind === "app" && s.name === app)
+  if (!service) return refuse(404, "App not found.")
+  if (service.origin !== "git") return refuse(409, "Deploying from Git isn't available for this app.")
+  if (inApp(project, env, app).some((d) => isRunning(d, now))) return refuse(409, "A deployment is already running.")
+  const deployment: StoredDeployment = {
+    id: `d${++store.counter}`, env, app, author: PERSON.name, startedAt: now, cancelledAt: null,
+    timing: SAMPLE_TIMING, ...what,
+  }
+  project.deployments.push(deployment)
+  return ok(viewDeployment(deployment, inApp(project, env, app), now), 201)
+}
+
+function deploy(store: Store, project: StoredProject, body: { env?: string; app?: string; commit?: string }, now: Date) {
+  const env = body.env ?? "production"
+  const app = body.app ?? project.mainApp ?? ""
+  const earlier = inApp(project, env, app)
+  const again = body.commit ? earlier.find((d) => d.commit === body.commit) : undefined
+  if (body.commit && !again) return refuse(404, "Commit not found.")
+  const latest = earlier.at(-1)
+  const next = project.next[app]
+  // Previews and staging build their own branch again.
+  const source = again ?? (env === "production" ? next : latest)
+  return start(store, project, env, app, {
+    kind: "deployment",
+    message: source?.message ?? null,
+    branch: again?.branch ?? latest?.branch ?? "main",
+    commit: source?.commit ?? "",
+    outcome: !again && env === "production" ? (next?.outcome ?? "ready") : "ready",
+  }, now)
+}
+
+function makeLive(store: Store, project: StoredProject, env: string, now: Date): Answer {
+  const version = liveVersions(inApp(project, env, project.mainApp), now)[0]
+  if (!version || !project.mainApp || env === "production") return refuse(404, "Nothing to make live.")
+  return start(store, project, "production", project.mainApp, {
+    kind: "made_live", message: version.message, branch: version.branch, commit: version.commit, outcome: "ready",
+  }, now)
+}
+
+function deploymentAction(store: Store, project: StoredProject, id: string, action: string, now: Date): Answer {
+  const target = project.deployments.find((d) => d.id === id)
+  if (!target) return refuse(404, "Deployment not found.")
+  const all = inApp(project, target.env, target.app)
+  if (action === "cancel") {
+    if (!canCancel(target, now)) return refuse(409, "It's too late to cancel this deployment.")
+    target.cancelledAt = now
+    return ok(viewDeployment(target, all, now))
+  }
+  if (action === "rollback") {
+    if (!canRollBackTo(target, all, now)) return refuse(409, "This version is no longer kept.")
+    const { message, branch, commit } = target
+    return start(store, project, target.env, target.app, { kind: "rollback", message, branch, commit, outcome: "ready" }, now)
+  }
+  return refuse(404, "Not found.")
+}
+
+function problemWith(section: string, values: Record<string, string>): string | null {
+  if (section === "general" && "name" in values && !values.name.trim()) return "Enter a name for the project."
+  if (section === "health-check") {
+    if ("path" in values && !values.path.startsWith("/")) return "Start the page address with a slash, such as /health."
+    if ("seconds" in values) {
+      const seconds = Number(values.seconds)
+      if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) return "Enter a whole number of seconds from 1 to 600."
+    }
+  }
+  return null
+}
+
+function settings(project: StoredProject, section: string, app: string, change: Record<string, string> | null): Answer {
+  if (section === "general") {
+    if (change) {
+      const problem = problemWith(section, change)
+      if (problem) return refuse(422, problem)
+      if (change.name) project.name = change.name.trim()
+    }
+    return ok({ name: project.name })
+  }
+  const key = PER_APP.has(section) ? `${section}:${app}` : section
+  const current = project.settings[key]
+  if (!current) return refuse(404, "These settings don't exist for this project.")
+  if (change) {
+    const problem = problemWith(section, change)
+    if (problem) return refuse(422, problem)
+    Object.assign(current, change)
+  }
+  return ok(current)
+}
+
+function card(store: Store, project: StoredProject, segment: string, now: Date): Answer {
+  const owner = CARD_OWNER[segment]
+  if (!owner) return refuse(404, "Not found.")
+  if (!isPluginOn(store, owner)) return refuse(404, "plugin_disabled")
+  const size = project.slug.length
+  switch (segment) {
+    case "visitors": {
+      const days = [0.8, 0.9, 0.85, 1.1, 1.05, 1.4, 1.25].map((f) => Math.round(f * size * 23))
+      return ok({ total: days.reduce((a, b) => a + b, 0), days })
+    }
+    case "uptime":
+      return ok({ up: true, outages: size % 2, since: new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000).toISOString() })
+    case "errors":
+      return ok({ count: project.slug === "harbor-cafe" ? 2 : 0 })
+    default:
+      return ok({ files: 0 })
+  }
+}
+
+/** Answers one request the way the real backend will. `path` may carry a query. */
+export function handle(store: Store, method: string, path: string, body: unknown, now: Date): Answer {
+  const url = new URL(path, "http://sample")
+  const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent)
+  const query = (name: string) => url.searchParams.get(name)
+  const data = (body ?? {}) as Record<string, never>
+  const at = (pattern: string) => {
+    const wanted = `${method} ${parts.join("/")}`.split("/")
+    const given = pattern.split("/")
+    return wanted.length === given.length && given.every((g, i) => g === "*" || g === wanted[i])
+  }
+
+  if (at("GET meta/capabilities")) {
+    return ok({ team: TEAM, person: PERSON, items: resolveItems(MANIFESTS, store.off, PERSON.role) } satisfies Capabilities)
+  }
+  if (at("GET plugins")) return ok(pluginStates(store))
+  if (at("PUT plugins/*")) return switchPlugin(store, parts[1], data)
+  if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
+
+  if (parts[0] !== "console" || parts[1] !== "projects") return refuse(404, "Not found.")
+  const project = store.projects.find((p) => p.slug === parts[2])
+  if (!project) return refuse(404, "Project not found.")
+
+  if (at("GET console/projects/*")) return detail(store, project, query("env") ?? "production", now)
+  if (at("DELETE console/projects/*")) {
+    const left = project.services.filter((s) => s.env === "production").map((s) => s.name)
+    if (left.length) return refuse(409, "Remove everything in this project first.", { left })
+    store.projects = store.projects.filter((p) => p !== project)
+    return ok(null, 204)
+  }
+  if (at("GET console/projects/*/deployments")) {
+    return ok(viewAll(project, query("env") ?? "production", query("app") ?? project.mainApp, now))
+  }
+  if (at("GET console/projects/*/deployments/*")) {
+    const found = project.deployments.find((d) => d.id === parts[4])
+    return found ? ok(viewDeployment(found, inApp(project, found.env, found.app), now)) : refuse(404, "Deployment not found.")
+  }
+  if (at("POST console/projects/*/deployments/*/*")) return deploymentAction(store, project, parts[4], parts[5], now)
+  if (at("POST console/projects/*/deploy")) return deploy(store, project, data, now)
+  if (at("POST console/projects/*/make-live")) return makeLive(store, project, String(data.env ?? ""), now)
+  if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
+    return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
+  }
+  if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
+  if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
+  return refuse(404, "Not found.")
+}
