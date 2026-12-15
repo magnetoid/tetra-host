@@ -5,8 +5,14 @@
  * on those, so a change must not be taken from them. Callers that aren't browsers don't send it.
  */
 export function isSameOrigin(request: Request): boolean {
-  const site = request.headers.get("Sec-Fetch-Site")
-  return site === null || site === "same-origin"
+  const { headers } = request
+  const site = headers.get("Sec-Fetch-Site")
+  if (site !== null) return site === "same-origin"
+  // Safari before 16.4 doesn't send it, but does say where a change comes from.
+  const origin = headers.get("Origin")
+  if (origin === null) return true
+  const here = headers.get("X-Forwarded-Host") ?? headers.get("Host")
+  return URL.canParse(origin) && new URL(origin).host === here
 }
 
 export function refuseOtherSites(): Response {

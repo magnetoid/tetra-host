@@ -37,7 +37,7 @@ level of switches for now (the installation), with plan and organisation levels 
 4. **No row means on.** `plugin_state` holds only what somebody switched, so nothing disappeared when
    this shipped and a new plugin appears by itself.
 5. **The platform's rows have an empty team, `""`, not NULL.** In SQLite and Postgres two NULLs are never
-   equal, so the primary key `(plugin_key, tenant_id)` would let the same platform switch in twice. The
+   equal, so the unique constraint on `(tenant_id, plugin_key)` would let the same platform switch in twice. The
    column has no foreign key for the same reason.
 6. **`PLUGINS_DISABLED`** in the server's settings wins over both. It is for emergencies, and the panel
    shows such a plugin as locked.

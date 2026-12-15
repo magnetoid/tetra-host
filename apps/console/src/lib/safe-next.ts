@@ -5,7 +5,8 @@ export function safeNext(value: unknown): string {
   // Parsed the way a browser does, which reads "/\x" and "/<tab>/x" as another site.
   if (typeof value === "string" && value.startsWith("/") && URL.canParse(value, HERE)) {
     const { origin, pathname, search } = new URL(value, HERE)
-    if (origin === HERE && !pathname.startsWith("/auth/")) return pathname + search
+    // "/.//x" stays here when parsed, but leaves "//x", which is another site again.
+    if (origin === HERE && !pathname.startsWith("//") && !pathname.startsWith("/auth/")) return pathname + search
   }
   return "/projects"
 }
