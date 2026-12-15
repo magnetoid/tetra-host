@@ -17,4 +17,7 @@ export const mock = {
   redirect: (to: string) => {
     throw new Redirected(to)
   },
+  unstable_rethrow: (error: unknown) => {
+    if (error instanceof Redirected) throw error
+  },
 }

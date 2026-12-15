@@ -12,11 +12,11 @@ export class ApiError extends Error {
   }
 }
 
-/** No backend and no sample data. Real connections arrive with stage 2. */
-export class NotConnectedError extends Error {
-  constructor() {
-    super("This console isn't connected to a server yet.")
-    this.name = "NotConnectedError"
+/** The backend is down, too slow or not where it should be. */
+export class UnreachableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("The server didn't answer. Try again.", options)
+    this.name = "UnreachableError"
   }
 }
 

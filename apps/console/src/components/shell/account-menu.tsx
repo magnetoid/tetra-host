@@ -1,5 +1,7 @@
 "use client"
 
+import { toast } from "sonner"
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { Capabilities } from "@/contract/plugins"
+import { leaveFor } from "@/lib/leave-for"
 import { applyTheme, getTheme } from "@/lib/theme"
 
 export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "team">) {
@@ -25,12 +28,16 @@ export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "tea
         <DropdownMenuItem disabled>
           Profile <span className="text-[13px]">comes later</span>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled>
-          Sign out <span className="text-[13px]">comes later</span>
-        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={signOut}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+async function signOut() {
+  const answer = await fetch("/api/session", { method: "DELETE" }).catch(() => null)
+  if (answer?.ok) leaveFor("/auth/login")
+  else toast.error("You're still signed in. The server didn't answer.")
 }
 
 /** Its own component so that it reads the theme each time the menu opens. */

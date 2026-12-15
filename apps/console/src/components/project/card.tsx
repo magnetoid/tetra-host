@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation"
 import type { ReactNode } from "react"
 
 import type { ProjectDetail } from "@/contract/projects"
@@ -21,6 +22,7 @@ export async function Card<T>({
   try {
     body = children(await api<T>(`/console/projects/${encodeURIComponent(project.slug)}/cards/${segment}`))
   } catch (error) {
+    unstable_rethrow(error)
     console.error(error)
     body = <p className="text-muted-foreground">{title} couldn't be loaded.</p>
   }

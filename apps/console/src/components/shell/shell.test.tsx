@@ -6,6 +6,8 @@ import ConsoleLayout from "@/app/(console)/layout"
 import MenuPage from "@/app/(console)/[menu]/page"
 import NewPage from "@/app/(console)/new/[item]/page"
 import SectionPage from "@/app/(console)/settings/[section]/page"
+import RootError from "@/app/error"
+import { Toaster } from "@/components/ui/toaster"
 import type { Capabilities } from "@/contract/plugins"
 import { api, resetSampleStore } from "@/lib/api-server"
 import { place } from "@/test/navigation"
@@ -16,12 +18,16 @@ import { NewMenu } from "./new-menu"
 import { NotAvailable, SwitchedOff } from "./not-available"
 import { Rail } from "./rail"
 
+const leaveFor = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/leave-for", () => ({ leaveFor }))
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }), headers: async () => new Headers() }))
 
 let capabilities: Capabilities
 beforeEach(async () => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   resetSampleStore()
+  leaveFor.mockClear()
   place.pathname = "/projects"
   capabilities = await api<Capabilities>("/meta/capabilities")
 })
@@ -57,6 +63,30 @@ describe("bottom of the menu", () => {
     await userEvent.click(screen.getByRole("button", { name: /Sam Reed/ }))
     await userEvent.click(screen.getByRole("menuitem", { name: "Use dark colours" }))
     expect(document.documentElement.dataset.theme).toBe("dark")
+  })
+})
+
+describe("signing out", () => {
+  const signOut = async () => {
+    render(<Rail capabilities={capabilities} />)
+    await userEvent.click(screen.getByRole("button", { name: /Sam Reed/ }))
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }))
+  }
+
+  it("ends the session and leads to the sign-in", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetch)
+    await signOut()
+    expect(fetch).toHaveBeenCalledWith("/api/session", { method: "DELETE" })
+    await vi.waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/auth/login"))
+  })
+
+  it("stays and says so when it didn't work", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")))
+    render(<Toaster />)
+    await signOut()
+    expect(await screen.findByText("You're still signed in. The server didn't answer.")).toBeInTheDocument()
+    expect(leaveFor).not.toHaveBeenCalled()
   })
 })
 
@@ -117,12 +147,16 @@ describe("missing screens", () => {
     expect(screen.getAllByText(gone)).toHaveLength(2)
   })
 
-  it("explains what to do when nothing is connected", async () => {
+  it("leaves a failed connection to the error page, which can try again", async () => {
     vi.stubEnv("TETRA_SAMPLE_DATA", "")
-    await renderServer(await ConsoleLayout({ children: <p>the page</p> }))
-    expect(
-      screen.getByText("This console isn't connected to a server yet. Start it with TETRA_SAMPLE_DATA=1 to look around."),
-    ).toBeInTheDocument()
-    expect(screen.queryByText("the page")).not.toBeInTheDocument()
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
+    await expect(ConsoleLayout({ children: <p>the page</p> })).rejects.toThrow("The server didn't answer. Try again.")
+
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const retry = vi.fn()
+    render(<RootError error={new Error("x")} unstable_retry={retry} />)
+    expect(screen.getByRole("heading", { level: 1, name: "This page couldn't be loaded" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(retry).toHaveBeenCalled()
   })
 })

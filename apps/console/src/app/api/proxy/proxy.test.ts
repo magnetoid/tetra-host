@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { DELETE, GET } from "./[...path]/route"
+import { DELETE, GET, POST } from "./[...path]/route"
+
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
 
 beforeEach(() => vi.stubEnv("TETRA_SAMPLE_DATA", "1"))
 afterEach(() => vi.unstubAllEnvs())
@@ -28,7 +30,43 @@ it("answers 204 without a body", async () => {
   expect(await answer.text()).toBe("")
 })
 
-it("answers 503 when nothing is connected", async () => {
-  vi.stubEnv("TETRA_SAMPLE_DATA", "")
-  expect((await send(GET, "GET", "plugins")).status).toBe(503)
+describe("with a real backend", () => {
+  beforeEach(() => vi.stubEnv("TETRA_SAMPLE_DATA", ""))
+
+  it("answers 503 when the server is away", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
+    const answer = await send(GET, "GET", "plugins")
+    expect(answer.status).toBe(503)
+    expect(await answer.json()).toEqual({ detail: "The server didn't answer. Try again." })
+  })
+
+  it("passes a 401 on, so the browser can lead to the sign-in", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Invalid session token." }, { status: 401 })))
+    expect((await send(GET, "GET", "plugins")).status).toBe(401)
+  })
+
+  it("refuses a change from another site", async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal("fetch", fetch)
+    // What a form on a customer's app at a sibling address can send without asking the browser first.
+    for (const site of ["same-site", "cross-site"]) {
+      const request = new Request("http://test/api/proxy/plugins/mail", {
+        method: "POST", body: "{}", headers: { "Content-Type": "text/plain", "Sec-Fetch-Site": site },
+      })
+      const answer = await POST(request, { params: Promise.resolve({ path: ["plugins", "mail"] }) })
+      expect(answer.status).toBe(403)
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([[["..", "graphql"]], [["plugins", ".", "x"]], [["plugins", "..", "..", "ready"]]])(
+    "refuses to leave the API: %j",
+    async (path) => {
+      const fetch = vi.fn()
+      vi.stubGlobal("fetch", fetch)
+      const answer = await GET(new Request("http://test/api/proxy/x"), { params: Promise.resolve({ path }) })
+      expect(answer.status).toBe(400)
+      expect(fetch).not.toHaveBeenCalled()
+    },
+  )
 })
