@@ -2,7 +2,7 @@ import json
 from dataclasses import asdict
 from typing import TypeVar
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,11 +159,12 @@ from app.api.contracts import (
     ZoneSettingUpdateRequest,
     ZoneSubscriptionSummary,
 )
-from app.api.security import create_api_token, read_api_token
+from app.api.deps import get_current_api_admin, require_platform_admin, require_tenant_owner
+from app.api.security import create_api_token
 from app.config import get_settings
 from app.db import get_db_session
 from app.models import AdminUser, ApiToken, Tenant, TenantResource
-from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.audit import AuditEvent
 from app.models.billing import (
     MICRO_USD_PER_USD,
@@ -198,7 +199,7 @@ from app.modules.sso.service import SSOError, SSOService
 from app.modules.team.service import TeamError, TeamService
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.routes.deps import get_auth_service
-from app.services.api_tokens import ApiTokenService, looks_like_personal_token
+from app.services.api_tokens import ApiTokenService
 from app.services.builder import BuildError
 from app.services.cloudflare import CloudflareClient, count_bind_records
 from app.services.docker_engine import DockerEngineError
@@ -289,97 +290,6 @@ def _audit_event_summary(event: AuditEvent) -> AuditEventSummary:
         details=event.details,
         created_at=event.created_at.isoformat() if event.created_at else "",
     )
-
-
-async def _enforce_api_token_rate_limit(request: Request, response: Response, token_id: str) -> None:
-    """Sliding-window request cap per personal API token (never touches session auth).
-
-    Sets standard ``X-RateLimit-*`` headers and raises 429 (with ``Retry-After``)
-    when the per-minute limit is exceeded. Disabled when the limit is 0.
-    """
-    limit = request.state.settings.api_rate_limit_per_minute
-    if limit <= 0:
-        return
-    limiter = getattr(request.app.state, "rate_limiter", None)
-    if limiter is None:
-        return
-    decision = await limiter.check(f"apitoken:{token_id}", limit, 60)
-    response.headers["X-RateLimit-Limit"] = str(limit)
-    response.headers["X-RateLimit-Remaining"] = str(decision.remaining)
-    if not decision.allowed:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="API rate limit exceeded — slow down.",
-            headers={
-                "Retry-After": str(decision.retry_after_seconds),
-                "X-RateLimit-Limit": str(limit),
-                "X-RateLimit-Remaining": "0",
-            },
-        )
-
-
-async def get_current_api_admin(
-    request: Request,
-    response: Response,
-    session: AsyncSession = Depends(get_db_session),
-    authorization: str | None = Header(default=None),
-) -> AdminUser:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
-
-    token = authorization.removeprefix("Bearer ").strip()
-    # Personal API tokens (tetra_…) are stored, revocable rows; the stateless
-    # login-minted signed token is the fallback (backward compatible).
-    admin_id: str | None = None
-    if looks_like_personal_token(token):
-        api_token = await ApiTokenService(session).authenticate(token)
-        if api_token is not None:
-            await _enforce_api_token_rate_limit(request, response, api_token.id)
-            # Least-privilege: a read-only token may not perform state changes.
-            if api_token.scope == "read" and request.method not in {"GET", "HEAD", "OPTIONS"}:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="This API token is read-only.",
-                )
-            admin_id = api_token.admin_user_id
-    else:
-        payload = read_api_token(
-            request.state.settings,
-            token,
-            max_age_seconds=request.state.settings.session_max_age_seconds,
-        )
-        admin_id = payload.get("admin_user_id") if payload else None
-    if not admin_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token.")
-
-    auth_service = AuthService(session)
-    admin = await auth_service.get_admin_by_id(admin_id)
-    if admin is None or not admin.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin session is no longer valid.")
-    if (
-        admin.role != ROLE_PLATFORM_ADMIN
-        and request.method in {"POST", "PUT", "PATCH", "DELETE"}
-        and not (admin.tenant is not None and admin.tenant.status == TENANT_ACTIVE)
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant is not active.")
-    return admin
-
-
-async def require_platform_admin(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:
-    if current_admin.role != ROLE_PLATFORM_ADMIN:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform admin only.")
-    return current_admin
-
-
-async def require_tenant_owner(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:
-    """Team-management writes (invite/revoke/role/remove) are owner-gated.
-    Platform admins pass through for cross-tenant support."""
-    if current_admin.role not in {ROLE_OWNER, ROLE_PLATFORM_ADMIN}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the tenant owner can manage the team.",
-        )
-    return current_admin
 
 
 # Liveness/readiness live at the app root (/health, /ready in app/main.py) —

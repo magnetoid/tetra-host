@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.modules.core.routes import router
 from app.plugins import Contributes, Item, PluginMeta
 
 
@@ -41,4 +42,4 @@ class CorePlugin:
     )
 
     def register(self, app: FastAPI) -> None:
-        return None
+        app.include_router(router)

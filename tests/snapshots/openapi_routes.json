@@ -293,6 +293,14 @@
     "request": null,
     "response": "PlatformOverview"
   },
+  "GET /api/v1/admin/plugins": {
+    "operationId": "api_platform_plugins_api_v1_admin_plugins_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[PluginOut]"
+  },
   "GET /api/v1/ai/keys": {
     "operationId": "api_ai_keys_api_v1_ai_keys_get",
     "parameters": [
@@ -815,6 +823,14 @@
     "request": null,
     "response": "list[MailRelayhostSummary]"
   },
+  "GET /api/v1/meta/capabilities": {
+    "operationId": "api_capabilities_api_v1_meta_capabilities_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "CapabilitiesOut"
+  },
   "GET /api/v1/plans": {
     "operationId": "api_list_plans_api_v1_plans_get",
     "parameters": [
@@ -833,6 +849,14 @@
     ],
     "request": null,
     "response": "list[WorkspaceAppOut]"
+  },
+  "GET /api/v1/plugins": {
+    "operationId": "api_plugins_api_v1_plugins_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[PluginOut]"
   },
   "GET /api/v1/previews": {
     "operationId": "api_list_previews_api_v1_previews_get",
@@ -1773,6 +1797,15 @@
     "request": "Body_token_oidc_token_post",
     "response": null
   },
+  "PUT /api/v1/admin/plugins/{key}": {
+    "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",
+    "parameters": [
+      "header:authorization",
+      "path:key!"
+    ],
+    "request": "PluginSwitchIn",
+    "response": "list[PluginOut]"
+  },
   "PUT /api/v1/billing/pricing/{offering_key}": {
     "operationId": "api_billing_set_pricing_api_v1_billing_pricing__offering_key__put",
     "parameters": [
@@ -1791,6 +1824,15 @@
     ],
     "request": "DNSRecordCreateRequest",
     "response": "ActionResponse"
+  },
+  "PUT /api/v1/plugins/{key}": {
+    "operationId": "api_switch_plugin_api_v1_plugins__key__put",
+    "parameters": [
+      "header:authorization",
+      "path:key!"
+    ],
+    "request": "PluginSwitchIn",
+    "response": "list[PluginOut]"
   },
   "PUT /api/v1/sso": {
     "operationId": "api_put_sso_api_v1_sso_put",

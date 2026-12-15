@@ -137,6 +137,13 @@ class PluginStateService:
             for meta in registry.switchable()
         ]
 
+    async def keys_on(self, tenant_id: str, role: str) -> list[str]:
+        """The plugins that work for this person."""
+        views = await self.for_team(tenant_id)
+        if role == ROLE_PLATFORM_ADMIN:
+            views += [v for v in await self.for_platform() if v.meta.audience == "platform_admin"]
+        return [view.meta.key for view in views if view.enabled]
+
     async def items(self, tenant_id: str, role: str) -> dict[str, list[Item]]:
         """What the panel shows this person, by place."""
         everywhere, here = await self.off(PLATFORM), await self.off(tenant_id)
