@@ -1,6 +1,7 @@
 import { later, laterPage } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
+import { PluginsScreen } from "./plugins-screen"
 import { SettingsHome } from "./settings-home"
 
 export const screens: Screens = {
@@ -25,7 +26,7 @@ export const screens: Screens = {
   team_settings: {
     "core.general": later("General", "Your team's name and defaults."),
     "core.members": later("Members", "Invite people and choose what they can do."),
-    "core.plugins": later("Plugins", "Switch parts of the panel on and off."),
+    "core.plugins": PluginsScreen,
   },
   new_items: {
     "core.project": later("Project from Git", "Connect a repository, and every push is deployed."),
