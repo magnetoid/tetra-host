@@ -1,0 +1,52 @@
+import type { ComponentType, ReactNode } from "react"
+
+import type { Place } from "@/contract/plugins"
+import type { ProjectDetail } from "@/contract/projects"
+
+import * as addons from "./addons"
+import * as ai from "./ai"
+import * as analytics from "./analytics"
+import * as core from "./core"
+import * as cron from "./cron"
+import * as databases from "./databases"
+import * as domains from "./domains"
+import * as errors from "./errors"
+import * as mail from "./mail"
+import * as storage from "./storage"
+import * as templates from "./templates"
+import * as uptime from "./uptime"
+import * as usage from "./usage"
+
+export type ProjectScreenProps = {
+  project: ProjectDetail
+  /** The app this screen is about. Null when the environment has none. */
+  app: string | null
+  searchParams: Record<string, string | undefined>
+  /** What plugins add to Overview. Passed in because a plugin can't reach other plugins. */
+  cards?: ReactNode
+}
+
+/** A plugin's screens, by place and item id. */
+export type Screens = {
+  menu?: Record<string, ComponentType>
+  team_settings?: Record<string, ComponentType>
+  admin_sections?: Record<string, ComponentType>
+  new_items?: Record<string, ComponentType>
+  project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
+  overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
+  project_settings?: Record<string, ComponentType<ProjectScreenProps>>
+}
+
+/** The only file that knows which plugin folders exist. */
+const PLUGINS: Record<string, { screens: Screens }> = {
+  addons, ai, analytics, core, cron, databases, domains, errors, mail, storage, templates, uptime, usage,
+}
+
+/** The screen behind an item. An item without one is left out of the panel and reported. */
+export function screenFor<P extends Place>(place: P, id: string): NonNullable<Screens[P]>[string] | undefined {
+  const key = id.slice(0, id.indexOf("."))
+  const screens = PLUGINS[key]?.screens[place]
+  if (screens && Object.hasOwn(screens, id)) return screens[id] as NonNullable<Screens[P]>[string]
+  console.error(`No screen for "${id}" in "${place}". Add it to src/plugins/${key}/index.ts.`)
+  return undefined
+}
