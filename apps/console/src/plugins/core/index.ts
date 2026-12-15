@@ -6,11 +6,14 @@ import { DeploymentsScreen } from "./deployments-screen"
 import { GeneralSection } from "./general-section"
 import { GitSection } from "./git-section"
 import { HealthCheckSection } from "./health-check-section"
+import { LogsScreen } from "./logs-screen"
+import { NewProjectScreen } from "./new-project-screen"
 import { OverviewScreen } from "./overview-screen"
 import { PlatformPluginsScreen } from "./platform-plugins-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
 import { ProjectSettingsHome, SettingsHome } from "./settings-home"
+import { VariablesScreen } from "./variables-screen"
 
 export const screens: Screens = {
   menu: {
@@ -21,8 +24,8 @@ export const screens: Screens = {
   project_tabs: {
     "core.overview": OverviewScreen,
     "core.deployments": DeploymentsScreen,
-    "core.logs": later("Logs", "Live output from your app, with search and a filter for errors."),
-    "core.variables": later("Variables", "Secrets and settings your app reads, one set for each environment."),
+    "core.logs": LogsScreen,
+    "core.variables": VariablesScreen,
     "core.settings": ProjectSettingsHome,
   },
   project_settings: {
@@ -40,6 +43,6 @@ export const screens: Screens = {
     "core.plugins": PlatformPluginsScreen,
   },
   new_items: {
-    "core.project": later("Project from Git", "Connect a repository, and every push is deployed."),
+    "core.project": NewProjectScreen,
   },
 }

@@ -1,17 +1,18 @@
 import { createElement, type ComponentType, type ReactElement } from "react"
 
 import type { Capabilities, Place } from "@/contract/plugins"
-import { screenFor, type ProjectScreenProps } from "@/plugins/registry"
+import { screenFor, type NewItemProps, type ProjectScreenProps } from "@/plugins/registry"
 
 import { findItem } from "./capabilities"
 
 type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace>, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | "new_items">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: ProjectPlace, segment: string, props: ProjectScreenProps): ReactElement | null
-export function openScreen(capabilities: Capabilities, place: Place, segment: string, props?: ProjectScreenProps) {
+export function openScreen(capabilities: Capabilities, place: Place, segment: string, props?: ProjectScreenProps | NewItemProps) {
   const item = findItem(capabilities, place, segment)
-  const Screen = item && (screenFor(place, item.id) as ComponentType<Partial<ProjectScreenProps>> | undefined)
+  const Screen = item && (screenFor(place, item.id) as ComponentType<object> | undefined)
   return Screen ? createElement(Screen, props) : null
 }

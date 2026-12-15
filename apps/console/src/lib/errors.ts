@@ -20,7 +20,7 @@ export class UnreachableError extends Error {
   }
 }
 
-/** Asked for something that so far exists only as sample data. Goes away when stage 3 builds projects. */
+/** Asked for something that so far exists only as sample data. Goes away when stage 4 builds what plugins show. */
 export class NotBuiltError extends Error {
   constructor() {
     super("This screen isn't built yet.")

@@ -3,6 +3,9 @@ import type { ReactNode } from "react"
 import type { ProjectDetail } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 
+import { Later } from "@/components/shell/later"
+import { NotBuiltError } from "@/lib/errors"
+
 import { SettingsForm, type Field } from "./settings-form"
 
 /** One section of a project's settings, filled with its current values. `app` for settings of one app. */
@@ -17,18 +20,30 @@ export async function SettingsSection({
   title: string
   project: ProjectDetail
   section: string
-  fields: Field[]
+  /** Can depend on what is saved now. */
+  fields: Field[] | ((values: Record<string, string>) => Field[])
   app?: string | null
   children?: ReactNode
 }) {
-  const query = app ? `?${new URLSearchParams({ app })}` : ""
-  const values = await api<Record<string, string>>(
-    `/console/projects/${encodeURIComponent(project.slug)}/settings/${section}${query}`,
-  )
+  const path = `/console/projects/${encodeURIComponent(project.slug)}/settings/${section}?${new URLSearchParams({
+    env: project.environment.slug, ...(app && { app }),
+  })}`
+  let values: Record<string, string>
+  try {
+    values = await api<Record<string, string>>(path)
+  } catch (error) {
+    if (error instanceof NotBuiltError) return <Later title={title} text="Comes when this plugin moves to the new panel." />
+    throw error
+  }
   return (
     <section>
       <h2 className="mb-[18px] text-base font-semibold">{title}</h2>
-      <SettingsForm key={`${section} ${app}`} project={project.slug} section={section} fields={fields} values={values} app={app} />
+      <SettingsForm
+        key={path}
+        path={path}
+        fields={typeof fields === "function" ? fields(values) : fields}
+        values={values}
+      />
       {children}
     </section>
   )

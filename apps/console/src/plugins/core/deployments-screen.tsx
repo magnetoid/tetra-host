@@ -2,6 +2,7 @@ import { DeployButton } from "@/components/project/deploy-button"
 import { OriginNote } from "@/components/project/origin-note"
 import type { Deployment } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { isNotFound } from "@/lib/errors"
 
 import type { ProjectScreenProps } from "../registry"
 import { DeploymentList } from "./deployment-list"
@@ -12,9 +13,8 @@ export async function DeploymentsScreen({ project, app, searchParams }: ProjectS
   if (!service) return null
   if (service.origin !== "git") return <OriginNote origin={service.origin} />
   const env = environment.slug
-  const deployments = await api<Deployment[]>(
-    `/console/projects/${encodeURIComponent(slug)}/deployments?${new URLSearchParams({ env, app: service.name })}`,
-  )
+  const path = `/console/projects/${encodeURIComponent(slug)}/deployments`
+  const deployments = await api<Deployment[]>(`${path}?${new URLSearchParams({ env, app: service.name })}`)
   if (deployments.length === 0) {
     return (
       <section className="py-2">
@@ -24,6 +24,16 @@ export async function DeploymentsScreen({ project, app, searchParams }: ProjectS
       </section>
     )
   }
+  // The list has no logs. One that was asked for can also be older than the list goes back.
+  const read = (id: string) => api<Deployment>(`${path}/${encodeURIComponent(id)}`)
+  const asked = searchParams.id
+  const chosen =
+    (asked &&
+      (await read(asked).catch((error) => {
+        if (isNotFound(error)) return null
+        throw error
+      }))) ||
+    (await read(deployments[0].id))
   return (
     <DeploymentList
       project={slug}
@@ -31,7 +41,7 @@ export async function DeploymentsScreen({ project, app, searchParams }: ProjectS
       app={service.name}
       mainApp={mainApp}
       deployments={deployments}
-      chosen={searchParams.id}
+      chosen={chosen}
     />
   )
 }

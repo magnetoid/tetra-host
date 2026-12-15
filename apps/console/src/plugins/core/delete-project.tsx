@@ -33,15 +33,15 @@ export function DeleteProject({ slug, name, services }: { slug: string; name: st
     try {
       await api(`/console/projects/${encodeURIComponent(slug)}`, { method: "DELETE" })
       toast(`${name} is deleted.`)
-      router.push("/projects")
+      // Still sending until the page is gone, or a second Enter would delete it again.
+      return router.push("/projects")
     } catch (error) {
       setAsking(false)
       const still = error instanceof ApiError ? (error.body as { left?: string[] } | null)?.left : undefined
       if (still) setLeft(still)
       else toast.error(reasonOf(error))
-    } finally {
-      sending.current = false
     }
+    sending.current = false
   }
 
   return (

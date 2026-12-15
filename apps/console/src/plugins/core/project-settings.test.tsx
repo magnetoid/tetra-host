@@ -76,11 +76,22 @@ describe("form", () => {
     await userEvent.click(save())
     expect(await screen.findByText("Changes saved")).toBeInTheDocument()
     expect(api.mock.calls).toEqual([
-      ["/console/projects/atlas-docs/settings/build?app=api", { method: "PATCH", body: { folder: "/api" } }],
+      ["/console/projects/atlas-docs/settings/build?env=production&app=api", { method: "PATCH", body: { folder: "/api" } }],
     ])
     expect(folder).toHaveValue("/api")
     expect(save()).toBeDisabled()
     expect(router.refresh).toHaveBeenCalled()
+  })
+
+  it("offers a main app only when there is more than one", async () => {
+    const { unmount } = await open("harbor-cafe", "general")
+    expect(screen.queryByLabelText("Main app")).not.toBeInTheDocument()
+    unmount()
+    await open("atlas-docs", "general")
+    await userEvent.selectOptions(screen.getByLabelText("Main app"), "api")
+    await userEvent.click(save())
+    expect(await screen.findByText("Changes saved")).toBeInTheDocument()
+    expect(api.mock.calls[0][1].body).toEqual({ mainApp: "api" })
   })
 
   it("can't be saved after a change was taken back", async () => {
@@ -154,6 +165,23 @@ describe("delete project", () => {
     await userEvent.click(confirm)
     expect(api).toHaveBeenCalledWith("/console/projects/spring-campaign", { method: "DELETE" })
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects"))
+  })
+
+  it("is sent once, however often Enter is pressed while the page leaves", async () => {
+    await open("spring-campaign", "general")
+    await userEvent.click(remove())
+    await userEvent.type(screen.getByLabelText("Type Spring Campaign to confirm"), "Spring Campaign{Enter}")
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects"))
+    await userEvent.type(screen.getByLabelText("Type Spring Campaign to confirm"), "{Enter}")
+    expect(api).toHaveBeenCalledTimes(1)
+  })
+
+  it("isn't stopped by an app that never ran", async () => {
+    const store = (globalThis as unknown as { __tetraSample: { projects: { slug: string; services: { everRan: boolean }[] }[] } }).__tetraSample
+    store.projects.find((p) => p.slug === "field-notes")!.services[0].everRan = false
+    await open("field-notes", "general")
+    await userEvent.click(remove())
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
   })
 
   it("shows what the server still finds, such as a database whose plugin is off", async () => {

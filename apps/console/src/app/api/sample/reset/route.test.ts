@@ -13,7 +13,7 @@ const general = "/console/projects/harbor-cafe/settings/general"
 it("puts the sample data back", async () => {
   await api(general, { method: "PATCH", body: { name: "Changed" } })
   expect((await POST(reset())).status).toBe(204)
-  expect(await api(general)).toEqual({ name: "Harbor Cafe" })
+  expect(await api(general)).toEqual({ name: "Harbor Cafe", mainApp: "web" })
 })
 
 it("adds the hard case only when asked", async () => {
@@ -28,5 +28,5 @@ it("doesn't exist without sample data", async () => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "")
   expect((await POST(reset())).status).toBe(404)
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
-  expect(await api(general)).toEqual({ name: "Changed" })
+  expect(await api(general)).toEqual({ name: "Changed", mainApp: "web" })
 })

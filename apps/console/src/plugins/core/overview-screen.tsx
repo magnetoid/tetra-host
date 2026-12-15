@@ -143,6 +143,8 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
+const STATES: Record<Service["state"], string> = { running: "Running", stopped: "Stopped", unknown: "Unknown" }
+
 function Services({ project, newItems }: { project: ProjectDetail; newItems?: Item[] }) {
   const { slug, environment, services } = project
   return (
@@ -166,7 +168,7 @@ function Services({ project, newItems }: { project: ProjectDetail; newItems?: It
               <div className="truncate font-medium">{s.name}</div>
               <div className="text-[13px] text-muted-foreground">{s.detail}</div>
             </div>
-            <span className="text-[13px] text-muted-foreground">{s.state === "running" ? "Running" : "Stopped"}</span>
+            <span className="text-[13px] text-muted-foreground">{STATES[s.state]}</span>
           </li>
         ))}
       </ul>

@@ -33,6 +33,8 @@ export type StoredProject = {
   /** Keyed by section, or `section:app` for settings that belong to one app. */
   settings: Record<string, Record<string, string>>
   cronJobs: CronJob[]
+  /** Of each app in production. Previews and staging read them too. */
+  variables: Record<string, { key: string; value: string; secret: boolean }[]>
 }
 
 /** `off` is the team's choice, `offEverywhere` the platform's. */
@@ -47,11 +49,11 @@ const PRODUCTION: Environment = { slug: "production", name: "Production", kind: 
 
 const app = (name: string, detail: string, origin: Service["origin"] = "git", env = "production") => ({
   id: env === "production" ? name : `${env}-${name}`,
-  kind: "app" as const, name, detail, origin, env, state: "running" as const,
+  kind: "app" as const, name, detail, origin, env, state: "running" as const, everRan: true,
 })
 const database = (detail: string) => ({
   id: "database", kind: "database" as const, name: "database", detail, origin: null, env: "production",
-  state: "running" as const,
+  state: "running" as const, everRan: true,
 })
 
 export function createStore(now: Date): Store {
@@ -111,12 +113,19 @@ export function createStore(now: Date): Store {
       ],
       next: { web: { message: "Winter drinks", commit: "a83d5f1b7", outcome: "ready" } },
       settings: {
-        "git:web": { repository: "github.com/northlight/harbor-cafe", branch: "main" },
+        "git:web": { repository: "github.com/northlight/harbor-cafe", branch: "main", pushes: "previews" },
         "build:web": { ...buildSettings },
         "health-check:web": { ...healthSettings },
         backups: { time: "03:00", days: "14" },
         alerts: { email: "team@northlight.example" },
         "ai-access": { limit: "20" },
+      },
+      variables: {
+        web: [
+          { key: "DATABASE_URL", value: "${{database.url}}", secret: false },
+          { key: "MAIL_PASSWORD", value: "sample", secret: true },
+          { key: "SITE_NAME", value: "Harbor Cafe", secret: false },
+        ],
       },
       cronJobs: [
         { name: "Send table reminders", schedule: "Every day at 10:00", lastRun: new Date(now.getTime() - DAY / 4).toISOString(), ok: true },
@@ -153,8 +162,8 @@ export function createStore(now: Date): Store {
         api: { message: "Typed search answers", commit: "6a09cf4e8", outcome: "health_error" },
       },
       settings: {
-        "git:web": { repository: "github.com/northlight/atlas-web", branch: "main" },
-        "git:api": { repository: "github.com/northlight/atlas-api", branch: "main" },
+        "git:web": { repository: "github.com/northlight/atlas-web", branch: "main", pushes: "previews" },
+        "git:api": { repository: "github.com/northlight/atlas-api", branch: "main", pushes: "previews" },
         "build:web": { ...buildSettings },
         "build:api": { folder: "/", build: "pip install -r requirements.txt", start: "uvicorn main:app" },
         "health-check:web": { path: "/", seconds: "60" },
@@ -163,6 +172,7 @@ export function createStore(now: Date): Store {
         alerts: { email: "team@northlight.example" },
         "ai-access": { limit: "20" },
       },
+      variables: {},
       cronJobs: [],
     },
     {
@@ -179,13 +189,14 @@ export function createStore(now: Date): Store {
       ],
       next: { web: { message: "Import notes from a file", commit: "08ce5da19", outcome: "ready" } },
       settings: {
-        "git:web": { repository: "github.com/northlight/field-notes", branch: "main" },
+        "git:web": { repository: "github.com/northlight/field-notes", branch: "main", pushes: "previews" },
         "build:web": { ...buildSettings },
         "health-check:web": { ...healthSettings },
         backups: { time: "03:00", days: "14" },
         alerts: { email: "" },
         "ai-access": { limit: "20" },
       },
+      variables: {},
       cronJobs: [],
     },
     {
@@ -202,6 +213,7 @@ export function createStore(now: Date): Store {
         alerts: { email: "team@northlight.example" },
         "ai-access": { limit: "20" },
       },
+      variables: {},
       cronJobs: [],
     },
     {
@@ -214,6 +226,7 @@ export function createStore(now: Date): Store {
       deployments: [],
       next: {},
       settings: { backups: { time: "03:00", days: "14" }, alerts: { email: "" }, "ai-access": { limit: "20" } },
+      variables: {},
       cronJobs: [],
     },
   ]

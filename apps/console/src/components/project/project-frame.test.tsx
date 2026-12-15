@@ -54,13 +54,17 @@ describe("tabs", () => {
   })
 })
 
-it("says that projects aren't there yet with a real backend", async () => {
-  const capabilities = await backend("/meta/capabilities")
+it("leaves out the cards that a real backend doesn't fill yet", async () => {
+  const [capabilities, project] = await Promise.all([backend("/meta/capabilities"), backend("/console/projects/harbor-cafe")])
   vi.stubEnv("TETRA_SAMPLE_DATA", "")
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json(capabilities)))
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = new URL(url).pathname
+    return Response.json(path.endsWith("capabilities") ? capabilities : path.endsWith("deployments") ? [] : project)
+  }))
   await open("harbor-cafe", "overview")
-  expect(screen.getByText("This screen isn't built yet.")).toBeInTheDocument()
-  expect(screen.queryByText("Harbor Cafe")).not.toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument()
+  expect(screen.queryByRole("heading", { name: "Visitors" })).not.toBeInTheDocument()
+  expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument()
 })
 
 describe("environment and app", () => {
@@ -115,7 +119,7 @@ describe("Visit site and Deploy", () => {
   it("sends one request for two quick clicks, then opens the new deployment", async () => {
     let answer!: (d: Partial<Deployment>) => void
     api.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    await open("harbor-cafe", "logs")
+    await open("harbor-cafe", "variables")
     const button = screen.getByRole("button", { name: "Deploy" })
     await userEvent.dblClick(button)
     expect(button).toBeDisabled()

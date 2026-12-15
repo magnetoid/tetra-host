@@ -57,9 +57,11 @@ it("passes a 401 on from a route handler", async () => {
   await expect(send("/plugins")).rejects.toMatchObject({ status: 401, message: "Invalid session token." })
 })
 
-it("doesn't ask the real backend for projects yet", async () => {
+it("doesn't ask the real backend for what isn't built there yet", async () => {
   const fetch = vi.fn()
   vi.stubGlobal("fetch", fetch)
-  await expect(api("/console/projects")).rejects.toThrow(NotBuiltError)
+  for (const path of ["cards/visitors", "cron-jobs", "settings/backups", "settings/alerts?app=web"]) {
+    await expect(api(`/console/projects/shop/${path}`)).rejects.toThrow(NotBuiltError)
+  }
   expect(fetch).not.toHaveBeenCalled()
 })

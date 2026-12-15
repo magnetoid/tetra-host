@@ -60,6 +60,8 @@ class ServiceOut(Out):
     detail: str
     state: Literal["running", "stopped", "unknown"]
     origin: Origin | None
+    # False for an app whose first deployment failed. It goes along when the project is deleted.
+    ever_ran: bool
 
 
 class ProjectSummaryOut(Out):

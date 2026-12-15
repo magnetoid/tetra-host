@@ -1,0 +1,71 @@
+import { screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import NewPage from "@/app/(console)/new/[item]/page"
+import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { router } from "@/test/navigation"
+import { renderServer } from "@/test/render-server"
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+const api = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
+
+beforeEach(() => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "1")
+  vi.clearAllMocks()
+  resetSampleStore()
+  api.mockImplementation(backend)
+})
+afterEach(() => vi.unstubAllEnvs())
+
+const open = async (search: Record<string, string> = {}) =>
+  renderServer(await NewPage({ params: Promise.resolve({ item: "project" }), searchParams: Promise.resolve(search) }))
+const deploy = () => screen.getByRole("button", { name: "Deploy" })
+
+it("makes a project named after the repository and opens its first deployment", async () => {
+  await open()
+  await userEvent.type(screen.getByLabelText("Git repository"), "https://github.com/acme/Corner-Shop.git")
+  expect(screen.getByLabelText("Project name")).toHaveValue("Corner-Shop")
+  await userEvent.dblClick(deploy())
+  expect(api.mock.calls).toEqual([
+    ["/console/projects", {
+      method: "POST", body: { name: "Corner-Shop", repository: "https://github.com/acme/Corner-Shop.git", branch: "main" },
+    }],
+  ])
+  await waitFor(() =>
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/corner-shop\/deployments\?app=corner-shop&id=d\d+$/)),
+  )
+  expect(deploy()).toBeDisabled()
+})
+
+it("adds an app to the project and environment it was opened from", async () => {
+  await open({ project: "atlas-docs", env: "staging" })
+  expect(screen.getByLabelText("Add it to")).toHaveValue("atlas-docs")
+  await userEvent.type(screen.getByLabelText("Git repository"), "github.com/acme/search")
+  await userEvent.clear(screen.getByLabelText("App name"))
+  await userEvent.type(screen.getByLabelText("App name"), "Finder")
+  await userEvent.click(deploy())
+  expect(api.mock.calls[0]).toEqual([
+    "/console/projects/atlas-docs/apps?env=staging",
+    { method: "POST", body: { name: "Finder", repository: "github.com/acme/search", branch: "main" } },
+  ])
+  await waitFor(() =>
+    expect(router.push).toHaveBeenCalledWith(expect.stringContaining("/projects/atlas-docs/deployments?env=staging&app=finder&id=")),
+  )
+})
+
+it("says what is wrong and lets you try again", async () => {
+  await open({ project: "gone" })
+  expect(screen.getByLabelText("Add it to")).toHaveValue("")
+  await userEvent.type(screen.getByLabelText("Git repository"), "shop")
+  await userEvent.type(screen.getByLabelText("Project name"), "Harbor Cafe")
+  await userEvent.click(deploy())
+  expect(await screen.findByRole("alert")).toHaveTextContent("Enter the address of the repository")
+  await userEvent.clear(screen.getByLabelText("Git repository"))
+  await userEvent.type(screen.getByLabelText("Git repository"), "github.com/acme/shop")
+  await userEvent.click(deploy())
+  expect(await screen.findByText("A project named 'harbor-cafe' already exists.")).toBeInTheDocument()
+  expect(deploy()).toBeEnabled()
+  expect(router.push).not.toHaveBeenCalled()
+})

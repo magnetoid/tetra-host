@@ -1,4 +1,4 @@
-/** Shapes of the project endpoints. The sample backend follows them now, the real one in stage 3. */
+/** Shapes of the project endpoints: `app/modules/console` in the backend, and the sample here. */
 
 export type StepName = "code" | "build" | "health" | "live"
 export type Step = {
@@ -22,6 +22,7 @@ export type Deployment = {
   liveAt: string | null
   seconds: number | null
   steps: Step[]
+  /** These two are only filled when one deployment is asked for, not in lists. */
   log: string
   failure: { title: string; advice: string } | null
   canRollBack: boolean
@@ -34,9 +35,12 @@ export type Service = {
   kind: "app" | "database"
   name: string
   detail: string
-  state: "running" | "stopped"
+  /** Unknown when the server couldn't be asked. */
+  state: "running" | "stopped" | "unknown"
   /** How an app was added. Null for databases. */
   origin: "git" | "imported" | "template" | null
+  /** False for an app whose first deployment failed. It goes along when the project is deleted. */
+  everRan: boolean
 }
 
 export type ProjectSummary = {
@@ -56,6 +60,21 @@ export type ProjectDetail = {
   services: Service[]
   mainApp: string | null
   live: Deployment | null
+}
+
+export type AppAdded = { slug: string; app: string; deploymentId: string }
+
+/** Oldest first. */
+export type Logs = { lines: string[] }
+
+/** A null value is a secret, which the backend never gives back. */
+export type Variable = { key: string; value: string | null; secret: boolean }
+export type Variables = {
+  variables: Variable[]
+  /** In a preview, which uses the variables of its app. */
+  readOnly: boolean
+  /** Services whose details a value can take over, written as ${{service.field}}. */
+  references: { service: string; fields: string[] }[]
 }
 
 export type CronJob = { name: string; schedule: string; lastRun: string | null; ok: boolean }

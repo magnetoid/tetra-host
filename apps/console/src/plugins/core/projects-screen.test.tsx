@@ -82,14 +82,3 @@ it("helps with the first project", () => {
   open([])
   expect(screen.getByRole("link", { name: "Add your first project" })).toHaveAttribute("href", "/new/project")
 })
-
-it("says that projects aren't there yet", async () => {
-  vi.stubEnv("TETRA_SAMPLE_DATA", "")
-  const capabilities = handle(createStore(now), "GET", "/meta/capabilities", undefined, now).body
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json(capabilities)))
-  await renderServer(await ProjectsScreen())
-  expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument()
-  expect(screen.getByRole("heading", { level: 2, name: "Your projects" })).toBeInTheDocument()
-  expect(screen.getByText("This screen isn't built yet.")).toBeInTheDocument()
-  expect(screen.queryByRole("link")).not.toBeInTheDocument()
-})

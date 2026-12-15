@@ -1,5 +1,6 @@
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
-import type { ProjectDetail, ProjectSummary } from "@/contract/projects"
+import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
 import { MANIFESTS } from "./manifests"
@@ -174,7 +175,7 @@ function deploymentAction(store: Store, project: StoredProject, id: string, acti
 function problemWith(section: string, values: Record<string, string>): string | null {
   if (section === "general" && "name" in values && !values.name.trim()) return "Enter a name for the project."
   if (section === "health-check") {
-    if ("path" in values && !values.path.startsWith("/")) return "Start the page address with a slash, such as /health."
+    if (values.path && !values.path.startsWith("/")) return "Start the page address with a slash, such as /health."
     if ("seconds" in values) {
       const seconds = Number(values.seconds)
       if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) return "Enter a whole number of seconds from 1 to 600."
@@ -189,8 +190,9 @@ function settings(project: StoredProject, section: string, app: string, change: 
       const problem = problemWith(section, change)
       if (problem) return refuse(422, problem)
       if (change.name) project.name = change.name.trim()
+      if (change.mainApp) project.mainApp = change.mainApp
     }
-    return ok({ name: project.name })
+    return ok({ name: project.name, mainApp: project.mainApp ?? "" })
   }
   const key = PER_APP.has(section) ? `${section}:${app}` : section
   const current = project.settings[key]
@@ -222,6 +224,75 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
   }
 }
 
+const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
+
+/** A new app from Git, in a project that is there or in one of its own. */
+function addApp(store: Store, into: StoredProject | null, body: Record<string, string>, env: string, now: Date): Answer {
+  const name = (body.name ?? "").trim()
+  if (!name) return refuse(422, "Enter a name of at most 120 characters.")
+  if (!/^[^\s/]+\.[^\s/]+[/:]\S+$|^\w+:\/\/\S+$/.test((body.repository ?? "").trim())) {
+    return refuse(422, "Enter the address of the repository, such as github.com/acme/shop.")
+  }
+  if (!/^[^\s-]\S*$/.test(body.branch ?? "")) return refuse(422, "Enter the name of a branch, such as main.")
+  const slug = slugOf(name) || "project"
+  if (!into && store.projects.some((p) => p.slug === slug)) return refuse(409, `A project named '${slug}' already exists.`)
+  const project: StoredProject = into ?? {
+    slug, name, address: `${slug}.example`,
+    environments: [{ slug: "production", name: "Production", kind: "production", address: `${slug}.example` }],
+    services: [], mainApp: null, deployments: [], next: {}, settings: {}, cronJobs: [], variables: {},
+  }
+  let app = slug
+  for (let n = 2; project.services.some((s) => s.name === app); n++) app = `${slug}-${n}`
+  if (!into) store.projects.push(project)
+  project.services.push({ id: `${env}-${app}`, kind: "app", name: app, detail: "App from Git", state: "running", origin: "git", everRan: true, env })
+  project.mainApp ??= app
+  project.settings[`git:${app}`] = { repository: body.repository.trim(), branch: body.branch, pushes: "no" }
+  project.settings[`build:${app}`] = { folder: "", build: "", start: "" }
+  project.settings[`health-check:${app}`] = { path: "", seconds: "60" }
+  const started = start(store, project, env, app, {
+    kind: "deployment", message: "First version", branch: body.branch, commit: "4be10d7c2", outcome: "ready",
+  }, now)
+  return ok({ slug: project.slug, app, deploymentId: (started.body as { id: string }).id } satisfies AppAdded, 201)
+}
+
+function variables(project: StoredProject, env: string, app: string, method: string, key: string | undefined, body: unknown): Answer {
+  const readOnly = project.environments.find((e) => e.slug === env)?.kind === "preview"
+  const own = (project.variables[app] ??= [])
+  if (method !== "GET" && readOnly) return refuse(409, "A preview uses the variables of its app. Change them there.")
+  if (method === "PUT") {
+    const given = (body as { variables: StoredProject["variables"][string] }).variables
+    const bad = given.find((v) => !VARIABLE_NAME.test(v.key))
+    if (bad) return refuse(422, `"${bad.key}" can't be a name. Use letters, digits and _, and don't start with a digit.`)
+    const kept = own.filter((v) => !given.some((g) => g.key === v.key))
+    project.variables[app] = [...kept, ...given].sort((a, b) => (a.key < b.key ? -1 : 1))
+  }
+  if (method === "DELETE") {
+    if (!own.some((v) => v.key === key)) return refuse(404, "Variable not found.")
+    project.variables[app] = own.filter((v) => v.key !== key)
+  }
+  return ok({
+    variables: project.variables[app].map((v) => ({ ...v, value: v.secret ? null : v.value })),
+    readOnly,
+    references: readOnly ? [] : project.services
+      .filter((s) => s.kind === "database" && s.env === env)
+      .map((s) => ({ service: s.name, fields: ["url", "host", "port", "user", "password", "database"] })),
+  } satisfies Variables)
+}
+
+/** A visit every few seconds, and an error now and then. */
+function logs(app: string, now: Date): Answer {
+  const seconds = Math.floor(now.getTime() / 4000) * 4
+  return ok({
+    lines: Array.from({ length: 60 }, (_, i) => {
+      const at = seconds - (59 - i) * 4
+      const time = new Date(at * 1000).toISOString().slice(11, 19)
+      return (at / 4) % 23 === 0
+        ? `${time} Error: the mail server didn't answer`
+        : `${time} GET ${["/", "/menu", "/contact"][(at / 4) % 3]} 200 in ${8 + ((at / 4) % 31)} ms (${app})`
+    }),
+  } satisfies Logs)
+}
+
 /** Answers one request the way the real backend will. `path` may carry a query. */
 export function handle(store: Store, method: string, path: string, body: unknown, now: Date): Answer {
   const url = new URL(path, "http://sample")
@@ -251,6 +322,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 
+  if (at("POST console/projects")) return addApp(store, null, data, "production", now)
+
   if (parts[0] !== "console" || parts[1] !== "projects") return refuse(404, "Not found.")
   const project = store.projects.find((p) => p.slug === parts[2])
   if (!project) return refuse(404, "Project not found.")
@@ -274,6 +347,11 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/make-live")) return makeLive(store, project, String(data.env ?? ""), now)
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
+  }
+  if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
+  if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
+  if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
+    return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body)
   }
   if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)

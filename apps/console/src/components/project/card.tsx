@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 
 import type { ProjectDetail } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { NotBuiltError } from "@/lib/errors"
 
 const frame = "border-b border-border pb-5 last:border-0"
 
@@ -23,6 +24,7 @@ export async function Card<T>({
     body = children(await api<T>(`/console/projects/${encodeURIComponent(project.slug)}/cards/${segment}`))
   } catch (error) {
     unstable_rethrow(error)
+    if (error instanceof NotBuiltError) return null
     console.error(error)
     body = <p className="text-muted-foreground">{title} couldn't be loaded.</p>
   }

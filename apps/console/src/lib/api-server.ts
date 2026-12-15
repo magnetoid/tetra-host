@@ -33,8 +33,11 @@ function fromSample(path: string, init: ApiInit) {
   return { status: answer.status, body: structuredClone(answer.body) }
 }
 
+/** What plugins show inside a project comes with stage 4. */
+const NOT_BUILT = /^\/console\/projects\/[^/]+\/(cards\/|cron-jobs|settings\/(backups|alerts|ai-access))/
+
 async function fromBackend(path: string, init: ApiInit) {
-  if (path.startsWith("/console/")) throw new NotBuiltError()
+  if (NOT_BUILT.test(path)) throw new NotBuiltError()
   const token = await readToken()
   return token ? callBackend(path, init, token) : { status: 401, body: { detail: "Sign in to continue." } }
 }

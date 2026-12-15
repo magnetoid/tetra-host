@@ -10,7 +10,7 @@ export async function HealthCheckSection({ project, app }: ProjectScreenProps) {
       section="health-check"
       app={app}
       fields={[
-        { name: "path", label: "Page to check", help: "A new version goes live only after this page answers." },
+        { name: "path", label: "Page to check", help: "A new version goes live only after this page answers. Leave it empty to only check that the app accepts connections." },
         { name: "seconds", label: "Give up after", help: "In seconds.", type: "number" },
       ]}
     />

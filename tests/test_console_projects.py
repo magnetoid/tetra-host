@@ -67,7 +67,8 @@ def test_a_project_from_git_goes_live(client, shop):
         "environment": {"slug": "production", "name": "Production", "kind": "production"},
         "address": "shop.apps.example", "mainApp": "shop",
         "services": [
-            {"kind": "app", "name": "shop", "detail": "App from Git", "state": "running", "origin": "git"}
+            {"kind": "app", "name": "shop", "detail": "App from Git", "state": "running", "origin": "git",
+             "everRan": True}
         ],
     }
     assert {k: live[k] for k in ("id", "app", "kind", "status", "message", "author", "branch", "commit")} == {
@@ -229,6 +230,7 @@ def test_a_project_whose_first_deployment_failed(client, shop):
     wait(client, shop.people.owner, "new", made["deploymentId"])
     detail = client.get(f"{API}/new", headers=shop.people.owner).json()
     assert (detail["mainApp"], detail["live"], detail["address"]) == ("new", None, None)
+    assert detail["services"][0]["everRan"] is False
     # Nothing of it ever ran, so nothing stands in the way of deleting it.
     assert client.delete(f"{API}/new", headers=shop.people.owner).status_code == 204
     assert [p["slug"] for p in client.get(API, headers=shop.people.owner).json()] == ["shop"]

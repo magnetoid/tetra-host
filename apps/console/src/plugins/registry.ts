@@ -26,12 +26,15 @@ export type ProjectScreenProps = {
   cards?: ReactNode
 }
 
+/** Where the new thing goes, when it was started from inside a project. */
+export type NewItemProps = { project?: string; env?: string }
+
 /** A plugin's screens, by place and item id. */
 export type Screens = {
   menu?: Record<string, ComponentType>
   team_settings?: Record<string, ComponentType>
   admin_sections?: Record<string, ComponentType>
-  new_items?: Record<string, ComponentType>
+  new_items?: Record<string, ComponentType<NewItemProps>>
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>

@@ -11,30 +11,29 @@ import { projectLink } from "@/lib/project-link"
 
 import { DeploymentDetail } from "./deployment-detail"
 
-/** Every deployment of one app beside the chosen one. `deployments` is newest first and not empty. */
+/** Every deployment of one app beside the chosen one, which comes with its log. */
 export function DeploymentList({
   project,
   env,
   app,
   mainApp,
   deployments,
-  chosen,
+  chosen: current,
 }: {
   project: string
   env: string
   app: string
   mainApp: string | null
   deployments: Deployment[]
-  chosen?: string
+  chosen: Deployment
 }) {
   const detail = useRef<HTMLElement>(null)
-  const current = deployments.find((d) => d.id === chosen) ?? deployments[0]
   const live = deployments
     .filter((d) => d.liveAt)
     .reduce<Deployment | null>((last, d) => (last && last.liveAt! >= d.liveAt! ? last : d), null)
 
   // The chosen one reports for itself. Another one that is running needs the page read again.
-  const otherRuns = deployments.some((d) => d !== current && isRunning(d))
+  const otherRuns = deployments.some((d) => d.id !== current.id && isRunning(d))
   useRefreshWhile(otherRuns)
 
   function showDetail() {
@@ -49,7 +48,7 @@ export function DeploymentList({
             <Link
               href={projectLink(project, "deployments", { env, app, mainApp, id: d.id })}
               scroll={false}
-              aria-current={d === current || undefined}
+              aria-current={d.id === current.id || undefined}
               onClick={showDetail}
               className="block rounded-lg p-3 hover:bg-accent aria-[current]:bg-selected"
             >

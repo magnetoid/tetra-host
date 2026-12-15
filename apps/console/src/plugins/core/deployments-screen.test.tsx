@@ -6,6 +6,7 @@ import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { Toaster } from "@/components/ui/toaster"
 import type { Deployment } from "@/contract/projects"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { ApiError } from "@/lib/errors"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
@@ -137,6 +138,23 @@ describe("steps and log", () => {
     expect(screen.queryByText("Connection lost. Trying again.")).not.toBeInTheDocument()
     await wait(8)
     expect(screen.getByRole("status")).toHaveTextContent("Live since")
+  })
+
+  it("says when the deployment is gone, and stops asking", async () => {
+    const d = await start("harbor-cafe")
+    await open("harbor-cafe", { id: d.id })
+    api.mockRejectedValue(new ApiError(404, { detail: "Deployment not found." }))
+    await wait(2)
+    expect(screen.getByText(/This deployment no longer exists/)).toBeInTheDocument()
+    expect(screen.queryByText("Connection lost. Trying again.")).not.toBeInTheDocument()
+    const before = reads()
+    await wait(5)
+    expect(reads()).toBe(before)
+  })
+
+  it("opens the newest when the one in the address doesn't exist", async () => {
+    await open("harbor-cafe", { id: "d999" })
+    expect(list().getByRole("link", { current: true })).toHaveTextContent("Christmas opening hours")
   })
 
   it("puts the reason of a failure above the log", async () => {

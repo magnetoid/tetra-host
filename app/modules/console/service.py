@@ -423,7 +423,10 @@ class ConsoleService:
             running = None if stacks is None else stacks.get(s.external_id, False)
             state = "unknown" if running is None else "running" if running else "stopped"
             out.append(
-                view.ServiceOut(id=s.id, kind=s.kind, name=name, detail=detail, state=state, origin=origin)
+                view.ServiceOut(
+                    id=s.id, kind=s.kind, name=name, detail=detail, state=state, origin=origin,
+                    ever_ran=not await self._never_ran(s),
+                )
             )
         return out
 

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import type { Deployment, StepName } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 import { cn } from "@/lib/cn"
+import { isNotFound } from "@/lib/errors"
 import { formatSeconds, isRunning, shortCommit, stateOf, versionName } from "@/lib/format"
 
 const STEPS: Record<StepName, string> = { code: "Get code", build: "Build", health: "Health check", live: "Go live" }
@@ -35,6 +36,7 @@ export function DeploymentDetail({
   const { busy, start } = useDeploymentAction(project, mainApp)
   const [newer, setNewer] = useState<Deployment | null>(null)
   const [lost, setLost] = useState(false)
+  const [gone, setGone] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   // Once the page itself knows how it ended, that is the newest there is.
   const d = newer && isRunning(deployment) ? newer : deployment
@@ -52,8 +54,9 @@ export function DeploymentDetail({
         setLost(false)
         setNewer(next)
         if (!isRunning(next)) return router.refresh()
-      } catch {
+      } catch (error) {
         if (stopped) return
+        if (isNotFound(error)) return setGone(true)
         setLost(true)
       }
       timer = setTimeout(read, READ_EVERY)
@@ -80,7 +83,7 @@ export function DeploymentDetail({
 
   const live = d.id === liveId || (d !== deployment && d.status === "ready")
   const build = d.steps.find((s) => s.name === "build")
-  const canCancel = running && (build?.state === "waiting" || build?.state === "running")
+  const canCancel = running && !gone && (build?.state === "waiting" || build?.state === "running")
   const from = [d.branch && `${d.branch} branch`, d.commit && `commit ${shortCommit(d.commit)}`, d.author && `by ${d.author}`]
   return (
     <section ref={ref} aria-label="Chosen deployment" className="min-w-0 scroll-mt-4">
@@ -118,7 +121,12 @@ export function DeploymentDetail({
           </p>
         </div>
       )}
-      {lost && running && (
+      {gone && (
+        <p role="alert" className="mb-3 text-status-warn">
+          This deployment no longer exists. Its app may have been removed.
+        </p>
+      )}
+      {lost && running && !gone && (
         <p role="alert" className="mb-3 text-status-warn">
           Connection lost. Trying again.
         </p>
