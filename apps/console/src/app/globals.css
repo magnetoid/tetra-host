@@ -44,6 +44,10 @@
   --status-live: #2b50d6;
   --status-live-soft: #edf1fe;
 
+  /* Past versions: strong where they can be clicked, quiet where they only illustrate */
+  --past: #8b93a3;
+  --past-quiet: #c9d0dc;
+
   /* Code / log panes stay dark in both themes */
   --code: #18181b;
   --code-foreground: #e4e4e7;
@@ -101,6 +105,9 @@
   --status-err-soft: #2f1515;
   --status-live: #93a8ff;
   --status-live-soft: #1b2246;
+
+  --past: #656d7d;
+  --past-quiet: #3b414d;
 
   --code: #09090b;
   --code-foreground: #e4e4e7;
@@ -165,6 +172,9 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-chart-6: var(--chart-6);
+
+  --color-past: var(--past);
+  --color-past-quiet: var(--past-quiet);
 
   /* Semantic status */
   --color-status-ok: var(--status-ok);

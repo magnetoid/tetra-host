@@ -8,9 +8,10 @@ export function formatDay(when: string | Date): string {
   return day.format(new Date(when))
 }
 
-/** "48 seconds", "2 min 5 s" */
+/** "under 1 second", "48 seconds", "2 min 5 s" */
 export function formatSeconds(seconds: number): string {
   const whole = Math.round(seconds)
+  if (whole < 1) return "under 1 second"
   if (whole < 60) return `${whole} ${whole === 1 ? "second" : "seconds"}`
   const rest = whole % 60
   return `${Math.floor(whole / 60)} min${rest ? ` ${rest} s` : ""}`
@@ -21,4 +22,18 @@ export const shortCommit = (commit: string) => commit.slice(0, 7)
 /** What to call a version: its message, or else its commit. */
 export function versionName({ message, commit }: Pick<Deployment, "message" | "commit">): string {
   return message ?? (shortCommit(commit) || "Imported version")
+}
+
+export const isRunning = ({ status }: Pick<Deployment, "status">) => status === "queued" || status === "building"
+
+/** A deployment's state in words: "Live since 14 Dec", "Rollback, 9 Dec", "Failed 1 Dec". */
+export function stateOf(d: Deployment, live: boolean): string {
+  if (isRunning(d)) return d.kind === "rollback" ? "Rolling back now" : "Deploying now"
+  const day = formatDay(d.liveAt ?? d.createdAt)
+  const words = live ? `live since ${day}` : d.status === "error" ? `failed ${day}` : d.status === "cancelled" ? `cancelled ${day}` : null
+  if (d.kind === "deployment") {
+    const text = words ?? `deployed ${day}`
+    return text[0].toUpperCase() + text.slice(1)
+  }
+  return `${d.kind === "rollback" ? "Rollback" : "From a preview"}, ${words ?? day}`
 }

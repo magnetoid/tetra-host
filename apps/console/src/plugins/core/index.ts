@@ -1,6 +1,7 @@
 import { later, laterPage } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
+import { DeploymentsScreen } from "./deployments-screen"
 import { OverviewScreen } from "./overview-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
@@ -14,7 +15,7 @@ export const screens: Screens = {
   },
   project_tabs: {
     "core.overview": OverviewScreen,
-    "core.deployments": later("Deployments", "Every version, with its steps and log."),
+    "core.deployments": DeploymentsScreen,
     "core.logs": later("Logs", "Live output from your app, with search and a filter for errors."),
     "core.variables": later("Variables", "Secrets and settings your app reads, one set for each environment."),
     "core.settings": ProjectSettingsHome,

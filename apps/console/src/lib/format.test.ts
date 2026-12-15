@@ -9,7 +9,7 @@ it("writes days in UTC", () => {
   expect(formatDay("2026-12-14T00:01:00Z")).toBe("14 Dec")
 })
 
-it.each([[1, "1 second"], [48, "48 seconds"], [59.6, "1 min"], [60, "1 min"], [125, "2 min 5 s"]])(
+it.each([[0.2, "under 1 second"], [1, "1 second"], [48, "48 seconds"], [59.6, "1 min"], [60, "1 min"], [125, "2 min 5 s"]])(
   "writes %s seconds as %s",
   (seconds, text) => expect(formatSeconds(seconds)).toBe(text),
 )

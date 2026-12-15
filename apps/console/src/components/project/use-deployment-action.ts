@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useRef, useState } from "react"
+import { useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import type { Deployment } from "@/contract/projects"
@@ -12,24 +12,26 @@ import { projectLink } from "@/lib/project-link"
 export function useDeploymentAction(project: string, mainApp: string | null) {
   const router = useRouter()
   const open = useRef(false)
-  const [busy, setBusy] = useState(false)
+  const [sending, setSending] = useState(false)
+  // Stays busy until the new page is there, or a quick second click would start another one.
+  const [leaving, leave] = useTransition()
 
   async function start(action: "deploy" | "make-live" | `deployments/${string}/rollback`, body: object, env = "production") {
-    if (open.current) return
+    if (open.current || leaving) return
     open.current = true
-    setBusy(true)
+    setSending(true)
     try {
       const { id, app } = await api<Deployment>(`/console/projects/${encodeURIComponent(project)}/${action}`, {
         method: "POST",
         body,
       })
-      router.push(projectLink(project, "deployments", { env, app, mainApp, id }))
+      leave(() => router.push(projectLink(project, "deployments", { env, app, mainApp, id })))
     } catch (error) {
       toast.error(reasonOf(error))
     } finally {
       open.current = false
-      setBusy(false)
+      setSending(false)
     }
   }
-  return { busy, start }
+  return { busy: sending || leaving, start }
 }

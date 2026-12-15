@@ -38,13 +38,12 @@ export function VersionBand({
     block.live
       ? { right: 0, width: `${block.widthPct}%`, minWidth: 6 }
       : { left: `${block.startPct}%`, width: `calc(${block.widthPct}% - 2px)`, minWidth: 4 }
-  const colour = (block: BandBlock) => (block.live ? "bg-primary" : "bg-muted-foreground/65")
 
   if (size === "small") {
     return (
       <div aria-hidden="true" className="relative h-3.5">
         {blocks.map((b) => (
-          <span key={b.ids[0]} style={styleOf(b)} className={cn("absolute inset-y-0 rounded-sm", b.live ? "bg-primary" : "bg-muted-foreground/35")} />
+          <span key={b.ids[0]} style={styleOf(b)} className={cn("absolute inset-y-0 rounded-sm", b.live ? "bg-primary" : "bg-past-quiet")} />
         ))}
         {failures.map((f) => (
           <span key={f.id} style={{ left: `min(${f.atPct}%, 100% - 4px)` }} className="absolute -inset-y-1 w-1 rounded-sm bg-status-err" />
@@ -64,7 +63,7 @@ export function VersionBand({
           onClick={() => onSelect?.(b.ids)}
           className={cn(
             "absolute inset-y-0 cursor-pointer rounded-sm hover:opacity-85 focus-visible:z-10 aria-pressed:z-10 aria-pressed:outline-2 aria-pressed:outline-offset-2 aria-pressed:outline-foreground",
-            colour(b),
+            b.live ? "bg-primary" : "bg-past",
           )}
         />
       ))}
