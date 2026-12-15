@@ -477,3 +477,17 @@ def test_list_env_references_is_a_read_tool():
     )
     assert response["result"].get("isError") is not True
     assert "blog-db" in response["result"]["content"][0]["text"]
+
+
+def test_mcp_lists_plugins_but_cannot_switch_them():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/plugins")
+        return httpx.Response(200, json=[{"key": "mail", "label": "Mail", "enabled": False}])
+
+    server = MCPServer(make_client(handler), allow_writes=True)
+    tools = server.handle_message(_rpc("tools/list"))["result"]["tools"]
+    about_plugins = [tool for tool in tools if "plugin" in tool["name"]]
+    assert [tool["name"] for tool in about_plugins] == ["list_plugins"]
+    assert "dashboard or the CLI" in about_plugins[0]["description"]
+    answer = server.handle_message(_rpc("tools/call", {"name": "list_plugins", "arguments": {}}))
+    assert '"mail"' in answer["result"]["content"][0]["text"]

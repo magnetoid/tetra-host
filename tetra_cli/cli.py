@@ -303,6 +303,57 @@ def cmd_jobs_rm(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_plugins_list(args: argparse.Namespace) -> int:
+    rows = []
+    for plugin in client_from_config().plugins(platform=args.platform):
+        state = c("on", "32") if plugin["enabled"] else c("off", "90")
+        if plugin.get("locked"):
+            state = c("off (server settings)", "33")
+        rows.append([plugin["key"], plugin["label"], state, ", ".join(plugin["requires"])])
+    print_table(["KEY", "NAME", "STATE", "NEEDS"], rows)
+    return 0
+
+
+def _plugins_needing(key: str, plugins: list[dict]) -> list[dict]:
+    """Plugins that are on and can't work without ``key``, directly or through another one."""
+    gone = {key}
+    found: list[dict] = []
+    while True:
+        more = [
+            p for p in plugins
+            if p["enabled"] and p["key"] not in gone and gone.intersection(p["requires"])
+        ]
+        if not more:
+            return found
+        found += more
+        gone.update(p["key"] for p in more)
+
+
+def cmd_plugins_switch(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    plugins = client.plugins(platform=args.platform)
+    plugin = next((p for p in plugins if p["key"] == args.plugin), None)
+    if plugin is None:
+        return die(f"no plugin called {args.plugin}; `tetra plugins list` shows them")
+    label, others = plugin["label"], []
+    if not args.enabled:
+        others = _plugins_needing(args.plugin, plugins)
+        if others:
+            print(f"Also switches off: {', '.join(p['label'] for p in others)}")
+        for p in (plugin, *others):
+            if p["pauses"]:
+                print(f"{p['label']}: {p['pauses']}")
+        if not args.yes:
+            where = "every team" if args.platform else "your team"
+            print(f"Refusing to switch off {label} for {where} without --yes. Nothing is deleted.")
+            return 1
+    client.switch_plugin(
+        args.plugin, args.enabled, together=[p["key"] for p in others], platform=args.platform
+    )
+    print(c("✓", "32") + f" {label} is {'on' if args.enabled else 'off'}")
+    return 0
+
+
 def cmd_team_list(args: argparse.Namespace) -> int:
     data = client_from_config().team()
     if not isinstance(data, dict):
@@ -2558,6 +2609,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp = jobs.add_parser("rm", help="delete a scheduled job")
     sp.add_argument("job_id")
     sp.set_defaults(func=cmd_jobs_rm)
+
+    plugins = sub.add_parser(
+        "plugins", help="plugins: see which are on, switch them on or off"
+    ).add_subparsers(dest="plugins_cmd", required=True)
+    for name, text, func in (
+        ("list", "list plugins and whether they are on", cmd_plugins_list),
+        ("on", "switch a plugin on", cmd_plugins_switch),
+        ("off", "switch a plugin off; its data is kept", cmd_plugins_switch),
+    ):
+        sp = plugins.add_parser(name, help=text)
+        if name != "list":
+            sp.add_argument("plugin", help="its key, as `tetra plugins list` shows it")
+        if name == "off":
+            sp.add_argument("--yes", action="store_true")
+        sp.add_argument("--platform", action="store_true", help="for every team (platform-admin)")
+        sp.set_defaults(func=func, enabled=name == "on")
 
     team = sub.add_parser(
         "team", help="team & access — invite members, manage roles"

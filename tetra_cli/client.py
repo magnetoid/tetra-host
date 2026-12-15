@@ -5,7 +5,7 @@ CLI can be tested in-process against the FastAPI app without a live server.
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import httpx
@@ -159,6 +159,19 @@ class TetraClient:
 
     def jobs_delete(self, job_id: str) -> Any:
         return self._request("DELETE", f"/jobs/{job_id}")
+
+    # ── Plugins ────────────────────────────────────────────────────────────
+    def plugins(self, *, platform: bool = False) -> Any:
+        return self._request("GET", "/admin/plugins" if platform else "/plugins")
+
+    def switch_plugin(
+        self, key: str, enabled: bool, *, together: Sequence[str] = (), platform: bool = False
+    ) -> Any:
+        """``together``: plugins that can't work without this one and go off with it."""
+        return self._request(
+            "PUT", f"{'/admin' if platform else ''}/plugins/{key}",
+            json_body={"enabled": enabled, "with": list(together)},
+        )
 
     # ── Team / RBAC ────────────────────────────────────────────────────────
     def team(self) -> Any:

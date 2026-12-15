@@ -182,6 +182,15 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.list_monitors(),
     },
     {
+        "name": "list_plugins",
+        "description": "List the team's plugins and whether each is on. The tools of a plugin "
+                       "that is off answer 404 with the reason. Switching plugins is done by a "
+                       "person, in the dashboard or the CLI.",
+        "inputSchema": _schema(),
+        "write": False,
+        "handler": lambda c, a: c.plugins(),
+    },
+    {
         "name": "app_logs",
         "description": "Runtime container logs for an app.",
         "inputSchema": _schema(_project_arg("App/project name"), ["project"]),

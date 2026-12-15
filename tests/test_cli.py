@@ -1334,3 +1334,92 @@ def test_main_import_finalize_follow_waits_and_reports_failure(monkeypatch, caps
     # It keeps polling through "finalizing"; ending back on "live" means finalize failed.
     assert main(["import", "finalize", "run-1", "--yes", "--follow"]) == 1
     assert next(states, "drained") == "drained"
+
+
+# ── plugins ───────────────────────────────────────────────────────────────
+
+
+def _plugin(key: str, label: str, **fields) -> dict:
+    return {"key": key, "label": label, "requires": [], "pauses": "", "enabled": True,
+            "locked": False, **fields}
+
+
+PLUGINS = [
+    _plugin("mail", "Mail", requires=["domains"]),
+    _plugin("domains", "Domains"),
+    _plugin("cron", "Cron jobs", pauses="Scheduled jobs stop running until you switch it on again."),
+    _plugin("ai", "AI models", enabled=False, locked=True),
+    _plugin("storage", "File storage", enabled=False),
+]
+
+
+@pytest.fixture
+def plugin_calls(monkeypatch):
+    """The panel with the plugins above. Answers the requests it got."""
+    calls: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        calls.append((request.method, path, json.loads(request.content or "null")))
+        return httpx.Response(200, json=PLUGINS)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(handler))
+    return calls
+
+
+def test_plugins_list_shows_state(plugin_calls, capsys):
+    assert main(["plugins", "list"]) == 0
+    lines = [line.split("  ") for line in capsys.readouterr().out.splitlines()]
+    cells = [[cell.strip() for cell in line if cell.strip()] for line in lines]
+    assert cells[0] == ["KEY", "NAME", "STATE", "NEEDS"]
+    assert ["mail", "Mail", "on", "domains"] in cells
+    assert ["storage", "File storage", "off"] in cells
+    assert ["ai", "AI models", "off (server settings)"] in cells
+    assert plugin_calls == [("GET", "/plugins", None)]
+
+
+def test_plugins_off_explains_before_it_acts(plugin_calls, capsys):
+    assert main(["plugins", "off", "domains"]) == 1
+    out = capsys.readouterr().out
+    assert "Also switches off: Mail" in out and "--yes" in out
+    assert main(["plugins", "off", "cron"]) == 1
+    assert "Scheduled jobs stop running" in capsys.readouterr().out
+    assert {method for method, _, _ in plugin_calls} == {"GET"}
+
+
+def test_plugins_off_sends_the_dependents(plugin_calls, capsys):
+    assert main(["plugins", "off", "domains", "--yes"]) == 0
+    assert plugin_calls[-1] == ("PUT", "/plugins/domains", {"enabled": False, "with": ["mail"]})
+    assert "Domains is off" in capsys.readouterr().out
+
+
+def test_plugins_on(plugin_calls, capsys):
+    assert main(["plugins", "on", "storage"]) == 0
+    assert plugin_calls[-1] == ("PUT", "/plugins/storage", {"enabled": True, "with": []})
+    assert "File storage is on" in capsys.readouterr().out
+
+
+def test_plugins_platform_uses_the_admin_address(plugin_calls):
+    assert main(["plugins", "list", "--platform"]) == 0
+    assert main(["plugins", "off", "cron", "--platform", "--yes"]) == 0
+    assert main(["plugins", "on", "cron", "--platform"]) == 0
+    assert {path for _, path, _ in plugin_calls} == {"/admin/plugins", "/admin/plugins/cron"}
+
+
+def test_an_unknown_plugin_is_named(plugin_calls, capsys):
+    assert main(["plugins", "off", "nope", "--yes"]) == 1
+    assert "nope" in capsys.readouterr().err
+    assert {method for method, _, _ in plugin_calls} == {"GET"}
+
+
+def test_a_switched_off_plugin_gives_its_reason(monkeypatch, capsys):
+    reason = "Cron jobs is switched off. An owner or admin can switch it on in Settings, Plugins."
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"code": "plugin_disabled", "plugin": "cron", "detail": reason})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(handler))
+    assert main(["jobs", "list"]) == 1
+    assert reason in capsys.readouterr().err
