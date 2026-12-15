@@ -1,6 +1,7 @@
 from app.models.admin import AdminUser
 from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
+from app.models.app_settings import AppSettings
 from app.models.audit import AuditEvent
 from app.models.billing import (
     AiUsageEvent,
@@ -31,6 +32,7 @@ __all__ = [
     "AiUsageEvent",
     "ApiToken",
     "AppEnvVar",
+    "AppSettings",
     "AuditEvent",
     "CreditTransaction",
     "DatabaseBackup",

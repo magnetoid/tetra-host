@@ -12,32 +12,44 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
 from secrets import token_hex
 from typing import TYPE_CHECKING
+from weakref import WeakValueDictionary
 
 import yaml
 from fastapi import Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AppEnvVar, DeployHook, PreviewEnv, TenantResource
+from app.models import AppEnvVar, DeployHook, PreviewEnv, TenantResource, WorkspaceApp
 from app.models.deployment import (
+    KIND_DEPLOYMENT,
+    KIND_MADE_LIVE,
+    KIND_ROLLBACK,
     STATUS_BUILDING,
     STATUS_CANCELLED,
     STATUS_ERROR,
     STATUS_QUEUED,
     STATUS_READY,
     Deployment,
+    utc_now,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
+from app.modules.deploys.app_settings import AppConfig, AppSettingsService, without_password
+from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_origin import refuse_other_origins
-from app.services.builder import Builder, BuildError
+from app.services.builder import Builder, BuildError, Source
+from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
-from app.services.edge import apply_edge
+from app.services.edge import app_hostname, apply_edge
+from app.services.health import HealthCheck
 from app.services.limits import apply_resource_limits
 from app.services.notifications import DEPLOY_FAILED, DEPLOY_SUCCEEDED, NotificationService
 from app.services.placement import ensure_stack_name_free, placement_environment
@@ -66,6 +78,24 @@ _background_tasks: set[asyncio.Task] = set()
 # per-process, which matches the single uvicorn worker the panel runs with.
 _deploy_tasks: dict[str, asyncio.Task] = {}
 _cancellable: set[str] = set()
+
+# One deployment of an app at a time: builds share a folder, and the last push must win.
+_app_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def _one_at_a_time(project: str) -> AsyncIterator[None]:
+    lock = _app_locks.get(project)
+    if lock is None:
+        lock = _app_locks[project] = asyncio.Lock()
+    async with lock:
+        yield
+
+
+def health_copy_name(project: str, deployment_id: str) -> str:
+    """The stack that a new version is tried in. Known by the deployment, so that one left behind
+    by a restart of the panel can be found."""
+    return f"{project}_next-{deployment_id[:8]}"
 
 
 def _spawn_background(coro, *, deployment_id: str | None = None, cancellable: bool = False) -> None:
@@ -161,7 +191,8 @@ def compose_for_image(image: str, port: int, env: dict[str, str] | None = None) 
     for key, value in (env or {}).items():
         if key == "PORT":
             continue
-        environment.append(f"{key}={value}")
+        # Compose would read $NAME as one of its own variables.
+        environment.append(f"{key}={value}".replace("$", "$$"))
     return yaml.safe_dump(
         {
             "services": {
@@ -187,6 +218,7 @@ class DeploysService:
             nixpacks_bin=settings.nixpacks_bin,
             github_token=settings.github_token,
         )
+        self.health = HealthCheck(self.engine)
         self.registry = ImageRegistry(url=settings.registry_url, docker_bin=settings.docker_bin)
         self.keep_images = settings.registry_keep_images
         self.base_domain = settings.apps_base_domain
@@ -207,6 +239,7 @@ class DeploysService:
         name: str,
         port: int,
         environment_id: str | None = None,
+        started_by: str = "",
     ) -> str:
         """Create + commit a queued Deployment, kick off the background build, return its id.
 
@@ -227,10 +260,11 @@ class DeploysService:
             quota = QuotaService(session, tenant_id or "")
             allocation = await quota.plan_allocation()
             await quota.check_and_reserve(project, allocation, name)
+            await forget_app(session, tenant_id, project)
 
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
-                status=STATUS_QUEUED, port=port,
+                status=STATUS_QUEUED, port=port, started_by=started_by,
             )
             session.add(deployment)
             await session.flush()
@@ -282,84 +316,90 @@ class DeploysService:
     async def _run_deploy(
         self, deployment_id: str, tenant_id: str | None, *, git_url: str, ref: str, project: str,
         port: int, env_project: str | None = None, release_on_failure: bool = False,
+        commit: str = "",
     ) -> None:
-        """``env_project`` lets preview stacks inherit the PARENT app's env vars while
-        building/running under their own project name (stack, subdomain, limits).
+        """``env_project`` lets preview stacks inherit the PARENT app's env vars and settings
+        while building/running under their own project name (stack, subdomain, limits).
 
         ``release_on_failure`` is set only for an app's first deploy, whose quota
         reservation is its app record: releasing it after a failed *redeploy* would drop
         a still-running app from the panel."""
         log: list[str] = []
+        steps = StepLog()
+
+        async def save(**fields) -> None:
+            await self._set(deployment_id, log, steps=steps.view(), **fields)
+
+        async def say(line: str) -> None:
+            log.append(line)
+            await save()
+
         try:
-            await self._set(deployment_id, log, status=STATUS_BUILDING)
-            # Resolve variables (and their service references) first, so a broken
-            # reference fails the deploy before a build is spent on it.
-            env = await self.env_map_for_deploy(tenant_id, env_project or project)
-            log.append(f"→ cloning {git_url} @ {ref}")
-            await self._set(deployment_id, log)
+            async with _one_at_a_time(project):
+                steps.start("code")
+                await save(status=STATUS_BUILDING)
+                # Resolve variables (and their service references) first, so a broken
+                # reference fails the deploy before a build is spent on it.
+                env = await self.env_map_for_deploy(tenant_id, env_project or project)
+                async with session_scope() as session:
+                    config = await AppSettingsService(session).get(tenant_id, env_project or project)
+                await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
-            # Stream real build output into the log as it is produced, throttling DB
-            # writes to ~1/sec so a chatty build doesn't hammer the row. Without this
-            # the log froze between "cloning" and "built" for the whole build.
-            last_flush = time.monotonic()
+                async def on_source(source: Source) -> None:
+                    steps.start("build")
+                    await save(
+                        commit=source.commit, commit_message=source.message,
+                        commit_author=source.author,
+                    )
 
-            async def _on_build_line(line: str) -> None:
-                nonlocal last_flush
-                log.append(line)
-                now = time.monotonic()
-                if now - last_flush >= 1.0:
-                    last_flush = now
-                    await self._set(deployment_id, log)
+                # Stream real build output into the log as it is produced, throttling DB
+                # writes to ~1/sec so a chatty build doesn't hammer the row. Without this
+                # the log froze between "cloning" and "built" for the whole build.
+                last_flush = time.monotonic()
 
-            build = await self.builder.build_from_git(
-                git_url, ref, project=project, on_line=_on_build_line
-            )
-            # Point of no return: from here the new version is pushed and started, so a
-            # cancel now could leave a half-started stack. Stop accepting cancels.
-            _cancellable.discard(deployment_id)
-            effective_port = build.port or port
-            log.append(f"✓ built {build.image} via {build.builder}")
+                async def _on_build_line(line: str) -> None:
+                    nonlocal last_flush
+                    log.append(line)
+                    now = time.monotonic()
+                    if now - last_flush >= 1.0:
+                        last_flush = now
+                        await save()
 
-            # Push non-preview builds to the registry so rollback survives local
-            # eviction; record the registry-qualified ref so compose can re-pull it.
-            image_ref = build.image
-            if env_project is None and self.registry.enabled:
-                pushed = await self.registry.push(build.image)
-                if pushed:
-                    image_ref = pushed
-                    log.append(f"✓ pushed to registry as {pushed}")
-                else:
-                    log.append("⚠ registry push failed — image is local-only (rollback may not survive pruning)")
+                build = await self.builder.build_from_git(
+                    git_url, ref, project=project, commit=commit, options=config.build,
+                    on_line=_on_build_line, on_source=on_source,
+                )
+                # Point of no return: from here the new version is pushed and started, so a
+                # cancel now could leave a half-started stack. Stop accepting cancels.
+                _cancellable.discard(deployment_id)
+                effective_port = build.port or port
+                log.append(f"✓ built {build.image} via {build.builder}")
 
-            log.append(f"→ starting container on port {effective_port}")
-            # Persist the ref NOW (row still BUILDING): retention's in-flight guard and
-            # failed-deploy cleanup both need to see which image this build owns.
-            await self._set(deployment_id, log, image=image_ref)
+                # Push non-preview builds to the registry so rollback survives local
+                # eviction; record the registry-qualified ref so compose can re-pull it.
+                image_ref = build.image
+                if env_project is None and self.registry.enabled:
+                    pushed = await self.registry.push(build.image)
+                    if pushed:
+                        image_ref = pushed
+                        log.append(f"✓ pushed to registry as {pushed}")
+                    else:
+                        log.append("⚠ registry push failed — image is local-only (rollback may not survive pruning)")
 
-            if env:
-                log.append(f"→ injecting {len(env)} environment variable(s)")
-                await self._set(deployment_id, log)
-            extra_hosts = await self._custom_hosts(tenant_id, project)
-            cpu, mem = await self._limits_for(tenant_id, project)
-            compose = compose_for_image(image_ref, effective_port, env)
-            compose = apply_edge(
-                compose, project=project, port=str(effective_port), extra_hosts=extra_hosts
-            )
-            compose = apply_resource_limits(compose, cpu_millicores=cpu, mem_mb=mem)
-            network = await self._tenant_network(tenant_id)
-            if network:
-                log.append("→ joining the private network shared with this team's databases")
-                compose = apply_tenant_network(compose, network)
-            await self.engine.deploy_stack(project, compose, {})
-
-            # Reservation made in start_deploy_for_tenant stays on success.
-            domain = f"{project}.{self.base_domain}" if self.base_domain else ""
-            log.append(f"✓ live at https://{domain}" if domain else "✓ running")
-            await self._set(
-                deployment_id, log, status=STATUS_READY,
-                image=image_ref, builder=build.builder, commit=build.commit,
-                port=effective_port, domain=domain,
-            )
+                # Persist the ref NOW (row still BUILDING): retention's in-flight guard and
+                # failed-deploy cleanup both need to see which image this build owns.
+                await save(
+                    image=image_ref, builder=build.builder, commit=build.commit, port=effective_port
+                )
+                if env:
+                    await say(f"→ injecting {len(env)} environment variable(s)")
+                # Reservation made in start_deploy_for_tenant stays on success.
+                domain = await self._go_live(
+                    deployment_id, tenant_id, project=project, image=image_ref, port=effective_port,
+                    env=env, config=config, steps=steps, say=say,
+                )
+                log.append(f"✓ live at https://{domain}" if domain else "✓ running")
+                await save(status=STATUS_READY, domain=domain, live_at=utc_now())
             logger.info(
                 "deployment %s ready: project '%s' image %s", deployment_id, project, image_ref
             )
@@ -372,16 +412,16 @@ class DeploysService:
                 await self._prune_old_images(tenant_id, project)
         except asyncio.CancelledError:
             logger.info("deployment %s cancelled (project '%s')", deployment_id, project)
+            steps.fail()
             log.append("✗ cancelled — the running version was left as it was")
-            await self._set(
-                deployment_id, log, status=STATUS_CANCELLED, error="Cancelled by user."
-            )
+            await save(status=STATUS_CANCELLED, error="Cancelled by user.")
             await self._release_reservation(tenant_id, project, release_on_failure)
             raise
         except (BuildError, DockerEngineError) as exc:
             logger.warning("deployment %s failed for project '%s': %s", deployment_id, project, exc)
+            steps.fail()
             log.append(f"✗ {exc}")
-            await self._set(deployment_id, log, status=STATUS_ERROR, error=str(exc)[:500])
+            await save(status=STATUS_ERROR, error=str(exc)[:500])
             # Release the first deploy's reservation so no orphan slot is left.
             await self._release_reservation(tenant_id, project, release_on_failure)
             if env_project is None:
@@ -393,14 +433,47 @@ class DeploysService:
             logger.exception(
                 "deployment %s crashed unexpectedly (project '%s')", deployment_id, project
             )
+            steps.fail()
             log.append(f"✗ unexpected: {exc}")
-            await self._set(deployment_id, log, status=STATUS_ERROR, error=str(exc)[:500])
+            await save(status=STATUS_ERROR, error=str(exc)[:500])
             await self._release_reservation(tenant_id, project, release_on_failure)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
                     {"status": STATUS_ERROR, "error": str(exc)[:500]},
                 )
+
+    async def _go_live(
+        self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int,
+        env: dict[str, str], config: AppConfig, steps: StepLog, say: Callable[[str], Awaitable[None]],
+    ) -> str:
+        """Check the new version beside the old one, then replace it. Returns the address."""
+        extra_hosts = await self._custom_hosts(tenant_id, project)
+        cpu, mem = await self._limits_for(tenant_id, project)
+        network = await self._tenant_network(tenant_id)
+        plain = compose_for_image(image, port, env)
+
+        def finished(compose: str) -> str:
+            compose = apply_resource_limits(compose, cpu_millicores=cpu, mem_mb=mem)
+            return apply_tenant_network(compose, network)
+
+        if network:
+            await say("→ joining the private network shared with this team's databases")
+        steps.start("health")
+        await self.health.run(
+            health_copy_name(project, deployment_id), finished(plain), port=port,
+            path=config.health_path, seconds=config.health_seconds,
+            host=(extra_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
+        )
+        steps.start("live")
+        await say("→ sending visitors to the new version")
+        await self.engine.deploy_stack(
+            project,
+            finished(apply_edge(plain, project=project, port=str(port), extra_hosts=extra_hosts)),
+            {},
+        )
+        steps.finish()
+        return f"{project}.{self.base_domain}" if self.base_domain else ""
 
     async def _release_reservation(
         self, tenant_id: str | None, project: str, release: bool
@@ -707,7 +780,8 @@ class DeploysService:
                 raise DockerEngineError(message=exc.message, code=422) from exc
 
     async def redeploy_for_tenant(
-        self, tenant_id: str | None, *, git_url: str, ref: str, project: str, port: int
+        self, tenant_id: str | None, *, git_url: str, ref: str, project: str, port: int,
+        commit: str = "", kind: str = KIND_DEPLOYMENT, started_by: str = "",
     ) -> str:
         """Rebuild + redeploy an EXISTING app (webhook/manual redeploy).
 
@@ -732,18 +806,146 @@ class DeploysService:
             await refuse_other_origins(session, tenant_id, project, known=True)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
-                status=STATUS_QUEUED, port=port,
+                status=STATUS_QUEUED, port=port, commit=commit, kind=kind, started_by=started_by,
             )
             session.add(deployment)
             await session.flush()
             deployment_id = deployment.id
         _spawn_background(
-            self._run_deploy(deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port),
+            self._run_deploy(
+                deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
+                commit=commit,
+            ),
             deployment_id=deployment_id, cancellable=True,
         )
         return deployment_id
 
-    async def rollback_for_tenant(self, tenant_id: str | None, deployment_id: str) -> str:
+    async def deploy_again(
+        self, tenant_id: str | None, project: str, *, commit: str = "", started_by: str = ""
+    ) -> str:
+        """Deploy an app that is already there, from its own Git settings. With ``commit`` one
+        that was deployed before, else the newest of its branch. Also for an app whose first
+        deployment failed, and for a preview."""
+        self._require_actions()
+        async with session_scope() as session:
+            rows = await self._history(session, tenant_id, project)
+            if not rows:
+                raise DockerEngineError(message="App not found.", code=404)
+            await refuse_other_origins(session, tenant_id, project, known=True)
+            self._refuse_while_running(rows)
+            earlier = next((d for d in rows if d.commit == commit), None) if commit else None
+            if commit and earlier is None:
+                raise DockerEngineError(message="Commit not found.", code=404)
+            preview = await self._preview(session, tenant_id, project)
+            settings = AppSettingsService(session)
+            config = await settings.get(tenant_id, preview.project if preview else project)
+            port = await settings.port(tenant_id, project)
+            reserved = preview is not None or await session.scalar(
+                select(TenantResource.id).where(
+                    TenantResource.tenant_id == (tenant_id or ""),
+                    TenantResource.provider == PROVIDER_DOCKER,
+                    TenantResource.resource_type == RESOURCE_TYPE_APP,
+                    TenantResource.external_id == project,
+                )
+            )
+        if preview is not None:
+            deployment_id, _ = await self.deploy_preview_for_tenant(
+                tenant_id, git_url=config.repository, branch=preview.branch,
+                project=preview.project, port=port, commit=commit, started_by=started_by,
+            )
+            return deployment_id
+        ref = earlier.ref if earlier else config.branch
+        if reserved:
+            return await self.redeploy_for_tenant(
+                tenant_id, git_url=config.repository, ref=ref, project=project, port=port,
+                commit=commit, started_by=started_by,
+            )
+        return await self._first_deploy_again(
+            tenant_id, project, git_url=config.repository, ref=ref, port=port, commit=commit,
+            started_by=started_by,
+        )
+
+    async def make_live(self, tenant_id: str | None, preview_project: str, *, started_by: str = "") -> str:
+        """Build the commit of a preview again for its app. Not the preview's image: settings and
+        variables can differ."""
+        self._require_actions()
+        async with session_scope() as session:
+            preview = await self._preview(session, tenant_id, preview_project)
+            live = next(
+                (
+                    d for d in await self._history(session, tenant_id, preview_project)
+                    if d.status == STATUS_READY and d.commit
+                ),
+                None,
+            )
+            if preview is None or live is None:
+                raise DockerEngineError(message="Nothing to make live.", code=404)
+            project, commit = preview.project, live.commit
+            self._refuse_while_running(await self._history(session, tenant_id, project))
+            settings = AppSettingsService(session)
+            config = await settings.get(tenant_id, project)
+            port = await settings.port(tenant_id, project)
+        return await self.redeploy_for_tenant(
+            tenant_id, git_url=config.repository, ref=preview.branch, project=project, port=port,
+            commit=commit, kind=KIND_MADE_LIVE, started_by=started_by,
+        )
+
+    async def _first_deploy_again(
+        self, tenant_id: str | None, project: str, *, git_url: str, ref: str, port: int,
+        commit: str, started_by: str,
+    ) -> str:
+        """The first deployment failed and gave its place back, so take one again."""
+        async with session_scope() as session:
+            await ensure_stack_name_free(session, tenant_id, project, verb="deployed")
+            quota = QuotaService(session, tenant_id or "")
+            await quota.check_and_reserve(project, await quota.plan_allocation(), project)
+            deployment = Deployment(
+                tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref, commit=commit,
+                status=STATUS_QUEUED, port=port, started_by=started_by,
+            )
+            session.add(deployment)
+            await session.flush()
+            deployment_id = deployment.id
+        _spawn_background(
+            self._run_deploy(
+                deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
+                commit=commit, release_on_failure=True,
+            ),
+            deployment_id=deployment_id, cancellable=True,
+        )
+        return deployment_id
+
+    @staticmethod
+    async def _history(session: AsyncSession, tenant_id: str | None, project: str) -> list[Deployment]:
+        """Newest first, without the logs."""
+        return list(
+            await session.scalars(
+                select(Deployment)
+                .options(defer(Deployment.log))
+                .where(
+                    Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+                    Deployment.removed_at.is_(None),
+                )
+                .order_by(Deployment.created_at.desc())
+            )
+        )
+
+    @staticmethod
+    async def _preview(session: AsyncSession, tenant_id: str | None, project: str) -> PreviewEnv | None:
+        return await session.scalar(
+            select(PreviewEnv).where(
+                PreviewEnv.tenant_id == (tenant_id or ""), PreviewEnv.preview_project == project
+            )
+        )
+
+    @staticmethod
+    def _refuse_while_running(rows: list[Deployment]) -> None:
+        if any(d.status not in _TERMINAL_STATES for d in rows):
+            raise DockerEngineError(message="A deployment is already running.", code=409)
+
+    async def rollback_for_tenant(
+        self, tenant_id: str | None, deployment_id: str, *, started_by: str = ""
+    ) -> str:
         """Instant rollback: redeploy a PRIOR successful deployment's image, no rebuild.
 
         Creates a new Deployment pinned to the old image and re-runs the stack with
@@ -753,8 +955,8 @@ class DeploysService:
         """
         self._require_actions()
         async with session_scope() as session:
-            target = await session.get(Deployment, deployment_id)
-            if target is None or target.tenant_id != (tenant_id or ""):
+            target = await self.get_deployment_for_tenant(session, tenant_id, deployment_id)
+            if target is None:
                 raise DockerEngineError(message="Deployment not found.", code=404)
             await refuse_other_origins(session, tenant_id, target.project)
             if target.status != STATUS_READY or not target.image:
@@ -778,6 +980,8 @@ class DeploysService:
                 tenant_id=tenant_id or "", project=target.project, git_url=target.git_url,
                 ref=target.ref, status=STATUS_QUEUED, port=target.port,
                 image=target.image, commit=target.commit, builder=target.builder,
+                kind=KIND_ROLLBACK, commit_message=target.commit_message,
+                commit_author=target.commit_author, started_by=started_by,
             )
             session.add(new_deployment)
             await session.flush()
@@ -794,55 +998,75 @@ class DeploysService:
         self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int
     ) -> None:
         log: list[str] = []
+        steps = StepLog(ROLLBACK_STEPS)
+
+        async def save(**fields) -> None:
+            await self._set(deployment_id, log, steps=steps.view(), **fields)
+
+        async def say(line: str) -> None:
+            log.append(line)
+            await save()
+
         try:
-            log.append(f"→ rolling back to {image}")
-            await self._set(deployment_id, log, status=STATUS_BUILDING)
-            if not await self.registry.image_exists(image):
-                if is_registry_qualified(image):
-                    log.append("→ image not present locally — pulling from registry")
-                    await self._set(deployment_id, log)
-                    if not await self.registry.pull(image):
-                        raise DockerEngineError(
-                            message="Could not pull the rollback image from the registry — "
-                            "it may be outside the retention window or the registry may be "
-                            "unreachable; redeploy from git instead.",
-                            code=409,
-                        )
-                    log.append("✓ pulled")
-                else:
-                    reason = (
-                        "predates the registry"
-                        if self.registry.enabled
-                        else "no registry is configured to restore it"
-                    )
+            async with _one_at_a_time(project):
+                await self._roll_back(
+                    deployment_id, tenant_id, project=project, image=image, port=port,
+                    log=log, steps=steps, save=save, say=say,
+                )
+        except (BuildError, DockerEngineError) as exc:
+            steps.fail()
+            log.append(f"✗ {exc}")
+            await save(status=STATUS_ERROR, error=str(exc)[:500])
+        except Exception as exc:  # never leave a deployment stuck in "building"
+            steps.fail()
+            log.append(f"✗ unexpected: {exc}")
+            await save(status=STATUS_ERROR, error=str(exc)[:500])
+
+    async def _roll_back(
+        self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int,
+        log: list[str], steps: StepLog, save: Callable[..., Awaitable[None]],
+        say: Callable[[str], Awaitable[None]],
+    ) -> None:
+        log.append(f"→ rolling back to {image}")
+        steps.start("health")
+        await save(status=STATUS_BUILDING)
+        if not await self.registry.image_exists(image):
+            if is_registry_qualified(image):
+                log.append("→ image not present locally — pulling from registry")
+                await save()
+                if not await self.registry.pull(image):
                     raise DockerEngineError(
-                        message="Rollback image was evicted from the host and "
-                        f"{reason} — redeploy from git instead.",
+                        message="Could not pull the rollback image from the registry — "
+                        "it may be outside the retention window or the registry may be "
+                        "unreachable; redeploy from git instead.",
                         code=409,
                     )
-            env = await self.env_map_for_deploy(tenant_id, project)
-            extra_hosts = await self._custom_hosts(tenant_id, project)
-            cpu, mem = await self._limits_for(tenant_id, project)
-            compose = compose_for_image(image, port, env)
-            compose = apply_edge(compose, project=project, port=str(port), extra_hosts=extra_hosts)
-            compose = apply_resource_limits(compose, cpu_millicores=cpu, mem_mb=mem)
-            compose = apply_tenant_network(compose, await self._tenant_network(tenant_id))
-            await self.engine.deploy_stack(project, compose, {})
-            domain = f"{project}.{self.base_domain}" if self.base_domain else ""
-            log.append("✓ rolled back" + (f" — live at https://{domain}" if domain else ""))
-            await self._set(
-                deployment_id, log, status=STATUS_READY, image=image, port=port, domain=domain
-            )
-        except (BuildError, DockerEngineError) as exc:
-            log.append(f"✗ {exc}")
-            await self._set(deployment_id, log, status=STATUS_ERROR, error=str(exc)[:500])
-        except Exception as exc:  # never leave a deployment stuck in "building"
-            log.append(f"✗ unexpected: {exc}")
-            await self._set(deployment_id, log, status=STATUS_ERROR, error=str(exc)[:500])
+                log.append("✓ pulled")
+            else:
+                reason = (
+                    "predates the registry"
+                    if self.registry.enabled
+                    else "no registry is configured to restore it"
+                )
+                raise DockerEngineError(
+                    message="Rollback image was evicted from the host and "
+                    f"{reason} — redeploy from git instead.",
+                    code=409,
+                )
+        env = await self.env_map_for_deploy(tenant_id, project)
+        async with session_scope() as session:
+            config = await AppSettingsService(session).get(tenant_id, project)
+        domain = await self._go_live(
+            deployment_id, tenant_id, project=project, image=image, port=port, env=env,
+            config=config, steps=steps, say=say,
+        )
+        log.append("✓ rolled back" + (f" — live at https://{domain}" if domain else ""))
+        await save(status=STATUS_READY, image=image, port=port, domain=domain, live_at=utc_now())
 
     # ── Preview environments (per-branch ephemeral stacks) ─────────────────
     async def deploy_preview_for_tenant(
-        self, tenant_id: str | None, *, git_url: str, branch: str, project: str, port: int
+        self, tenant_id: str | None, *, git_url: str, branch: str, project: str, port: int,
+        commit: str = "", started_by: str = "",
     ) -> tuple[str, str]:
         """Deploy (or refresh) the preview environment for ``branch`` of ``project``.
 
@@ -888,7 +1112,7 @@ class DeploysService:
                 session.add(preview)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=stack, git_url=git_url, ref=branch,
-                status=STATUS_QUEUED, port=port,
+                status=STATUS_QUEUED, port=port, commit=commit, started_by=started_by,
             )
             session.add(deployment)
             await session.flush()
@@ -897,7 +1121,7 @@ class DeploysService:
         _spawn_background(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=branch, project=stack,
-                port=port, env_project=project,
+                port=port, env_project=project, commit=commit,
             ),
             deployment_id=deployment_id, cancellable=True,
         )
@@ -1003,7 +1227,11 @@ class DeploysService:
         self, session: AsyncSession, tenant_id: str | None, deployment_id: str
     ) -> Deployment | None:
         deployment = await session.get(Deployment, deployment_id)
-        if deployment is not None and deployment.tenant_id == (tenant_id or ""):
+        if (
+            deployment is not None
+            and deployment.tenant_id == (tenant_id or "")
+            and deployment.removed_at is None
+        ):
             return deployment
         return None
 
@@ -1047,12 +1275,28 @@ class DeploysService:
         return await self.diagnose_deployment(deployment, diagnoser=diagnoser)
 
     async def list_deployments_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, limit: int = 20
+        self, session: AsyncSession, tenant_id: str | None, *, project: str | None = None,
+        environment_id: str | None = None, since: datetime | None = None,
+        limit: int | None = None, offset: int = 0,
     ) -> list[Deployment]:
+        """Newest first. ``project`` is an app's stack name."""
+        query = select(Deployment).where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.removed_at.is_(None)
+        )
+        if project is not None:
+            query = query.where(Deployment.project == project)
+        if environment_id is not None:
+            query = query.where(
+                Deployment.project.in_(
+                    select(WorkspaceApp.external_id).where(
+                        WorkspaceApp.tenant_id == (tenant_id or ""),
+                        WorkspaceApp.environment_id == environment_id,
+                    )
+                )
+            )
+        if since is not None:
+            query = query.where(Deployment.created_at >= since)
         rows = await session.scalars(
-            select(Deployment)
-            .where(Deployment.tenant_id == (tenant_id or ""))
-            .order_by(Deployment.created_at.desc())
-            .limit(limit)
+            query.order_by(Deployment.created_at.desc()).offset(offset).limit(limit)
         )
         return list(rows.all())

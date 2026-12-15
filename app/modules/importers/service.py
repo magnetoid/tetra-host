@@ -60,6 +60,7 @@ from app.models.import_run import (
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP, TenantResource
 from app.modules.importers.compose import ComposeImportError, ImportPlan, build_stack
 from app.modules.importers.host import HostOps, probe_port, probe_upstream
+from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.http import ProviderAPIError
 from app.services.secrets import decrypt, encrypt
@@ -710,6 +711,7 @@ class CoolifyImporter:
                     display_name=f"{run.project} (imported from Coolify)",
                 )
             )
+        await forget_app(session, run.tenant_id, run.project)
         fqdn = (run.summary.get("coolify") or {}).get("fqdn", "") or ""
         domain = fqdn.split(",")[0].removeprefix("https://").removeprefix("http://").strip("/")
         routes = run.summary.get("routes") or []

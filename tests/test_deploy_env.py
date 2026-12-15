@@ -27,6 +27,15 @@ def test_compose_without_env_is_just_port():
     assert compose["services"]["app"]["environment"] == ["PORT=3000"]
 
 
+def test_compose_keeps_values_exactly():
+    """Docker Compose replaces $NAME in a compose file, unless the dollar is written twice."""
+    values = {"A": "pa$$word$HOME", "B": "x=1 'y' \"z\"", "C": "line one\nline two", "D": "${NOT_A_REF}"}
+    compose = yaml.safe_load(compose_for_image("img:tag", 3000, values))
+    given = dict(e.split("=", 1) for e in compose["services"]["app"]["environment"])
+    assert {k: given[k].replace("$$", "$") for k in values} == values
+    assert given["A"] == "pa$$$$word$$HOME"
+
+
 # ── API (tenant-scoped, secrets masked, encrypted at rest) ─────────────────
 
 

@@ -33,7 +33,11 @@ async def app_origin(session: AsyncSession, tenant_id: str | None, project: str)
     rows = (
         await session.execute(
             select(Deployment.builder, Deployment.git_url)
-            .where(Deployment.tenant_id == (tenant_id or ""), Deployment.project == project)
+            .where(
+                Deployment.tenant_id == (tenant_id or ""),
+                Deployment.project == project,
+                Deployment.removed_at.is_(None),
+            )
             .distinct()
         )
     ).all()

@@ -206,7 +206,7 @@ class FakeBuilder:
     def __init__(self, image: str = "tetra-blog:abc123"):
         self.image = image
 
-    async def build_from_git(self, git_url, ref, *, project, on_line=None):
+    async def build_from_git(self, git_url, ref, *, project, on_line=None, **_):
         return BuildResult(image=self.image, builder="dockerfile", commit="c" * 12, port=3000)
 
 
@@ -219,10 +219,16 @@ class FakeEngine:
         return {"ok": True}
 
 
+class FakeHealth:
+    async def run(self, stack, compose, **kwargs):
+        return None
+
+
 def _service(registry: ImageRegistry, *, keep: int = 5) -> DeploysService:
     service = DeploysService(request=object())
     service.builder = FakeBuilder()
     service.engine = FakeEngine()
+    service.health = FakeHealth()
     service.registry = registry
     service.keep_images = keep
     return service

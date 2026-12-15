@@ -38,6 +38,14 @@ class DockerEngineError(Exception):
         return self.message
 
 
+@dataclass(frozen=True, slots=True)
+class ContainerState:
+    """A one-container stack: Docker's word for how it is doing, and its private address."""
+
+    status: str  # created | running | restarting | exited | dead | missing ...
+    address: str
+
+
 def sanitize_project_name(name: str) -> str:
     """Compose project names must be lowercase [a-z0-9_-], starting alphanumeric."""
     slug = _PROJECT_SANITIZE.sub("-", (name or "").strip().lower()).strip("-_")
@@ -204,6 +212,19 @@ class DockerEngine:
         project = sanitize_project_name(project)
         out = await self._docker("compose", "-p", project, "ps", "--all", "--format", "json")
         return _parse_json_objects(out)
+
+    async def container_state(self, project: str) -> ContainerState:
+        ids = [str(c.get("ID") or c.get("Id") or "") for c in await self.stack_ps(project)]
+        ids = [cid for cid in ids if cid]
+        found = _parse_json_objects(await self._docker("inspect", ids[0])) if ids else []
+        if not found:
+            return ContainerState("missing", "")
+        networks = (found[0].get("NetworkSettings") or {}).get("Networks") or {}
+        addresses = [str(n.get("IPAddress") or "") for n in networks.values()]
+        return ContainerState(
+            status=str((found[0].get("State") or {}).get("Status") or ""),
+            address=next((a for a in addresses if a), ""),
+        )
 
     async def start_stack(self, project: str) -> dict[str, Any]:
         project = sanitize_project_name(project)

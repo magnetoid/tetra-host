@@ -25,6 +25,7 @@ from app.services.app_catalog import (
     render_service_vars,
 )
 from app.services.compute import ComputeSample, parse_compute_samples
+from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
@@ -173,6 +174,7 @@ class AppsService:
             await quota.release(project)
             raise
 
+        await forget_app(session, tenant_id, project)
         # Record the install as a Deployment so it appears in the deployments history
         # alongside git deploys. builder="app" marks it as a marketplace/compose install
         # (no git fields, no rollback); the stack came up, so it's ready.
@@ -237,6 +239,7 @@ class AppsService:
                 Deployment.builder == BUILDER_TEMPLATE,
             )
         )
+        await forget_app(session, tenant_id, clean_project)
         return result
 
     async def logs_for_tenant(

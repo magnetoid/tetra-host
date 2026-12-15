@@ -20,6 +20,7 @@ from app.csrf import CSRFMiddleware
 from app.db import close_db, init_db, session_scope
 from app.modules import load_plugins
 from app.modules.auth.service import AuthService
+from app.modules.deploys.recovery import close_interrupted_deployments
 from app.observability import (
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
@@ -49,6 +50,7 @@ async def lifespan(app: FastAPI):
     async with session_scope() as session:
         auth_service = AuthService(session)
         await auth_service.ensure_bootstrap_admin(settings)
+    await close_interrupted_deployments()
     app.state.uptime_checks_enabled = settings.uptime_checks_enabled
     if settings.scheduler_enabled:
         start_scheduler(app)

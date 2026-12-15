@@ -1,0 +1,99 @@
+"""Deployments without Docker or Git: what would be built and started is written down."""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from app.config import get_settings
+from app.db import session_scope
+from app.models import Deployment
+from app.modules.deploys import service as deploys
+from app.modules.deploys.service import DeploysService
+from app.services.builder import BuildError, BuildResult, Source
+from app.services.docker_engine import ContainerState
+
+GIT = "https://github.com/example/blog.git"
+FIRST = "1" * 40
+SECOND = "2" * 40
+
+
+@pytest.fixture
+def host(monkeypatch):
+    """``host.next`` is the commit a branch points at. ``host.broken`` holds commits whose app
+    stops at once, ``host.unbuildable`` those that don't build. ``host.did`` is what Docker did."""
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.example")
+    state = SimpleNamespace(
+        next=FIRST, broken=set(), unbuildable=set(), did=[], built=[], gate=None, images={}, down=False,
+    )
+
+    async def build(self, git_url, ref, *, project, commit="", options=None, on_line=None, on_source=None):
+        sha = commit or state.next
+        state.built.append(SimpleNamespace(url=git_url, ref=ref, project=project, commit=sha, options=options))
+        if on_source is not None:
+            await on_source(Source(sha, "Ada Lind", f"Change {sha[0]}"))
+        if state.gate is not None:
+            await state.gate.wait()
+        if sha in state.unbuildable:
+            raise BuildError(message="npm err! missing module", code=502)
+        return BuildResult(image=f"tetra-{project}:{sha[:12]}", builder="dockerfile", commit=sha, port=3000)
+
+    async def up(self, project, compose_yaml, env=None):
+        state.did.append(("up", project))
+        state.images[project] = compose_yaml
+
+    async def down(self, project, *, volumes=False):
+        state.did.append(("down", project))
+        state.images.pop(project, None)
+
+    async def look(self, project):
+        stopped = any(sha[:12] in state.images[project] for sha in state.broken)
+        return ContainerState("exited" if stopped else "running", "10.0.0.5")
+
+    async def answer(address, port, path, host_name):
+        return None
+
+    async def logs(self, project, *, tail=200):
+        return "app-1  | started\napp-1  | Error: no such table"
+
+    async def stacks(self):
+        if state.down:
+            raise deploys.DockerEngineError(message="docker not available", code=503)
+        return [{"Name": name, "Status": "running(1)"} for name in state.images]
+
+    async def exists(self, image):
+        return True
+
+    monkeypatch.setattr("app.services.builder.Builder.build_from_git", build)
+    engine = "app.services.docker_engine.DockerEngine."
+    for name, fake in {
+        "deploy_stack": up, "remove_stack": down, "container_state": look, "logs": logs, "list_stacks": stacks,
+    }.items():
+        monkeypatch.setattr(engine + name, fake)
+    monkeypatch.setattr("app.services.health.HealthCheck.__init__.__kwdefaults__", {
+        **deploys.HealthCheck.__init__.__kwdefaults__, "probe": answer,
+    })
+    monkeypatch.setattr("app.services.registry.ImageRegistry.image_exists", exists)
+    return state
+
+
+async def settled() -> None:
+    """Wait until every deployment that was started has ended."""
+    while tasks := list(deploys._background_tasks):
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def deployment(deployment_id: str) -> Deployment:
+    async with session_scope() as session:
+        row = await session.get(Deployment, deployment_id)
+        assert row is not None
+        return row
+
+
+async def first_deploy(tenant_id: str, name: str = "blog", **more) -> str:
+    deployment_id = await DeploysService(None).start_deploy_for_tenant(
+        tenant_id, git_url=GIT, ref="main", name=name, port=3000, **more
+    )
+    await settled()
+    return deployment_id

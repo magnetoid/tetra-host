@@ -60,6 +60,8 @@ class Environment(Base):
     slug: Mapped[str] = mapped_column(String(63), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     kind: Mapped[str] = mapped_column(String(20), default=ENV_PRODUCTION, nullable=False)
+    # The app that Overview, Visit site and Deploy are about. Empty: the first one created here.
+    main_app_id: Mapped[str] = mapped_column(String(36), default="", server_default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False

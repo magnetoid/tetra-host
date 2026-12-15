@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.services.builder import Builder, BuildError
+from app.services.builder import Builder, BuildError, BuildOptions
 
 
 def make_runner(record, *, has_dockerfile=True, sha="abcdef1234567890"):
@@ -114,3 +114,93 @@ def test_clone_scrubs_token_from_errors():
     msg = str(exc.value)
     assert "ghp_secret" not in msg
     assert "x-access-token" not in msg
+
+
+# ── Exact commits, names, folders and commands ─────────────────────────────
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_build_of_one_exact_commit():
+    rec: list[list[str]] = []
+    builder = Builder(runner=make_runner(rec, sha=COMMIT), github_token="ghp_secret")
+    result = asyncio.run(
+        builder.build_from_git("https://github.com/x/y", "main", project="p", commit=COMMIT)
+    )
+    assert result.commit == COMMIT
+    fetch = next(a for a in rec if "fetch" in a)
+    assert fetch[-2:] == ["https://x-access-token:ghp_secret@github.com/x/y", COMMIT]
+    assert not any(a[:2] == ["git", "clone"] for a in rec)
+
+
+@pytest.mark.parametrize("commit", ["abc", "--upload-pack=x", "main"])
+def test_only_a_whole_commit_id_is_fetched(commit):
+    with pytest.raises(BuildError) as exc:
+        asyncio.run(
+            Builder(runner=make_runner([])).build_from_git("https://g/x", "main", project="p", commit=commit)
+        )
+    assert exc.value.code == 422
+
+
+def test_the_commit_is_reported_before_the_build():
+    rec: list[list[str]] = []
+    plain = make_runner(rec)
+    seen: list[tuple] = []
+
+    async def runner(argv, cwd):
+        if "log" in argv:
+            rec.append(argv)
+            return (0, "Ada Lind\x00Menu as a list", "")
+        return await plain(argv, cwd)
+
+    async def on_source(source):
+        seen.append((source.commit, source.author, source.message))
+        assert not any(a[:2] == ["docker", "build"] for a in rec)
+
+    result = asyncio.run(
+        Builder(runner=runner).build_from_git("https://g/x", "main", project="p", on_source=on_source)
+    )
+    assert seen == [("abcdef1234567890", "Ada Lind", "Menu as a list")]
+    assert result.image == "tetra-p:abcdef123456"
+
+
+def test_folder_and_commands(tmp_path):
+    rec: list[list[str]] = []
+    builder = Builder(runner=make_runner(rec, has_dockerfile=False), workdir=str(tmp_path))
+    (tmp_path / "p" / "apps" / "web").mkdir(parents=True)
+    options = BuildOptions(folder="apps/web", build_command="pnpm build", start_command="-x start")
+    asyncio.run(builder.build_from_git("https://g/x", "main", project="p", options=options))
+    build = next(a for a in rec if a[:2] == ["nixpacks", "build"])
+    assert build[2] == f"{tmp_path}/p/apps/web"
+    assert "--build-cmd=pnpm build" in build and "--start-cmd=-x start" in build
+
+
+def test_commands_are_not_silently_ignored_with_a_dockerfile():
+    lines: list[str] = []
+
+    async def on_line(line):
+        lines.append(line)
+
+    async def stream(argv, cwd, sink):
+        return 0, ""
+
+    options = BuildOptions(start_command="pnpm start")
+    asyncio.run(
+        Builder(runner=make_runner([]), stream_runner=stream).build("/src", "i", on_line=on_line, options=options)
+    )
+    assert any("Dockerfile" in line and "start command" in line for line in lines)
+
+
+def test_a_folder_that_leads_out_of_the_repository_is_refused(tmp_path):
+    rec: list[list[str]] = []
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "out").symlink_to("/etc")
+    for folder in ("out", "../other", "missing"):
+        with pytest.raises(BuildError) as exc:
+            asyncio.run(
+                Builder(runner=make_runner(rec), workdir=str(tmp_path)).build_from_git(
+                    "https://g/x", "main", project="p", options=BuildOptions(folder=folder)
+                )
+            )
+        assert folder in str(exc.value)
+    assert not any(a[:2] == ["docker", "build"] for a in rec)
