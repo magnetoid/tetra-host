@@ -6,5 +6,5 @@ import { PluginManager } from "./plugin-manager"
 
 export async function PluginsScreen() {
   const [plugins, capabilities] = await Promise.all([api<PluginState[]>("/plugins"), getCapabilities()])
-  return <PluginManager plugins={plugins} items={capabilities.items} role={capabilities.person.role} />
+  return <PluginManager scope="team" plugins={plugins} items={capabilities.items} role={capabilities.person.role} />
 }

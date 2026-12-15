@@ -9,6 +9,7 @@ const SCREENS = {
   Deployments: "/projects/field-notes/deployments",
   "Project settings": "/projects/harbor-cafe/settings/general",
   Plugins: "/settings/plugins",
+  "Platform plugins": "/admin/plugins",
 }
 
 async function open(page: Page, path: string) {

@@ -1,4 +1,4 @@
-import type { Capabilities, PluginState } from "@/contract/plugins"
+import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { ProjectDetail, ProjectSummary } from "@/contract/projects"
 
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
@@ -21,9 +21,15 @@ const CARD_OWNER: Record<string, string> = {
   visitors: "analytics", uptime: "uptime", errors: "errors", storage: "storage",
 }
 
+type Scope = "team" | "platform"
+
+/** What is off for the signed-in team, or for everyone. */
+const offFor = (store: Store, scope: Scope): ReadonlySet<string> =>
+  scope === "platform" ? store.offEverywhere : new Set([...store.offEverywhere, ...store.off])
+
 const isPluginOn = (store: Store, key: string) => {
   const manifest = MANIFESTS.find((m) => m.key === key)
-  return manifest !== undefined && isOn(manifest, MANIFESTS, store.off)
+  return manifest !== undefined && isOn(manifest, MANIFESTS, offFor(store, "team"))
 }
 
 const inApp = (project: StoredProject, env: string, app: string | null) =>
@@ -36,28 +42,32 @@ const viewAll = (project: StoredProject, env: string, app: string | null, now: D
     .map((d) => viewDeployment(d, all, now))
 }
 
-function pluginStates(store: Store): PluginState[] {
-  return MANIFESTS.filter((m) => !m.core && m.audience === "team").map((m) => ({
-    ...m, enabled: isOn(m, MANIFESTS, store.off), locked: false,
+/** A team is offered only what the platform has. */
+function pluginStates(store: Store, scope: Scope): PluginState[] {
+  const offered = (m: PluginManifest) => m.audience === "team" && isOn(m, MANIFESTS, store.offEverywhere)
+  return MANIFESTS.filter((m) => !m.core && (scope === "platform" || offered(m))).map((m) => ({
+    ...m, enabled: isOn(m, MANIFESTS, offFor(store, scope)), locked: false,
   }))
 }
 
-function switchPlugin(store: Store, key: string, body: { enabled?: boolean; with?: string[] }): Answer {
+function switchPlugin(store: Store, scope: Scope, key: string, body: { enabled?: boolean; with?: string[] }): Answer {
   const manifest = MANIFESTS.find((m) => m.key === key)
-  if (!manifest) return refuse(404, "Plugin not found.")
-  if (manifest.core) return refuse(409, "The core can't be switched off.")
+  if (manifest?.core) return refuse(409, "The core can't be switched off.")
+  if (!manifest || !pluginStates(store, scope).some((p) => p.key === key)) return refuse(404, "Plugin not found.")
   const label = (k: string) => MANIFESTS.find((m) => m.key === k)?.label ?? k
+  const off = offFor(store, scope)
+  const choice = scope === "platform" ? store.offEverywhere : store.off
   if (body.enabled) {
-    const missing = manifest.requires.filter((k) => !isPluginOn(store, k))
+    const missing = manifest.requires.filter((k) => !MANIFESTS.some((m) => m.key === k && isOn(m, MANIFESTS, off)))
     if (missing.length) return refuse(409, `${manifest.label} needs ${missing.map(label).join(" and ")}.`)
-    store.off.delete(key)
+    choice.delete(key)
   } else {
-    const dependents = dependentsOf(key, MANIFESTS, store.off).map((m) => m.key)
+    const dependents = dependentsOf(key, MANIFESTS, off).map((m) => m.key)
     const unnamed = dependents.filter((k) => !body.with?.includes(k))
     if (unnamed.length) return refuse(409, `${unnamed.map(label).join(" and ")} needs ${manifest.label}.`)
-    for (const k of [key, ...dependents]) store.off.add(k)
+    for (const k of [key, ...dependents]) choice.add(k)
   }
-  return ok(pluginStates(store))
+  return ok(pluginStates(store, scope))
 }
 
 function summary(project: StoredProject, now: Date): ProjectSummary {
@@ -228,12 +238,17 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return ok({
       team: TEAM,
       person: PERSON,
-      plugins: pluginStates(store).filter((p) => p.enabled).map((p) => p.key),
-      items: resolveItems(MANIFESTS, store.off, PERSON.role),
+      plugins: [
+        ...pluginStates(store, "team"),
+        ...pluginStates(store, "platform").filter((p) => p.audience === "platform_admin"),
+      ].filter((p) => p.enabled).map((p) => p.key),
+      items: resolveItems(MANIFESTS, offFor(store, "team"), PERSON.role, store.offEverywhere),
     } satisfies Capabilities)
   }
-  if (at("GET plugins")) return ok(pluginStates(store))
-  if (at("PUT plugins/*")) return switchPlugin(store, parts[1], data)
+  if (at("GET plugins")) return ok(pluginStates(store, "team"))
+  if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
+  if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
+  if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 
   if (parts[0] !== "console" || parts[1] !== "projects") return refuse(404, "Not found.")

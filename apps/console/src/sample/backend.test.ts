@@ -180,6 +180,24 @@ describe("plugins", () => {
     expect((call("GET", "/plugins").body as PluginState[]).every((p) => p.locked === false)).toBe(true)
   })
 
+  it("hides a plugin from teams when the platform switched it off", () => {
+    const everywhere = () => call("GET", "/admin/plugins").body as PluginState[]
+    expect(call("PUT", "/admin/plugins/domains", { enabled: false }).status).toBe(409)
+    expect(call("PUT", "/admin/plugins/domains", { enabled: false, with: ["mail"] }).status).toBe(200)
+    expect(everywhere().filter((p) => ["domains", "mail"].includes(p.key)).map((p) => p.enabled)).toEqual([false, false])
+    expect((call("GET", "/plugins").body as PluginState[]).map((p) => p.key)).not.toContain("domains")
+    expect(menu()).not.toContain("Domains")
+    expect(call("PUT", "/plugins/domains", { enabled: true })).toMatchObject({ status: 404, body: { detail: "Plugin not found." } })
+    call("PUT", "/admin/plugins/domains", { enabled: true })
+    expect(enabled("domains")).toBe(true)
+  })
+
+  it("keeps the platform's plugins apart from what a team switched off", () => {
+    off("analytics")
+    const everywhere = call("GET", "/admin/plugins").body as PluginState[]
+    expect(everywhere.find((p) => p.key === "analytics")!.enabled).toBe(true)
+  })
+
   it("never switches core off", () => {
     expect(off("core").status).toBe(409)
   })

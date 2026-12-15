@@ -10,16 +10,21 @@ export function isOn(manifest: PluginManifest, manifests: PluginManifest[], off:
   })
 }
 
+/** `off` is everything that is off for the team, `offEverywhere` only what the platform switched off. */
 export function resolveItems(
   manifests: PluginManifest[],
   off: ReadonlySet<string>,
   role: Role,
+  offEverywhere: ReadonlySet<string> = new Set(),
 ): Record<Place, Item[]> {
-  const visible = manifests.filter(
-    (m) => isOn(m, manifests, off) && (m.audience === "team" || role === "platform_admin"),
-  )
+  const isVisible = (m: PluginManifest, place: Place) =>
+    // Platform work doesn't depend on what the admin's own team switched off.
+    place === "admin_sections" || m.audience === "platform_admin"
+      ? role === "platform_admin" && isOn(m, manifests, offEverywhere)
+      : isOn(m, manifests, off)
   const itemsFor = (place: Place) =>
-    visible
+    manifests
+      .filter((m) => isVisible(m, place))
       .flatMap((m) => m.contributes[place])
       .filter((item) => item.roles.length === 0 || item.roles.includes(role))
       .sort((a, b) => a.order - b.order)

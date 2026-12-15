@@ -16,6 +16,12 @@ export function NotAvailable({ what, back }: { what: string; back: { href: strin
   )
 }
 
+export function PlatformAdminsOnly() {
+  return (
+    <NotAvailable what="Only platform admins can open this page." back={{ href: "/projects", label: "Go to Projects" }} />
+  )
+}
+
 /** For an address that no switched-on plugin answers. */
 export function SwitchedOff({ role }: { role: Role }) {
   return (

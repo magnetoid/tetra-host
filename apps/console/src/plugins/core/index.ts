@@ -7,6 +7,7 @@ import { GeneralSection } from "./general-section"
 import { GitSection } from "./git-section"
 import { HealthCheckSection } from "./health-check-section"
 import { OverviewScreen } from "./overview-screen"
+import { PlatformPluginsScreen } from "./platform-plugins-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
 import { ProjectSettingsHome, SettingsHome } from "./settings-home"
@@ -36,7 +37,7 @@ export const screens: Screens = {
     "core.plugins": PluginsScreen,
   },
   admin_sections: {
-    "core.plugins": later("Plugins", "Which plugins exist on this platform."),
+    "core.plugins": PlatformPluginsScreen,
   },
   new_items: {
     "core.project": later("Project from Git", "Connect a repository, and every push is deployed."),

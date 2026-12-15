@@ -32,6 +32,7 @@ function open(role: Role = "owner") {
   render(
     <>
       <PluginManager
+        scope="team"
         plugins={ask<PluginState[]>("/plugins")}
         items={ask<Capabilities>("/meta/capabilities").items}
         role={role}

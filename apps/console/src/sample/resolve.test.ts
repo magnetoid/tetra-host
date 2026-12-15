@@ -57,6 +57,15 @@ it("keeps plugins for platform admins from everyone else", () => {
   expect(resolveItems([manifest], new Set(), "platform_admin").admin_sections).toHaveLength(1)
 })
 
+it("keeps platform admin to platform admins, whatever their team switched off", () => {
+  const manifest = demo("admin_sections", {})
+  const seenBy = (role: Role, off: string[] = [], everywhere: string[] = []) =>
+    resolveItems([manifest], new Set([...off, ...everywhere]), role, new Set(everywhere)).admin_sections.length
+  expect(seenBy("owner")).toBe(0)
+  expect(seenBy("platform_admin", ["demo"])).toBe(1)
+  expect(seenBy("platform_admin", [], ["demo"])).toBe(0)
+})
+
 it("names what depends on a plugin", () => {
   expect(dependentsOf("domains", MANIFESTS, new Set()).map((m) => m.key)).toEqual(["mail"])
   expect(dependentsOf("domains", MANIFESTS, new Set(["mail"]))).toEqual([])

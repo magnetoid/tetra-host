@@ -35,7 +35,8 @@ export type StoredProject = {
   cronJobs: CronJob[]
 }
 
-export type Store = { off: Set<string>; projects: StoredProject[]; counter: number }
+/** `off` is the team's choice, `offEverywhere` the platform's. */
+export type Store = { off: Set<string>; offEverywhere: Set<string>; projects: StoredProject[]; counter: number }
 
 /** Quick enough to watch. */
 export const SAMPLE_TIMING = { code: 2, build: 6, health: 2 }
@@ -56,6 +57,7 @@ const database = (detail: string) => ({
 export function createStore(now: Date): Store {
   const store: Store = {
     off: new Set(STARTS_OFF),
+    offEverywhere: new Set(),
     projects: [],
     counter: 0,
   }

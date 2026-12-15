@@ -49,26 +49,27 @@ function withChange(states: PluginState[], { plugin, enabled, others }: Change):
   return states.map((p) => (keys.has(p.key) ? { ...p, enabled } : p))
 }
 
-function questionFor({ plugin, enabled, others }: Change): { title: string; text?: string; confirm: string } {
+function questionFor({ plugin, enabled, others }: Change, everywhere: boolean): { title: string; text?: string; confirm: string } {
   const verb = enabled ? "Switch on" : "Switch off"
   const text = enabled ? undefined : [plugin, ...others].flatMap((p) => p.pauses || []).join(" ") || undefined
-  if (others.length === 0) return { title: `${verb} ${plugin.label}?`, text, confirm: verb }
+  const reach = everywhere ? " for every team" : ""
+  if (others.length === 0) return { title: `${verb} ${plugin.label}${reach}?`, text, confirm: verb }
   const both = others.length === 1 ? "both" : "all"
   const needs = enabled
     ? `${plugin.label} needs ${names(others)}`
     : `${names(others)} ${others.length === 1 ? "needs" : "need"} ${plugin.label}`
-  return { title: `${needs}. ${verb} ${both}?`, text, confirm: `${verb} ${both}` }
+  return { title: `${needs}. ${verb} ${both}${reach}?`, text, confirm: `${verb} ${both}` }
 }
 
-export function PluginManager({
-  plugins,
-  items,
-  role,
-}: {
-  plugins: PluginState[]
-  items: Record<Place, Item[]>
-  role: Role
-}) {
+/** A team's own choice comes with a picture of its panel. The platform's choice holds for every team. */
+type Props = { plugins: PluginState[] } & (
+  | { scope: "team"; items: Record<Place, Item[]>; role: Role }
+  | { scope: "platform" }
+)
+
+export function PluginManager(props: Props) {
+  const { plugins } = props
+  const everywhere = props.scope === "platform"
   const router = useRouter()
   const [seen, setSeen] = useState(plugins)
   /** What the server said last. */
@@ -89,7 +90,7 @@ export function PluginManager({
   const states = waiting.reduce(withChange, saved)
 
   const put = (key: string, enabled: boolean, others: string[] = []) =>
-    api<PluginState[]>(`/plugins/${key}`, {
+    api<PluginState[]>(`${everywhere ? "/admin" : ""}/plugins/${key}`, {
       method: "PUT",
       body: { enabled, ...(others.length > 0 && { with: others }) },
     })
@@ -132,20 +133,21 @@ export function PluginManager({
 
   function flip(plugin: PluginState, enabled: boolean) {
     const change = { plugin, enabled, others: enabled ? missing(plugin, states) : dependents(plugin, states) }
-    if (change.others.length > 0 || (!enabled && plugin.pauses)) setAsking(change)
+    if (change.others.length > 0 || (!enabled && (everywhere || plugin.pauses))) setAsking(change)
     else apply(change)
   }
 
-  const allowed = canManagePlugins(role)
+  const allowed = everywhere || canManagePlugins(props.role)
+  const intro = everywhere
+    ? "Switch off a plugin and it disappears for every team. Its data is kept."
+    : allowed
+      ? "Switch off what you don't use and it leaves the panel. Its data is kept."
+      : "Only owners and admins can change plugins."
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-7 wide:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] wide:gap-12">
       <section>
         <h2 className="text-base font-semibold">Plugins</h2>
-        <p className="mt-1 mb-4 text-muted-foreground">
-          {allowed
-            ? "Switch off what you don't use and it leaves the panel. Its data is kept."
-            : "Only owners and admins can change plugins."}
-        </p>
+        <p className="mt-1 mb-4 text-muted-foreground">{intro}</p>
         <ul className="border-t border-border">
           {states
             .filter((p) => !p.core)
@@ -161,11 +163,15 @@ export function PluginManager({
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{p.label}</div>
                   <div className="text-[13px] text-muted-foreground">{p.description}</div>
+                  {p.locked && (
+                    <div id={`${p.key}-locked`} className="mt-0.5 text-[13px]">Switched off in the server's settings.</div>
+                  )}
                 </div>
                 <Switch
                   aria-label={p.label}
                   checked={p.enabled}
-                  disabled={!allowed}
+                  disabled={!allowed || p.locked}
+                  aria-describedby={p.locked ? `${p.key}-locked` : undefined}
                   onCheckedChange={(enabled) => flip(p, enabled)}
                 />
                 {problems[p.key] && (
@@ -177,9 +183,9 @@ export function PluginManager({
             ))}
         </ul>
       </section>
-      <PanelMap items={items} plugin={pointed} />
+      {props.scope === "team" && <PanelMap items={props.items} plugin={pointed} />}
       {asking && (
-        <ConfirmDialog open {...questionFor(asking)} onConfirm={() => apply(asking)} onClose={() => setAsking(null)} />
+        <ConfirmDialog open {...questionFor(asking, everywhere)} onConfirm={() => apply(asking)} onClose={() => setAsking(null)} />
       )}
     </div>
   )
