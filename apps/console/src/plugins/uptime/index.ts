@@ -1,6 +1,5 @@
-import { later } from "@/components/shell/later"
-
 import type { Screens } from "../registry"
+import { AlertsSection } from "./alerts-section"
 import { UptimeCard } from "./uptime-card"
 
 export const screens: Screens = {
@@ -8,6 +7,6 @@ export const screens: Screens = {
     "uptime.uptime": UptimeCard,
   },
   project_settings: {
-    "uptime.alerts": later("Alerts", "Who hears about it when the site is down."),
+    "uptime.alerts": AlertsSection,
   },
 }

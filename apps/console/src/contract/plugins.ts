@@ -25,6 +25,8 @@ export type Item = {
   description?: string
   /** Who may see it. Everyone when absent. */
   roles?: Role[]
+  /** Project settings that only make sense for an app deployed from Git. */
+  forGitApps?: boolean
 }
 
 export type PluginManifest = {

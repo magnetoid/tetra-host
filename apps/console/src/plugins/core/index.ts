@@ -1,7 +1,11 @@
 import { later, laterPage } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
+import { BuildSection } from "./build-section"
 import { DeploymentsScreen } from "./deployments-screen"
+import { GeneralSection } from "./general-section"
+import { GitSection } from "./git-section"
+import { HealthCheckSection } from "./health-check-section"
 import { OverviewScreen } from "./overview-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
@@ -21,10 +25,10 @@ export const screens: Screens = {
     "core.settings": ProjectSettingsHome,
   },
   project_settings: {
-    "core.general": later("General", "The project's name."),
-    "core.git": later("Git", "The repository and branch to deploy."),
-    "core.build": later("Build", "The commands that build and start your app."),
-    "core.health-check": later("Health check", "The page a new version must answer before it goes live."),
+    "core.general": GeneralSection,
+    "core.git": GitSection,
+    "core.build": BuildSection,
+    "core.health-check": HealthCheckSection,
   },
   team_settings: {
     "core.general": later("General", "Your team's name and defaults."),

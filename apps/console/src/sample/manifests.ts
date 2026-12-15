@@ -37,9 +37,9 @@ export const MANIFESTS: SampleManifest[] = [
       ],
       project_settings: [
         { id: "core.general", label: "General", order: 10 },
-        { id: "core.git", label: "Git", order: 20 },
-        { id: "core.build", label: "Build", order: 30 },
-        { id: "core.health-check", label: "Health check", order: 40 },
+        { id: "core.git", label: "Git", order: 20, forGitApps: true },
+        { id: "core.build", label: "Build", order: 30, forGitApps: true },
+        { id: "core.health-check", label: "Health check", order: 40, forGitApps: true },
       ],
       team_settings: [
         { id: "core.general", label: "General", order: 10 },
