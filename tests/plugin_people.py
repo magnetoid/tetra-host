@@ -4,6 +4,8 @@ import asyncio
 import os
 from types import SimpleNamespace
 
+from sqlalchemy import select
+
 from app.db import session_scope
 from app.models import AdminUser, Tenant
 from app.modules.auth.service import AuthService
@@ -28,6 +30,11 @@ async def _seed() -> None:
                 )
                 for role in roles
             )
+
+
+async def team_id(slug: str) -> str:
+    async with session_scope() as session:
+        return str(await session.scalar(select(Tenant.id).where(Tenant.slug == slug)))
 
 
 def sign_in(client, email: str, password: str = PASSWORD) -> dict[str, str]:

@@ -13,6 +13,10 @@ STATUS_READY = "ready"
 STATUS_ERROR = "error"
 STATUS_CANCELLED = "cancelled"  # stopped by the user before the new version started
 
+# ``builder`` of an app that did not come from Git.
+BUILDER_IMPORT = "import"
+BUILDER_TEMPLATE = "app"
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)

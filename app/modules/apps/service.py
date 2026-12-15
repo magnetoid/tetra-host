@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Deployment, TenantResource
-from app.models.deployment import STATUS_READY
+from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
 from app.modules.workspaces.service import WorkspaceService
@@ -183,7 +183,7 @@ class AppsService:
                 tenant_id=tenant_id or "",
                 project=project,
                 status=STATUS_READY,
-                builder="app",
+                builder=BUILDER_TEMPLATE,
                 image=template.slug,
                 domain=resolved_domain,
                 port=port,
@@ -234,7 +234,7 @@ class AppsService:
             delete(Deployment).where(
                 Deployment.tenant_id == (tenant_id or ""),
                 Deployment.project == clean_project,
-                Deployment.builder == "app",
+                Deployment.builder == BUILDER_TEMPLATE,
             )
         )
         return result

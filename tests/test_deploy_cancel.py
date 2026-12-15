@@ -46,6 +46,9 @@ async def _seed(*, slug: str = "cx", with_app: bool = False) -> str:
                     resource_type=RESOURCE_TYPE_APP, external_id="blog", display_name="blog",
                 )
             )
+            session.add(
+                Deployment(tenant_id=tenant.id, project="blog", git_url=GIT, status=STATUS_READY)
+            )
         return tenant.id
 
 

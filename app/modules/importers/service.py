@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db.session import _REPO_ROOT, session_scope
 from app.models.audit import AuditEvent
-from app.models.deployment import STATUS_READY, Deployment
+from app.models.deployment import BUILDER_IMPORT, STATUS_READY, Deployment
 from app.models.import_run import (
     IMPORT_BUSY_STATES,
     IMPORT_CUTTING_OVER,
@@ -70,7 +70,6 @@ logger = logging.getLogger(__name__)
 STAGE_PORT_OFFSET = 10000
 # Loopback ports handed to routed services (stage copies use these + STAGE_PORT_OFFSET).
 ROUTE_PORT_RANGE = range(9200, 9900)
-BUILDER_IMPORT = "import"
 _UUID_RE = re.compile(r"^[a-z0-9]{6,64}$")
 
 ACTION_STAGE = "stage"

@@ -2299,10 +2299,13 @@ async def api_create_deploy_hook(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployHookCreated:
     service = DeploysService(request)
-    hook, secret = await service.create_hook_for_tenant(
-        session, current_admin.tenant_id, payload.project,
-        git_url=payload.git_url, ref=payload.ref, port=payload.port, previews=payload.previews,
-    )
+    try:
+        hook, secret = await service.create_hook_for_tenant(
+            session, current_admin.tenant_id, payload.project,
+            git_url=payload.git_url, ref=payload.ref, port=payload.port, previews=payload.previews,
+        )
+    except DockerEngineError as exc:
+        raise _engine_exc_to_http(exc) from exc
     base = str(request.base_url).rstrip("/")
     return DeployHookCreated(
         id=hook.id, project=hook.project, ref=hook.ref, secret=secret,

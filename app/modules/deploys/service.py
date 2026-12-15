@@ -34,6 +34,7 @@ from app.models.deployment import (
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
 from app.modules.workspaces.service import WorkspaceService
+from app.services.app_origin import refuse_other_origins
 from app.services.builder import Builder, BuildError
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
@@ -728,6 +729,7 @@ class DeploysService:
                 raise DockerEngineError(
                     message=f"App '{project}' is not deployed; deploy it first.", code=404
                 )
+            await refuse_other_origins(session, tenant_id, project, known=True)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
                 status=STATUS_QUEUED, port=port,
@@ -754,6 +756,7 @@ class DeploysService:
             target = await session.get(Deployment, deployment_id)
             if target is None or target.tenant_id != (tenant_id or ""):
                 raise DockerEngineError(message="Deployment not found.", code=404)
+            await refuse_other_origins(session, tenant_id, target.project)
             if target.status != STATUS_READY or not target.image:
                 raise DockerEngineError(
                     message="Can only roll back to a successful deployment with a built image.",
@@ -853,6 +856,7 @@ class DeploysService:
         domain = f"{stack}.{self.base_domain}" if self.base_domain else ""
         settings = get_settings()
         async with session_scope() as session:
+            await refuse_other_origins(session, tenant_id, project)
             preview = await session.scalar(
                 select(PreviewEnv).where(
                     PreviewEnv.tenant_id == (tenant_id or ""),
@@ -961,6 +965,7 @@ class DeploysService:
     ) -> tuple[DeployHook, str]:
         """Create a webhook for a project; returns (hook, raw_secret). The raw secret is
         shown to the owner once (to paste into GitHub) and stored only as ciphertext."""
+        await refuse_other_origins(session, tenant_id, project)
         raw_secret = token_hex(20)
         hook = DeployHook(
             tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref, port=port,
