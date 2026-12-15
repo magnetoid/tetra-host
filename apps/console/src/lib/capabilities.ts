@@ -1,11 +1,22 @@
 import { cache } from "react"
 
-import { segmentOf, type Capabilities, type Item, type Place } from "@/contract/plugins"
+import { PLACES, segmentOf, type Capabilities, type Item, type Place } from "@/contract/plugins"
 
 import { api } from "./api-server"
 
 /** What is on and what it adds, for the person asking. Read once per request. */
-export const getCapabilities = cache(() => api<Capabilities>("/meta/capabilities"))
+export const getCapabilities = cache(async (): Promise<Capabilities> => {
+  // Loaded late: the screens in the registry use this file themselves.
+  const [{ screenFor }, capabilities] = await Promise.all([
+    import("@/plugins/registry"),
+    api<Capabilities>("/meta/capabilities"),
+  ])
+  // The backend may be newer than this console. A link must never lead nowhere.
+  const items = Object.fromEntries(
+    PLACES.map((place) => [place, capabilities.items[place].filter((item) => screenFor(place, item.id))]),
+  ) as Capabilities["items"]
+  return { ...capabilities, items }
+})
 
 export function findItem(capabilities: Capabilities, place: Place, segment: string): Item | undefined {
   return capabilities.items[place].find((item) => segmentOf(item) === segment)

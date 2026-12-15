@@ -48,12 +48,16 @@ export type PluginManifest = {
 export type Capabilities = {
   team: { slug: string; name: string }
   person: { name: string; email: string; role: Role }
+  /** Keys of the plugins that are on, without the core. */
+  plugins: string[]
   items: Record<Place, Item[]>
 }
 
 /** One entry of `GET /plugins`. */
 export type PluginState = PluginManifest & {
   enabled: boolean
+  /** Off in the server's settings, so the panel can't switch it on. */
+  locked: boolean
 }
 
 export function segmentOf(item: Item): string {

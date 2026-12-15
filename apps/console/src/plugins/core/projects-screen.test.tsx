@@ -7,16 +7,22 @@ import { handle } from "@/sample/backend"
 import { createStore } from "@/sample/store"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
+import { renderServer } from "@/test/render-server"
 
 import { ProjectList } from "./project-list"
+import { ProjectsScreen } from "./projects-screen"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
 
 let projects: ProjectSummary[]
 beforeEach(() => {
   projects = handle(createStore(now), "GET", "/console/projects", undefined, now).body as ProjectSummary[]
 })
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
 const open = (list = projects) => render(<ProjectList projects={list} newItems={[]} now={now.toISOString()} />)
 const row = (name: string) => screen.getByRole("link", { name }).closest("li")!
 
@@ -75,4 +81,15 @@ it("finds projects by name and address", async () => {
 it("helps with the first project", () => {
   open([])
   expect(screen.getByRole("link", { name: "Add your first project" })).toHaveAttribute("href", "/new/project")
+})
+
+it("says that projects aren't there yet", async () => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  const capabilities = handle(createStore(now), "GET", "/meta/capabilities", undefined, now).body
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(capabilities)))
+  await renderServer(await ProjectsScreen())
+  expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument()
+  expect(screen.getByRole("heading", { level: 2, name: "Your projects" })).toBeInTheDocument()
+  expect(screen.getByText("This screen isn't built yet.")).toBeInTheDocument()
+  expect(screen.queryByRole("link")).not.toBeInTheDocument()
 })

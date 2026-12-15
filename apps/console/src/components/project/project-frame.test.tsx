@@ -12,6 +12,7 @@ import { Redirected, router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 
@@ -51,6 +52,15 @@ describe("tabs", () => {
     expect(tabs()).not.toContain("/projects/harbor-cafe/analytics")
     expect(screen.getByText("This page isn't available. Its plugin may be switched off.")).toBeInTheDocument()
   })
+})
+
+it("says that projects aren't there yet with a real backend", async () => {
+  const capabilities = await backend("/meta/capabilities")
+  vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(capabilities)))
+  await open("harbor-cafe", "overview")
+  expect(screen.getByText("This screen isn't built yet.")).toBeInTheDocument()
+  expect(screen.queryByText("Harbor Cafe")).not.toBeInTheDocument()
 })
 
 describe("environment and app", () => {

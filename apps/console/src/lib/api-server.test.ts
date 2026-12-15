@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { api, send } from "./api-server"
-import { ApiError } from "./errors"
+import { ApiError, NotBuiltError } from "./errors"
 
 const jar = vi.hoisted(() => ({ token: undefined as string | undefined, path: undefined as string | undefined }))
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
@@ -55,4 +55,11 @@ it("asks for a sign-in without calling the backend when there is no session", as
 it("passes a 401 on from a route handler", async () => {
   expired()
   await expect(send("/plugins")).rejects.toMatchObject({ status: 401, message: "Invalid session token." })
+})
+
+it("doesn't ask the real backend for projects yet", async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal("fetch", fetch)
+  await expect(api("/console/projects")).rejects.toThrow(NotBuiltError)
+  expect(fetch).not.toHaveBeenCalled()
 })

@@ -171,6 +171,15 @@ describe("plugins", () => {
     expect(call("PUT", "/plugins/mail", { enabled: true }).status).toBe(200)
   })
 
+  it("names what is on, as the real backend does", () => {
+    const on = () => (call("GET", "/meta/capabilities").body as Capabilities).plugins
+    expect(on()).toContain("mail")
+    expect(on()).not.toContain("core")
+    off("mail")
+    expect(on()).not.toContain("mail")
+    expect((call("GET", "/plugins").body as PluginState[]).every((p) => p.locked === false)).toBe(true)
+  })
+
   it("never switches core off", () => {
     expect(off("core").status).toBe(409)
   })

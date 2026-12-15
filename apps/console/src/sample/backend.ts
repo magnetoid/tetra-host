@@ -37,7 +37,9 @@ const viewAll = (project: StoredProject, env: string, app: string | null, now: D
 }
 
 function pluginStates(store: Store): PluginState[] {
-  return MANIFESTS.filter((m) => !m.core && m.audience === "team").map((m) => ({ ...m, enabled: isOn(m, MANIFESTS, store.off) }))
+  return MANIFESTS.filter((m) => !m.core && m.audience === "team").map((m) => ({
+    ...m, enabled: isOn(m, MANIFESTS, store.off), locked: false,
+  }))
 }
 
 function switchPlugin(store: Store, key: string, body: { enabled?: boolean; with?: string[] }): Answer {
@@ -223,7 +225,12 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
 
   if (at("GET meta/capabilities")) {
-    return ok({ team: TEAM, person: PERSON, items: resolveItems(MANIFESTS, store.off, PERSON.role) } satisfies Capabilities)
+    return ok({
+      team: TEAM,
+      person: PERSON,
+      plugins: pluginStates(store).filter((p) => p.enabled).map((p) => p.key),
+      items: resolveItems(MANIFESTS, store.off, PERSON.role),
+    } satisfies Capabilities)
   }
   if (at("GET plugins")) return ok(pluginStates(store))
   if (at("PUT plugins/*")) return switchPlugin(store, parts[1], data)

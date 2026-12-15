@@ -20,6 +20,14 @@ export class UnreachableError extends Error {
   }
 }
 
+/** Asked for something that so far exists only as sample data. Goes away when stage 3 builds projects. */
+export class NotBuiltError extends Error {
+  constructor() {
+    super("This screen isn't built yet.")
+    this.name = "NotBuiltError"
+  }
+}
+
 export function isNotFound(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 404
 }

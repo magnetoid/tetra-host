@@ -6,12 +6,13 @@ import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { findItem, getCapabilities } from "@/lib/capabilities"
-import { isNotFound } from "@/lib/errors"
+import { isNotFound, NotBuiltError } from "@/lib/errors"
 import { projectLink } from "@/lib/project-link"
 import type { ProjectScreenProps } from "@/plugins/registry"
 
 import { AddApp } from "./add-app"
 import { ProjectHeader } from "./project-header"
+import { ProjectsNotBuilt } from "./projects-not-built"
 
 /** Tabs that show one app at a time. */
 const APP_TABS = new Set(["deployments", "logs", "variables", "settings"])
@@ -21,10 +22,13 @@ export type Search = Record<string, string | string[] | undefined>
 const read = (slug: string, env?: string) =>
   api<ProjectDetail>(`/console/projects/${encodeURIComponent(slug)}${env ? `?env=${encodeURIComponent(env)}` : ""}`)
 
-async function find(slug: string, env?: string): Promise<ProjectDetail | { missing: "project" | "environment"; reason: string }> {
+type Found = ProjectDetail | { missing: "everything" } | { missing: "project" | "environment"; reason: string }
+
+async function find(slug: string, env?: string): Promise<Found> {
   try {
     return await read(slug, env)
   } catch (error) {
+    if (error instanceof NotBuiltError) return { missing: "everything" }
     if (!isNotFound(error)) throw error
     const projectExists = env !== undefined && (await read(slug).then(() => true, () => false))
     return projectExists
@@ -53,6 +57,13 @@ export async function ProjectFrame({
   const path = section ? `${tab}/${section}` : tab
   const [capabilities, project] = await Promise.all([getCapabilities(), find(slug, searchParams.env)])
   if ("missing" in project) {
+    if (project.missing === "everything") {
+      return (
+        <Page>
+          <ProjectsNotBuilt />
+        </Page>
+      )
+    }
     return (
       <Page>
         <NotAvailable

@@ -1,5 +1,5 @@
 import { send, type ApiInit } from "@/lib/api-server"
-import { ApiError, UnreachableError } from "@/lib/errors"
+import { ApiError, NotBuiltError, UnreachableError } from "@/lib/errors"
 import { isSameOrigin, refuseOtherSites } from "@/lib/same-origin"
 
 type Context = { params: Promise<{ path: string[] }> }
@@ -20,6 +20,7 @@ async function forward(request: Request, { params }: Context): Promise<Response>
   } catch (error) {
     if (error instanceof ApiError) return Response.json(error.body, { status: error.status })
     if (error instanceof UnreachableError) return Response.json({ detail: error.message }, { status: 503 })
+    if (error instanceof NotBuiltError) return Response.json({ detail: error.message }, { status: 501 })
     if (error instanceof SyntaxError) return Response.json({ detail: "The request couldn't be read." }, { status: 400 })
     throw error
   }

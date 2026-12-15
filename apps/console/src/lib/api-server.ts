@@ -6,7 +6,7 @@ import { addHardCase } from "@/sample/hard-case"
 import { createStore, type Store } from "@/sample/store"
 
 import { callBackend } from "./backend"
-import { ApiError } from "./errors"
+import { ApiError, NotBuiltError } from "./errors"
 import { PATH_HEADER } from "./path-header"
 import { signInAddress } from "./safe-next"
 import { readToken } from "./session"
@@ -34,6 +34,7 @@ function fromSample(path: string, init: ApiInit) {
 }
 
 async function fromBackend(path: string, init: ApiInit) {
+  if (path.startsWith("/console/")) throw new NotBuiltError()
   const token = await readToken()
   return token ? callBackend(path, init, token) : { status: 401, body: { detail: "Sign in to continue." } }
 }

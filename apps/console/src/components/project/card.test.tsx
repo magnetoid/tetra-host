@@ -1,32 +1,31 @@
 import { screen } from "@testing-library/react"
-import { afterEach, expect, it, vi } from "vitest"
+import { beforeEach, expect, it, vi } from "vitest"
 
 import type { ProjectDetail } from "@/contract/projects"
+import { ApiError } from "@/lib/errors"
+import { Redirected } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 import { Card } from "./card"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => ({ value: "a-token" }) }),
-  headers: async () => new Headers({ "x-tetra-path": "/projects/shop" }),
-}))
-afterEach(() => vi.unstubAllEnvs())
+const api = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/api-server", async (original) => ({ ...(await original<object>()), api }))
 
-const show = (status: number) => {
-  vi.stubEnv("TETRA_SAMPLE_DATA", "")
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "x" }, { status })))
-  vi.spyOn(console, "error").mockImplementation(() => {})
-  return renderServer(
+beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}))
+
+const show = () =>
+  renderServer(
     <Card title="Visitors" segment="visitors" project={{ slug: "shop" } as ProjectDetail}>{() => <p>data</p>}</Card>,
   )
-}
 
 it("leads to the sign-in when the session has ended", async () => {
-  await expect(show(401)).rejects.toThrow("Redirected to /auth/login?next=%2Fprojects%2Fshop")
+  api.mockRejectedValue(new Redirected("/auth/login"))
+  await expect(show()).rejects.toThrow("Redirected to /auth/login")
 })
 
 it("says so for any other failure", async () => {
-  await show(500)
+  api.mockRejectedValue(new ApiError(500, null))
+  await show()
   expect(screen.getByText("Visitors couldn't be loaded.")).toBeInTheDocument()
 })

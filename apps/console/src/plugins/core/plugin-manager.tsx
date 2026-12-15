@@ -44,6 +44,11 @@ function missing(plugin: PluginState, all: PluginState[]): PluginState[] {
     .filter((p, i, found) => found.indexOf(p) === i)
 }
 
+function withChange(states: PluginState[], { plugin, enabled, others }: Change): PluginState[] {
+  const keys = new Set([plugin, ...others].map((p) => p.key))
+  return states.map((p) => (keys.has(p.key) ? { ...p, enabled } : p))
+}
+
 function questionFor({ plugin, enabled, others }: Change): { title: string; text?: string; confirm: string } {
   const verb = enabled ? "Switch on" : "Switch off"
   const text = enabled ? undefined : [plugin, ...others].flatMap((p) => p.pauses || []).join(" ") || undefined
@@ -66,17 +71,22 @@ export function PluginManager({
 }) {
   const router = useRouter()
   const [seen, setSeen] = useState(plugins)
-  const [states, setStates] = useState(plugins)
+  /** What the server said last. */
+  const [saved, setSaved] = useState(plugins)
+  /** Changes the server hasn't answered yet. They are shown as if done. */
+  const [waiting, setWaiting] = useState<Change[]>([])
   const [asking, setAsking] = useState<Change | null>(null)
-  const [problem, setProblem] = useState<{ key: string; reason: string } | null>(null)
+  const [problems, setProblems] = useState<Record<string, string>>({})
   const [pointed, setPointed] = useState<string | null>(null)
-  const busy = useRef(false)
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const unsaved = useRef(0)
 
   // The page was read again, so it knows better than what is kept here.
   if (plugins !== seen) {
     setSeen(plugins)
-    setStates(plugins)
+    setSaved(plugins)
   }
+  const states = waiting.reduce(withChange, saved)
 
   const put = (key: string, enabled: boolean, others: string[] = []) =>
     api<PluginState[]>(`/plugins/${key}`, {
@@ -84,17 +94,18 @@ export function PluginManager({
       body: { enabled, ...(others.length > 0 && { with: others }) },
     })
 
-  async function apply({ plugin, enabled, others }: Change) {
-    if (busy.current) return
-    busy.current = true
+  /** Shows the change at once and saves it after those made before it. */
+  function apply(change: Change) {
     setAsking(null)
-    setProblem(null)
-    const changing = new Set([plugin.key, ...others.map((p) => p.key)])
-    // Undo runs long after it was offered, so never build on the states of that moment.
-    const move = (to: boolean) => (now: PluginState[]) =>
-      now.map((p) => (changing.has(p.key) ? { ...p, enabled: to } : p))
+    setProblems({})
+    setWaiting((now) => [...now, change])
+    unsaved.current += 1
+    queue.current = queue.current.then(() => save(change))
+  }
+
+  async function save(change: Change) {
+    const { plugin, enabled, others } = change
     let answer: PluginState[] | null = null
-    setStates(move(enabled))
     try {
       if (enabled) {
         for (const p of [...others, plugin]) answer = await put(p.key, true)
@@ -111,18 +122,18 @@ export function PluginManager({
         })
       }
     } catch (error) {
-      setProblem({ key: plugin.key, reason: reasonOf(error) })
-    } finally {
-      setStates(answer ?? move(!enabled))
-      busy.current = false
-      router.refresh()
+      setProblems((now) => ({ ...now, [plugin.key]: reasonOf(error) }))
     }
+    if (answer) setSaved(answer)
+    setWaiting((now) => now.filter((c) => c !== change))
+    unsaved.current -= 1
+    if (unsaved.current === 0) router.refresh()
   }
 
   function flip(plugin: PluginState, enabled: boolean) {
     const change = { plugin, enabled, others: enabled ? missing(plugin, states) : dependents(plugin, states) }
     if (change.others.length > 0 || (!enabled && plugin.pauses)) setAsking(change)
-    else void apply(change)
+    else apply(change)
   }
 
   const allowed = canManagePlugins(role)
@@ -157,9 +168,9 @@ export function PluginManager({
                   disabled={!allowed}
                   onCheckedChange={(enabled) => flip(p, enabled)}
                 />
-                {problem?.key === p.key && (
+                {problems[p.key] && (
                   <p role="alert" className="mt-1.5 w-full text-[13px] text-status-err">
-                    {p.label} wasn't changed. {problem.reason}
+                    {p.label} wasn't changed. {problems[p.key]}
                   </p>
                 )}
               </li>
@@ -168,7 +179,7 @@ export function PluginManager({
       </section>
       <PanelMap items={items} plugin={pointed} />
       {asking && (
-        <ConfirmDialog open {...questionFor(asking)} onConfirm={() => void apply(asking)} onClose={() => setAsking(null)} />
+        <ConfirmDialog open {...questionFor(asking)} onConfirm={() => apply(asking)} onClose={() => setAsking(null)} />
       )}
     </div>
   )

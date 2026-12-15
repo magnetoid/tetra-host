@@ -135,3 +135,57 @@ it("stays off when undoing fails", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Server unavailable")
   expect(toggle("Analytics")).not.toBeChecked()
 })
+
+/** Lets the test decide when each request is answered. */
+function hold() {
+  const waiting: (() => void)[] = []
+  api.mockImplementation(async (path: string, init: object) => {
+    await new Promise<void>((go) => waiting.push(go))
+    return ask(path, init)
+  })
+  return waiting
+}
+
+it("saves two quick switches one after the other", async () => {
+  const waiting = hold()
+  open()
+  await userEvent.click(toggle("Analytics"))
+  await userEvent.click(toggle("Errors"))
+  // Both move at once, but the second change is sent only when the first is saved.
+  expect(toggle("Analytics")).not.toBeChecked()
+  expect(toggle("Errors")).not.toBeChecked()
+  expect(sent()).toEqual([["/plugins/analytics", { enabled: false }]])
+  waiting[0]()
+  await waitFor(() => expect(sent()).toHaveLength(2))
+  expect(sent()[1]).toEqual(["/plugins/errors", { enabled: false }])
+  expect(toggle("Errors")).not.toBeChecked()
+  expect(router.refresh).not.toHaveBeenCalled()
+  waiting[1]()
+  await waitFor(() => expect(router.refresh).toHaveBeenCalledOnce())
+  expect(toggle("Analytics")).not.toBeChecked()
+  expect(toggle("Errors")).not.toBeChecked()
+})
+
+it("undoes only the one that failed", async () => {
+  let refuse = () => {}
+  api.mockImplementationOnce(
+    () => new Promise((_, reject) => { refuse = () => reject(new ApiError(503, { detail: "Server unavailable" })) }),
+  )
+  open()
+  await userEvent.click(toggle("Analytics"))
+  await userEvent.click(toggle("Errors"))
+  refuse()
+  await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+  expect(sent()).toHaveLength(2)
+  expect(toggle("Analytics")).toBeChecked()
+  expect(toggle("Errors")).not.toBeChecked()
+  expect(screen.getByRole("alert")).toHaveTextContent("Analytics wasn't changed. Server unavailable")
+})
+
+it("shows the server's reason when a plugin vanished", async () => {
+  api.mockRejectedValue(new ApiError(404, { detail: "Plugin not found." }))
+  open()
+  await userEvent.click(toggle("Analytics"))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Analytics wasn't changed. Plugin not found.")
+  expect(router.refresh).toHaveBeenCalled()
+})
