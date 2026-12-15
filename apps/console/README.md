@@ -2,7 +2,8 @@
 
 The project-first hosting panel. Next.js, its own app in this repository, beside the current console in `apps/web`.
 
-So far it runs on sample data only: invented projects kept in memory. Connecting it to the real backend is stage 2 of
+It runs on sample data, which is invented and kept in memory, or against a real backend. With a real backend, signing in,
+the menu and the plugin switches work, and projects come with stage 3 of
 [the design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md).
 
 ## Start it
@@ -18,10 +19,26 @@ Then open http://localhost:3100. Restarting puts the sample data back. A build w
 invented data can't reach a real server.
 
 ```bash
-pnpm console:check                          # lint, types, unit tests
+pnpm console:check                     # lint, types, unit tests
 pnpm console:build
-pnpm --dir apps/console exec playwright test   # the whole app, in your installed Chrome
+pnpm --dir apps/console test:e2e       # the whole app on sample data, in your installed Chrome
+pnpm --dir apps/console test:real      # the same with the real backend
 ```
+
+`test:real` starts a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
+repository's root, or an interpreter that has them in `TETRA_PYTHON`.
+
+### With a real backend
+
+Start the backend with an admin to sign in with, then the console:
+
+```bash
+ADMIN_BOOTSTRAP_EMAIL=you@example.com ADMIN_BOOTSTRAP_PASSWORD=<a password> .venv/bin/uvicorn app.main:app --port 8088
+pnpm console:dev
+```
+
+Set `BACKEND_API_BASE_URL` when the backend isn't at `http://127.0.0.1:8088/api/v1`. The browser never talks to it: the
+console's server keeps the session in a cookie that scripts can't read, and passes requests on.
 
 ## Plugins add everything
 
@@ -31,13 +48,14 @@ draws only those, so a plugin that is off leaves no trace.
 
 To add something to a plugin:
 
-1. Add an item to its manifest, with an id such as `uptime.alerts`. The part after the dot is the address. Until stage 2,
-   manifests are in `src/sample/manifests.ts`.
+1. Add an item to its manifest, with an id such as `uptime.alerts`. The part after the dot is the address. Manifests
+   are in the backend, `app/modules/<plugin>/plugin.py`. Then run `UPDATE_SNAPSHOTS=1 .venv/bin/pytest
+   tests/test_plugin_manifests.py`, which writes them to `src/sample/manifests.json` for the sample and the tests.
 2. Write the screen in `src/plugins/<plugin>/`.
 3. Name it in `src/plugins/<plugin>/index.ts`, under the same place and id.
 
 A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
-A test fails when an item has no screen or a screen has no item.
+A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
 
 ## Imports
 

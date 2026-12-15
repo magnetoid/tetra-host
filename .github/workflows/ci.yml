@@ -71,6 +71,10 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Lint
@@ -83,3 +87,10 @@ jobs:
         run: pnpm build
       - name: Whole app in Chrome
         run: pnpm exec playwright test
+      - name: Install the backend
+        working-directory: .
+        run: pip install -r requirements.txt
+      - name: With the real backend in Chrome
+        run: pnpm test:real
+        env:
+          TETRA_PYTHON: python

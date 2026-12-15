@@ -21,7 +21,7 @@ The repo contains **three independent applications**:
 
 - `app/` — the primary backend: Python **FastAPI** + **Jinja2/HTMX** server-rendered panel. This is the mature, deployed app (systemd → `uvicorn app.main:app` on `127.0.0.1:8088`).
 - `apps/web/` — a separate **Next.js 16 / React 19** frontend (its own toolchain, tests, and `CLAUDE.md`/`AGENTS.md`). It talks to the FastAPI `/api/v1` contract. Treat it as a distinct project; see `apps/web/AGENTS.md` (note its warning: this Next.js has breaking changes vs. training data — read `node_modules/next/dist/docs/` before writing Next code).
-- `apps/console/` — the project-first console that will replace `apps/web` (same stack, port 3100). Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data only (`TETRA_SAMPLE_DATA=1 pnpm console:dev`, check with `pnpm console:check`) until stage 2 of `docs/superpowers/specs/2026-12-15-project-first-console-design.md`. It must not import from `apps/web`; see `apps/console/README.md`.
+- `apps/console/` — the project-first console that will replace `apps/web` (same stack, port 3100). Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data (`TETRA_SAMPLE_DATA=1 pnpm console:dev`) or against a real backend (`BACKEND_API_BASE_URL`, default this machine's port 8088), where projects come with stage 3 of `docs/superpowers/specs/2026-12-15-project-first-console-design.md`. Check with `pnpm console:check`, and both halves together in a browser with `pnpm --dir apps/console test:real`. It must not import from `apps/web`; see `apps/console/README.md`.
 
 ## Commands
 
@@ -53,37 +53,40 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 `python -m tetra_cli ...` or `scripts/tetra ...`; `pip install -e .` exposes the `tetra` command.
 
 - `tetra login --url https://panel.cloud-industry.com` saves a token to `~/.config/tetra-host/config.json` (override with `TETRA_API_URL` / `TETRA_TOKEN` env).
-- `tetra deploys list|git|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics|errors <app>`, `tetra dns zones|records|add|rm`, `tetra teams`, `tetra project …`, `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
+- `tetra deploys list|git|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics|errors <app>`, `tetra dns zones|records|add|rm`, `tetra teams`, `tetra project …`, `tetra plugins list|on|off` (your team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
 - It's a thin client over [tetra_cli/client.py](tetra_cli/client.py) (injectable httpx transport → tested in-process with `httpx.MockTransport`). **When you add a dashboard feature, add the matching CLI command.**
 - `tetra mcp serve` ([tetra_cli/mcp.py](tetra_cli/mcp.py)) exposes the **third parity surface**: a hand-rolled MCP (JSON-RPC over stdio, no new deps) wrapping the same `/api/v1` contract so an AI agent sees exactly what a human does. Writes are double-gated — `--allow-writes` at startup **and** `confirm=true` per call; billable/admin ops (Hetzner, plans, tenants) and DNS writes are not exposed at all (ADR 0012).
 
 ## Backend architecture (`app/`)
 
-**Plugin-based modules.** Each feature is a self-contained module under `app/modules/<name>/` exposing a
-`plugin.py` (a `PluginMeta` + `register(app)` that mounts an `APIRouter`). Modules are registered in order in
-[app/modules/\_\_init\_\_.py](app/modules/__init__.py) `load_plugins()` and mounted via the global
-`registry` ([app/plugins.py](app/plugins.py)). `PluginMeta` also drives the nav (`registry.nav_items()`).
-**To add a feature, create a new module + plugin and add it to `load_plugins()`** — don't bolt routes onto
-existing modules.
+**Plugin-based modules.** Each feature is a module under `app/modules/<name>/` with a `plugin.py`, registered
+in order in [app/modules/\_\_init\_\_.py](app/modules/__init__.py) `load_plugins()` and mounted through the global
+`registry` ([app/plugins.py](app/plugins.py)). Its `PluginMeta` is the **manifest** (ADR 0020): key, label, what it
+`requires`, what it `pauses` when off, and what it adds to the panel (`contributes`: menu, project tabs, overview
+cards, settings, "+ New"). **To add a feature, create a new module + plugin and add it to `load_plugins()`** —
+don't bolt routes onto existing modules. `auth`, `public`, `dashboard`, `account`, `admin`, `oidc` and `workspaces`
+belong to the core, which can't be switched off.
+
+**Plugins are switched at runtime**, for everyone by the platform admin and for one team by its owners and admins.
+[app/services/plugin_state.py](app/services/plugin_state.py) is the only place that answers whether a plugin is on;
+`PLUGINS_DISABLED` wins over both levels. Every way in is guarded with `require_plugin(key)` from `app/api/deps.py`
+(`level="platform"` for platform admins' work), or `require_plugin_page` for the old pages, and answers 404
+`plugin_disabled` when off. **Sort every new `/api/v1` route in `tests/test_plugin_guards.py`** (it fails until you
+do), and after changing a manifest run `UPDATE_SNAPSHOTS=1 pytest tests/test_plugin_manifests.py`, which writes the
+manifests for `apps/console`. Most of `/api/v1` still lives in `app/api/routes.py` (roadmap phase 1 splits it per
+plugin, guarded by `tests/test_openapi_snapshot.py` — regenerate with `UPDATE_SNAPSHOTS=1` only for intended changes).
 
 A module typically has: `routes.py` (thin handlers), `service.py` (business/provider logic), `plugin.py`,
-and sometimes `schemas.py`. Registered plugins (order matters, see `load_plugins()`): `public`, `auth`,
-`dashboard`, `mail`, `oidc`, `dns`, `domains`, `plans`, `account`, `admin`, `importers`, `workspaces`,
-`databases` (the last three are API-only, with their own
-`/api/v1` routers). Plugins cannot yet be disabled at runtime and their boundary covers only the Jinja
-routes; all of `/api/v1` still lives in `app/api/routes.py` (roadmap phase 1 splits it per plugin, guarded
-by `tests/test_openapi_snapshot.py` — regenerate with `UPDATE_SNAPSHOTS=1` only for intended changes).
-
-**Not every module has a plugin.** Several modules are **service-only** — `apps`, `analytics`, `billing`,
-`deploys`, `errors`, `jobs`, `reseller`, `sso`, `team` ship just a `service.py` with no `plugin.py`, consumed by
-[app/api/routes.py](app/api/routes.py) and the console. Analytics and errors resolve an engine app through
-`app/services/engine_apps.py` (`resolve_engine_app`). So "add a feature" means: a new plugin module when it needs its own nav entry + routes;
-a service-only module when it's domain logic surfaced through an existing plugin or the API.
+and sometimes `schemas.py`. Plugins without pages of their own only declare a manifest (`DeclaredPlugin`:
+`analytics`, `uptime`, `errors`, `jobs` as `cron`, `apps` as `templates`, `billing` as `usage`, and `reseller` as
+`storage`, `ai` and `addons`); their endpoints are in `app/api/routes.py`. `deploys`, `sso` and `team` are
+service-only and part of the core. Analytics and errors resolve an engine app through
+`app/services/engine_apps.py` (`resolve_engine_app`).
 
 **Keep the core clean and simple** (rule `tetra-clean-simple-core`, ADR 0007): `app/main.py` is wiring only,
 cross-cutting logic lives in `app/services/`, and every capability arrives as a plugin/module — never grow the
-core to fit a feature. Recent additions follow this: the **reseller marketplace** (`app/modules/reseller/`,
-service-only) resells Cloudflare plans/services (`service.py`) and OpenRouter AI models (`ai_service.py`) to
+core to fit a feature. Recent additions follow this: the **reseller marketplace** (`app/modules/reseller/`)
+resells Cloudflare plans/services (`service.py`) and OpenRouter AI models (`ai_service.py`) to
 tenants behind thin provider clients (`app/services/{cloudflare,openrouter}.py`), scoped via `TenantResource`;
 plus the **account** self-service and **audit-log** surfaces on `/api/v1` + `tetra` CLI.
 

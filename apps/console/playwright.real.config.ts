@@ -1,0 +1,62 @@
+import { randomUUID } from "node:crypto"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+
+import { defineConfig } from "@playwright/test"
+
+const ROOT = path.join(__dirname, "../..")
+const BACKEND = "http://127.0.0.1:8099"
+const CONSOLE = "http://localhost:3101"
+
+// Playwright reads this file again in each worker, which must find the same values.
+process.env.TETRA_TEST_PASSWORD ??= randomUUID()
+process.env.TETRA_TEST_FOLDER ??= mkdtempSync(path.join(tmpdir(), "tetra-console-"))
+process.env.TETRA_TEST_API ??= `${BACKEND}/api/v1`
+
+/** The console against the real backend, with an empty database. Other ports and folders than a normal dev server. */
+export default defineConfig({
+  testDir: "./e2e-real",
+  outputDir: "./test-results/real",
+  globalTeardown: "./e2e-real/teardown.ts",
+  // A platform switch is seen by every team.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  // The first visit to a page also compiles it.
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
+  reporter: "list",
+  use: {
+    baseURL: CONSOLE,
+    channel: "chrome",
+    viewport: { width: 1280, height: 900 },
+    trace: "retain-on-failure",
+  },
+  webServer: [
+    {
+      command: `"${process.env.TETRA_PYTHON || path.join(ROOT, ".venv/bin/python")}" -m uvicorn app.main:app --port 8099 --log-level warning`,
+      cwd: ROOT,
+      env: {
+        // Like development, without every SQL statement in the log.
+        APP_ENV: "staging",
+        APP_SECRET: randomUUID(),
+        DATABASE_URL: `sqlite+aiosqlite:///${process.env.TETRA_TEST_FOLDER}/test.db`,
+        SCHEDULER_ENABLED: "false",
+        PLUGINS_DISABLED: "",
+        ADMIN_BOOTSTRAP_EMAIL: "platform@tetra.example",
+        ADMIN_BOOTSTRAP_PASSWORD: process.env.TETRA_TEST_PASSWORD,
+        ADMIN_BOOTSTRAP_NAME: "Platform Admin",
+      },
+      url: `${BACKEND}/health`,
+      reuseExistingServer: false,
+    },
+    {
+      command: "pnpm exec next dev --port 3101",
+      env: { TETRA_SAMPLE_DATA: "", TETRA_NEXT_DIST_DIR: ".next-real", BACKEND_API_BASE_URL: process.env.TETRA_TEST_API },
+      url: `${CONSOLE}/auth/login`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+  ],
+})

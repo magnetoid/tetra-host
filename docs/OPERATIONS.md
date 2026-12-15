@@ -98,6 +98,17 @@ systemctl restart tetra-host
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
 
+## Plugins
+
+- Switch a plugin off for everyone under Platform admin, Plugins in the new console, or with
+  `tetra plugins off <key> --platform`. Teams switch their own with `tetra plugins off <key>`. Both
+  work at once, without a restart, and delete nothing.
+- `PLUGINS_DISABLED=mail,ai` in `.env` switches plugins off for everyone and can't be undone in the
+  panel. Use it in an emergency. It needs a restart. A name that doesn't exist is ignored, with a
+  warning in the log.
+- What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
+- Migration `0009_plugin_state` adds the table. It starts empty, and no row means on.
+
 ## Runtime hardening
 
 - Keep the app behind `nginx` or another TLS-terminating proxy.
