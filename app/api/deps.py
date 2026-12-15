@@ -1,9 +1,13 @@
 """Who is asking, and what they may do: the dependencies of every `/api/v1` route."""
 
+from collections.abc import Awaitable, Callable
+from typing import Literal
+
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.security import read_api_token
+from app.config import Settings, get_settings
 from app.db import get_db_session
 from app.models import AdminUser
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
@@ -11,6 +15,7 @@ from app.models.team import ROLE_ADMIN
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService, looks_like_personal_token
+from app.services.plugin_state import PLATFORM, PluginStateService
 
 
 async def _enforce_api_token_rate_limit(request: Request, response: Response, token_id: str) -> None:
@@ -112,3 +117,27 @@ async def require_team_manager(current_admin: AdminUser = Depends(get_current_ap
             detail="Only owners and admins can change plugins.",
         )
     return current_admin
+
+
+def get_plugin_state(
+    session: AsyncSession = Depends(get_db_session), settings: Settings = Depends(get_settings)
+) -> PluginStateService:
+    return PluginStateService(session, settings)
+
+
+def require_plugin(
+    key: str, *, level: Literal["team", "platform"] = "team"
+) -> Callable[..., Awaitable[None]]:
+    """A dependency for every route of a plugin: answers 404 when it is off.
+
+    ``platform`` is for the work of platform admins, so that what their own team switched off
+    doesn't lock them out of it. Runs after the sign-in check, so strangers learn nothing.
+    """
+
+    async def guard(
+        current_admin: AdminUser = Depends(get_current_api_admin),
+        state: PluginStateService = Depends(get_plugin_state),
+    ) -> None:
+        await state.ensure_on(key, PLATFORM if level == "platform" else current_admin.tenant_id)
+
+    return guard

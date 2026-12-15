@@ -28,7 +28,7 @@ from app.observability import (
 from app.plugins import registry
 from app.rate_limit import InMemoryRateLimiter
 from app.services.http import ProviderAPIError
-from app.services.plugin_state import warn_about_ignored_keys
+from app.services.plugin_state import PluginDisabled, warn_about_ignored_keys
 from app.services.quota import QuotaExceeded
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.templating import build_templates
@@ -113,6 +113,19 @@ def create_app() -> FastAPI:
 
     app.add_exception_handler(QuotaExceeded, _quota_exceeded_handler)
 
+    async def _plugin_disabled_handler(request: Request, exc: PluginDisabled) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "code": "plugin_disabled",
+                "plugin": exc.key,
+                "detail": exc.message,
+                "request_id": getattr(request.state, "request_id", ""),
+            },
+        )
+
+    app.add_exception_handler(PluginDisabled, _plugin_disabled_handler)
+
     async def _provider_error_handler(request: Request, exc: ProviderAPIError) -> JSONResponse:
         # Safety net for provider failures not translated by a route: a clean 502
         # instead of a stack-trace 500, with the provider named.
@@ -145,6 +158,7 @@ def create_app() -> FastAPI:
         # Full nav set (minus public/auth); the template filters platform admin
         # entries by request.state.current_admin_role, which get_current_admin sets
         # authoritatively from the DB on protected routes (session role is the fallback).
+        # It also takes out the entries of plugins that are off.
         request.state.nav_items = [
             item for item in registry.nav_items() if item.key not in {"public", "auth"}
         ]

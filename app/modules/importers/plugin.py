@@ -1,5 +1,6 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.api.deps import require_plugin
 from app.modules.importers.routes import router
 from app.plugins import PluginMeta
 
@@ -14,4 +15,6 @@ class ImportersPlugin:
     )
 
     def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+        app.include_router(
+            router, dependencies=[Depends(require_plugin("importers", level="platform"))]
+        )

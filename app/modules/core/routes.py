@@ -7,11 +7,13 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_api_admin, require_platform_admin, require_team_manager
-from app.config import Settings, get_settings
-from app.db import get_db_session
+from app.api.deps import (
+    get_current_api_admin,
+    get_plugin_state,
+    require_platform_admin,
+    require_team_manager,
+)
 from app.models import AdminUser
 from app.plugins import Item
 from app.services.plugin_state import (
@@ -86,12 +88,6 @@ class CapabilitiesOut(BaseModel):
     person: CapabilitiesPerson
     plugins: list[str]
     items: PluginItemsOut
-
-
-def get_plugin_state(
-    session: AsyncSession = Depends(get_db_session), settings: Settings = Depends(get_settings)
-) -> PluginStateService:
-    return PluginStateService(session, settings)
 
 
 def _items_out(items: dict[str, list[Item]]) -> PluginItemsOut:

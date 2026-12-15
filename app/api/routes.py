@@ -159,7 +159,13 @@ from app.api.contracts import (
     ZoneSettingUpdateRequest,
     ZoneSubscriptionSummary,
 )
-from app.api.deps import get_current_api_admin, require_platform_admin, require_tenant_owner
+from app.api.deps import (
+    get_current_api_admin,
+    get_plugin_state,
+    require_platform_admin,
+    require_plugin,
+    require_tenant_owner,
+)
 from app.api.security import create_api_token
 from app.config import get_settings
 from app.db import get_db_session
@@ -213,11 +219,27 @@ from app.services.hetzner import (
 )
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
+from app.services.plugin_state import PluginStateService
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt
 from app.services.uptime import UptimeService
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
+
+# Every route of a plugin names it. tests/test_plugin_guards.py fails for a route that is
+# neither listed there under a plugin nor under the core.
+_DOMAINS = [Depends(require_plugin("domains"))]
+_MAIL = [Depends(require_plugin("mail"))]
+_ANALYTICS = [Depends(require_plugin("analytics"))]
+_ERRORS = [Depends(require_plugin("errors"))]
+_UPTIME = [Depends(require_plugin("uptime"))]
+_CRON = [Depends(require_plugin("cron"))]
+_TEMPLATES = [Depends(require_plugin("templates"))]
+_STORAGE = [Depends(require_plugin("storage"))]
+_AI = [Depends(require_plugin("ai"))]
+_ADDONS = [Depends(require_plugin("addons"))]
+_USAGE = [Depends(require_plugin("usage"))]
+_USAGE_PLATFORM = [Depends(require_plugin("usage", level="platform"))]
 
 _T = TypeVar("_T")
 
@@ -501,10 +523,10 @@ async def api_dashboard(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
+    plugins: PluginStateService = Depends(get_plugin_state),
 ) -> DashboardResponse:
+    """What is going on, at a glance. Plugins that are off are left out and not asked."""
     apps_service = AppsService(request)
-    mail_service = MailService(request)
-    dns_service = DnsService(request)
 
     domains = []
     mailboxes = []
@@ -515,23 +537,27 @@ async def api_dashboard(
     apps = await apps_service.list_installed_for_tenant(session, current_admin.tenant_id)
     providers.append(_provider_summary("Tetra Engine", True, f"{len(apps)} apps"))
 
-    try:
-        domains, mailboxes = await mail_service.load_for_tenant(session, current_admin.tenant_id)
-        detail = "Credentials missing"
-        if mail_service.client.is_configured():
-            detail = f"{len(domains)} domains · {len(mailboxes)} mailboxes"
-        providers.append(_provider_summary("Mailcow", mail_service.client.is_configured(), detail))
-    except ProviderAPIError as exc:
-        providers.append(ProviderSummary(name="Mailcow", status="degraded", detail=str(exc)))
+    if await plugins.is_on("mail", current_admin.tenant_id):
+        mail_service = MailService(request)
+        try:
+            domains, mailboxes = await mail_service.load_for_tenant(session, current_admin.tenant_id)
+            detail = "Credentials missing"
+            if mail_service.client.is_configured():
+                detail = f"{len(domains)} domains · {len(mailboxes)} mailboxes"
+            providers.append(_provider_summary("Mailcow", mail_service.client.is_configured(), detail))
+        except ProviderAPIError as exc:
+            providers.append(ProviderSummary(name="Mailcow", status="degraded", detail=str(exc)))
 
-    try:
-        zones, _records, _selected_zone = await dns_service.load_for_tenant(session, current_admin.tenant_id)
-        detail = "Token missing"
-        if dns_service.client.is_configured():
-            detail = f"{len(zones)} DNS zones"
-        providers.append(_provider_summary("Cloudflare", dns_service.client.is_configured(), detail))
-    except ProviderAPIError as exc:
-        providers.append(ProviderSummary(name="Cloudflare", status="degraded", detail=str(exc)))
+    if await plugins.is_on("domains", current_admin.tenant_id):
+        dns_service = DnsService(request)
+        try:
+            zones, _records, _selected_zone = await dns_service.load_for_tenant(session, current_admin.tenant_id)
+            detail = "Token missing"
+            if dns_service.client.is_configured():
+                detail = f"{len(zones)} DNS zones"
+            providers.append(_provider_summary("Cloudflare", dns_service.client.is_configured(), detail))
+        except ProviderAPIError as exc:
+            providers.append(ProviderSummary(name="Cloudflare", status="degraded", detail=str(exc)))
 
     admin_count = await session.scalar(
         select(func.count()).select_from(AdminUser).where(AdminUser.tenant_id == current_admin.tenant_id)
@@ -557,14 +583,16 @@ async def api_dashboard(
             Deployment.status == STATUS_READY,
         )
     ) or 0
-    monitors_total = await session.scalar(
-        select(func.count()).select_from(UptimeMonitor).where(UptimeMonitor.tenant_id == tid)
-    ) or 0
-    monitors_up = await session.scalar(
-        select(func.count()).select_from(UptimeMonitor).where(
-            UptimeMonitor.tenant_id == tid, UptimeMonitor.status == "up"
-        )
-    ) or 0
+    monitors_total = monitors_up = 0
+    if await plugins.is_on("uptime", tid):
+        monitors_total = await session.scalar(
+            select(func.count()).select_from(UptimeMonitor).where(UptimeMonitor.tenant_id == tid)
+        ) or 0
+        monitors_up = await session.scalar(
+            select(func.count()).select_from(UptimeMonitor).where(
+                UptimeMonitor.tenant_id == tid, UptimeMonitor.status == "up"
+            )
+        ) or 0
     recent_rows = (
         await session.scalars(
             select(Deployment)
@@ -601,7 +629,7 @@ async def api_dashboard(
 
 
 
-@router.get("/apps/{project}/analytics", response_model=ProjectAnalytics)
+@router.get("/apps/{project}/analytics", response_model=ProjectAnalytics, dependencies=_ANALYTICS)
 async def api_app_analytics(
     project: str,
     request: Request,
@@ -622,7 +650,7 @@ async def api_app_analytics(
     return ProjectAnalytics(**data)
 
 
-@router.get("/apps/{project}/errors", response_model=ProjectErrors)
+@router.get("/apps/{project}/errors", response_model=ProjectErrors, dependencies=_ERRORS)
 async def api_app_errors(
     project: str,
     request: Request,
@@ -642,7 +670,9 @@ async def api_app_errors(
     return ProjectErrors(**data)
 
 
-@router.get("/apps/{project}/errors/{issue_id}/explain", response_model=ErrorDiagnosis)
+@router.get(
+    "/apps/{project}/errors/{issue_id}/explain", response_model=ErrorDiagnosis, dependencies=_ERRORS
+)
 async def api_explain_error(
     project: str,
     issue_id: str,
@@ -910,7 +940,7 @@ def _uptime_summary(monitor) -> UptimeMonitorSummary:
     )
 
 
-@router.get("/account/monitors", response_model=list[UptimeMonitorSummary])
+@router.get("/account/monitors", response_model=list[UptimeMonitorSummary], dependencies=_UPTIME)
 async def api_list_monitors(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
@@ -920,7 +950,10 @@ async def api_list_monitors(
 
 
 @router.post(
-    "/account/monitors", response_model=UptimeMonitorSummary, status_code=status.HTTP_201_CREATED
+    "/account/monitors",
+    response_model=UptimeMonitorSummary,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=_UPTIME,
 )
 async def api_create_monitor(
     body: CreateUptimeMonitorRequest,
@@ -940,7 +973,7 @@ async def api_create_monitor(
     return _uptime_summary(monitor)
 
 
-@router.delete("/account/monitors/{monitor_id}")
+@router.delete("/account/monitors/{monitor_id}", dependencies=_UPTIME)
 async def api_delete_monitor(
     monitor_id: str,
     session: AsyncSession = Depends(get_db_session),
@@ -956,7 +989,9 @@ async def api_delete_monitor(
     return {"ok": True}
 
 
-@router.post("/account/monitors/{monitor_id}/check", response_model=UptimeMonitorSummary)
+@router.post(
+    "/account/monitors/{monitor_id}/check", response_model=UptimeMonitorSummary, dependencies=_UPTIME
+)
 async def api_check_monitor(
     monitor_id: str,
     session: AsyncSession = Depends(get_db_session),
@@ -972,7 +1007,7 @@ async def api_check_monitor(
 
 
 
-@router.get("/mail", response_model=MailResponse)
+@router.get("/mail", response_model=MailResponse, dependencies=_MAIL)
 async def api_mail(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
@@ -1005,7 +1040,7 @@ async def api_mail(
     )
 
 
-@router.post("/mail/domains", response_model=MailDomainCreateResponse)
+@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_MAIL)
 async def api_create_mail_domain(
     payload: MailDomainCreateRequest,
     request: Request,
@@ -1032,7 +1067,7 @@ async def api_create_mail_domain(
     )
 
 
-@router.delete("/mail/domains/{domain}", response_model=ActionResponse)
+@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_MAIL)
 async def api_delete_mail_domain(
     domain: str,
     request: Request,
@@ -1052,7 +1087,7 @@ async def api_delete_mail_domain(
     )
 
 
-@router.post("/mail/mailboxes", response_model=ActionResponse)
+@router.post("/mail/mailboxes", response_model=ActionResponse, dependencies=_MAIL)
 async def api_create_mailbox(
     payload: MailboxCreateRequest,
     request: Request,
@@ -1073,7 +1108,7 @@ async def api_create_mailbox(
     return ActionResponse(message=f"Mailbox {username} created.")
 
 
-@router.patch("/mail/mailboxes/{username}", response_model=ActionResponse)
+@router.patch("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL)
 async def api_edit_mailbox(
     username: str,
     payload: MailboxEditRequest,
@@ -1095,7 +1130,7 @@ async def api_edit_mailbox(
     return ActionResponse(message=f"Mailbox {username} updated.")
 
 
-@router.delete("/mail/mailboxes/{username}", response_model=ActionResponse)
+@router.delete("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL)
 async def api_delete_mailbox(
     username: str,
     request: Request,
@@ -1117,6 +1152,7 @@ async def api_delete_mailbox(
 @router.get(
     "/mail/mailboxes/{username}/app-passwords",
     response_model=list[MailAppPasswordSummary],
+    dependencies=_MAIL,
 )
 async def api_list_app_passwords(
     username: str,
@@ -1139,6 +1175,7 @@ async def api_list_app_passwords(
 @router.post(
     "/mail/mailboxes/{username}/app-passwords",
     response_model=MailAppPasswordCreateResponse,
+    dependencies=_MAIL,
 )
 async def api_create_app_password(
     username: str,
@@ -1162,6 +1199,7 @@ async def api_create_app_password(
 @router.delete(
     "/mail/mailboxes/{username}/app-passwords/{app_passwd_id}",
     response_model=ActionResponse,
+    dependencies=_MAIL,
 )
 async def api_delete_app_password(
     username: str,
@@ -1184,7 +1222,7 @@ async def api_delete_app_password(
 
 # ── Quarantine (held spam / rejected mail) ───────────────────────────────────
 
-@router.get("/mail/quarantine", response_model=list[MailQuarantineItem])
+@router.get("/mail/quarantine", response_model=list[MailQuarantineItem], dependencies=_MAIL)
 async def api_list_quarantine(
     request: Request,
     response: Response,
@@ -1204,7 +1242,7 @@ async def api_list_quarantine(
     return _paginate(response, payload, limit, offset)
 
 
-@router.post("/mail/quarantine/actions", response_model=ActionResponse)
+@router.post("/mail/quarantine/actions", response_model=ActionResponse, dependencies=_MAIL)
 async def api_quarantine_action(
     payload: MailQuarantineActionRequest,
     request: Request,
@@ -1223,7 +1261,7 @@ async def api_quarantine_action(
     return ActionResponse(message=f"Quarantine: {payload.action} applied to {len(payload.ids)} item(s).")
 
 
-@router.post("/mail/quarantine/delete", response_model=ActionResponse)
+@router.post("/mail/quarantine/delete", response_model=ActionResponse, dependencies=_MAIL)
 async def api_quarantine_delete(
     payload: MailQuarantineDeleteRequest,
     request: Request,
@@ -1242,7 +1280,7 @@ async def api_quarantine_delete(
     return ActionResponse(message=f"Quarantine: deleted {len(payload.ids)} item(s).")
 
 
-@router.get("/mail/aliases", response_model=list[MailAliasSummary])
+@router.get("/mail/aliases", response_model=list[MailAliasSummary], dependencies=_MAIL)
 async def api_mail_aliases(
     request: Request,
     response: Response,
@@ -1265,7 +1303,7 @@ async def api_mail_aliases(
     return _paginate(response, items, limit, offset)
 
 
-@router.post("/mail/aliases", response_model=ActionResponse)
+@router.post("/mail/aliases", response_model=ActionResponse, dependencies=_MAIL)
 async def api_create_mail_alias(
     payload: MailAliasCreateRequest,
     request: Request,
@@ -1284,7 +1322,7 @@ async def api_create_mail_alias(
     return ActionResponse(message=f"Alias {payload.address} → {payload.goto} created.")
 
 
-@router.delete("/mail/aliases/{alias_id}", response_model=ActionResponse)
+@router.delete("/mail/aliases/{alias_id}", response_model=ActionResponse, dependencies=_MAIL)
 async def api_delete_mail_alias(
     alias_id: int,
     request: Request,
@@ -1301,7 +1339,7 @@ async def api_delete_mail_alias(
     return ActionResponse(message=f"Alias {alias_id} deleted.")
 
 
-@router.get("/mail/domains/{domain}/dkim", response_model=MailDkimResponse)
+@router.get("/mail/domains/{domain}/dkim", response_model=MailDkimResponse, dependencies=_MAIL)
 async def api_mail_dkim(
     domain: str,
     request: Request,
@@ -1318,7 +1356,7 @@ async def api_mail_dkim(
     return MailDkimResponse(**dkim)
 
 
-@router.get("/mail/relayhosts", response_model=list[MailRelayhostSummary])
+@router.get("/mail/relayhosts", response_model=list[MailRelayhostSummary], dependencies=_MAIL)
 async def api_list_mail_relayhosts(
     request: Request,
     response: Response,
@@ -1337,7 +1375,7 @@ async def api_list_mail_relayhosts(
     return _paginate(response, items, limit, offset)
 
 
-@router.post("/mail/relayhosts", response_model=MailRelayhostCreateResponse)
+@router.post("/mail/relayhosts", response_model=MailRelayhostCreateResponse, dependencies=_MAIL)
 async def api_create_mail_relayhost(
     payload: MailRelayhostCreateRequest,
     request: Request,
@@ -1356,7 +1394,7 @@ async def api_create_mail_relayhost(
     return MailRelayhostCreateResponse(relayhost_id=relayhost_id)
 
 
-@router.get("/dns", response_model=DNSResponse)
+@router.get("/dns", response_model=DNSResponse, dependencies=_DOMAINS)
 async def api_dns(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
@@ -1391,7 +1429,7 @@ async def api_dns(
     )
 
 
-@router.post("/dns/zones/{zone_id}/records", response_model=ActionResponse)
+@router.post("/dns/zones/{zone_id}/records", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_create_dns_record(
     zone_id: str,
     payload: DNSRecordCreateRequest,
@@ -1418,7 +1456,9 @@ async def api_create_dns_record(
     return ActionResponse(message="DNS record created.")
 
 
-@router.put("/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse)
+@router.put(
+    "/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse, dependencies=_DOMAINS
+)
 async def api_update_dns_record(
     zone_id: str,
     record_id: str,
@@ -1447,7 +1487,9 @@ async def api_update_dns_record(
     return ActionResponse(message="DNS record updated.")
 
 
-@router.delete("/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse)
+@router.delete(
+    "/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse, dependencies=_DOMAINS
+)
 async def api_delete_dns_record(
     zone_id: str,
     record_id: str,
@@ -1464,7 +1506,7 @@ async def api_delete_dns_record(
     return ActionResponse(message="DNS record deleted.")
 
 
-@router.get("/dns/zones/{zone_id}/settings", response_model=ZoneSettings)
+@router.get("/dns/zones/{zone_id}/settings", response_model=ZoneSettings, dependencies=_DOMAINS)
 async def api_zone_settings(
     zone_id: str,
     request: Request,
@@ -1486,7 +1528,7 @@ async def api_zone_settings(
     )
 
 
-@router.patch("/dns/zones/{zone_id}/settings", response_model=ActionResponse)
+@router.patch("/dns/zones/{zone_id}/settings", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_update_zone_setting(
     zone_id: str,
     payload: ZoneSettingUpdateRequest,
@@ -1505,7 +1547,7 @@ async def api_update_zone_setting(
     return ActionResponse(message=f"{payload.setting} updated.")
 
 
-@router.patch("/dns/zones/{zone_id}/dnssec", response_model=ActionResponse)
+@router.patch("/dns/zones/{zone_id}/dnssec", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_update_dnssec(
     zone_id: str,
     payload: DnssecUpdateRequest,
@@ -1522,7 +1564,7 @@ async def api_update_dnssec(
     return ActionResponse(message="DNSSEC updated.")
 
 
-@router.post("/dns/zones/{zone_id}/purge", response_model=ActionResponse)
+@router.post("/dns/zones/{zone_id}/purge", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_purge_cache(
     zone_id: str,
     payload: CachePurgeRequest,
@@ -1541,7 +1583,7 @@ async def api_purge_cache(
     return ActionResponse(message="Cache purge requested.")
 
 
-@router.get("/dns/zones/{zone_id}/analytics", response_model=ZoneAnalytics)
+@router.get("/dns/zones/{zone_id}/analytics", response_model=ZoneAnalytics, dependencies=_DOMAINS)
 async def api_zone_analytics(
     zone_id: str,
     request: Request,
@@ -1569,7 +1611,7 @@ async def api_zone_analytics(
     )
 
 
-@router.get("/dns/zones/{zone_id}/export", response_model=DnsExportResponse)
+@router.get("/dns/zones/{zone_id}/export", response_model=DnsExportResponse, dependencies=_DOMAINS)
 async def api_export_dns_records(
     zone_id: str,
     request: Request,
@@ -1585,7 +1627,7 @@ async def api_export_dns_records(
     return DnsExportResponse(zone_id=zone_id, bind=bind, record_count=count_bind_records(bind))
 
 
-@router.post("/dns/zones/{zone_id}/import", response_model=ActionResponse)
+@router.post("/dns/zones/{zone_id}/import", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_import_dns_records(
     zone_id: str,
     payload: DnsImportRequest,
@@ -1613,7 +1655,7 @@ def _engine_exc_to_http(exc: Exception) -> HTTPException:
     return HTTPException(status_code=int(code), detail=str(exc))
 
 
-@router.get("/apps/catalog", response_model=list[AppTemplateSummary])
+@router.get("/apps/catalog", response_model=list[AppTemplateSummary], dependencies=_TEMPLATES)
 async def api_apps_catalog(
     request: Request,
     response: Response,
@@ -1655,7 +1697,7 @@ async def api_apps_installed(
     return _paginate(response, items, limit, offset)
 
 
-@router.post("/apps/install", response_model=AppActionResponse)
+@router.post("/apps/install", response_model=AppActionResponse, dependencies=_TEMPLATES)
 async def api_apps_install(
     payload: AppInstallRequest,
     request: Request,
@@ -2073,7 +2115,7 @@ def _domain_summary(service: DomainsService, domain) -> DomainSummary:
     )
 
 
-@router.get("/domains/overview", response_model=DomainsOverviewResponse)
+@router.get("/domains/overview", response_model=DomainsOverviewResponse, dependencies=_DOMAINS)
 async def api_domains_overview(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
@@ -2088,7 +2130,7 @@ async def api_domains_overview(
     )
 
 
-@router.post("/domains", response_model=DomainSummary)
+@router.post("/domains", response_model=DomainSummary, dependencies=_DOMAINS)
 async def api_add_domain(
     payload: DomainRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -2106,7 +2148,7 @@ async def api_add_domain(
     return _domain_summary(service, domain)
 
 
-@router.get("/domains", response_model=list[DomainSummary])
+@router.get("/domains", response_model=list[DomainSummary], dependencies=_DOMAINS)
 async def api_list_domains(
     response: Response,
     project: str | None = None,
@@ -2120,7 +2162,7 @@ async def api_list_domains(
     return _paginate(response, [_domain_summary(service, d) for d in domains], limit, offset)
 
 
-@router.post("/domains/{domain_id}/verify", response_model=DomainSummary)
+@router.post("/domains/{domain_id}/verify", response_model=DomainSummary, dependencies=_DOMAINS)
 async def api_verify_domain(
     domain_id: str,
     request: Request,
@@ -2135,7 +2177,7 @@ async def api_verify_domain(
     return _domain_summary(service, domain)
 
 
-@router.delete("/domains/{domain_id}")
+@router.delete("/domains/{domain_id}", dependencies=_DOMAINS)
 async def api_delete_domain(
     domain_id: str,
     request: Request,
@@ -2678,7 +2720,9 @@ def _subscription_summary(sub: dict) -> ZoneSubscriptionSummary:
     )
 
 
-@router.get("/cloudflare/services", response_model=list[ResellableServiceSummary])
+@router.get(
+    "/cloudflare/services", response_model=list[ResellableServiceSummary], dependencies=_ADDONS
+)
 async def api_cf_services(
     request: Request,
     response: Response,
@@ -2697,7 +2741,9 @@ async def api_cf_services(
     return _paginate(response, items, limit, offset)
 
 
-@router.get("/cloudflare/zones/{zone_id}/plans", response_model=list[CloudflarePlanSummary])
+@router.get(
+    "/cloudflare/zones/{zone_id}/plans", response_model=list[CloudflarePlanSummary], dependencies=_ADDONS
+)
 async def api_cf_zone_plans(
     zone_id: str,
     request: Request,
@@ -2717,7 +2763,9 @@ async def api_cf_zone_plans(
     return _paginate(response, [_cf_plan_summary(p) for p in plans], limit, offset)
 
 
-@router.get("/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary)
+@router.get(
+    "/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary, dependencies=_ADDONS
+)
 async def api_cf_zone_subscription(
     zone_id: str,
     request: Request,
@@ -2732,7 +2780,9 @@ async def api_cf_zone_subscription(
     return _subscription_summary(sub)
 
 
-@router.post("/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary)
+@router.post(
+    "/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary, dependencies=_ADDONS
+)
 async def api_cf_activate_plan(
     zone_id: str,
     payload: PlanActivateRequest,
@@ -2757,6 +2807,7 @@ async def api_cf_activate_plan(
 @router.post(
     "/cloudflare/zones/{zone_id}/services/{service_key}/activate",
     response_model=ServiceActivateResponse,
+    dependencies=_ADDONS,
 )
 async def api_cf_activate_service(
     zone_id: str,
@@ -2805,7 +2856,7 @@ def _ai_key_summary(data: dict) -> AiKeySummary:
     )
 
 
-@router.get("/ai/models", response_model=list[AiModelSummary])
+@router.get("/ai/models", response_model=list[AiModelSummary], dependencies=_AI)
 async def api_ai_models(
     request: Request,
     response: Response,
@@ -2821,7 +2872,7 @@ async def api_ai_models(
     return _paginate(response, [_ai_model_summary(m) for m in models], limit, offset)
 
 
-@router.get("/ai/keys", response_model=list[AiKeySummary])
+@router.get("/ai/keys", response_model=list[AiKeySummary], dependencies=_AI)
 async def api_ai_keys(
     request: Request,
     response: Response,
@@ -2834,7 +2885,7 @@ async def api_ai_keys(
     return _paginate(response, [_ai_key_summary(k) for k in keys], limit, offset)
 
 
-@router.post("/ai/keys", response_model=AiKeyCreated)
+@router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_AI)
 async def api_ai_provision_key(
     payload: AiKeyProvisionRequest,
     request: Request,
@@ -2858,7 +2909,7 @@ async def api_ai_provision_key(
     )
 
 
-@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary)
+@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary, dependencies=_AI)
 async def api_ai_update_key(
     key_hash: str,
     payload: AiKeyUpdateRequest,
@@ -2879,7 +2930,7 @@ async def api_ai_update_key(
     return _ai_key_summary(data)
 
 
-@router.delete("/ai/keys/{key_hash}")
+@router.delete("/ai/keys/{key_hash}", dependencies=_AI)
 async def api_ai_revoke_key(
     key_hash: str,
     request: Request,
@@ -2897,7 +2948,7 @@ async def api_ai_revoke_key(
 
 
 # ── AI gateway: metered shared-key chat (Model A) + prepaid credit wallet ──
-@router.get("/ai/status", response_model=AiStatusResponse)
+@router.get("/ai/status", response_model=AiStatusResponse, dependencies=_AI)
 async def api_ai_status(
     request: Request,
     _: AdminUser = Depends(get_current_api_admin),
@@ -2938,7 +2989,7 @@ async def api_ai_chat(
     )
 
 
-@router.get("/ai/usage", response_model=AiUsageReport)
+@router.get("/ai/usage", response_model=AiUsageReport, dependencies=_AI)
 async def api_ai_usage(
     request: Request,
     days: int = 30,
@@ -2971,7 +3022,7 @@ def _credit_balance_response(balance_micro: int, txns) -> CreditBalanceResponse:
     )
 
 
-@router.get("/billing/credits", response_model=CreditBalanceResponse)
+@router.get("/billing/credits", response_model=CreditBalanceResponse, dependencies=_USAGE)
 async def api_billing_credits(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
@@ -2982,7 +3033,9 @@ async def api_billing_credits(
     return _credit_balance_response(await svc.balance(tenant_id), await svc.transactions(tenant_id))
 
 
-@router.get("/billing/credits/overview", response_model=list[TenantCreditOverview])
+@router.get(
+    "/billing/credits/overview", response_model=list[TenantCreditOverview], dependencies=_USAGE_PLATFORM
+)
 async def api_billing_credits_overview(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
@@ -2995,7 +3048,7 @@ async def api_billing_credits_overview(
     return _paginate(response, [TenantCreditOverview(**r) for r in rows], limit, offset)
 
 
-@router.post("/billing/credits", response_model=CreditBalanceResponse)
+@router.post("/billing/credits", response_model=CreditBalanceResponse, dependencies=_USAGE_PLATFORM)
 async def api_billing_topup(
     payload: CreditTopupRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -3030,7 +3083,9 @@ def _charge_summary(charge) -> ResellerChargeSummary:
     )
 
 
-@router.get("/billing/pricing", response_model=list[PricingRuleSummary])
+@router.get(
+    "/billing/pricing", response_model=list[PricingRuleSummary], dependencies=_USAGE_PLATFORM
+)
 async def api_billing_pricing(
     request: Request,
     response: Response,
@@ -3044,7 +3099,9 @@ async def api_billing_pricing(
     return _paginate(response, [_pricing_rule_summary(r) for r in rules], limit, offset)
 
 
-@router.put("/billing/pricing/{offering_key}", response_model=PricingRuleSummary)
+@router.put(
+    "/billing/pricing/{offering_key}", response_model=PricingRuleSummary, dependencies=_USAGE_PLATFORM
+)
 async def api_billing_set_pricing(
     offering_key: str,
     payload: PricingRuleRequest,
@@ -3062,7 +3119,7 @@ async def api_billing_set_pricing(
     return _pricing_rule_summary(rule)
 
 
-@router.get("/billing/quote/{offering_key}", response_model=PriceQuote)
+@router.get("/billing/quote/{offering_key}", response_model=PriceQuote, dependencies=_USAGE)
 async def api_billing_quote(
     offering_key: str,
     request: Request,
@@ -3079,7 +3136,7 @@ async def api_billing_quote(
     return PriceQuote(**quote)
 
 
-@router.get("/billing/charges", response_model=list[ResellerChargeSummary])
+@router.get("/billing/charges", response_model=list[ResellerChargeSummary], dependencies=_USAGE)
 async def api_billing_charges(
     request: Request,
     response: Response,
@@ -3400,7 +3457,7 @@ def _plan_summary(plan) -> PlanSummary:
     )
 
 
-@router.get("/plans", response_model=list[PlanSummary])
+@router.get("/plans", response_model=list[PlanSummary], dependencies=_USAGE_PLATFORM)
 async def api_list_plans(
     response: Response,
     include_archived: bool = False,
@@ -3414,7 +3471,7 @@ async def api_list_plans(
     return _paginate(response, [_plan_summary(p) for p in plans], limit, offset)
 
 
-@router.post("/plans", response_model=PlanSummary)
+@router.post("/plans", response_model=PlanSummary, dependencies=_USAGE_PLATFORM)
 async def api_create_plan(
     payload: PlanCreateRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -3440,7 +3497,7 @@ async def api_create_plan(
     return _plan_summary(plan)
 
 
-@router.patch("/plans/{plan_id}", response_model=PlanSummary)
+@router.patch("/plans/{plan_id}", response_model=PlanSummary, dependencies=_USAGE_PLATFORM)
 async def api_update_plan(
     plan_id: str,
     payload: PlanUpdateRequest,
@@ -3458,7 +3515,7 @@ async def api_update_plan(
     return _plan_summary(plan)
 
 
-@router.post("/plans/{plan_id}/archive", response_model=PlanSummary)
+@router.post("/plans/{plan_id}/archive", response_model=PlanSummary, dependencies=_USAGE_PLATFORM)
 async def api_archive_plan(
     plan_id: str,
     session: AsyncSession = Depends(get_db_session),
@@ -3486,7 +3543,7 @@ async def _resolve_plan_for_tenant(session: AsyncSession, tenant_id: str) -> Pla
     return plan
 
 
-@router.get("/usage", response_model=UsageResponse)
+@router.get("/usage", response_model=UsageResponse, dependencies=_USAGE)
 async def api_usage(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
@@ -3548,7 +3605,7 @@ async def api_usage(
 
 
 # ── Object storage: resell Cloudflare R2 buckets ───────────────────────────
-@router.get("/storage/status", response_model=StorageStatusResponse)
+@router.get("/storage/status", response_model=StorageStatusResponse, dependencies=_STORAGE)
 async def api_storage_status(
     request: Request,
     _: AdminUser = Depends(get_current_api_admin),
@@ -3561,7 +3618,7 @@ async def api_storage_status(
     )
 
 
-@router.get("/storage/buckets", response_model=list[BucketSummary])
+@router.get("/storage/buckets", response_model=list[BucketSummary], dependencies=_STORAGE)
 async def api_list_buckets(
     request: Request,
     response: Response,
@@ -3574,7 +3631,7 @@ async def api_list_buckets(
     return _paginate(response, [BucketSummary(**r) for r in rows], limit, offset)
 
 
-@router.post("/storage/buckets", response_model=BucketCreated)
+@router.post("/storage/buckets", response_model=BucketCreated, dependencies=_STORAGE)
 async def api_provision_bucket(
     payload: BucketProvisionRequest,
     request: Request,
@@ -3594,7 +3651,7 @@ async def api_provision_bucket(
     return BucketCreated(**out)
 
 
-@router.delete("/storage/buckets/{name}")
+@router.delete("/storage/buckets/{name}", dependencies=_STORAGE)
 async def api_delete_bucket(
     name: str,
     request: Request,
@@ -3621,7 +3678,7 @@ def _job_summary(job) -> ScheduledJobSummary:
     )
 
 
-@router.get("/jobs", response_model=list[ScheduledJobSummary])
+@router.get("/jobs", response_model=list[ScheduledJobSummary], dependencies=_CRON)
 async def api_list_jobs(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
@@ -3633,7 +3690,7 @@ async def api_list_jobs(
     return _paginate(response, [_job_summary(j) for j in jobs], limit, offset)
 
 
-@router.post("/jobs", response_model=ScheduledJobSummary)
+@router.post("/jobs", response_model=ScheduledJobSummary, dependencies=_CRON)
 async def api_create_job(
     payload: JobCreateRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -3649,7 +3706,7 @@ async def api_create_job(
     return _job_summary(job)
 
 
-@router.patch("/jobs/{job_id}", response_model=ScheduledJobSummary)
+@router.patch("/jobs/{job_id}", response_model=ScheduledJobSummary, dependencies=_CRON)
 async def api_update_job(
     job_id: str,
     payload: JobUpdateRequest,
@@ -3666,7 +3723,7 @@ async def api_update_job(
     return _job_summary(job)
 
 
-@router.delete("/jobs/{job_id}")
+@router.delete("/jobs/{job_id}", dependencies=_CRON)
 async def api_delete_job(
     job_id: str,
     session: AsyncSession = Depends(get_db_session),
@@ -3679,7 +3736,7 @@ async def api_delete_job(
     return {"ok": True}
 
 
-@router.get("/jobs/{job_id}/runs", response_model=list[JobRunSummary])
+@router.get("/jobs/{job_id}/runs", response_model=list[JobRunSummary], dependencies=_CRON)
 async def api_job_runs(
     job_id: str,
     response: Response,

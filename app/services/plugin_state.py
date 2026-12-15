@@ -52,6 +52,15 @@ class PluginSwitchError(Exception):
         self.status_code = status_code
 
 
+class PluginDisabled(Exception):
+    """Someone reached for a plugin that is off. ``message`` is ready to show."""
+
+    def __init__(self, key: str, message: str) -> None:
+        super().__init__(message)
+        self.key = key
+        self.message = message
+
+
 def _needed(key: str) -> set[str]:
     """The plugin itself and everything it needs, directly or through another one."""
     seen: set[str] = set()
@@ -120,6 +129,19 @@ class PluginStateService:
 
     async def is_on(self, key: str, tenant_id: str) -> bool:
         return works(key, await self.off(tenant_id))
+
+    async def ensure_on(self, key: str, tenant_id: str) -> None:
+        if await self.is_on(key, tenant_id):
+            return
+        meta = registry.get(key)
+        label = meta.label if meta else key
+        if await self.is_on(key, PLATFORM):
+            raise PluginDisabled(
+                key,
+                f"{label} is switched off. "
+                "An owner or admin can switch it on in Settings, Plugins.",
+            )
+        raise PluginDisabled(key, f"{label} isn't available here.")
 
     async def for_team(self, tenant_id: str) -> list[PluginView]:
         """The plugins a team may switch: those the platform offers."""

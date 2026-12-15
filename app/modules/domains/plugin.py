@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from app.modules.dns.routes import router as dns_router
 from app.plugins import Contributes, Item, PluginMeta
+from app.routes.deps import require_plugin_page
 
 
 class DomainsPlugin:
@@ -18,4 +19,4 @@ class DomainsPlugin:
     )
 
     def register(self, app: FastAPI) -> None:
-        app.include_router(dns_router)
+        app.include_router(dns_router, dependencies=[Depends(require_plugin_page("domains"))])

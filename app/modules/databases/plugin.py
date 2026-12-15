@@ -1,5 +1,6 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.api.deps import require_plugin
 from app.modules.databases.routes import router
 from app.plugins import Contributes, Item, PluginMeta
 
@@ -19,4 +20,4 @@ class DatabasesPlugin:
     )
 
     def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+        app.include_router(router, dependencies=[Depends(require_plugin("databases"))])

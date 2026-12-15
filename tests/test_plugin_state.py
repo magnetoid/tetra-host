@@ -10,6 +10,7 @@ from app.config import Settings
 from app.db import close_db, init_db, session_scope
 from app.models import AdminUser, AuditEvent, PluginSwitch, Tenant
 from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta, registry
+from app.services import plugin_state
 from app.services.plugin_state import (
     PLATFORM,
     PluginStateService,
@@ -193,7 +194,9 @@ def test_the_server_setting_wins_and_is_locked():
     run(scenario, disabled="uptime")
 
 
-def test_unknown_names_in_the_server_setting_are_logged_and_ignored(caplog):
+def test_unknown_names_in_the_server_setting_are_logged_and_ignored(caplog, monkeypatch):
+    # Alembic's logging setup, which other tests run in this process, switches loggers off.
+    monkeypatch.setattr(plugin_state.logger, "disabled", False)
     settings = Settings(plugins_disabled=" uptme, core ,Cron,")
     with caplog.at_level(logging.WARNING):
         warn_about_ignored_keys(settings)
