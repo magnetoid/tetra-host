@@ -1,4 +1,5 @@
 import { handle } from "@/sample/backend"
+import { addHardCase } from "@/sample/hard-case"
 import { createStore, type Store } from "@/sample/store"
 
 import { ApiError, NotConnectedError } from "./errors"
@@ -8,8 +9,10 @@ export type ApiInit = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; bo
 // On globalThis so that it survives reloads of changed code.
 const holder = globalThis as typeof globalThis & { __tetraSample?: Store }
 
-export function resetSampleStore(): void {
-  holder.__tetraSample = createStore(new Date())
+export function resetSampleStore({ hardCase = false } = {}): void {
+  const now = new Date()
+  holder.__tetraSample = createStore(now)
+  if (hardCase) addHardCase(holder.__tetraSample, now)
 }
 
 /** Call the backend from the server. Stage 2 adds the real one behind this same function. */

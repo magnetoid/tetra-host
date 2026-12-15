@@ -1,17 +1,15 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 
 import { StatusDot } from "@/components/project/status-dot"
+import { useRefreshWhile } from "@/components/project/use-refresh-while"
 import type { Deployment } from "@/contract/projects"
 import { isRunning, stateOf, versionName } from "@/lib/format"
 import { projectLink } from "@/lib/project-link"
 
 import { DeploymentDetail } from "./deployment-detail"
-
-const LOOK_AGAIN = 3000
 
 /** Every deployment of one app beside the chosen one. `deployments` is newest first and not empty. */
 export function DeploymentList({
@@ -29,7 +27,6 @@ export function DeploymentList({
   deployments: Deployment[]
   chosen?: string
 }) {
-  const router = useRouter()
   const detail = useRef<HTMLElement>(null)
   const current = deployments.find((d) => d.id === chosen) ?? deployments[0]
   const live = deployments
@@ -38,11 +35,7 @@ export function DeploymentList({
 
   // The chosen one reports for itself. Another one that is running needs the page read again.
   const otherRuns = deployments.some((d) => d !== current && isRunning(d))
-  useEffect(() => {
-    if (!otherRuns) return
-    const timer = setInterval(() => router.refresh(), LOOK_AGAIN)
-    return () => clearInterval(timer)
-  }, [otherRuns, router])
+  useRefreshWhile(otherRuns)
 
   function showDetail() {
     if (matchMedia("(max-width: 820px)").matches) detail.current?.scrollIntoView()

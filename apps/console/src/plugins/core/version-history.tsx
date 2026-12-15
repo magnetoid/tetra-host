@@ -38,15 +38,18 @@ export function VersionHistory({
   const live = versions[0]
 
   function details(): { title: string; text: string; action?: ReactNode } | null {
-    if (chosen.length > 1) {
-      return {
-        title: `${chosen.length} versions`,
-        text: "They were live too briefly to show one by one.",
-        action: <Button asChild><Link href={link()}>See these versions</Link></Button>,
-      }
-    }
     const d = deployments.find((x) => x.id === chosen[0])
     if (!d) return null
+    if (chosen.length > 1) {
+      const what = d.liveAt ? "versions" : "deployments"
+      return {
+        title: `${chosen.length} ${what}`,
+        text: d.liveAt
+          ? "They followed each other too quickly to show one by one."
+          : "They failed close together and never reached visitors.",
+        action: <Button asChild><Link href={link()}>See these {what}</Link></Button>,
+      }
+    }
     const title = versionName(d)
     if (!d.liveAt) {
       return {

@@ -180,9 +180,20 @@ describe("actions", () => {
     expect(detail().getByRole("button", { name: "Try again" })).toBeDisabled()
     await act(async () => answer())
     expect(api.mock.calls.filter(([path]) => path.endsWith("/deploy"))).toEqual([
-      ["/console/projects/field-notes/deploy", { method: "POST", body: { env: "production", app: "web" } }],
+      ["/console/projects/field-notes/deploy", { method: "POST", body: { env: "production", app: "web", commit: "f7714e0c2" } }],
     ])
     expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/field-notes\/deployments\?id=d\d+$/))
+  })
+
+  it("tries the cancelled version again, not a newer one", async () => {
+    const made = await backend<Deployment>("/console/projects/harbor-cafe/make-live", { method: "POST", body: { env: "new-menu" } })
+    await backend(`/console/projects/harbor-cafe/deployments/${made.id}/cancel`, { method: "POST" })
+    await wait(1)
+    await open("harbor-cafe", { id: made.id })
+    await user.click(detail().getByRole("button", { name: "Try again" }))
+    const [newest] = await backend<Deployment[]>("/console/projects/harbor-cafe/deployments?env=production&app=web")
+    expect(newest).toMatchObject({ message: "Menu as a list with prices", commit: made.commit })
+    expect(newest.id).not.toBe(made.id)
   })
 
   it("rolls back only to a past version that is kept", async () => {

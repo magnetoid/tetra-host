@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useState } from "react"
 
 import { StatusDot } from "@/components/project/status-dot"
+import { useRefreshWhile } from "@/components/project/use-refresh-while"
 import { BandDates, VersionBand } from "@/components/project/version-band"
 import { NewMenu } from "@/components/shell/new-menu"
 import { PageHeader } from "@/components/shell/page-header"
@@ -12,13 +13,14 @@ import { Input } from "@/components/ui/input"
 import type { Item } from "@/contract/plugins"
 import type { ProjectSummary } from "@/contract/projects"
 import { bandStart } from "@/lib/band"
-import { formatDay, versionName } from "@/lib/format"
+import { formatDay, isRunning, versionName } from "@/lib/format"
 
 const COLUMNS =
   "wide:grid-cols-[minmax(170px,1.1fr)_minmax(160px,1.5fr)_minmax(150px,1.2fr)] wide:gap-7"
 
 export function ProjectList({ projects, newItems, now }: { projects: ProjectSummary[]; newItems: Item[]; now: string }) {
   const [query, setQuery] = useState("")
+  useRefreshWhile(projects.some((p) => p.deployments.some(isRunning)))
   const wanted = query.trim().toLowerCase()
   const shown = projects.filter((p) => `${p.name}\n${p.address ?? ""}`.toLowerCase().includes(wanted))
   const today = new Date(now)

@@ -24,7 +24,7 @@ it("leaves out a version that was replaced before the window", () => {
 it("marks a failure without splitting the version", () => {
   const band = buildBand([ready("a", 40), failed("x", 10), failed("old", 45)], now)
   expect(band.blocks).toHaveLength(1)
-  expect(band.failures).toEqual([{ id: "x", atPct: near(66.7) }])
+  expect(band.failures).toEqual([{ ids: ["x"], atPct: near(66.7) }])
 })
 
 it("leaves out cancelled and running deployments", () => {
@@ -37,18 +37,55 @@ it("leaves out cancelled and running deployments", () => {
 it("joins 40 versions made in one hour into one block", () => {
   const many = Array.from({ length: 40 }, (_, i) => ready(`v${i}`, 10 - i / (40 * 24)))
   const { blocks } = buildBand([...many, ready("first", 25), ready("last", 5)], now)
-  const past = blocks.filter((b) => !b.live)
-  expect(past.length).toBeLessThanOrEqual(2)
-  for (const block of past) expect(block.widthPct).toBeGreaterThanOrEqual(1)
+  expect(blocks.map((b) => b.ids.length)).toEqual([1, 39, 1, 1])
   const ids = blocks.flatMap((b) => b.ids)
   expect(ids).toHaveLength(42)
   expect(new Set(ids).size).toBe(42)
 })
 
-it("joins a thin version to the one before it", () => {
-  const { blocks } = buildBand([ready("a", 20), ready("thin", 10.1), ready("b", 10)], now)
-  expect(blocks.map((b) => [b.ids, b.live])).toEqual([[["a", "thin"], false], [["b"], true]])
-  expect(blocks[0].widthPct).toBeCloseTo(33.3, 1)
+/** Blocks side by side up to today, each wide enough to click. */
+function expectClickable({ blocks, failures }: ReturnType<typeof buildBand>) {
+  for (const [i, b] of blocks.entries()) {
+    expect(b.startPct).toBeGreaterThanOrEqual(0)
+    expect(b.widthPct).toBeGreaterThanOrEqual(2.499)
+    expect(b.startPct + b.widthPct).toBeCloseTo(blocks[i + 1]?.startPct ?? 100, 5)
+  }
+  for (const [i, f] of failures.entries()) {
+    expect(f.atPct).toBeLessThanOrEqual(97.5)
+    if (i > 0) expect(f.atPct - failures[i - 1].atPct).toBeGreaterThanOrEqual(2.499)
+  }
+}
+
+it("keeps a version that was long live apart from a short one after it", () => {
+  const band = buildBand([ready("a", 20), ready("thin", 10.1), ready("b", 10)], now)
+  expect(band.blocks.map((b) => [b.ids, b.live])).toEqual([[["a"], false], [["thin"], false], [["b"], true]])
+  expectClickable(band)
+})
+
+it("leaves room to click everything in a project's first hour", () => {
+  const band = buildBand([ready("a", 0.02), ready("b", 0.015), ready("c", 0.01)], now)
+  expect(band.blocks.map((b) => b.ids)).toEqual([["a", "b"], ["c"]])
+  expectClickable(band)
+})
+
+it("leaves room at the start of the window too", () => {
+  const band = buildBand([ready("a", 40), ready("b", 29.6), ready("c", 29.2), ready("d", 28.8)], now)
+  expect(band.blocks).toHaveLength(4)
+  expectClickable(band)
+})
+
+it("joins neighbours when there are more versions than fit", () => {
+  const twiceADay = Array.from({ length: 30 }, (_, i) => [ready(`l${i}`, 30 - i), ready(`s${i}`, 29.1 - i)]).flat()
+  const band = buildBand(twiceADay, now)
+  expect(band.blocks.length).toBeGreaterThan(20)
+  expect(band.blocks.flatMap((b) => b.ids)).toHaveLength(60)
+  expectClickable(band)
+})
+
+it("joins failures that are close together", () => {
+  const band = buildBand([ready("a", 20), failed("x", 10), ...[0.02, 0.015, 0.01, 0.005].map((d, i) => failed(`f${i}`, d))], now)
+  expect(band.failures.map((f) => f.ids)).toEqual([["x"], ["f0", "f1", "f2", "f3"]])
+  expectClickable(band)
 })
 
 it("never joins the live version", () => {

@@ -19,8 +19,14 @@ export function DeployButton({
 }) {
   const { busy, start } = useDeploymentAction(project, mainApp)
   return (
-    <Button variant="primary" disabled={busy} onClick={() => start("deploy", { env, app }, env)}>
-      {label}
+    <Button
+      variant="primary"
+      disabled={busy}
+      title={label}
+      className="max-w-64 min-w-0 shrink"
+      onClick={() => start("deploy", { env, app }, env)}
+    >
+      <span className="truncate">{label}</span>
     </Button>
   )
 }

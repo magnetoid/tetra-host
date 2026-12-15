@@ -1,12 +1,17 @@
 import type { Deployment } from "@/contract/projects"
 
 export type BandBlock = { ids: string[]; startPct: number; widthPct: number; live: boolean }
-export type Band = { blocks: BandBlock[]; failures: { id: string; atPct: number }[] }
+/** Deployments that failed at about the same time. */
+export type BandFailure = { ids: string[]; atPct: number }
+export type Band = { blocks: BandBlock[]; failures: BandFailure[] }
 
 export const BAND_DAYS = 30
 const DAY = 24 * 60 * 60 * 1000
-/** Narrower than this can't be told apart or clicked. */
+/** Neighbours that are each narrower than this are shown as one. */
 const THIN = 1
+/** The narrowest block that is drawn, about 8 px on a phone, so that it can be clicked. */
+const NARROWEST = 2.5
+const MOST_BLOCKS = 100 / NARROWEST
 
 export function bandStart(now: Date, days = BAND_DAYS): Date {
   return new Date(now.getTime() - days * DAY)
@@ -35,25 +40,46 @@ export function buildBand(deployments: Deployment[], now: Date, days = BAND_DAYS
     })
     .filter((b) => b.live || b.widthPct > 0)
 
-  // First thin neighbours with each other, then what is still thin with the version before it.
-  const runs: { block: BandBlock; thin: boolean }[] = []
+  const joined: BandBlock[] = []
+  let afterThin = false
   for (const block of blocks) {
     const thin = !block.live && block.widthPct < THIN
-    const last = runs.at(-1)
-    if (thin && last?.thin) last.block = join(last.block, block)
-    else runs.push({ block, thin })
-  }
-  const joined: BandBlock[] = []
-  for (const { block } of runs) {
-    const last = joined.at(-1)
-    if (!block.live && block.widthPct < THIN && last) joined[joined.length - 1] = join(last, block)
+    if (thin && afterThin) joined.push(join(joined.pop()!, block))
     else joined.push(block)
+    afterThin = thin
   }
+  while (joined.length > MOST_BLOCKS) joinNarrowest(joined)
 
   const failures = deployments
     .filter((d) => d.status === "error")
-    .map((d) => ({ id: d.id, atPct: pct(new Date(d.createdAt).getTime()) }))
+    .map((d) => ({ ids: [d.id], atPct: Math.min(pct(new Date(d.createdAt).getTime()), 100 - NARROWEST) }))
     .filter((f) => f.atPct >= 0)
     .sort((a, b) => a.atPct - b.atPct)
-  return { blocks: joined, failures }
+    .reduce<BandFailure[]>((groups, f) => {
+      const last = groups.at(-1)
+      if (last && f.atPct - last.atPct < NARROWEST) last.ids.push(...f.ids)
+      else groups.push(f)
+      return groups
+    }, [])
+  return { blocks: widen(joined), failures }
+}
+
+/** Join the two past neighbours that are narrowest together. */
+function joinNarrowest(blocks: BandBlock[]): void {
+  let at = 0
+  const widthOf = (i: number) => blocks[i].widthPct + blocks[i + 1].widthPct
+  for (let i = 1; i + 1 < blocks.length && !blocks[i + 1].live; i++) if (widthOf(i) < widthOf(at)) at = i
+  blocks.splice(at, 2, join(blocks[at], blocks[at + 1]))
+}
+
+/** Give every block at least the narrowest width, taking the room from its neighbours. */
+function widen(blocks: BandBlock[]): BandBlock[] {
+  const starts = blocks.map((b) => b.startPct)
+  for (let i = starts.length - 1, end = 100; i >= 0; i--) {
+    starts[i] = Math.min(starts[i], end - NARROWEST)
+    end = starts[i]
+  }
+  // That may have pushed the first ones out on the left.
+  const fitted = starts.map((start, i) => Math.max(start, i * NARROWEST))
+  return blocks.map((b, i) => ({ ...b, startPct: fitted[i], widthPct: (fitted[i + 1] ?? 100) - fitted[i] }))
 }

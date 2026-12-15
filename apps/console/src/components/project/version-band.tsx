@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react"
 
 import type { Deployment } from "@/contract/projects"
-import { buildBand, type BandBlock } from "@/lib/band"
+import { buildBand, type BandBlock, type BandFailure } from "@/lib/band"
 import { cn } from "@/lib/cn"
 import { formatDay, versionName } from "@/lib/format"
 
@@ -34,10 +34,16 @@ export function VersionBand({
     return `${block.ids.length} versions, ${start === end ? start : `${start} to ${end}`}`
   }
 
+  function nameOfFailure({ ids }: BandFailure): string {
+    const days = [...new Set(ids.map((id) => formatDay(byId.get(id)!.createdAt)))]
+    const when = days.length === 1 ? `on ${days[0]}` : `from ${days[0]} to ${days.at(-1)}`
+    return `${ids.length === 1 ? versionName(byId.get(ids[0])!) : `${ids.length} deployments`}, failed ${when}`
+  }
+
   const styleOf = (block: BandBlock): CSSProperties =>
     block.live
-      ? { right: 0, width: `${block.widthPct}%`, minWidth: 6 }
-      : { left: `${block.startPct}%`, width: `calc(${block.widthPct}% - 2px)`, minWidth: 4 }
+      ? { right: 0, width: `${block.widthPct}%` }
+      : { left: `${block.startPct}%`, width: `calc(${block.widthPct}% - 2px)` }
 
   if (size === "small") {
     return (
@@ -46,7 +52,7 @@ export function VersionBand({
           <span key={b.ids[0]} style={styleOf(b)} className={cn("absolute inset-y-0 rounded-sm", b.live ? "bg-primary" : "bg-past-quiet")} />
         ))}
         {failures.map((f) => (
-          <span key={f.id} style={{ left: `min(${f.atPct}%, 100% - 4px)` }} className="absolute -inset-y-1 w-1 rounded-sm bg-status-err" />
+          <span key={f.ids[0]} style={{ left: `${f.atPct}%` }} className="absolute -inset-y-1 w-1 rounded-sm bg-status-err" />
         ))}
       </div>
     )
@@ -68,20 +74,17 @@ export function VersionBand({
         />
       ))}
       {/* Failures stick out on top and leave the version below them clickable. */}
-      {failures.map((f) => {
-        const d = byId.get(f.id)!
-        return (
-          <button
-            key={f.id}
-            type="button"
-            aria-label={`${versionName(d)}, failed on ${formatDay(d.createdAt)}`}
-            aria-pressed={selected === f.id}
-            style={{ left: `min(${f.atPct}%, 100% - 8px)` }}
-            onClick={() => onSelect?.([f.id])}
-            className="absolute -top-3 z-10 h-7 w-2 cursor-pointer rounded-sm border border-background bg-status-err aria-pressed:z-20 aria-pressed:outline-2 aria-pressed:outline-foreground"
-          />
-        )
-      })}
+      {failures.map((f) => (
+        <button
+          key={f.ids[0]}
+          type="button"
+          aria-label={nameOfFailure(f)}
+          aria-pressed={selected !== undefined && f.ids.includes(selected)}
+          style={{ left: `${f.atPct}%` }}
+          onClick={() => onSelect?.(f.ids)}
+          className="absolute -top-3 z-10 h-7 w-2 cursor-pointer rounded-sm border border-background bg-status-err aria-pressed:z-20 aria-pressed:outline-2 aria-pressed:outline-foreground"
+        />
+      ))}
     </div>
   )
 }

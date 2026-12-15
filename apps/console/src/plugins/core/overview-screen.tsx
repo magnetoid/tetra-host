@@ -5,12 +5,13 @@ import { AddApp } from "@/components/project/add-app"
 import { MakeLiveButton } from "@/components/project/make-live-button"
 import { OriginNote } from "@/components/project/origin-note"
 import { StatusDot } from "@/components/project/status-dot"
+import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { NewMenu } from "@/components/shell/new-menu"
 import type { Item } from "@/contract/plugins"
 import type { Deployment, ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
-import { formatDay, formatSeconds, shortCommit, versionName } from "@/lib/format"
+import { formatDay, formatSeconds, isRunning, shortCommit, versionName } from "@/lib/format"
 import { projectLink } from "@/lib/project-link"
 import { requestTime } from "@/lib/request-time"
 
@@ -31,11 +32,10 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
   }
   const origin = services.find((s) => s.kind === "app" && s.name === mainApp)?.origin ?? null
   const preview = environment.kind === "preview"
-  const deployments = preview
-    ? []
-    : await api<Deployment[]>(
-        `/console/projects/${encodeURIComponent(slug)}/deployments?${new URLSearchParams({ env: environment.slug, app: mainApp })}`,
-      )
+  const deployments = await api<Deployment[]>(
+    `/console/projects/${encodeURIComponent(slug)}/deployments?${new URLSearchParams({ env: environment.slug, app: mainApp })}`,
+  )
+  const coming = deployments.find(isRunning)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
       {preview && (
@@ -46,8 +46,23 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
           {project.live && origin === "git" && <MakeLiveButton project={slug} env={environment.slug} mainApp={mainApp} />}
         </div>
       )}
+      {coming && (
+        <p className="-mb-2 flex items-center gap-2">
+          <KeepRefreshing />
+          <StatusDot tone="live" />
+          <span className="min-w-0 truncate">
+            Deploying now:{" "}
+            <Link
+              href={projectLink(slug, "deployments", { env: environment.slug, app: mainApp, mainApp, id: coming.id })}
+              className="text-link hover:underline"
+            >
+              {versionName(coming)}
+            </Link>
+          </span>
+        </p>
+      )}
       <Live project={project} origin={origin} />
-      {deployments.length > 0 && (
+      {!preview && deployments.length > 0 && (
         <VersionHistory
           project={slug}
           env={environment.slug}

@@ -19,7 +19,7 @@ export async function DeploymentsScreen({ project, app, searchParams }: ProjectS
     return (
       <section className="py-2">
         <h2 className="text-base font-semibold">Nothing deployed yet</h2>
-        <p className="mt-1 mb-4 text-muted-foreground">The first deployment puts {service.name} online.</p>
+        <p className="mt-1 mb-4 wrap-anywhere text-muted-foreground">The first deployment puts {service.name} online.</p>
         <DeployButton project={slug} env={env} app={service.name} mainApp={mainApp} label="Deploy" />
       </section>
     )

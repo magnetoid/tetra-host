@@ -117,8 +117,31 @@ it("leads from joined versions to the list", async () => {
   }
   vi.setSystemTime(now.getTime() + 24 * 60 * 60 * 1000)
   await open("harbor-cafe")
-  await userEvent.click(screen.getByRole("button", { name: /^3 versions/ }))
+  await userEvent.click(screen.getByRole("button", { name: /^2 versions/ }))
   expect(screen.getByRole("link", { name: "See these versions" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
+})
+
+it("leads from joined failures to the list", async () => {
+  const path = "/console/projects/field-notes/deployments"
+  const all = await backend<{ id: string; status: string }[]>(`${path}?env=production&app=web`)
+  const store = (globalThis as unknown as { __tetraSample: { projects: { slug: string; deployments: { id: string }[] }[] } }).__tetraSample
+  const { deployments } = store.projects.find((p) => p.slug === "field-notes")!
+  deployments.push({ ...deployments.find((d) => d.id === all.find((x) => x.status === "error")!.id)!, id: "again" })
+  await open("field-notes")
+  await userEvent.click(screen.getByRole("button", { name: "2 deployments, failed on 15 Dec" }))
+  expect(screen.getByText("They failed close together and never reached visitors.")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "See these deployments" })).toHaveAttribute("href", "/projects/field-notes/deployments")
+})
+
+it("says when a new version is on its way", async () => {
+  const { id } = await backend<{ id: string }>("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
+  const { unmount } = await open("harbor-cafe")
+  expect(screen.getByRole("link", { name: "Winter drinks" })).toHaveAttribute("href", `/projects/harbor-cafe/deployments?id=${id}`)
+  expect(screen.getByText(/^Deploying now:/)).toBeInTheDocument()
+  unmount()
+  vi.setSystemTime(now.getTime() + 60_000)
+  await open("harbor-cafe")
+  expect(screen.queryByText(/^Deploying now:/)).not.toBeInTheDocument()
 })
 
 it("shows a card for each plugin that is on, in order", async () => {

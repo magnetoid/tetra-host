@@ -74,3 +74,45 @@ test("deploys with the keyboard only", async ({ page }) => {
   await page.keyboard.press("Enter")
   await expect(page).toHaveURL(/deployments\?id=/)
 })
+
+test.describe("a project that is hard to show", () => {
+  const project = "/projects/hard-case"
+  test.beforeEach(async ({ request }) => {
+    expect((await request.post("/api/sample/reset?hard-case")).status()).toBe(204)
+  })
+
+  for (const width of [1280, 375]) {
+    test(`fits at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      for (const path of ["/projects", `${project}/overview`, `${project}/deployments`, `${project}/settings/general`]) {
+        await open(page, path)
+        await expectToFit(page)
+      }
+      await page.getByRole("button", { name: "Delete project" }).click()
+      await expectToFit(page)
+    })
+
+    test(`everything in the band can be clicked at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await open(page, `${project}/overview`)
+      const buttons = page.getByRole("group", { name: "Versions in the last 30 days" }).getByRole("button")
+      await expect(buttons).toHaveCount(3)
+      for (const button of await buttons.all()) {
+        expect((await button.boundingBox())!.width).toBeGreaterThan(5)
+        await button.click()
+        await expect(button).toHaveAttribute("aria-pressed", "true")
+      }
+    })
+  }
+
+  test("a long name fits in a question", async ({ page, request }) => {
+    const name = "northlight_spring_campaign_2027_landing_page"
+    await request.patch("/api/proxy/console/projects/spring-campaign/settings/general", { data: { name } })
+    await page.setViewportSize({ width: 375, height: 740 })
+    await open(page, "/projects/spring-campaign/settings/general")
+    await page.getByRole("button", { name: "Delete project" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog).toBeVisible()
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  })
+})

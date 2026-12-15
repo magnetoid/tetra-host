@@ -87,7 +87,7 @@ export function DeploymentDetail({
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-[1_1_200px]">
           <h2 className="text-base font-semibold wrap-anywhere">{versionName(d)}</h2>
-          <p className="text-[13px] text-muted-foreground">{from.filter(Boolean).join(", ")}</p>
+          <p className="text-[13px] text-muted-foreground wrap-anywhere">{from.filter(Boolean).join(", ")}</p>
           <p role="status" className="text-[13px] text-muted-foreground">{stateOf(d, live)}</p>
         </div>
         {canCancel && (
@@ -96,7 +96,7 @@ export function DeploymentDetail({
           </Button>
         )}
         {(d.status === "error" || d.status === "cancelled") && (
-          <Button disabled={busy} onClick={() => start("deploy", { env, app: d.app }, env)}>
+          <Button disabled={busy} onClick={() => start("deploy", { env, app: d.app, commit: d.commit }, env)}>
             Try again
           </Button>
         )}

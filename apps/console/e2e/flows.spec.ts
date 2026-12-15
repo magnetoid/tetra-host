@@ -79,3 +79,16 @@ test("makes a preview live", async ({ page }) => {
   await page.getByRole("button", { name: "Make it live" }).click()
   await expect(detail(page).getByRole("status")).toHaveText(/^From a preview, live since/)
 })
+
+test("shows on Projects and Overview that a version is on its way, until it is live", async ({ page }) => {
+  await page.goto("/projects/harbor-cafe/overview")
+  await page.getByRole("button", { name: "Deploy", exact: true }).click()
+  await expect(page).toHaveURL(/deployments\?id=/)
+  await page.getByRole("link", { name: "Overview" }).click()
+  await expect(page.getByText(/^Deploying now:/)).toBeVisible()
+  await menu(page).getByRole("link", { name: "Projects" }).click()
+  const row = page.getByRole("listitem").filter({ hasText: "Harbor Cafe" })
+  await expect(row).toContainText("Deploying now")
+  await expect(row).toContainText("Winter drinks")
+  await expect(row).toContainText("Live since")
+})

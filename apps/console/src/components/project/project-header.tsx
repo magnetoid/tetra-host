@@ -57,7 +57,7 @@ export function ProjectHeader({
               }))}
             />
           )}
-          <div className="flex gap-3 wide:ml-auto">
+          <div className="flex max-w-full min-w-0 gap-3 wide:ml-auto">
             {address && mainApp && (
               <Button asChild>
                 <a href={`https://${address}`} target="_blank" rel="noreferrer">

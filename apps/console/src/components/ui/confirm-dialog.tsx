@@ -36,8 +36,8 @@ export function ConfirmDialog({
           {...(text ? {} : { "aria-describedby": undefined })}
           className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none"
         >
-          <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
-          {text && <Dialog.Description className="mt-1.5 text-muted-foreground">{text}</Dialog.Description>}
+          <Dialog.Title className="text-base font-semibold wrap-anywhere">{title}</Dialog.Title>
+          {text && <Dialog.Description className="mt-1.5 wrap-anywhere text-muted-foreground">{text}</Dialog.Description>}
           {children}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <Button onClick={onClose}>Cancel</Button>

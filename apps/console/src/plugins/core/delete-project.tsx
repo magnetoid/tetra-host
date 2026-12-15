@@ -54,7 +54,7 @@ export function DeleteProject({ slug, name, services }: { slug: string; name: st
           <p>Remove everything in this project first.</p>
           <ul className="mt-1 flex flex-wrap gap-x-4">
             {left.map((service) => (
-              <li key={service}>
+              <li key={service} className="min-w-0 wrap-anywhere">
                 <Link href={projectLink(slug, "overview")} className="text-link hover:underline">{service}</Link>
               </li>
             ))}
