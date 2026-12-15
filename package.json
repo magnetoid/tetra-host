@@ -11,6 +11,12 @@
     "web:lint": "pnpm --dir apps/web lint",
     "web:typecheck": "pnpm --dir apps/web typecheck",
     "web:test": "pnpm --dir apps/web test",
-    "web:check": "pnpm --dir apps/web check"
+    "web:check": "pnpm --dir apps/web check",
+    "console:dev": "pnpm --dir apps/console dev",
+    "console:build": "pnpm --dir apps/console build",
+    "console:lint": "pnpm --dir apps/console lint",
+    "console:typecheck": "pnpm --dir apps/console typecheck",
+    "console:test": "pnpm --dir apps/console test",
+    "console:check": "pnpm --dir apps/console check"
   }
 }
