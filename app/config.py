@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = 20.0
     provider_cache_ttl_seconds: int = 30
     enable_provider_actions: bool = False
+    # Plugins switched off for everyone, comma separated (e.g. "mail,ai"). Wins over the
+    # switches in the panel. Names that don't exist are ignored and logged at start.
+    plugins_disabled: str = ""
 
     # Importers (Coolify → Tetra Engine). The panel does not manage Coolify apps: COOLIFY_URL
     # and COOLIFY_TOKEN only let the importer read an app's metadata. COOLIFY_DATA_DIR is
@@ -234,6 +237,11 @@ class Settings(BaseSettings):
     @property
     def allowed_hosts(self) -> list[str]:
         return [host.strip() for host in self.allowed_hosts_raw.split(",") if host.strip()]
+
+    @computed_field
+    @property
+    def plugins_disabled_keys(self) -> frozenset[str]:
+        return frozenset(key.strip().lower() for key in self.plugins_disabled.split(",") if key.strip())
 
     @computed_field
     @property

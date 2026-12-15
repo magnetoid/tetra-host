@@ -28,6 +28,7 @@ from app.observability import (
 from app.plugins import registry
 from app.rate_limit import InMemoryRateLimiter
 from app.services.http import ProviderAPIError
+from app.services.plugin_state import warn_about_ignored_keys
 from app.services.quota import QuotaExceeded
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.templating import build_templates
@@ -131,6 +132,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(ProviderAPIError, _provider_error_handler)
 
     load_plugins()
+    warn_about_ignored_keys(settings)
     registry.register_all(app)
     app.include_router(api_router)
     # GraphQL surface over the same services (contract-first parity with /api/v1).
