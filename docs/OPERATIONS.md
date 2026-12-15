@@ -98,6 +98,20 @@ systemctl restart tetra-host
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
 
+## Deployments
+
+- A new version first runs beside the old one, as the stack `<app>_next-<id>`, without visitors. It replaces
+  the old one only when it answers: the page set under Health check with a status from 200 to 399, or,
+  without a page, an open connection on the app's port. Otherwise the old version stays, and the
+  deployment fails with the reason in its log.
+- An app that listens on no port, such as a pure worker, fails this check. Deploy such an app as
+  part of one that answers, or don't move it to this version yet.
+- For a moment both versions run, so a server needs memory for one more app than it hosts.
+- Changes of the database schema must work with the version before, which keeps running meanwhile.
+- Deployments that were running when the panel stopped are marked failed at the next start, and their
+  `_next-` stacks are removed.
+- Migration `0010_deployment_details` adds the columns and `app_settings`.
+
 ## Plugins
 
 - Switch a plugin off for everyone under Platform admin, Plugins in the new console, or with

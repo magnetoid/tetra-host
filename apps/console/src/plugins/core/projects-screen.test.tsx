@@ -7,13 +7,10 @@ import { handle } from "@/sample/backend"
 import { createStore } from "@/sample/store"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
-import { renderServer } from "@/test/render-server"
 
 import { ProjectList } from "./project-list"
-import { ProjectsScreen } from "./projects-screen"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
 
 let projects: ProjectSummary[]
 beforeEach(() => {

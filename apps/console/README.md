@@ -2,9 +2,11 @@
 
 The project-first hosting panel. Next.js, its own app in this repository, beside the current console in `apps/web`.
 
-It runs on sample data, which is invented and kept in memory, or against a real backend. With a real backend, signing in,
-the menu and the plugin switches work, and projects come with stage 3 of
-[the design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md).
+It runs on sample data, which is invented and kept in memory, or against a real backend. With a real backend, the
+core works: signing in, projects from Git, deployments, logs, variables, settings and the plugin switches. What plugins
+show inside a project, such as visitors and cron jobs, comes with stage 4 of
+[the design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md). Until then those cards are left out,
+and their settings say so.
 
 ## Start it
 
@@ -26,7 +28,8 @@ pnpm --dir apps/console test:real      # the same with the real backend
 ```
 
 `test:real` starts a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
-repository's root, or an interpreter that has them in `TETRA_PYTHON`.
+repository's root, or an interpreter that has them in `TETRA_PYTHON`. Git is real there, with repositories made during the
+test. Docker is replaced by `e2e-real/fake-docker.py`, which runs nothing.
 
 ### With a real backend
 
@@ -68,4 +71,5 @@ The linter checks the first two. They keep every plugin removable.
 ## Data
 
 Screens call `api()`: from `@/lib/api-server` on the server, from `@/lib/api-client` in the browser. Both have the same
-paths, and only the server one knows where the answers come from.
+paths, and only the server one knows where the answers come from. `src/contract` has their shapes. The backend's side is
+`app/modules/console`, and `src/sample/backend.ts` answers the same requests from memory, so a change goes to both.

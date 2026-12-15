@@ -20,7 +20,7 @@ test("signs in, and says why when the password is wrong", async ({ page, team })
   await expect(page).toHaveURL("/projects")
   await expect(page.getByRole("button", { name: /Olive Owner/ })).toBeVisible()
   // No invented projects on a real backend.
-  await expect(page.getByText("This screen isn't built yet.")).toBeVisible()
+  await expect(page.getByRole("link", { name: "Add your first project" })).toBeVisible()
   await expect(page.getByRole("link", { name: "Platform admin" })).toHaveCount(0)
   // Scripts on the page can't read the session.
   expect(await page.evaluate(() => document.cookie)).not.toContain("tetra_host_console_session")

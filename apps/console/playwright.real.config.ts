@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdtempSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -13,6 +13,16 @@ const CONSOLE = "http://localhost:3101"
 process.env.TETRA_TEST_PASSWORD ??= randomUUID()
 process.env.TETRA_TEST_FOLDER ??= mkdtempSync(path.join(tmpdir(), "tetra-console-"))
 process.env.TETRA_TEST_API ??= `${BACKEND}/api/v1`
+
+const FOLDER = process.env.TETRA_TEST_FOLDER
+const PYTHON = process.env.TETRA_PYTHON || path.join(ROOT, ".venv/bin/python")
+
+// The real Git, and a stand-in for Docker.
+const DOCKER = path.join(FOLDER, "docker")
+if (!existsSync(DOCKER)) {
+  writeFileSync(DOCKER, `#!/bin/sh\nexec "${PYTHON}" "${path.join(__dirname, "e2e-real/fake-docker.py")}" "$@"\n`)
+  chmodSync(DOCKER, 0o755)
+}
 
 /** The console against the real backend, with an empty database. Other ports and folders than a normal dev server. */
 export default defineConfig({
@@ -35,7 +45,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `"${process.env.TETRA_PYTHON || path.join(ROOT, ".venv/bin/python")}" -m uvicorn app.main:app --port 8099 --log-level warning`,
+      command: `"${PYTHON}" -m uvicorn app.main:app --port 8099 --log-level warning`,
       cwd: ROOT,
       env: {
         // Like development, without every SQL statement in the log.
@@ -43,6 +53,15 @@ export default defineConfig({
         APP_SECRET: randomUUID(),
         DATABASE_URL: `sqlite+aiosqlite:///${process.env.TETRA_TEST_FOLDER}/test.db`,
         SCHEDULER_ENABLED: "false",
+        ENABLE_PROVIDER_ACTIONS: "true",
+        APPS_BASE_DOMAIN: "apps.example",
+        // The backend also plays the apps that health checks ask, under their own names.
+        ALLOWED_HOSTS_RAW: "127.0.0.1,localhost,*.apps.example",
+        DOCKER_BIN: DOCKER,
+        TETRA_FAKE_DOCKER: path.join(FOLDER, "docker-state"),
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.file://${FOLDER}/git/.insteadOf`,
+        GIT_CONFIG_VALUE_0: "https://git.example/",
         PLUGINS_DISABLED: "",
         ADMIN_BOOTSTRAP_EMAIL: "platform@tetra.example",
         ADMIN_BOOTSTRAP_PASSWORD: process.env.TETRA_TEST_PASSWORD,
