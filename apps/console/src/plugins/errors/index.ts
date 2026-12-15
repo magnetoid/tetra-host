@@ -1,9 +1,8 @@
-import { later } from "@/components/shell/later"
-
 import type { Screens } from "../registry"
+import { ErrorsCard } from "./errors-card"
 
 export const screens: Screens = {
   overview_cards: {
-    "errors.errors": later("Errors", "New errors since the last deployment."),
+    "errors.errors": ErrorsCard,
   },
 }

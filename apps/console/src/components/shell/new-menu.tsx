@@ -7,12 +7,22 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { segmentOf, type Item } from "@/contract/plugins"
 
 /** Everything a person can add. Inside a project, what they add goes into that project. */
-export function NewMenu({ items, project, env }: { items: Item[]; project?: string; env?: string }) {
+export function NewMenu({
+  items,
+  project,
+  env,
+  variant = "primary",
+}: {
+  items: Item[]
+  project?: string
+  env?: string
+  variant?: "primary" | "secondary"
+}) {
   const query = new URLSearchParams({ ...(project && { project }), ...(env && { env }) }).toString()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="primary">+ New</Button>
+        <Button variant={variant}>+ New</Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {items.map((item) => (

@@ -1,0 +1,157 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
+import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { ApiError } from "@/lib/errors"
+import { now } from "@/test/deployments"
+import { router } from "@/test/navigation"
+import { renderServer } from "@/test/render-server"
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+const api = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
+const refused = vi.hoisted(() => ({ path: "" }))
+vi.mock("@/lib/api-server", async (original) => {
+  const real = await original<typeof import("@/lib/api-server")>()
+  return {
+    ...real,
+    api: (path: string, init?: object) =>
+      refused.path && path.includes(refused.path)
+        ? Promise.reject(new ApiError(502, { detail: "Analytics is down" }))
+        : real.api(path, init),
+  }
+})
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now })
+  vi.stubEnv("TETRA_SAMPLE_DATA", "1")
+  vi.clearAllMocks()
+  refused.path = ""
+  resetSampleStore()
+  api.mockImplementation(backend)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+const open = async (project: string, search: Record<string, string> = {}) =>
+  renderServer(
+    await TabPage({ params: Promise.resolve({ project, tab: "overview" }), searchParams: Promise.resolve(search) }),
+  )
+const fact = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling
+
+it("shows what is live", async () => {
+  await open("harbor-cafe")
+  expect(within(fact("Address") as HTMLElement).getByRole("link")).toHaveAttribute("href", "https://harbor-cafe.example")
+  expect(fact("Version")).toHaveTextContent("Christmas opening hours")
+  expect(fact("From")).toHaveTextContent("main branch, commit 30fa97b")
+  expect(fact("Deployed")).toHaveTextContent("13 Dec by Sam Reed, in 48 seconds")
+  expect(screen.getByRole("link", { name: "See the build log" })).toHaveAttribute(
+    "href", expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=d\d+$/),
+  )
+})
+
+it("leaves out what isn't known", async () => {
+  await open("old-journal")
+  expect(screen.getByText("Imported from another server. Deploying from Git isn't available for this app.")).toBeInTheDocument()
+  expect(fact("Deployed")).toHaveTextContent(/^4 Dec$/)
+  expect(screen.queryByText("From", { selector: "dt" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("link", { name: "See the build log" })).not.toBeInTheDocument()
+})
+
+it("lists services with their state", async () => {
+  await open("harbor-cafe")
+  const services = within(screen.getByRole("region", { name: "Services" }))
+  expect(services.getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+    "webNext.js app, 212 MB of memoryRunning",
+    "databasePostgres 17, 640 MB, backed up at 03:00Running",
+  ])
+})
+
+it("offers to roll back to a version that is still kept", async () => {
+  await open("harbor-cafe")
+  await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu/ }))
+  expect(screen.getByText("Live from 9 Dec to 13 Dec.")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Roll back to this version" }))
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/deployments\?id=/)))
+  expect(api.mock.calls[0][0]).toMatch(/\/console\/projects\/harbor-cafe\/deployments\/d\d+\/rollback/)
+})
+
+it("offers to build a version again when its image is gone", async () => {
+  await open("harbor-cafe")
+  await userEvent.click(screen.getByRole("button", { name: /^First version/ }))
+  expect(screen.getByText(/Its image is no longer kept\./)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Build this commit again" }))
+  expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deploy", {
+    method: "POST", body: { env: "production", app: "web", commit: "1f0c3a9b2" },
+  })
+})
+
+it("offers nothing for a past version that is the same as the live one", async () => {
+  const path = "/console/projects/harbor-cafe"
+  const versions = await backend<{ id: string; commit: string }[]>(`${path}/deployments?env=production&app=web`)
+  await backend(`${path}/deployments/${versions.find((d) => d.commit.startsWith("e4418c3"))!.id}/rollback`, { method: "POST" })
+  vi.setSystemTime(now.getTime() + 2 * 24 * 60 * 60 * 1000)
+  await open("harbor-cafe")
+  await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu, live from/ }))
+  expect(screen.getByText(/The same version is live now\./)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /Roll back|Build this/ })).not.toBeInTheDocument()
+})
+
+it("explains a failure and leads to its log", async () => {
+  await open("field-notes")
+  await userEvent.click(screen.getByRole("button", { name: "Import notes from a file, failed on 15 Dec" }))
+  expect(screen.getByText("Failed on 15 Dec. It never reached visitors.")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "See what went wrong" })).toHaveAttribute(
+    "href", expect.stringMatching(/field-notes\/deployments\?id=d\d+$/),
+  )
+})
+
+it("leads from joined versions to the list", async () => {
+  for (const at of [0, 60, 120]) {
+    vi.setSystemTime(now.getTime() + at * 1000)
+    await backend("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
+  }
+  vi.setSystemTime(now.getTime() + 24 * 60 * 60 * 1000)
+  await open("harbor-cafe")
+  await userEvent.click(screen.getByRole("button", { name: /^3 versions/ }))
+  expect(screen.getByRole("link", { name: "See these versions" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
+})
+
+it("shows a card for each plugin that is on, in order", async () => {
+  await open("harbor-cafe")
+  const cards = within(screen.getByRole("region", { name: "From plugins" }))
+  expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Errors"])
+  expect(cards.getByText("Up, 1 outage since counting began on 3 Dec")).toBeInTheDocument()
+  expect(cards.getByText("2 new since the last deployment")).toBeInTheDocument()
+})
+
+it("still shows the other cards when one fails", async () => {
+  refused.path = "/cards/visitors"
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  await open("harbor-cafe")
+  expect(screen.getByText("Visitors couldn't be loaded.")).toBeInTheDocument()
+  expect(screen.getByText("2 new since the last deployment")).toBeInTheDocument()
+})
+
+it("makes a preview live", async () => {
+  await open("harbor-cafe", { env: "new-menu" })
+  expect(screen.getByText(/Visitors don't see this version\./)).toBeInTheDocument()
+  expect(screen.queryByRole("group", { name: "Versions in the last 30 days" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("region", { name: "From plugins" })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Make it live" }))
+  expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/make-live", { method: "POST", body: { env: "new-menu" } })
+  await waitFor(() =>
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=/)),
+  )
+})
+
+it("helps to add the first app", async () => {
+  await open("spring-campaign")
+  expect(screen.getByText("Add an app to put this project online.")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "+ New" }))
+  expect(screen.getByRole("menuitem", { name: /Project from Git/ })).toHaveAttribute("href", "/new/project?project=spring-campaign")
+})

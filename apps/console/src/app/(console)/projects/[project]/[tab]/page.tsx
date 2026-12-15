@@ -1,3 +1,4 @@
+import { OverviewCards } from "@/components/project/overview-cards"
 import { ProjectFrame, type Search } from "@/components/project/project-frame"
 import { SwitchedOff } from "@/components/shell/not-available"
 import { openScreen } from "@/lib/open-screen"
@@ -9,7 +10,10 @@ export default async function TabPage({ params, searchParams }: Props) {
   return (
     <ProjectFrame slug={decodeURIComponent(project)} tab={tab} search={search}>
       {(props, capabilities) =>
-        openScreen(capabilities, "project_tabs", tab, props) ?? <SwitchedOff role={capabilities.person.role} />
+        openScreen(capabilities, "project_tabs", tab, {
+          ...props,
+          cards: <OverviewCards {...props} />,
+        }) ?? <SwitchedOff role={capabilities.person.role} />
       }
     </ProjectFrame>
   )
