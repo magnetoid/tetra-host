@@ -6,7 +6,7 @@ export function OriginNote({ origin }: { origin: Service["origin"] }) {
   return (
     <p className="text-muted-foreground">
       {origin === "imported" ? "Imported from another server." : "Installed from a template."} Deploying from Git
-      isn&apos;t available for this app.
+      isn't available for this app.
     </p>
   )
 }

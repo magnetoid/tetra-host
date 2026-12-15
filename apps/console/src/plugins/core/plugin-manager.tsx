@@ -159,7 +159,7 @@ export function PluginManager({
                 />
                 {problem?.key === p.key && (
                   <p role="alert" className="mt-1.5 w-full text-[13px] text-status-err">
-                    {p.label} wasn&apos;t changed. {problem.reason}
+                    {p.label} wasn't changed. {problem.reason}
                   </p>
                 )}
               </li>

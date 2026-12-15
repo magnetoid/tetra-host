@@ -10,7 +10,7 @@ export default function ConsoleError({ error, unstable_retry }: { error: Error; 
   return (
     <Page>
       <PageHeader title="This page couldn't be loaded" />
-      <p className="mb-4">The server didn&apos;t answer as expected. Nothing was changed.</p>
+      <p className="mb-4">The server didn't answer as expected. Nothing was changed.</p>
       <Button onClick={() => unstable_retry()}>Try again</Button>
     </Page>
   )

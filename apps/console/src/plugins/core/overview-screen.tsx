@@ -41,7 +41,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
       {preview && (
         <div className="-mb-2 flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg bg-status-live-soft px-3.5 py-2.5">
           <p className="min-w-0 flex-[1_1_200px] wrap-anywhere">
-            You&apos;re looking at the {environment.name} branch. Visitors don&apos;t see this version.
+            You're looking at the {environment.name} branch. Visitors don't see this version.
           </p>
           {project.live && origin === "git" && <MakeLiveButton project={slug} env={environment.slug} mainApp={mainApp} />}
         </div>

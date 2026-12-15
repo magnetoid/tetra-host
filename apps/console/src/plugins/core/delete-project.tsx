@@ -47,7 +47,7 @@ export function DeleteProject({ slug, name, services }: { slug: string; name: st
   return (
     <section className="mt-8 max-w-[560px] border-t border-border pt-5">
       <h2 className="text-base font-semibold">Delete project</h2>
-      <p className="mt-1 mb-3 text-muted-foreground">Works only when nothing is left in it. This can&apos;t be undone.</p>
+      <p className="mt-1 mb-3 text-muted-foreground">Works only when nothing is left in it. This can't be undone.</p>
       <Button variant="danger" onClick={ask}>Delete project</Button>
       {left.length > 0 && (
         <div role="alert" className="mt-3.5">

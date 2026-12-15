@@ -22,7 +22,7 @@ export async function Card<T>({
     body = children(await api<T>(`/console/projects/${encodeURIComponent(project.slug)}/cards/${segment}`))
   } catch (error) {
     console.error(error)
-    body = <p className="text-muted-foreground">{title} couldn&apos;t be loaded.</p>
+    body = <p className="text-muted-foreground">{title} couldn't be loaded.</p>
   }
   return (
     <section className={frame}>

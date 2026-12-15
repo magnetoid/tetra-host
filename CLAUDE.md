@@ -17,10 +17,11 @@ not list, deploy or configure Coolify apps; the only Coolify code is the importe
 cancel, a read-only volume listing and managed databases with backups are back already. Target tenancy is platform → reseller (hosting company) → customer → team member,
 with plugins toggled at runtime. Check the roadmap phase before starting structural work.
 
-The repo contains **two independent applications**:
+The repo contains **three independent applications**:
 
 - `app/` — the primary backend: Python **FastAPI** + **Jinja2/HTMX** server-rendered panel. This is the mature, deployed app (systemd → `uvicorn app.main:app` on `127.0.0.1:8088`).
 - `apps/web/` — a separate **Next.js 16 / React 19** frontend (its own toolchain, tests, and `CLAUDE.md`/`AGENTS.md`). It talks to the FastAPI `/api/v1` contract. Treat it as a distinct project; see `apps/web/AGENTS.md` (note its warning: this Next.js has breaking changes vs. training data — read `node_modules/next/dist/docs/` before writing Next code).
+- `apps/console/` — the project-first console that will replace `apps/web` (same stack, port 3100). Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data only (`TETRA_SAMPLE_DATA=1 pnpm console:dev`, check with `pnpm console:check`) until stage 2 of `docs/superpowers/specs/2026-12-15-project-first-console-design.md`. It must not import from `apps/web`; see `apps/console/README.md`.
 
 ## Commands
 

@@ -9,6 +9,13 @@ const eslintConfig = defineConfig([
     rules: {
       // `const { secret, ...rest } = x` is how a field is left out.
       "@typescript-eslint/no-unused-vars": ["warn", { ignoreRestSiblings: true }],
+      // Next's compiler drops the space after a value when the text holds an entity:
+      // "{name} isn&apos;t on" is shown as "Mailisn't on". So apostrophes are written plainly.
+      "react/no-unescaped-entities": ["error", { forbid: [">", "}"] }],
+      "no-restricted-syntax": ["error", {
+        selector: "JSXText[raw=/&#?\\w+;/]",
+        message: "Write the character itself. Next's compiler drops spaces in text with an entity.",
+      }],
     },
   },
   {

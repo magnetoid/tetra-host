@@ -58,7 +58,7 @@ jobs:
           BACKEND_API_BASE_URL: http://127.0.0.1:8088/api/v1
 
   console:
-    name: Console (lint + typecheck + vitest + build)
+    name: Console (lint + typecheck + vitest + build + playwright)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -81,3 +81,5 @@ jobs:
         run: pnpm exec vitest run
       - name: Build
         run: pnpm build
+      - name: Whole app in Chrome
+        run: pnpm exec playwright test
