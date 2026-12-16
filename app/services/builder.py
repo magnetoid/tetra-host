@@ -238,6 +238,8 @@ class Builder:
                         "Authentication required: this looks like a private repository. "
                         "Set GITHUB_TOKEN on the host (a PAT with repo:read) to deploy it."
                     )
+                elif "Authentication failed" in exc.message:
+                    hint = "The user name or password in the repository's address was refused."
                 else:
                     hint = (
                         "This repository is private, or its address is wrong. "
