@@ -8,6 +8,7 @@ import { defineConfig } from "@playwright/test"
 const ROOT = path.join(__dirname, "../..")
 const BACKEND = "http://127.0.0.1:8099"
 const CONSOLE = "http://localhost:3101"
+const CLASSIC = "http://127.0.0.1:3102"
 
 // Playwright reads this file again in each worker, which must find the same values.
 process.env.TETRA_TEST_PASSWORD ??= randomUUID()
@@ -33,7 +34,6 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  // The first visit to a page also compiles it.
   timeout: 90_000,
   expect: { timeout: 20_000 },
   reporter: "list",
@@ -71,11 +71,26 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: "pnpm exec next dev --port 3101",
-      env: { TETRA_SAMPLE_DATA: "", TETRA_NEXT_DIST_DIR: ".next-real", BACKEND_API_BASE_URL: process.env.TETRA_TEST_API },
+      // Built, as on a server.
+      command: "pnpm exec next build && pnpm exec next start --port 3101",
+      env: {
+        TETRA_SAMPLE_DATA: "", TETRA_NEXT_DIST_DIR: ".next-real", BACKEND_API_BASE_URL: process.env.TETRA_TEST_API,
+        TETRA_CLASSIC_URL: CLASSIC,
+      },
       url: `${CONSOLE}/auth/login`,
       reuseExistingServer: false,
-      timeout: 180_000,
+      timeout: 400_000,
+    },
+    {
+      // The dashboard from before this one, which this console passes on under /classic.
+      command: "pnpm exec next build && pnpm exec next start --hostname 127.0.0.1 --port 3102",
+      cwd: path.join(ROOT, "apps/web"),
+      env: {
+        NEXT_PUBLIC_BASE_PATH: "/classic", TETRA_NEXT_DIST_DIR: ".next-real", BACKEND_API_BASE_URL: process.env.TETRA_TEST_API,
+      },
+      url: `${CLASSIC}/classic/auth/login`,
+      reuseExistingServer: false,
+      timeout: 400_000,
     },
   ],
 })

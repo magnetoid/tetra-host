@@ -1,3 +1,4 @@
+import { withBase } from "@/lib/base-path"
 import { APP_NAME } from "@/lib/env"
 import type { AdminRecord } from "@/lib/types"
 
@@ -41,7 +42,7 @@ export function PendingGate({ admin }: { admin: AdminRecord }) {
           </div>
         </div>
       </div>
-      <form action="/api/auth/logout" method="post" className="mt-6">
+      <form action={withBase("/api/auth/logout")} method="post" className="mt-6">
         <button
           type="submit"
           className="rounded-lg border border-border px-4 py-2 text-sm text-muted-foreground transition hover:bg-accent"

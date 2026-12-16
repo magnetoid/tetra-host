@@ -5,6 +5,7 @@ import type { ProjectScreenProps } from "../registry"
 export async function BackupsSection({ project }: ProjectScreenProps) {
   return (
     <SettingsSection
+      classic="/databases"
       title="Backups"
       project={project}
       section="backups"

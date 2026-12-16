@@ -6,6 +6,7 @@ import { AlertBanner } from "@/components/ui/alert-banner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useAction } from "@/hooks/use-action"
+import { withBase } from "@/lib/base-path"
 import { apiFetch } from "@/lib/client-api"
 import { faArrowsRotate, faPlus } from "@/lib/icons"
 import type { BadgeVariant } from "@/components/ui/badge"
@@ -50,7 +51,7 @@ export function TeamManager({
           body: { email, role },
           errorMessage: "Could not create the invite.",
         })
-        setFreshLink(`${window.location.origin}${payload.accept_url}`)
+        setFreshLink(`${window.location.origin}${withBase(payload.accept_url)}`)
         setEmail("")
       },
       { key: "invite", successMessage: "Invite created" },

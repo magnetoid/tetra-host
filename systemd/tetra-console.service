@@ -1,29 +1,31 @@
 [Unit]
 Description=Tetra Host Console (Next.js)
-After=network.target tetra-host.service
-Wants=tetra-host.service
+After=network.target tetra-host.service tetra-classic.service
+Wants=tetra-host.service tetra-classic.service
 
 [Service]
 Type=simple
 User=tetrahost
 Group=tetrahost
-WorkingDirectory=/opt/tetra-host/apps/web
+WorkingDirectory=/opt/tetra-host/apps/console
 Environment=NODE_ENV=production
 Environment=PORT=8099
 Environment=HOSTNAME=127.0.0.1
+# Where tetra-classic listens. Also needed when the console is built; scripts/deploy.sh sets it.
+Environment=TETRA_CLASSIC_URL=http://127.0.0.1:8097
 Environment=BACKEND_API_BASE_URL=http://127.0.0.1:8088/api/v1
 # Node 22: a private copy in /opt/tetra-host/.node when the system node is older.
 Environment=PATH=/opt/tetra-host/.node/bin:/usr/local/bin:/usr/bin:/bin
 # Which build slot to serve (TETRA_NEXT_DIST_DIR), written by scripts/deploy.sh.
 EnvironmentFile=-/opt/tetra-host/data/console.env
-ExecStart=/usr/bin/env node /opt/tetra-host/apps/web/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8099
+ExecStart=/usr/bin/env node /opt/tetra-host/apps/console/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8099
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=full
-ReadWritePaths=-/opt/tetra-host/apps/web/.next -/opt/tetra-host/apps/web/.next-a -/opt/tetra-host/apps/web/.next-b
+ReadWritePaths=-/opt/tetra-host/apps/console/.next -/opt/tetra-host/apps/console/.next-a -/opt/tetra-host/apps/console/.next-b
 
 [Install]
 WantedBy=multi-user.target

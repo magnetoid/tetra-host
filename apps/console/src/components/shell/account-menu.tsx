@@ -11,10 +11,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { Capabilities } from "@/contract/plugins"
+import { classicHref } from "@/lib/classic"
 import { leaveFor } from "@/lib/leave-for"
 import { applyTheme, getTheme } from "@/lib/theme"
 
 export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "team">) {
+  const profile = classicHref("/account")
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="block min-w-0 cursor-pointer rounded-md px-2.5 py-[7px] text-left hover:bg-accent wide:w-full">
@@ -25,9 +27,15 @@ export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "tea
         <DropdownMenuLabel className="truncate">{person.email}</DropdownMenuLabel>
         <ThemeItem />
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled>
-          Profile <span className="text-[13px]">comes later</span>
-        </DropdownMenuItem>
+        {profile ? (
+          <DropdownMenuItem asChild>
+            <a href={profile}>Profile and security</a>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem disabled>
+            Profile <span className="text-[13px]">comes later</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={signOut}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

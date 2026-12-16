@@ -176,14 +176,7 @@ if [[ $WITH_CONSOLE -eq 1 ]]; then
   corepack enable
   corepack prepare pnpm@9 --activate
 
-  log "Building the console (apps/web) — this can take a few minutes"
   chown -R "$USER_NAME:$USER_NAME" "$APP_DIR/apps"
-  sudo -u "$USER_NAME" bash -lc "cd '$APP_DIR/apps/web' && pnpm install --frozen-lockfile && pnpm build"
-
-  log "Installing systemd unit tetra-console"
-  install -m 0644 systemd/tetra-console.service /etc/systemd/system/tetra-console.service
-  systemctl daemon-reload
-  systemctl enable tetra-console >/dev/null 2>&1 || true
 fi
 
 # ── Optional: Docker deploy engine ────────────────────────────────────────
@@ -259,7 +252,10 @@ log "Applying database migrations (alembic upgrade head)"
 if [[ $START -eq 1 ]]; then
   log "Starting services"
   systemctl restart tetra-host
-  [[ $WITH_CONSOLE -eq 1 ]] && systemctl restart tetra-console || true
+  if [[ $WITH_CONSOLE -eq 1 ]]; then
+    log "Building the console — this can take a few minutes"
+    APP_DIR="$APP_DIR" USER_NAME="$USER_NAME" "$APP_DIR/scripts/deploy.sh" --console-only
+  fi
   sleep 2
   systemctl --no-pager --lines=0 status tetra-host || true
 fi

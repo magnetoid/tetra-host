@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { withBase } from "@/lib/base-path"
 import { faChevronDown, faCrown, faMoon, faSun, faUser } from "@/lib/icons"
 import { applyTheme, type Theme } from "@/lib/theme"
 import type { AdminRecord } from "@/lib/types"
@@ -94,7 +95,7 @@ export function UserMenu({ admin }: { admin: AdminRecord }) {
 
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild variant="destructive">
-          <form action="/api/auth/logout" method="post" className="w-full">
+          <form action={withBase("/api/auth/logout")} method="post" className="w-full">
             <button type="submit" className="w-full text-left">
               Log out
             </button>

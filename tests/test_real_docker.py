@@ -1,0 +1,186 @@
+"""The panel against a real Docker: GitHub's machines run this (`real-docker` in ci.yml).
+
+Needs Linux, where the host reaches containers by their address. It starts the panel as a server
+does, deploys a small app from Git, and stops the panel at the worst moment.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("TETRA_REAL_DOCKER") != "1", reason="needs a Docker that it may fill with tests"
+)
+
+APP = "shop-real-docker"
+ROOT = Path(__file__).parent.parent
+PORT = 8098
+WHO = {"email": "admin@example.com", "password": "supersecurepassword"}
+# httpd doesn't stop when asked, so Docker takes ten seconds to replace it. Time to pull the plug.
+DOCKERFILE = """FROM busybox:1.36
+VOLUME /data
+COPY index.html /www/index.html
+EXPOSE 8000
+CMD {command}
+"""
+RUNS = '["httpd", "-f", "-p", "8000", "-h", "/www"]'
+
+
+def docker(*args: str) -> str:
+    return subprocess.run(["docker", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def containers(stack: str) -> list[dict]:
+    ids = docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={stack}").split()
+    return json.loads(docker("inspect", *ids)) if ids else []
+
+
+def copies() -> list[str]:
+    names = docker("ps", "-a", "--format", '{{.Label "com.docker.compose.project"}}').split()
+    return [name for name in names if name.startswith(f"{APP}_next")]
+
+
+def volumes() -> set[str]:
+    return set(docker("volume", "ls", "-q").split())
+
+
+def visitors_see() -> str:
+    running = [c for c in containers(APP) if c["State"]["Running"]]
+    assert len(running) == 1, f"{len(running)} of {len(containers(APP))} containers run"
+    address = next(n["IPAddress"] for n in running[0]["NetworkSettings"]["Networks"].values() if n["IPAddress"])
+    return httpx.get(f"http://{address}:8000/", timeout=5).text.strip()
+
+
+class Panel:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.process: subprocess.Popen | None = None
+        self.http = httpx.Client(base_url=f"http://127.0.0.1:{PORT}/api/v1", timeout=30)
+
+    def start(self) -> None:
+        env = {
+            **os.environ,
+            "APP_ENV": "staging",
+            "APP_SECRET": "a-secret-for-this-test-only",
+            "DATABASE_URL": f"sqlite+aiosqlite:///{self.folder}/panel.db",
+            "SCHEDULER_ENABLED": "false",
+            "ENABLE_PROVIDER_ACTIONS": "true",
+            "ALLOWED_HOSTS_RAW": "127.0.0.1,localhost",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.file://{self.folder}/.insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://git.example/",
+        }
+        # A group of its own, like the service's: what it started can be stopped with it.
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT), "--log-level", "warning"],
+            cwd=ROOT, env=env, start_new_session=True,
+        )
+        for _ in range(120):
+            try:
+                if httpx.get(f"http://127.0.0.1:{PORT}/health", timeout=2).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.5)
+        answer = self.http.post("/auth/login", json=WHO)
+        answer.raise_for_status()
+        self.http.headers["Authorization"] = f"Bearer {answer.json()['token']}"
+
+    def stop(self, how: signal.Signals) -> None:
+        """As systemd does with KillMode=mixed: ask the panel, then end whatever it left behind."""
+        assert self.process
+        self.process.send_signal(how)
+        self.process.wait(timeout=60)
+        try:
+            os.killpg(self.process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def send(self, method: str, path: str, **more) -> dict:
+        answer = self.http.request(method, path, **more)
+        assert answer.is_success, f"{path}: {answer.text}"
+        return answer.json()
+
+    def deployment(self, deployment_id: str) -> dict:
+        return self.send("GET", f"/deploys/{deployment_id}")
+
+    def wait(self, deployment_id: str, seconds: float = 240) -> dict:
+        until = time.monotonic() + seconds
+        while (row := self.deployment(deployment_id))["status"] in ("queued", "building"):
+            assert time.monotonic() < until, row
+            time.sleep(0.5)
+        return row
+
+
+@pytest.fixture
+def panel(tmp_path):
+    panel = Panel(tmp_path)
+    panel.start()
+    yield panel
+    if panel.process and panel.process.poll() is None:
+        panel.stop(signal.SIGKILL)
+    for stack in {APP, *copies()}:
+        subprocess.run(["docker", "compose", "-p", stack, "down", "--volumes"], check=False)
+
+
+def commit(folder: Path, says: str, command: str = RUNS) -> None:
+    code = folder / "acme" / "shop"
+    code.mkdir(parents=True, exist_ok=True)
+    git = ["git", "-C", str(code), "-c", "user.name=Ada Lind", "-c", "user.email=ada@git.example"]
+    if not (code / ".git").exists():
+        subprocess.run([*git, "init", "--quiet", "--initial-branch=main"], check=True)
+    (code / "Dockerfile").write_text(DOCKERFILE.format(command=command))
+    (code / "index.html").write_text(says + "\n")
+    subprocess.run([*git, "add", "--all"], check=True)
+    subprocess.run([*git, "commit", "--quiet", "--message", says], check=True)
+
+
+def test_versions_replace_each_other_and_a_restart_in_between_is_survived(panel, tmp_path):
+    before = volumes()
+    commit(tmp_path, "one")
+    first = panel.send("POST", "/deploys/git", json={
+        "git_url": "https://git.example/acme/shop", "ref": "main", "name": APP, "port": 8000,
+    })["deployment_id"]
+    row = panel.wait(first)
+    assert row["status"] == "ready", row
+    assert visitors_see() == "one"
+    assert copies() == []
+    assert len(volumes() - before) == 1, "only the app's own volume is left"
+
+    # One that stops right away never reaches visitors.
+    commit(tmp_path, "broken", '["sh", "-c", "echo no database; exit 1"]')
+    row = panel.wait(panel.send("POST", f"/deploys/{APP}/redeploy", json={})["deployment_id"])
+    assert (row["status"], row["error"]) == ("error", "The new version stopped right after it started.")
+    assert "no database" in row["log"]
+    assert visitors_see() == "one"
+    assert copies() == []
+
+    for says, how in (("two", signal.SIGTERM), ("three", signal.SIGKILL)):
+        commit(tmp_path, says)
+        latest = panel.send("POST", f"/deploys/{APP}/redeploy", json={})["deployment_id"]
+        until = time.monotonic() + 240
+        while not any(s["name"] == "live" and s["state"] == "running" for s in panel.deployment(latest)["steps"]):
+            assert time.monotonic() < until and panel.deployment(latest)["status"] == "building", panel.deployment(latest)
+            time.sleep(0.1)
+        time.sleep(1)  # Docker is stopping the old version now.
+        panel.stop(how)
+        panel.start()
+        row = panel.wait(latest)
+        assert row["status"] == "ready", row
+        assert "the panel restarted here, going on" in row["log"]
+        assert visitors_see() == says
+        assert copies() == []
+
+    row = panel.wait(panel.send("POST", f"/deploys/{first}/rollback")["deployment_id"])
+    assert row["status"] == "ready", row
+    assert visitors_see() == "one"
+
+    panel.send("DELETE", f"/apps/{APP}", params={"volumes": True})
+    assert containers(APP) == []
+    assert volumes() <= before

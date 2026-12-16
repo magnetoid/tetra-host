@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 import { AlertBanner } from "@/components/ui/alert-banner"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { withBase } from "@/lib/base-path"
 import { faArrowsRotate } from "@/lib/icons"
 import type { InstalledApp } from "@/lib/types"
 
@@ -24,7 +25,7 @@ export function LogsViewer({ apps }: { apps: InstalledApp[] }) {
     setPending(true)
     setError(null)
     try {
-      const res = await fetch(`/api/proxy/apps/${target}/logs`)
+      const res = await fetch(withBase(`/api/proxy/apps/${target}/logs`))
       const payload = (await res.json().catch(() => ({}))) as { logs?: string; detail?: string }
       if (!res.ok) {
         setError(payload.detail ?? "Could not load logs.")

@@ -8,6 +8,6 @@ export const screens: Screens = {
     "databases.backups": BackupsSection,
   },
   new_items: {
-    "databases.database": later("Database", "Add Postgres, MySQL, MariaDB or Redis to a project."),
+    "databases.database": later("Database", "Add Postgres, MySQL, MariaDB or Redis to a project.", "/databases"),
   },
 }

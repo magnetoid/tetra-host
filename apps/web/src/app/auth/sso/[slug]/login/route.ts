@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 
+import { withBase } from "@/lib/base-path"
 import { fetchBackend } from "@/lib/api"
 
 type SsoAuthorize = { authorize_url: string }
@@ -18,6 +19,7 @@ export async function GET(
 ) {
   const { slug } = await context.params
   const origin = publicOrigin(request)
+  // As registered with the identity provider, also under /classic: the new console passes it on.
   const redirectUri = `${origin}/auth/sso/callback`
 
   try {
@@ -28,7 +30,7 @@ export async function GET(
     return NextResponse.redirect(authorize_url)
   } catch {
     return NextResponse.redirect(
-      `${origin}/auth/login?sso_error=${encodeURIComponent("Single sign-on is unavailable for this workspace.")}`,
+      `${origin}${withBase("/auth/login")}?sso_error=${encodeURIComponent("Single sign-on is unavailable for this workspace.")}`,
     )
   }
 }

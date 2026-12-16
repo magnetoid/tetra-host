@@ -1,5 +1,7 @@
 "use client"
 
+import { withBase } from "@/lib/base-path"
+
 /**
  * Client-side API access for `/api/proxy/*` — the one place JSON parsing and
  * error-message extraction happen. Replaces the hand-rolled
@@ -32,7 +34,7 @@ export async function apiFetch<T = unknown>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(withBase(path), {
     method: options.method ?? "GET",
     headers:
       options.body !== undefined

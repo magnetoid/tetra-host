@@ -5,6 +5,7 @@ import type { ProjectScreenProps } from "../registry"
 export async function AlertsSection({ project }: ProjectScreenProps) {
   return (
     <SettingsSection
+      classic="/monitors"
       title="Alerts"
       project={project}
       section="alerts"

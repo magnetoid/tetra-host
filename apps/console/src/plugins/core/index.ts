@@ -18,7 +18,7 @@ import { VariablesScreen } from "./variables-screen"
 export const screens: Screens = {
   menu: {
     "core.projects": ProjectsScreen,
-    "core.activity": laterPage("Activity", "What happened, and who did it", "Everything that happened in your projects, and who did it."),
+    "core.activity": laterPage("Activity", "What happened, and who did it", "Everything that happened in your projects, and who did it.", "/deploys"),
     "core.settings": SettingsHome,
   },
   project_tabs: {
@@ -35,8 +35,8 @@ export const screens: Screens = {
     "core.health-check": HealthCheckSection,
   },
   team_settings: {
-    "core.general": later("General", "Your team's name and defaults."),
-    "core.members": later("Members", "Invite people and choose what they can do."),
+    "core.general": later("General", "Your team's name and defaults.", "/account"),
+    "core.members": later("Members", "Invite people and choose what they can do.", "/team"),
     "core.plugins": PluginsScreen,
   },
   admin_sections: {

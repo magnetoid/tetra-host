@@ -6,6 +6,7 @@ import { AlertBanner } from "@/components/ui/alert-banner"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { useAction } from "@/hooks/use-action"
+import { withBase } from "@/lib/base-path"
 import { apiFetch } from "@/lib/client-api"
 import { faPlus, faTrash } from "@/lib/icons"
 import type { JobRunRecord, ScheduledJobRecord } from "@/lib/types"
@@ -69,7 +70,7 @@ export function JobsManager({ jobs }: { jobs: ScheduledJobRecord[] }) {
     setExpandedId(next)
     if (next && runs[id] === undefined) {
       try {
-        const res = await fetch(`/api/proxy/jobs/${id}/runs`)
+        const res = await fetch(withBase(`/api/proxy/jobs/${id}/runs`))
         const rows = res.ok ? ((await res.json()) as JobRunRecord[]) : []
         setRuns((r) => ({ ...r, [id]: Array.isArray(rows) ? rows : [] }))
       } catch {

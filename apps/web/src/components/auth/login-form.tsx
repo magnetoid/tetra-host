@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 
 import { AlertBanner } from "@/components/ui/alert-banner"
+import { withBase } from "@/lib/base-path"
 import { safeNextPath } from "@/lib/utils"
 
 const INPUT_CLASS =
@@ -23,7 +24,7 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
     setError(null)
 
     try {
-      const response = await fetch("/api/auth/login", {
+      const response = await fetch(withBase("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

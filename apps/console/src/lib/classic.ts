@@ -1,0 +1,40 @@
+/**
+ * The dashboard from before this one (`apps/web`). It can run beside this console, under /classic,
+ * for the screens that aren't here yet. Both use the same sign-in.
+ *
+ * On while `TETRA_CLASSIC_URL`, the address where its server listens, is set during the build.
+ */
+const PATH = "/classic"
+
+type Rule = { source: string; destination: string }
+
+/** Its screens that this console has no address of its own for. */
+const SCREENS = [
+  "account", "ai", "apps", "audit", "credits", "dashboard", "databases", "deploys", "dns", "docs", "jobs", "logs", "mail",
+  "marketplace", "monitors", "plans", "status", "storage", "super-admin", "team", "tenants",
+]
+
+export function classicRewrites(url: string | undefined): Rule[] {
+  if (!url) return []
+  // Two rules, because its own address for the first has no slash at the end.
+  return ["", "/:path*"].map((rest) => ({ source: `${PATH}${rest}`, destination: `${url}${PATH}${rest}` }))
+}
+
+/** People have bookmarks, invitations in their mail, and sign-in addresses registered elsewhere. */
+export function classicRedirects(url: string | undefined): (Rule & { permanent: boolean })[] {
+  if (!url) return []
+  const moved = [
+    ...SCREENS.map((screen) => `/${screen}/:path*`),
+    "/domains/:name/:path*", "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
+  ]
+  // Not for good: each screen moves back here once it is built.
+  return moved.map((source) => ({ source, destination: `${PATH}${source}`, permanent: false }))
+}
+
+/**
+ * The address of one of its screens, or null without a classic dashboard. Link it with a plain <a>:
+ * it is another app, so the router can't open it.
+ */
+export function classicHref(screen: string): string | null {
+  return process.env.NEXT_PUBLIC_CLASSIC === "1" ? `${PATH}${screen}` : null
+}

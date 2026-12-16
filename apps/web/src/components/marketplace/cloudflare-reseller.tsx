@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react"
 import { AlertBanner } from "@/components/ui/alert-banner"
 import { Button } from "@/components/ui/button"
 import { useAction } from "@/hooks/use-action"
+import { withBase } from "@/lib/base-path"
 import { apiFetch } from "@/lib/client-api"
 import { faCircleCheck, faPlus } from "@/lib/icons"
 import type { CloudflarePlan, DNSZoneRecord, ResellableService, ZoneSubscription } from "@/lib/types"
@@ -55,8 +56,8 @@ export function CloudflareReseller({
     setLoadError(null)
     try {
       const [plansRes, subRes] = await Promise.all([
-        fetch(`/api/proxy/cloudflare/zones/${id}/plans`),
-        fetch(`/api/proxy/cloudflare/zones/${id}/subscription`),
+        fetch(withBase(`/api/proxy/cloudflare/zones/${id}/plans`)),
+        fetch(withBase(`/api/proxy/cloudflare/zones/${id}/subscription`)),
       ])
       setPlans(plansRes.ok ? ((await plansRes.json()) as CloudflarePlan[]) : [])
       setSubscription(subRes.ok ? ((await subRes.json()) as ZoneSubscription) : null)

@@ -63,12 +63,20 @@ sudo /opt/tetra-host/scripts/deploy.sh --rollback-console # back to the previous
     `check-production.sh`;
   - restarts `tetra-host` and waits for `/ready`.
   - If it isn't ready, it prints the commit and backup to go back to.
-- **Console:**
-  - builds into the idle slot (`apps/web/.next-a` or `.next-b`) while the current
-    build keeps serving;
-  - switches `tetra-console` to the new slot only after a successful build;
-  - switches back if the new build doesn't answer.
-  - The active slot is recorded in `data/console.env`.
+- **Console:** two Next.js apps at one address.
+  - `tetra-console` (`apps/console`, port 8099) is the console. It passes `/classic` on to
+    `tetra-classic` (`apps/web`, port 8097), the dashboard from before it, for the screens the
+    console doesn't have yet. One sign-in counts for both. Old addresses such as `/mail` lead to
+    the classic dashboard.
+  - Each app builds into its idle slot (`.next-a` or `.next-b`) while the current build keeps
+    serving, and is switched only after a successful build. If the new build doesn't answer, the
+    old one comes back.
+  - The active slots are recorded in `data/console.env` and `data/classic.env`.
+  - On a server where `apps/web` was the console, the first run of this script puts the new one in
+    its place. `--rollback-console` brings the earlier dashboard back as it was, until the next
+    deploy. nginx needs no change.
+  - That first time, run it in two steps, because the script that is on the server doesn't know the
+    new console yet: `deploy.sh --backend-only`, then `deploy.sh --console-only`.
 - **Node:** the console needs Node 22. If the system `node` is older, put a Node 22
   install (with `pnpm`) in `/opt/tetra-host/.node`. Both the script and
   `tetra-console.service` look there first.

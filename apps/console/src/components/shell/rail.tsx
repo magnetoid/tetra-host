@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import type { Capabilities } from "@/contract/plugins"
+import { classicHref } from "@/lib/classic"
 
 import { AccountMenu } from "./account-menu"
 import { MainMenu } from "./main-menu"
@@ -12,6 +13,7 @@ import { MainMenu } from "./main-menu"
 export function Rail({ capabilities }: { capabilities: Capabilities }) {
   const pathname = usePathname()
   const { items, person, team } = capabilities
+  const classic = classicHref(person.role === "platform_admin" ? "/super-admin" : "/dashboard")
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5 border-b border-border bg-sidebar px-4 py-3 wide:sticky wide:top-0 wide:h-screen wide:flex-col wide:flex-nowrap wide:items-stretch wide:gap-5 wide:border-r wide:border-b-0 wide:px-3 wide:py-4">
       <Link href="/projects" className="mr-auto flex items-center gap-2.5 rounded-md px-2 font-semibold wide:mr-0">
@@ -24,6 +26,11 @@ export function Rail({ capabilities }: { capabilities: Capabilities }) {
         <MainMenu items={items.menu} pathname={pathname} />
       </div>
       <div className="flex min-w-0 items-center gap-0.5 wide:mt-auto wide:flex-col wide:items-stretch">
+        {classic && (
+          <a href={classic} className="rounded-md px-2.5 py-[7px] whitespace-nowrap text-muted-foreground hover:bg-accent">
+            Classic dashboard
+          </a>
+        )}
         {person.role === "platform_admin" && (
           <Link
             href="/admin"

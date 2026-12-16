@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { withBase } from "@/lib/base-path"
 
 export function SsoLogin() {
   const [open, setOpen] = useState(false)
@@ -9,7 +10,7 @@ export function SsoLogin() {
   function go(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const clean = slug.trim().toLowerCase()
-    if (clean) window.location.href = `/auth/sso/${encodeURIComponent(clean)}/login`
+    if (clean) window.location.href = withBase(`/auth/sso/${encodeURIComponent(clean)}/login`)
   }
 
   if (!open) {

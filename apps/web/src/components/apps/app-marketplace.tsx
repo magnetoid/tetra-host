@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation"
 import { DeployProgress, type InstallResult } from "@/components/apps/deploy-progress"
 import { Button } from "@/components/ui/button"
 import { Modal } from "@/components/ui/modal"
+import { withBase } from "@/lib/base-path"
 import { faCircleCheck, faPlus, faTag } from "@/lib/icons"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import type { AppTemplate } from "@/lib/types"
 
 // Catalog logos ship with the console (public/catalog/logos); nothing is fetched elsewhere.
-const LOGO_BASE = "/catalog/logos/"
+const LOGO_BASE = withBase("/catalog/logos/")
 const MAX_CARDS = 60
 
 export function AppMarketplace({
@@ -52,7 +53,7 @@ export function AppMarketplace({
   // animated DeployProgress popup reconciles against. No UI state here — the popup owns it.
   async function installRequest(slug: string): Promise<InstallResult> {
     try {
-      const response = await fetch("/api/proxy/apps/install", {
+      const response = await fetch(withBase("/api/proxy/apps/install"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slug, ...(environmentId ? { environment_id: environmentId } : {}) }),

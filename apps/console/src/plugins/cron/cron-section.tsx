@@ -11,7 +11,7 @@ export async function CronSection({ project }: ProjectScreenProps) {
   try {
     jobs = await api<CronJob[]>(`/console/projects/${encodeURIComponent(project.slug)}/cron-jobs`)
   } catch (error) {
-    if (error instanceof NotBuiltError) return <Later title="Cron jobs" text="Tasks that run on a schedule, such as every night." />
+    if (error instanceof NotBuiltError) return <Later title="Cron jobs" text="Tasks that run on a schedule, such as every night."  classic="/jobs" />
     throw error
   }
   return (

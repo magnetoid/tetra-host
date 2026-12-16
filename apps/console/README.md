@@ -27,7 +27,7 @@ pnpm --dir apps/console test:e2e       # the whole app on sample data, in your i
 pnpm --dir apps/console test:real      # the same with the real backend
 ```
 
-`test:real` starts a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
+`test:real` builds both consoles, then starts them and a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
 repository's root, or an interpreter that has them in `TETRA_PYTHON`. Git is real there, with repositories made during the
 test. Docker is replaced by `e2e-real/fake-docker.py`, which runs nothing.
 
@@ -42,6 +42,14 @@ pnpm console:dev
 
 Set `BACKEND_API_BASE_URL` when the backend isn't at `http://127.0.0.1:8088/api/v1`. The browser never talks to it: the
 console's server keeps the session in a cookie that scripts can't read, and passes requests on.
+
+## Beside the classic dashboard
+
+Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that was built with
+`NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. Screens that aren't built here yet then link to the
+classic one, and old addresses lead there. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
+
+When a screen is built here, take its address out of `src/lib/classic.ts`.
 
 ## Plugins add everything
 

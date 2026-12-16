@@ -94,3 +94,44 @@ jobs:
         run: pnpm test:real
         env:
           TETRA_PYTHON: python
+
+  real-docker:
+    name: The panel with a real Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -r requirements.txt -e ".[dev]"
+      - name: Deploy, replace, and restart in between
+        run: pytest -q -s tests/test_real_docker.py
+        env:
+          TETRA_REAL_DOCKER: "1"
+
+  rollout:
+    name: Roll a server forward from main, and back
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: A server that runs main
+        run: scripts/ci/server.sh
+      - name: This version on it
+        run: |
+          sudo /opt/tetra-host/scripts/deploy.sh --ref candidate --backend-only
+          sudo /opt/tetra-host/scripts/deploy.sh --console-only
+          scripts/ci/check-consoles.sh
+      - name: Back, and forward again
+        run: |
+          sudo /opt/tetra-host/scripts/deploy.sh --rollback-console
+          curl -fsS -o /dev/null http://127.0.0.1:8099/auth/login
+          sudo /opt/tetra-host/scripts/deploy.sh --console-only
+          scripts/ci/check-consoles.sh
+      - name: What the services said
+        if: failure()
+        run: sudo journalctl -u tetra-host -u tetra-console -u tetra-classic -n 120 --no-pager
