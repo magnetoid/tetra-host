@@ -61,7 +61,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ $EUID -eq 0 ]] || die "Run as root (sudo scripts/deploy.sh)."
-[[ -d "$APP_DIR/.git" ]] || die "$APP_DIR is not a git checkout."
+# A server installed from a copy of the code can still build its console.
+[[ -d "$APP_DIR/.git" || $DO_BACKEND -eq 0 ]] || die "$APP_DIR is not a git checkout."
 
 # One deploy at a time.
 exec 9>/run/tetra-deploy.lock
@@ -137,22 +138,22 @@ undo_takeover() {
 
 # Build the app chosen with `use` beside the running build, then switch to it.
 deploy_app() {
-  local takeover=0 current previous next
+  local takeover=0 built=1 current next
   if [[ "$UNIT" == "tetra-console" ]] && before_takeover; then
-    takeover=1; current=""; previous=""; next=".next-a"
+    takeover=1; current=""; next=".next-a"
   else
-    current="$(active_slot)"; previous="$(previous_slot)"; next="$(other_slot "$current")"
+    current="$(active_slot)"; next="$(other_slot "$current")"
   fi
 
   log "Building the $NAME into $next (${current:-the earlier dashboard} is still serving)"
   as_app rm -rf "${WEB_DIR:?}/$next"
   as_app bash -c "cd '$WEB_DIR' && NODE_ENV=production TETRA_NEXT_DIST_DIR='$next' $BUILD_ENV pnpm build" \
-    > "$BUILD_LOG" 2>&1 \
-    || { tail -n 30 "$BUILD_LOG" >&2; die "The build of the $NAME failed; nothing was switched."; }
-  [[ -f "$WEB_DIR/$next/BUILD_ID" ]] || die "The build of the $NAME left no BUILD_ID; nothing was switched."
+    > "$BUILD_LOG" 2>&1 || built=0
   # `next build` may add its build folder's type paths to tsconfig.json; keep the
   # checkout clean so the next deploy's working-tree check passes.
-  as_app git -C "$APP_DIR" checkout -q -- "$WEB_DIR/tsconfig.json"
+  [[ ! -d "$APP_DIR/.git" ]] || as_app git -C "$APP_DIR" checkout -q -- "$WEB_DIR/tsconfig.json"
+  [[ $built -eq 1 ]] || { tail -n 30 "$BUILD_LOG" >&2; die "The build of the $NAME failed; nothing was switched."; }
+  [[ -f "$WEB_DIR/$next/BUILD_ID" ]] || die "The build of the $NAME left no BUILD_ID; nothing was switched."
 
   log "Switching the $NAME to $next"
   if [[ $takeover -eq 1 ]]; then
@@ -169,7 +170,8 @@ deploy_app() {
     fi
     [[ -f "$WEB_DIR/$current/BUILD_ID" ]] || die "The $NAME does not answer, and has no earlier build."
     warn "The new build of the $NAME does not answer; switching back to $current"
-    switch_to "$current" "$previous"
+    # Nothing to go back to: the other slot holds the build that doesn't answer.
+    switch_to "$current" ""
     answers || warn "$current does not answer either."
     die "The $NAME was rolled back to $current."
   fi
@@ -199,15 +201,18 @@ if [[ $ROLLBACK_CONSOLE -eq 1 ]]; then
     || die "No previous console build to go back to."
   log "Switching the console back from $current to $previous"
   switch_to "$previous" "$current"
-  answers || die "The previous console build does not answer either."
+  if ! answers; then
+    switch_to "$current" ""
+    answers || warn "$current does not answer either."
+    die "The previous console build does not answer. Switched back to $current."
+  fi
   ok "console serving $previous"
   exit 0
 fi
 
 # ── Backend ───────────────────────────────────────────────────────────────
-PREV_COMMIT="$(as_app git -C "$APP_DIR" rev-parse --short HEAD)"
-
 if [[ $DO_BACKEND -eq 1 ]]; then
+  PREV_COMMIT="$(as_app git -C "$APP_DIR" rev-parse --short HEAD)"
   log "Checking the working tree"
   as_app git -C "$APP_DIR" diff --quiet HEAD -- \
     || die "Tracked files in $APP_DIR have local changes; commit or discard them first."
@@ -233,6 +238,11 @@ if [[ $DO_BACKEND -eq 1 ]]; then
 
   log "Pulling origin/$REF"
   as_app git -C "$APP_DIR" fetch -q origin "$REF"
+  # The running console reads its own folder, so a version without it would take it down.
+  if grep -qs "^WorkingDirectory=.*/apps/console$" "$UNIT_DIR/tetra-console.service"; then
+    as_app git -C "$APP_DIR" cat-file -e "origin/$REF:apps/console/package.json" 2>/dev/null \
+      || die "origin/$REF is from before the new console. Run --rollback-console first, or choose another --ref."
+  fi
   as_app git -C "$APP_DIR" reset -q --hard "origin/$REF"
   NEW_COMMIT="$(as_app git -C "$APP_DIR" rev-parse --short HEAD)"
   ok "$PREV_COMMIT → $NEW_COMMIT"
@@ -276,4 +286,4 @@ if [[ $DO_CONSOLE -eq 1 ]]; then
 fi
 
 STEP="done"
-ok "deploy finished at $(as_app git -C "$APP_DIR" rev-parse --short HEAD)"
+ok "deploy finished$([[ -d "$APP_DIR/.git" ]] && printf ' at %s' "$(as_app git -C "$APP_DIR" rev-parse --short HEAD)" || true)"

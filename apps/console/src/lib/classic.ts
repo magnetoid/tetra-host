@@ -17,7 +17,10 @@ const SCREENS = [
 export function classicRewrites(url: string | undefined): Rule[] {
   if (!url) return []
   // Two rules, because its own address for the first has no slash at the end.
-  return ["", "/:path*"].map((rest) => ({ source: `${PATH}${rest}`, destination: `${url}${PATH}${rest}` }))
+  const all = ["", "/:path*"].map((rest) => ({ source: `${PATH}${rest}`, destination: `${url}${PATH}${rest}` }))
+  // Tabs that were open when this console took its place, and monitors, still ask at the old address.
+  const before = ["/api/auth/logout", "/api/stream/:path*", "/api/health"]
+  return [...all, ...before.map((source) => ({ source, destination: `${url}${PATH}${source}` }))]
 }
 
 /** People have bookmarks, invitations in their mail, and sign-in addresses registered elsewhere. */

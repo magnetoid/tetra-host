@@ -8,6 +8,10 @@ it("passes everything under /classic on to the classic dashboard", () => {
   expect(classicRewrites(CLASSIC)).toEqual([
     { source: "/classic", destination: `${CLASSIC}/classic` },
     { source: "/classic/:path*", destination: `${CLASSIC}/classic/:path*` },
+    // Tabs that were open when this console took its place, and monitors.
+    { source: "/api/auth/logout", destination: `${CLASSIC}/classic/api/auth/logout` },
+    { source: "/api/stream/:path*", destination: `${CLASSIC}/classic/api/stream/:path*` },
+    { source: "/api/health", destination: `${CLASSIC}/classic/api/health` },
   ])
 })
 

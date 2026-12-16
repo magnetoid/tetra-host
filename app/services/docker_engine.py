@@ -27,6 +27,7 @@ PipeRunner = Callable[[list[str], str | None, str | None], Awaitable[tuple[int, 
 _CHUNK = 1 << 16
 
 _PROJECT_SANITIZE = re.compile(r"[^a-z0-9_-]+")
+_UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(slots=True)
@@ -278,9 +279,19 @@ class DockerEngine:
         project = sanitize_project_name(project)
         logger.info("removing compose stack %s (volumes=%s)", project, volumes)
         args = ["compose", "-p", project, "down", "--remove-orphans"]
+        unnamed: list[str] = []
         if volumes:
             args.append("--volumes")
+            # A volume that an image declares gets a random name. Each new version takes it over
+            # under that name, and Compose then keeps it as if it were somebody else's.
+            names = {mount["name"] for mount in await self.stack_mounts(project)}
+            unnamed = sorted(name for name in names if _UNNAMED_VOLUME.fullmatch(name))
         await self._docker(*args)
+        for name in unnamed:
+            try:
+                await self._docker("volume", "rm", name)
+            except DockerEngineError as exc:  # Already gone with the stack, or in use elsewhere.
+                logger.info("volume %s of %s was not removed: %s", name, project, exc)
         return {"ok": True, "project": project}
 
     async def logs(self, project: str, *, tail: int = 200) -> str:

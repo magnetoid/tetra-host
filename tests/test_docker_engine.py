@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 
@@ -59,7 +60,37 @@ def test_remove_stack_passes_volumes_flag():
         return (0, "", "")
 
     asyncio.run(_engine(runner).remove_stack("blog", volumes=True))
-    assert "down" in calls[0] and "--volumes" in calls[0]
+    assert [c[-3:] for c in calls if "down" in c] == [["down", "--remove-orphans", "--volumes"]]
+
+
+UNNAMED = "dbe23476ca94b7264e8e59e7f01ebb3fe4012da5e0c0deb68d5dec7fc8b3310e"
+
+
+@pytest.mark.parametrize("volumes, in_use, removed", [(True, False, True), (True, True, True), (False, False, False)])
+def test_removing_an_app_with_its_data_takes_unnamed_volumes_along(volumes, in_use, removed):
+    """After a second deploy Compose no longer knows that they belong to the app, and keeps them."""
+    calls: list[list[str]] = []
+    mounts = [
+        {"Type": "volume", "Name": UNNAMED, "Destination": "/data"},
+        {"Type": "volume", "Name": "someone-elses", "Destination": "/shared"},
+        {"Type": "bind", "Source": "/srv", "Destination": "/srv"},
+    ]
+
+    async def runner(argv, stdin, env):
+        calls.append(argv)
+        if "ps" in argv:
+            return 0, json.dumps([{"ID": "c1"}]), ""
+        if "inspect" in argv:
+            return 0, json.dumps([{"Mounts": mounts}]), ""
+        if in_use and argv[1] == "volume":
+            return 1, "", "volume is in use"
+        return 0, "", ""
+
+    assert asyncio.run(_engine(runner).remove_stack("blog", volumes=volumes))["ok"]
+    asked = [c for c in calls if c[1] == "volume"]
+    assert asked == ([["docker", "volume", "rm", UNNAMED]] if removed else [])
+    if removed:
+        assert calls.index(asked[0]) > next(i for i, c in enumerate(calls) if "down" in c)
 
 
 def test_parse_json_objects_handles_ndjson_and_blank():

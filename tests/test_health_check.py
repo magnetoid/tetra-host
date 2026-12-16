@@ -87,7 +87,8 @@ def test_the_copy_leaves_no_volumes_behind(answer):
     else:
         with pytest.raises(HealthCheckFailed):
             asyncio.run(go())
-    assert [c[-5:] for c in commands] == [["-p", "blog_next", "down", "--remove-orphans", "--volumes"]]
+    downs = [c[-5:] for c in commands if "down" in c]
+    assert downs == [["-p", "blog_next", "down", "--remove-orphans", "--volumes"]]
 
 
 def test_gives_up_after_the_time_limit():

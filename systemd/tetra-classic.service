@@ -20,6 +20,8 @@ EnvironmentFile=-/opt/tetra-host/data/classic.env
 ExecStart=/usr/bin/env node /opt/tetra-host/apps/web/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8097
 Restart=always
 RestartSec=3
+# It waits for open build logs, and answers nobody meanwhile.
+TimeoutStopSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

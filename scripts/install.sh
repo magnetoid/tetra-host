@@ -254,8 +254,11 @@ if [[ $START -eq 1 ]]; then
   systemctl restart tetra-host
   if [[ $WITH_CONSOLE -eq 1 ]]; then
     log "Building the console — this can take a few minutes"
-    APP_DIR="$APP_DIR" USER_NAME="$USER_NAME" "$APP_DIR/scripts/deploy.sh" --console-only
+    APP_DIR="$APP_DIR" USER_NAME="$USER_NAME" "$APP_DIR/scripts/deploy.sh" --console-only \
+      || warn "The console isn't running yet. Try again with: sudo $APP_DIR/scripts/deploy.sh --console-only"
   fi
+elif [[ $WITH_CONSOLE -eq 1 ]]; then
+  log "The console is built and started later with: sudo $APP_DIR/scripts/deploy.sh --console-only"
   sleep 2
   systemctl --no-pager --lines=0 status tetra-host || true
 fi

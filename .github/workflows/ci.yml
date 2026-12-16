@@ -126,6 +126,11 @@ jobs:
           sudo /opt/tetra-host/scripts/deploy.sh --ref candidate --backend-only
           sudo /opt/tetra-host/scripts/deploy.sh --console-only
           scripts/ci/check-consoles.sh
+      - name: A version without the new console is refused
+        run: |
+          git cat-file -e origin/main:apps/console/package.json 2>/dev/null && exit 0
+          if sudo /opt/tetra-host/scripts/deploy.sh --ref main --backend-only; then exit 1; fi
+          scripts/ci/check-consoles.sh
       - name: Back, and forward again
         run: |
           sudo /opt/tetra-host/scripts/deploy.sh --rollback-console
