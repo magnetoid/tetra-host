@@ -231,6 +231,8 @@ def test_look_up_reads_dig(monkeypatch, tmp_path, script, answer):
     fake.write_text(f"#!/bin/sh\n{script}\n")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    # Starting a program can take seconds on a busy machine.
+    monkeypatch.setattr("app.modules.domains.dns_lookup._PATIENCE", 60.0)
     if answer is None:
         with pytest.raises(DnsSilent):
             asyncio.run(look_up("TXT", HOST))

@@ -16,6 +16,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.services.child_env import child_env
+
 logger = logging.getLogger(__name__)
 
 # (argv, stdin, env) -> (returncode, stdout, stderr)
@@ -93,14 +95,12 @@ def sanitize_project_name(name: str) -> str:
 async def _default_runner(
     argv: list[str], stdin: str | None, env: dict[str, str] | None
 ) -> tuple[int, str, str]:
-    import os
-
     proc = await asyncio.create_subprocess_exec(
         *argv,
         stdin=asyncio.subprocess.PIPE if stdin is not None else None,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, **(env or {})} if env else None,
+        env=child_env(env),
     )
     out_b, err_b = await proc.communicate(stdin.encode() if stdin is not None else None)
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
@@ -118,6 +118,7 @@ async def _default_pipe_runner(
         stdin=asyncio.subprocess.PIPE if stdin_path else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE if stdout_path else asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
+        env=child_env(),
     )
 
     async def feed() -> None:
@@ -232,12 +233,14 @@ class DockerEngine:
         """`docker compose -p <project> -f - up -d` with the compose piped on stdin.
 
         ``env`` values are exposed to compose's ``${VAR}`` interpolation via the process env,
-        which is how the rendered SERVICE_* secrets reach the template.
+        which is how the rendered SERVICE_* secrets reach the template. Compose would also read
+        the `.env` of the folder it is started in, which is the panel's own.
         """
         project = sanitize_project_name(project)
         logger.info("deploying compose stack %s", project)
         await self._docker(
-            "compose", "-p", project, "-f", "-", "up", "-d", "--remove-orphans",
+            "compose", "-p", project, "-f", "-", "--env-file", "/dev/null",
+            "up", "-d", "--remove-orphans",
             stdin=compose_yaml, env=env,
         )
         return {"ok": True, "project": project}

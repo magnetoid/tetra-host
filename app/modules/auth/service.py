@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.models import AdminUser, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING
@@ -31,6 +31,11 @@ class AuthService:
     def normalize_slug(value: str) -> str:
         cleaned = "-".join(part for part in value.strip().lower().replace("_", "-").split("-") if part)
         return cleaned or "default"
+
+    def is_reserved_email(self, email: str) -> bool:
+        """The address of the platform's admin. Whoever holds it on a panel without a platform
+        admin gets that role at the next start, so no customer may take it."""
+        return self.normalize_email(email) == self.normalize_email(get_settings().admin_bootstrap_email)
 
     def hash_password(self, password: str) -> str:
         return pwd_context.hash(password)
@@ -174,7 +179,8 @@ class AuthService:
             raise ValueError("A valid email address is required.")
         if new_email != admin.email:
             existing = await self.get_admin_by_email(new_email)
-            if existing is not None and existing.id != admin.id:
+            reserved = self.is_reserved_email(new_email) and admin.role != ROLE_PLATFORM_ADMIN
+            if reserved or (existing is not None and existing.id != admin.id):
                 raise ValueError("That email address is already in use.")
         admin.full_name = new_name
         admin.email = new_email
@@ -203,7 +209,8 @@ class AuthService:
         slug = self.normalize_slug(base)
         candidate = slug
         counter = 2
-        while await self.get_tenant_by_slug(candidate) is not None:
+        # `default` is the platform's own team, also where it doesn't exist yet.
+        while candidate == "default" or await self.get_tenant_by_slug(candidate) is not None:
             candidate = f"{slug}-{counter}"
             counter += 1
         return candidate
@@ -237,9 +244,7 @@ class AuthService:
         # Returns the same None sentinel as a duplicate email: the caller renders a
         # non-distinguishing response, so this does not become an oracle for the
         # platform's admin address.
-        from app.config import get_settings  # local import to avoid circular
-
-        if normalized_email == self.normalize_email(get_settings().admin_bootstrap_email):
+        if self.is_reserved_email(normalized_email):
             logger.warning("signup refused: attempt to claim the reserved bootstrap admin email")
             return None
 

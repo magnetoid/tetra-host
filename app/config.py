@@ -125,7 +125,8 @@ class Settings(BaseSettings):
     uptime_checks_enabled: bool = True
     # GitHub token for cloning PRIVATE repos in the deploy builder. Empty = only public repos
     # clone (private ones fail with "could not read Username"). A PAT (classic or fine-grained)
-    # with repo:read; injected as x-access-token into the clone URL and scrubbed from all logs.
+    # with repo:read. Only the platform's own team deploys with it: see "The GitHub token" in
+    # docs/OPERATIONS.md.
     github_token: str = ""
     apps_base_domain: str = ""
     # Shared external Docker network the Caddy edge is attached to. Empty = edge disabled

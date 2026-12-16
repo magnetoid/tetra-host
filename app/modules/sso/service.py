@@ -248,6 +248,9 @@ class SSOService:
                 raise SSOError("Your account has been deactivated.", status_code=403)
             return existing
 
+        if self.auth.is_reserved_email(email):
+            raise SSOError("That email is already registered to another workspace.", status_code=409)
+
         # JIT provision. SSO users have no usable password (random hash); they can
         # only sign in through the IdP.
         admin = AdminUser(

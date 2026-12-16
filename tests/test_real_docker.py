@@ -66,6 +66,12 @@ class Panel:
         self.http = httpx.Client(base_url=f"http://127.0.0.1:{PORT}/api/v1", timeout=30)
 
     def start(self) -> None:
+        # In a file, because the panel doesn't pass variables for git on to it.
+        settings = self.folder / "settings"
+        (settings / "git").mkdir(parents=True, exist_ok=True)
+        (settings / "git" / "config").write_text(
+            f'[url "file://{self.folder}/"]\n\tinsteadOf = https://git.example/\n'
+        )
         env = {
             **os.environ,
             "APP_ENV": "staging",
@@ -74,9 +80,7 @@ class Panel:
             "SCHEDULER_ENABLED": "false",
             "ENABLE_PROVIDER_ACTIONS": "true",
             "ALLOWED_HOSTS_RAW": "127.0.0.1,localhost",
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": f"url.file://{self.folder}/.insteadOf",
-            "GIT_CONFIG_VALUE_0": "https://git.example/",
+            "XDG_CONFIG_HOME": str(settings),
             **self.settings,
         }
         # A group of its own, like the service's: what it started can be stopped with it.

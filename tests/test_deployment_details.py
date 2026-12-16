@@ -138,8 +138,9 @@ def test_one_deployment_at_a_time(client, host):  # noqa: F811
         assert refused.value.code == 409
         for _ in range(200):
             await asyncio.sleep(0.01)
-            if (await deployment(one)).status == "building":
+            if len(host.built) == 2:
                 break
+        assert (await deployment(one)).status == "building"
         assert (await deployment(two)).status == "queued"
         assert len(host.built) == 2  # the first deployment and the first push
         host.gate.set()

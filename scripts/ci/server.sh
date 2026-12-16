@@ -45,5 +45,8 @@ EOF
 sudo cp "$APP"/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl start tetra-host
+# The first start creates the database, which the deploy then migrates.
+curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors \
+  -H "X-Forwarded-Proto: https" http://127.0.0.1:8088/ready
 sudo "$APP/scripts/deploy.sh" --ref main
 curl -fsS -o /dev/null http://127.0.0.1:8099/auth/login

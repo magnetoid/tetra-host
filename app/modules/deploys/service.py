@@ -58,6 +58,7 @@ from app.services.quota import QuotaService
 from app.services.registry import ImageRegistry, is_registry_qualified
 from app.services.secrets import decrypt, encrypt
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
+from app.services.tenant_resources import TenantResourceFilter
 
 if TYPE_CHECKING:
     from app.services.build_diagnostics import BuildDiagnoser
@@ -423,6 +424,8 @@ class DeploysService:
                 env = await self.env_map_for_deploy(tenant_id, env_project or project)
                 async with session_scope() as session:
                     config = await AppSettingsService(session).get(tenant_id, env_project or project)
+                    # Whose app it is counts, not who started it: its team reads what is built.
+                    platform = await TenantResourceFilter(session, tenant_id).is_platform()
                 await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
                 async def on_source(source: Source) -> None:
@@ -447,7 +450,7 @@ class DeploysService:
 
                 build = await self.builder.build_from_git(
                     git_url, ref, project=project, commit=commit, options=config.build,
-                    on_line=_on_build_line, on_source=on_source,
+                    on_line=_on_build_line, on_source=on_source, panel_access=platform,
                 )
                 # Point of no return: from here the new version is pushed and started, so a
                 # cancel now could leave a half-started stack. Stop accepting cancels.

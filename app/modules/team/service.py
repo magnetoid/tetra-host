@@ -109,7 +109,9 @@ class TeamService:
         if existing is not None and existing.tenant_id == tenant_id and existing.is_active:
             raise TeamError("That person is already on your team.")
         # Email belongs to an account in ANOTHER tenant — one login per email.
-        if existing is not None and existing.tenant_id != tenant_id:
+        if self.auth.is_reserved_email(normalized) or (
+            existing is not None and existing.tenant_id != tenant_id
+        ):
             raise TeamError("That email is already registered to another account.")
 
         # Dedupe: revoke any outstanding pending invite for the same email.
@@ -180,7 +182,10 @@ class TeamService:
             raise TeamError("This invite link is invalid or has expired.", status_code=404)
 
         # Reject if a login already exists for the email (unique constraint).
-        if await self.auth.get_admin_by_email(invite.email) is not None:
+        if (
+            self.auth.is_reserved_email(invite.email)
+            or await self.auth.get_admin_by_email(invite.email) is not None
+        ):
             raise TeamError("An account already exists for this email.", status_code=409)
 
         try:

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -18,10 +18,17 @@ process.env.TETRA_TEST_API ??= `${BACKEND}/api/v1`
 const FOLDER = process.env.TETRA_TEST_FOLDER
 const PYTHON = process.env.TETRA_PYTHON || path.join(ROOT, ".venv/bin/python")
 
-// The real Git, and a stand-in for Docker.
+// The real Git, and a stand-in for Docker. Their settings are in files, because the panel doesn't
+// pass its variables on to them.
 const DOCKER = path.join(FOLDER, "docker")
+const SETTINGS = path.join(FOLDER, "settings")
 if (!existsSync(DOCKER)) {
-  writeFileSync(DOCKER, `#!/bin/sh\nexec "${PYTHON}" "${path.join(__dirname, "e2e-real/fake-docker.py")}" "$@"\n`)
+  mkdirSync(path.join(SETTINGS, "git"), { recursive: true })
+  writeFileSync(
+    path.join(SETTINGS, "git/config"),
+    `[url "file://${FOLDER}/git/"]\n\tinsteadOf = https://git.example/\n`,
+  )
+  writeFileSync(DOCKER, `#!/bin/sh\nTETRA_FAKE_DOCKER="${path.join(FOLDER, "docker-state")}" exec "${PYTHON}" "${path.join(__dirname, "e2e-real/fake-docker.py")}" "$@"\n`)
   chmodSync(DOCKER, 0o755)
 }
 
@@ -58,10 +65,7 @@ export default defineConfig({
         // The backend also plays the apps that health checks ask, under their own names.
         ALLOWED_HOSTS_RAW: "127.0.0.1,localhost,*.apps.example",
         DOCKER_BIN: DOCKER,
-        TETRA_FAKE_DOCKER: path.join(FOLDER, "docker-state"),
-        GIT_CONFIG_COUNT: "1",
-        GIT_CONFIG_KEY_0: `url.file://${FOLDER}/git/.insteadOf`,
-        GIT_CONFIG_VALUE_0: "https://git.example/",
+        XDG_CONFIG_HOME: SETTINGS,
         PLUGINS_DISABLED: "",
         ADMIN_BOOTSTRAP_EMAIL: "platform@tetra.example",
         ADMIN_BOOTSTRAP_PASSWORD: process.env.TETRA_TEST_PASSWORD,

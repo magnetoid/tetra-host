@@ -16,11 +16,16 @@ Neither promotion may ever select a self-serve tenant.
 
 import asyncio
 
+import pytest
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import init_db, session_scope
-from app.models import AdminUser, Tenant
+from app.models import AdminUser, Tenant, TenantInvite, TenantSSOConfig
 from app.models.admin import ROLE_PLATFORM_ADMIN
+from app.modules.sso.service import SSOError, SSOService
+from app.modules.team.service import TeamError, TeamService, _hash_token
+from tests.plugin_people import seed_people
 
 
 def _signup(client, email: str, org: str) -> None:
@@ -150,3 +155,132 @@ def test_signup_cannot_claim_the_reserved_bootstrap_admin_email(client):
                 )
 
     asyncio.run(go())
+
+
+# ── A customer team can't become the platform ──────────────────────────────
+
+
+def _bootstrap_email() -> str:
+    return get_settings().admin_bootstrap_email
+
+
+async def _everybody_at(email: str) -> list[AdminUser]:
+    async with session_scope() as session:
+        return list(await session.scalars(select(AdminUser).where(AdminUser.email == email)))
+
+
+def test_the_admins_address_cannot_be_taken_over(client):
+    """Also where nobody holds it, as after `scripts/bootstrap-admin.sh` with another address."""
+    people = seed_people(client)
+
+    async def free_it():
+        async with session_scope() as session:
+            for admin in await session.scalars(select(AdminUser).where(AdminUser.email == _bootstrap_email())):
+                admin.email = "moved@example.com"
+
+    asyncio.run(free_it())
+    renamed = client.patch(
+        "/api/v1/account", headers=people.member,
+        json={"full_name": "Me", "email": _bootstrap_email().upper()},
+    )
+    assert renamed.status_code in (400, 409, 422), renamed.text
+    invited = client.post(
+        "/api/v1/team/invites", headers=people.owner,
+        json={"email": _bootstrap_email(), "role": "member"},
+    )
+    assert invited.status_code in (400, 409, 422), invited.text
+
+    async def other_ways():
+        async with session_scope() as session:
+            acme = await session.scalar(select(Tenant).where(Tenant.slug == "acme"))
+            # One that was sent before the address was refused.
+            session.add(
+                TenantInvite(
+                    tenant_id=acme.id, email=_bootstrap_email(), role="member",
+                    token_hash=_hash_token("old"), status="pending",
+                )
+            )
+            await session.flush()
+            with pytest.raises(TeamError):
+                await TeamService(session).accept_invite("old", "Me", "a-long-test-password")
+            with pytest.raises(SSOError):
+                await SSOService(session)._provision(
+                    acme, TenantSSOConfig(tenant_id=acme.id, default_role="member"), _bootstrap_email(), "Me"
+                )
+
+    asyncio.run(other_ways())
+    assert asyncio.run(_everybody_at(_bootstrap_email())) == []
+
+
+def test_the_platform_admin_can_take_their_address_back(client):
+    people = seed_people(client)
+    for email in ("moved@example.com", _bootstrap_email()):
+        answer = client.patch(
+            "/api/v1/account", headers=people.platform, json={"full_name": "Admin", "email": email}
+        )
+        assert answer.status_code == 200, answer.text
+
+
+def test_holding_the_address_promotes_nobody_once_there_is_an_admin(client):
+    seed_people(client)
+
+    async def run():
+        async with session_scope() as session:
+            for admin in await session.scalars(select(AdminUser).where(AdminUser.email == _bootstrap_email())):
+                admin.email = "moved@example.com"
+            await session.flush()
+            owner = await session.scalar(select(AdminUser).where(AdminUser.email == "owner@acme.example"))
+            owner.email = _bootstrap_email()
+        await init_db()
+        return await _reload(_bootstrap_email())
+
+    admin, tenant = asyncio.run(run())
+    assert admin.role == "owner"
+    assert tenant.is_platform_scope is False
+
+
+@pytest.mark.parametrize("org", ["Default", "-", " default "])
+def test_a_team_called_default_is_a_customer(client, org):
+    """Where the platform's team has another name, the slug `default` is free."""
+
+    async def rename():
+        async with session_scope() as session:
+            (await session.scalar(select(Tenant).where(Tenant.slug == "default"))).slug = "house"
+
+    asyncio.run(rename())
+    _signup(client, "first@evil.example", org)
+    asyncio.run(init_db())
+    _, tenant = asyncio.run(_reload("first@evil.example"))
+    assert tenant.slug != "default"
+    assert tenant.is_platform_scope is False
+
+
+@pytest.mark.parametrize("signup_ip", [None, "192.0.2.1"])
+def test_a_team_that_has_the_name_already_stays_a_customer(client, signup_ip):
+    async def run():
+        async with session_scope() as session:
+            (await session.scalar(select(Tenant).where(Tenant.slug == "default"))).slug = "house"
+            await session.flush()
+            session.add(Tenant(name="Default", slug="default", status="active", signup_ip=signup_ip))
+        await init_db()
+        async with session_scope() as session:
+            return list(await session.scalars(select(Tenant.slug).where(Tenant.is_platform_scope.is_(True))))
+
+    assert asyncio.run(run()) == ["house"]
+
+
+def test_an_old_database_still_gets_its_platform_admin(client):
+    """From before roles and the platform team were recorded."""
+
+    async def run():
+        async with session_scope() as session:
+            for tenant in await session.scalars(select(Tenant)):
+                tenant.is_platform_scope = False
+            for admin in await session.scalars(select(AdminUser)):
+                admin.role = "owner"
+        await init_db()
+        return await _reload(_bootstrap_email())
+
+    admin, tenant = asyncio.run(run())
+    assert admin.role == ROLE_PLATFORM_ADMIN
+    assert tenant.is_platform_scope is True
