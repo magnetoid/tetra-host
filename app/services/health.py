@@ -93,8 +93,10 @@ class HealthCheck:
             await self.remove(stack)
 
     async def remove(self, stack: str) -> None:
+        """Also after a restart (``recovery.py``). With the volumes its image made: they belong to
+        this copy only, and Docker keeps them unless told."""
         try:
-            await asyncio.shield(self.engine.remove_stack(stack))
+            await asyncio.shield(self.engine.remove_stack(stack, volumes=True))
         except DockerEngineError as exc:
             logger.warning("could not remove the health check copy %s: %s", stack, exc)
 

@@ -69,6 +69,27 @@ def test_passes_once_it_answers():
     assert said[-1] == "✓ /health answered"
 
 
+@pytest.mark.parametrize("answer", [None, "it answered 500"])
+def test_the_copy_leaves_no_volumes_behind(answer):
+    """An image can declare volumes. Each copy gets its own, which nothing uses again."""
+    commands: list[list[str]] = []
+
+    async def runner(argv, stdin, env):
+        commands.append(argv)
+        return 0, "", ""
+
+    class Real(Engine):
+        remove_stack = DockerEngine(runner=runner).remove_stack
+
+    go, *_ = check(Real(), answer)
+    if answer is None:
+        asyncio.run(go())
+    else:
+        with pytest.raises(HealthCheckFailed):
+            asyncio.run(go())
+    assert [c[-5:] for c in commands] == [["-p", "blog_next", "down", "--remove-orphans", "--volumes"]]
+
+
 def test_gives_up_after_the_time_limit():
     engine = Engine()
     go, _, asked = check(engine, "it answered 500")
