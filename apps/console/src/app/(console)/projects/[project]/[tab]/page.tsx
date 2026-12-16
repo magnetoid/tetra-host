@@ -1,0 +1,20 @@
+import { OverviewCards } from "@/components/project/overview-cards"
+import { ProjectFrame, type Search } from "@/components/project/project-frame"
+import { SwitchedOff } from "@/components/shell/not-available"
+import { openScreen } from "@/lib/open-screen"
+
+type Props = { params: Promise<{ project: string; tab: string }>; searchParams: Promise<Search> }
+
+export default async function TabPage({ params, searchParams }: Props) {
+  const [{ project, tab }, search] = await Promise.all([params, searchParams])
+  return (
+    <ProjectFrame slug={decodeURIComponent(project)} tab={tab} search={search}>
+      {(props, capabilities) =>
+        openScreen(capabilities, "project_tabs", tab, {
+          ...props,
+          cards: <OverviewCards {...props} />,
+        }) ?? <SwitchedOff role={capabilities.person.role} />
+      }
+    </ProjectFrame>
+  )
+}

@@ -4,6 +4,7 @@ import { AuditEventsTable } from "@/components/audit/audit-events-table"
 import { Card } from "@/components/ui/card"
 import { DegradedBanner } from "@/components/ui/degraded-banner"
 import { PageHeader } from "@/components/ui/page-header"
+import { withBase } from "@/lib/base-path"
 import { requireConsoleSession } from "@/lib/auth"
 import { degradedSources, fetchDegraded } from "@/lib/fetch-degraded"
 import type { AuditLogResponse } from "@/lib/types"
@@ -108,7 +109,7 @@ export default async function AuditPage({ searchParams }: AuditPageProps) {
             if (action) sp.set("action", action)
             if (actor) sp.set("actor", actor)
             const s = sp.toString()
-            return `/api/proxy/audit/export.csv${s ? `?${s}` : ""}`
+            return withBase(`/api/proxy/audit/export.csv${s ? `?${s}` : ""}`)
           })()}
           className="ml-auto rounded-lg border border-border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent"
         >

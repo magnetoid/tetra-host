@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { withBase } from "@/lib/base-path"
 import type { DashboardResponse, ProviderSummary } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -16,7 +17,7 @@ export function SystemStatus() {
 
   useEffect(() => {
     let active = true
-    fetch("/api/proxy/dashboard", { headers: { Accept: "application/json" } })
+    fetch(withBase("/api/proxy/dashboard"), { headers: { Accept: "application/json" } })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then((data: DashboardResponse) => {
         if (active) setProviders(data.providers)

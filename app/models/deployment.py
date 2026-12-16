@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import JSON, DateTime, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -12,6 +12,15 @@ STATUS_BUILDING = "building"
 STATUS_READY = "ready"
 STATUS_ERROR = "error"
 STATUS_CANCELLED = "cancelled"  # stopped by the user before the new version started
+
+# What a deployment was: a build, an older image started again, or a preview's commit.
+KIND_DEPLOYMENT = "deployment"
+KIND_ROLLBACK = "rollback"
+KIND_MADE_LIVE = "made_live"
+
+# ``builder`` of an app that did not come from Git.
+BUILDER_IMPORT = "import"
+BUILDER_TEMPLATE = "app"
 
 
 def utc_now() -> datetime:
@@ -36,6 +45,18 @@ class Deployment(Base):
     port: Mapped[int] = mapped_column(default=0, nullable=False)
     log: Mapped[str] = mapped_column(Text, default="", nullable=False)
     error: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    kind: Mapped[str] = mapped_column(
+        String(20), default=KIND_DEPLOYMENT, server_default=KIND_DEPLOYMENT, nullable=False
+    )
+    commit_message: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
+    commit_author: Mapped[str] = mapped_column(String(120), default="", server_default="", nullable=False)
+    # Who asked for it in the panel. Empty for a push, where the commit's author is who did it.
+    started_by: Mapped[str] = mapped_column(String(255), default="", server_default="", nullable=False)
+    # See app/modules/deploys/steps.py. Empty for deployments from before steps were kept.
+    steps: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
+    live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the app is removed: kept, but no longer anybody's history.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False

@@ -8,10 +8,13 @@ import { TetraWordmark } from "@/components/brand/tetra-wordmark"
 import { Collapsible } from "@/components/shell/collapsible"
 import { ProjectTree } from "@/components/shell/project-tree"
 import { useScopeLabels } from "@/components/shell/scope-labels"
+import { BASE_PATH } from "@/lib/base-path"
 import { faChevronLeft, faChevronRight, faTableColumns } from "@/lib/icons"
 import { useNavOpen } from "@/lib/nav-state"
 import { isActive, resolveScope, sidebarFor, type NavItem, type NavSection } from "@/lib/navigation"
 import { cn } from "@/lib/utils"
+
+const NEW_CONSOLE = "/projects"
 
 const SCOPE_CAPTION = {
   platform: "Super admin",
@@ -49,6 +52,20 @@ export function SidebarNav({
 
   return (
     <div className="flex flex-col gap-0.5">
+      {BASE_PATH ? (
+        // A plain link: the new console is another app at the same address.
+        <a
+          href={NEW_CONSOLE}
+          title={collapsed ? "New console" : undefined}
+          className={cn(
+            "mb-1 flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-link transition-colors hover:bg-accent",
+            collapsed && "justify-center px-0",
+          )}
+        >
+          <FontAwesomeIcon icon={faChevronLeft} className="size-3" />
+          <span className={collapsed ? "sr-only" : "truncate"}>New console</span>
+        </a>
+      ) : null}
       {model.back ? (
         <Link
           href={model.back.href}

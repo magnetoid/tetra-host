@@ -1,6 +1,7 @@
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
 
+import { withBase } from "@/lib/base-path"
 import { fetchBackend } from "@/lib/api"
 import { SESSION_COOKIE_NAME } from "@/lib/env"
 import type { LoginResponse } from "@/lib/types"
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
   const state = url.searchParams.get("state")
   const idpError = url.searchParams.get("error")
   const loginError = (msg: string) =>
-    NextResponse.redirect(`${origin}/auth/login?sso_error=${encodeURIComponent(msg)}`)
+    NextResponse.redirect(`${origin}${withBase("/auth/login")}?sso_error=${encodeURIComponent(msg)}`)
 
   if (idpError) return loginError("The identity provider cancelled the sign-in.")
   if (!code || !state) return loginError("The sign-in response was incomplete.")
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
       ...sessionCookieOptions(),
       httpOnly: false,
     })
-    return NextResponse.redirect(`${origin}/dashboard`)
+    return NextResponse.redirect(`${origin}${withBase("/dashboard")}`)
   } catch (error) {
     const message = error instanceof Error ? error.message : "Single sign-on failed."
     return loginError(message)

@@ -4,6 +4,7 @@ import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Modal } from "@/components/ui/modal"
+import { withBase } from "@/lib/base-path"
 import { faWandSparkles } from "@/lib/icons"
 import type { ErrorDiagnosis } from "@/lib/types"
 
@@ -31,7 +32,7 @@ export function ErrorExplainButton({ app, issueId, title }: { app: string; issue
     setDiagnosis(null)
     try {
       const response = await fetch(
-        `/api/proxy/apps/${encodeURIComponent(app)}/errors/${issueId}/explain`,
+        withBase(`/api/proxy/apps/${encodeURIComponent(app)}/errors/${issueId}/explain`),
       )
       const payload = (await response.json().catch(() => ({}))) as ErrorDiagnosis & {
         detail?: string

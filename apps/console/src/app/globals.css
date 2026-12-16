@@ -1,0 +1,240 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* ── Design tokens ────────────────────────────────────────────────────────
+   Neutral surfaces, ONE accent (#3d63f0, identical in both themes), status hues
+   only for status. Light is the default; `data-theme="dark"` is opt-in (cookie,
+   set server-side in the root layout). Component code uses only these tokens —
+   never fixed palette classes (zinc-*, bg-black, emerald-950 …). */
+:root,
+[data-theme="light"] {
+  --background: #ffffff;
+  --foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #61616a;
+  --border: #e5e5e7;
+  --input: #e5e5e7;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #3d63f0;
+  --primary-foreground: #ffffff;
+  --ring: #3d63f0;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --accent: #f4f4f5; /* hover fill */
+  --accent-foreground: #18181b;
+  --destructive: #c2252e;
+  --destructive-foreground: #ffffff;
+  --link: #2b50d6;
+
+  /* Shell */
+  --sidebar: #fafafa;
+  --selected: #ebebee;
+  --scrim: rgb(24 24 27 / 32%);
+
+  /* Status (text/dot) and their soft fills (badges, banners) */
+  --status-ok: #17803a;
+  --status-ok-soft: #e7f5ec;
+  --status-warn: #8a5800;
+  --status-warn-soft: #fcf2df;
+  --status-err: #c2252e;
+  --status-err-soft: #fdecec;
+  --status-live: #2b50d6;
+  --status-live-soft: #edf1fe;
+
+  /* Past versions: strong where they can be clicked, quiet where they only illustrate */
+  --past: #8b93a3;
+  --past-quiet: #c9d0dc;
+
+  /* Code / log panes stay dark in both themes */
+  --code: #18181b;
+  --code-foreground: #e4e4e7;
+  --code-muted: #8b8b94;
+  --code-error: #ff8f87;
+
+  /* Charts */
+  --chart-grid: #e5e5e7;
+  --chart-axis: #61616a;
+  --chart-cursor: #d4d4d8;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: #e5e5e7;
+  --chart-1: #3d63f0;
+  --chart-2: #0e7490;
+  --chart-3: #17803a;
+  --chart-4: #b45309;
+  --chart-5: #be185d;
+  --chart-6: #6d28d9;
+
+  --radius: 0.375rem;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --background: #0c0c0e;
+  --foreground: #ededef;
+  --muted: #1c1c20;
+  --muted-foreground: #a3a3ac;
+  --border: #28282d;
+  --input: #28282d;
+  --card: #151518;
+  --card-foreground: #ededef;
+  --popover: #151518;
+  --popover-foreground: #ededef;
+  --primary: #3d63f0;
+  --primary-foreground: #ffffff;
+  --ring: #6b87f5;
+  --secondary: #1c1c20;
+  --secondary-foreground: #ededef;
+  --accent: #1c1c20;
+  --accent-foreground: #ededef;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --link: #93a8ff;
+
+  --sidebar: #111114;
+  --selected: #25252a;
+  --scrim: rgb(0 0 0 / 55%);
+
+  --status-ok: #4cc46e;
+  --status-ok-soft: #11281a;
+  --status-warn: #e2b443;
+  --status-warn-soft: #2b2310;
+  --status-err: #ff7e76;
+  --status-err-soft: #2f1515;
+  --status-live: #93a8ff;
+  --status-live-soft: #1b2246;
+
+  --past: #656d7d;
+  --past-quiet: #3b414d;
+
+  --code: #09090b;
+  --code-foreground: #e4e4e7;
+  --code-muted: #8b8b94;
+  --code-error: #ff8f87;
+
+  --chart-grid: #28282d;
+  --chart-axis: #a3a3ac;
+  --chart-cursor: #3f3f46;
+  --chart-tooltip-bg: #151518;
+  --chart-tooltip-border: #28282d;
+  --chart-1: #6b87f5;
+  --chart-2: #22b8cf;
+  --chart-3: #4cc46e;
+  --chart-4: #e2b443;
+  --chart-5: #f06595;
+  --chart-6: #a78bfa;
+  color-scheme: dark;
+}
+
+@theme inline {
+  /* Tetra AI Cloud core palette */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-link: var(--link);
+  --color-sidebar: var(--sidebar);
+  --color-selected: var(--selected);
+  --color-scrim: var(--scrim);
+  --color-code: var(--code);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-muted: var(--code-muted);
+  --color-code-error: var(--code-error);
+
+  /* shadcn/ui semantic tokens */
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Chart chrome + categorical palette */
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-cursor: var(--chart-cursor);
+  --color-chart-tooltip-bg: var(--chart-tooltip-bg);
+  --color-chart-tooltip-border: var(--chart-tooltip-border);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  --color-past: var(--past);
+  --color-past-quiet: var(--past-quiet);
+
+  /* Semantic status */
+  --color-status-ok: var(--status-ok);
+  --color-status-warn: var(--status-warn);
+  --color-status-err: var(--status-err);
+  --color-status-live: var(--status-live);
+  --color-status-ok-soft: var(--status-ok-soft);
+  --color-status-warn-soft: var(--status-warn-soft);
+  --color-status-err-soft: var(--status-err-soft);
+  --color-status-live-soft: var(--status-live-soft);
+
+  /* Fonts — Geist type system (professional SaaS): Geist for text + display,
+     Geist Mono for data/status. */
+  --font-sans: var(--font-geist);
+  --font-display: var(--font-geist);
+  --font-mono: var(--font-geist-mono);
+
+  /* Radius — explicit tight scale so the ubiquitous rounded-xl / rounded-2xl
+     cards read crisp (10px) rather than pillowy (16px). */
+  --breakpoint-wide: 821px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 10px;
+  --radius-3xl: 12px;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font: 14px/1.5 var(--font-geist), system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Base layer so link-color utilities (text-muted-foreground, text-background, …) win.
+   As a bare rule this sits outside Tailwind's layers and silently overrode every
+   text-color utility applied to an <a>. */
+@layer base {
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+::selection {
+  background: rgb(61 99 240 / 25%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

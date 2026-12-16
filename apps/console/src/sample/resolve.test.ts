@@ -1,0 +1,72 @@
+import { expect, it } from "vitest"
+
+import { PLACES, type Item, type Place, type PluginManifest, type Role } from "@/contract/plugins"
+
+import { MANIFESTS } from "./manifests"
+import { dependentsOf, resolveItems } from "./resolve"
+
+const labels = (off: string[], place: Place, role: Role = "owner") =>
+  resolveItems(MANIFESTS, new Set(off), role)[place].map((i) => i.label)
+
+/** A plugin that adds one item. */
+const demo = (place: Place, item: Partial<Item>, audience: PluginManifest["audience"] = "team"): PluginManifest => ({
+  ...MANIFESTS[0],
+  key: "demo",
+  core: false,
+  audience,
+  contributes: {
+    ...(Object.fromEntries(PLACES.map((p) => [p, []])) as unknown as PluginManifest["contributes"]),
+    [place]: [{ id: "demo.item", label: "Item", order: 1, description: "", roles: [], for_git_apps: false, ...item }],
+  },
+})
+
+it("builds the menu in order", () => {
+  expect(labels([], "menu")).toEqual(["Projects", "Domains", "Activity", "Usage", "Settings"])
+})
+
+it("builds the tabs in order", () => {
+  expect(labels([], "project_tabs")).toEqual([
+    "Overview", "Deployments", "Logs", "Analytics", "Domains", "Variables", "Settings",
+  ])
+})
+
+it("removes everything a switched-off plugin adds", () => {
+  expect(labels(["domains"], "menu")).not.toContain("Domains")
+  expect(labels(["domains"], "project_tabs")).not.toContain("Domains")
+})
+
+it("treats a plugin as off when one it needs is off", () => {
+  expect(labels([], "new_items")).toContain("Mailbox")
+  expect(labels(["domains"], "new_items")).not.toContain("Mailbox")
+})
+
+it("never switches core off", () => {
+  expect(labels(["core"], "menu")).toContain("Projects")
+})
+
+it("hides an item from a role it isn't for", () => {
+  const manifest = demo("team_settings", { roles: ["owner"] })
+  const seenBy = (role: Role) => resolveItems([manifest], new Set(), role).team_settings.length
+  expect(seenBy("owner")).toBe(1)
+  expect(seenBy("member")).toBe(0)
+})
+
+it("keeps plugins for platform admins from everyone else", () => {
+  const manifest = demo("admin_sections", {}, "platform_admin")
+  expect(resolveItems([manifest], new Set(), "owner").admin_sections).toEqual([])
+  expect(resolveItems([manifest], new Set(), "platform_admin").admin_sections).toHaveLength(1)
+})
+
+it("keeps platform admin to platform admins, whatever their team switched off", () => {
+  const manifest = demo("admin_sections", {})
+  const seenBy = (role: Role, off: string[] = [], everywhere: string[] = []) =>
+    resolveItems([manifest], new Set([...off, ...everywhere]), role, new Set(everywhere)).admin_sections.length
+  expect(seenBy("owner")).toBe(0)
+  expect(seenBy("platform_admin", ["demo"])).toBe(1)
+  expect(seenBy("platform_admin", [], ["demo"])).toBe(0)
+})
+
+it("names what depends on a plugin", () => {
+  expect(dependentsOf("domains", MANIFESTS, new Set()).map((m) => m.key)).toEqual(["mail"])
+  expect(dependentsOf("domains", MANIFESTS, new Set(["mail"]))).toEqual([])
+})

@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 
 import { Button } from "@/components/ui/button"
+import { withBase } from "@/lib/base-path"
 
 /**
  * Shared route-boundary fallback used by every `error.tsx`. Announces itself to
@@ -44,7 +45,7 @@ export function RouteError({
           Try again
         </Button>
         <Button variant="secondary" asChild>
-          <a href="/dashboard">Back to overview</a>
+          <a href={withBase("/dashboard")}>Back to overview</a>
         </Button>
       </div>
     </div>

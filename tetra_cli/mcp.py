@@ -182,6 +182,15 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.list_monitors(),
     },
     {
+        "name": "list_plugins",
+        "description": "List the team's plugins and whether each is on. The tools of a plugin "
+                       "that is off answer 404 with the reason. Switching plugins is done by a "
+                       "person, in the dashboard or the CLI.",
+        "inputSchema": _schema(),
+        "write": False,
+        "handler": lambda c, a: c.plugins(),
+    },
+    {
         "name": "app_logs",
         "description": "Runtime container logs for an app.",
         "inputSchema": _schema(_project_arg("App/project name"), ["project"]),
@@ -275,6 +284,19 @@ _TOOLS: list[dict[str, Any]] = [
             a["git_url"], a["name"], ref=a.get("ref", "main"), port=int(a.get("port", 3000)),
             environment_id=a.get("environment_id"),
         ),
+    },
+    {
+        "name": "redeploy_app",
+        "description": "Build an app from Git again and put it live (async; returns the deployment id).",
+        "inputSchema": _schema(
+            {"project": {"type": "string", "description": "App stack name"},
+             "commit": {"type": "string",
+                        "description": "Optional; an earlier deployed commit (default: newest of its branch)"},
+             **_CONFIRM},
+            ["project", "confirm"],
+        ),
+        "write": True,
+        "handler": lambda c, a: c.redeploy(a["project"], commit=a.get("commit", "")),
     },
     {
         "name": "rollback_deployment",

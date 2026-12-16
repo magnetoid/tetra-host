@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 
+import { withBase } from "@/lib/base-path"
 import { cn } from "@/lib/utils"
 
 type StreamPhase = "connecting" | "streaming" | "done" | "error"
@@ -23,7 +24,7 @@ export function DeployLogStream({ deploymentId }: { deploymentId: string }) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    const source = new EventSource(`/api/stream/deploys/${deploymentId}/logs/stream`)
+    const source = new EventSource(withBase(`/api/stream/deploys/${deploymentId}/logs/stream`))
 
     source.addEventListener("status", (event) => {
       const data = JSON.parse((event as MessageEvent).data) as { status: string }

@@ -73,6 +73,7 @@
         {% endif %}
       </div>
     </div>
+    {% if mail_on %}
     <div class="rounded-2xl border border-border bg-muted p-6">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-semibold">Mail domains</h2>
@@ -91,6 +92,8 @@
         {% endif %}
       </div>
     </div>
+    {% endif %}
+    {% if domains_on %}
     <div class="rounded-2xl border border-border bg-muted p-6">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-semibold">DNS zones</h2>
@@ -109,6 +112,7 @@
         {% endif %}
       </div>
     </div>
+    {% endif %}
   </section>
 </div>
 {% endblock %}

@@ -5,8 +5,9 @@ CLI can be tested in-process against the FastAPI app without a live server.
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -159,6 +160,19 @@ class TetraClient:
 
     def jobs_delete(self, job_id: str) -> Any:
         return self._request("DELETE", f"/jobs/{job_id}")
+
+    # ── Plugins ────────────────────────────────────────────────────────────
+    def plugins(self, *, platform: bool = False) -> Any:
+        return self._request("GET", "/admin/plugins" if platform else "/plugins")
+
+    def switch_plugin(
+        self, key: str, enabled: bool, *, together: Sequence[str] = (), platform: bool = False
+    ) -> Any:
+        """``together``: plugins that can't work without this one and go off with it."""
+        return self._request(
+            "PUT", f"{'/admin' if platform else ''}/plugins/{key}",
+            json_body={"enabled": enabled, "with": list(together)},
+        )
 
     # ── Team / RBAC ────────────────────────────────────────────────────────
     def team(self) -> Any:
@@ -427,8 +441,21 @@ class TetraClient:
             body["environment_id"] = environment_id
         return self._request("POST", "/deploys/git", json_body=body)
 
-    def native_deploys(self) -> Any:
-        return self._request("GET", "/deploys")
+    def native_deploys(self, project: str | None = None, limit: int = 20) -> Any:
+        query: dict[str, Any] = {"limit": limit}
+        if project:
+            query["project"] = project
+        return self._request("GET", f"/deploys?{urlencode(query)}")
+
+    def redeploy(self, project: str, commit: str = "") -> Any:
+        """Deploy an app from Git again: the newest of its branch, or an earlier commit."""
+        return self._request("POST", f"/deploys/{project}/redeploy", json_body={"commit": commit})
+
+    def app_settings(self, project: str) -> Any:
+        return self._request("GET", f"/deploys/{project}/settings")
+
+    def app_settings_update(self, project: str, changes: dict[str, Any]) -> Any:
+        return self._request("PATCH", f"/deploys/{project}/settings", json_body=changes)
 
     def explain_deployment(self, deployment_id: str) -> Any:
         return self._request("GET", f"/deploys/{deployment_id}/explain")

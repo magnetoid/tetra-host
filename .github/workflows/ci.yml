@@ -56,3 +56,87 @@ jobs:
         run: pnpm build
         env:
           BACKEND_API_BASE_URL: http://127.0.0.1:8088/api/v1
+
+  console:
+    name: Console (lint + typecheck + vitest + build + playwright)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm exec eslint .
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+      - name: Test
+        run: pnpm exec vitest run
+      - name: Build
+        run: pnpm build
+      - name: Whole app in Chrome
+        run: pnpm exec playwright test
+      - name: Install the backend
+        working-directory: .
+        run: pip install -r requirements.txt
+      - name: With the real backend in Chrome
+        run: pnpm test:real
+        env:
+          TETRA_PYTHON: python
+
+  real-docker:
+    name: The panel with a real Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -r requirements.txt -e ".[dev]"
+      - name: Deploy, replace, and restart in between
+        run: pytest -q -s tests/test_real_docker.py
+        env:
+          TETRA_REAL_DOCKER: "1"
+
+  rollout:
+    name: Roll a server forward from main, and back
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: A server that runs main
+        run: scripts/ci/server.sh
+      - name: This version on it
+        run: |
+          sudo /opt/tetra-host/scripts/deploy.sh --ref candidate --backend-only
+          sudo /opt/tetra-host/scripts/deploy.sh --console-only
+          scripts/ci/check-consoles.sh
+      - name: A version without the new console is refused
+        run: |
+          git cat-file -e origin/main:apps/console/package.json 2>/dev/null && exit 0
+          if sudo /opt/tetra-host/scripts/deploy.sh --ref main --backend-only; then exit 1; fi
+          scripts/ci/check-consoles.sh
+      - name: Back, and forward again
+        run: |
+          sudo /opt/tetra-host/scripts/deploy.sh --rollback-console
+          curl -fsS -o /dev/null http://127.0.0.1:8099/auth/login
+          sudo /opt/tetra-host/scripts/deploy.sh --console-only
+          scripts/ci/check-consoles.sh
+      - name: What the services said
+        if: failure()
+        run: sudo journalctl -u tetra-host -u tetra-console -u tetra-classic -n 120 --no-pager

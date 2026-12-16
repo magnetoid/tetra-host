@@ -4,7 +4,8 @@ A domain is account-level, not a service: its DNS zone (Cloudflare), its mail
 (Mailcow) and the hostnames that route to services (Tetra Engine) are three views
 of the same name. This joins them by apex at read time; nothing new is stored.
 
-Each provider is read on its own, so one being down degrades its column only.
+Each provider is read on its own, so one being down degrades its column only. Mail is left
+out, and Mailcow not asked, when the mail plugin is off.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from app.modules.workspaces.service import AppRow, WorkspaceService
 from app.services.cloudflare import CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import MailcowDomain
+from app.services.plugin_state import PLATFORM, PluginStateService
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -200,7 +202,12 @@ class DomainsOverviewService:
 
     async def load(self, tenant_id: str | None) -> DomainsOverview:
         zones, dns_state = await self._zones(tenant_id)
-        mail, mail_state = await self._mail(tenant_id)
+        providers = [dns_state]
+        mail: list[MailcowDomain] = []
+        plugins = PluginStateService(self.session, self.request.state.settings)
+        if await plugins.is_on("mail", tenant_id or PLATFORM):
+            mail, mail_state = await self._mail(tenant_id)
+            providers.append(mail_state)
         hostnames = await DomainsService().list_for_tenant(self.session, tenant_id)
         rows = (
             await WorkspaceService(self.session).list_apps(tenant_id=tenant_id)
@@ -209,7 +216,7 @@ class DomainsOverviewService:
         )
         return DomainsOverview(
             domains=build_overview(zones, mail, hostnames, _service_refs(rows)),
-            providers=[dns_state, mail_state],
+            providers=providers,
         )
 
     async def get(self, tenant_id: str | None, name: str) -> DomainEntry | None:

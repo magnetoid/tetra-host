@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { withBase } from "@/lib/base-path"
 import { faWandSparkles } from "@/lib/icons"
 import type { BuildDiagnosis } from "@/lib/types"
 
@@ -22,7 +23,7 @@ export function ExplainButton({ deploymentId }: { deploymentId: string }) {
     setPending(true)
     setError(null)
     try {
-      const response = await fetch(`/api/proxy/deploys/${deploymentId}/explain`)
+      const response = await fetch(withBase(`/api/proxy/deploys/${deploymentId}/explain`))
       const payload = (await response.json().catch(() => ({}))) as BuildDiagnosis & {
         detail?: string
       }

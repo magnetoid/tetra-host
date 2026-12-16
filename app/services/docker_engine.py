@@ -27,6 +27,7 @@ PipeRunner = Callable[[list[str], str | None, str | None], Awaitable[tuple[int, 
 _CHUNK = 1 << 16
 
 _PROJECT_SANITIZE = re.compile(r"[^a-z0-9_-]+")
+_UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(slots=True)
@@ -36,6 +37,14 @@ class DockerEngineError(Exception):
 
     def __str__(self) -> str:
         return self.message
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerState:
+    """A one-container stack: Docker's word for how it is doing, and its private address."""
+
+    status: str  # created | running | restarting | exited | dead | missing ...
+    address: str
 
 
 def sanitize_project_name(name: str) -> str:
@@ -205,6 +214,19 @@ class DockerEngine:
         out = await self._docker("compose", "-p", project, "ps", "--all", "--format", "json")
         return _parse_json_objects(out)
 
+    async def container_state(self, project: str) -> ContainerState:
+        ids = [str(c.get("ID") or c.get("Id") or "") for c in await self.stack_ps(project)]
+        ids = [cid for cid in ids if cid]
+        found = _parse_json_objects(await self._docker("inspect", ids[0])) if ids else []
+        if not found:
+            return ContainerState("missing", "")
+        networks = (found[0].get("NetworkSettings") or {}).get("Networks") or {}
+        addresses = [str(n.get("IPAddress") or "") for n in networks.values()]
+        return ContainerState(
+            status=str((found[0].get("State") or {}).get("Status") or ""),
+            address=next((a for a in addresses if a), ""),
+        )
+
     async def start_stack(self, project: str) -> dict[str, Any]:
         project = sanitize_project_name(project)
         logger.info("starting compose stack %s", project)
@@ -257,9 +279,19 @@ class DockerEngine:
         project = sanitize_project_name(project)
         logger.info("removing compose stack %s (volumes=%s)", project, volumes)
         args = ["compose", "-p", project, "down", "--remove-orphans"]
+        unnamed: list[str] = []
         if volumes:
             args.append("--volumes")
+            # A volume that an image declares gets a random name. Each new version takes it over
+            # under that name, and Compose then keeps it as if it were somebody else's.
+            names = {mount["name"] for mount in await self.stack_mounts(project)}
+            unnamed = sorted(name for name in names if _UNNAMED_VOLUME.fullmatch(name))
         await self._docker(*args)
+        for name in unnamed:
+            try:
+                await self._docker("volume", "rm", name)
+            except DockerEngineError as exc:  # Already gone with the stack, or in use elsewhere.
+                logger.info("volume %s of %s was not removed: %s", name, project, exc)
         return {"ok": True, "project": project}
 
     async def logs(self, project: str, *, tail: int = 200) -> str:

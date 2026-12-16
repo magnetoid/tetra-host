@@ -1,0 +1,185 @@
+"""`/api/v1/meta/capabilities`, `/plugins` and `/admin/plugins`: what the panel is built from.
+
+The team is always the signed-in person's own, so no address names one.
+"""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.api.deps import (
+    get_current_api_admin,
+    get_plugin_state,
+    require_platform_admin,
+    require_team_manager,
+)
+from app.models import AdminUser
+from app.plugins import Item
+from app.services.plugin_state import (
+    PLATFORM,
+    PluginStateService,
+    PluginSwitchError,
+    PluginView,
+)
+
+router = APIRouter(prefix="/api/v1", tags=["api"])
+
+
+class PluginItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    label: str
+    order: int
+    description: str
+    roles: list[str]
+    for_git_apps: bool
+
+
+class PluginItemsOut(BaseModel):
+    """What is added to the panel, by place."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    menu: list[PluginItemOut]
+    project_tabs: list[PluginItemOut]
+    overview_cards: list[PluginItemOut]
+    project_settings: list[PluginItemOut]
+    team_settings: list[PluginItemOut]
+    admin_sections: list[PluginItemOut]
+    new_items: list[PluginItemOut]
+
+
+class PluginOut(BaseModel):
+    key: str
+    version: str
+    label: str
+    description: str
+    requires: list[str]
+    audience: Literal["team", "platform_admin"]
+    core: bool
+    pauses: str
+    contributes: PluginItemsOut
+    enabled: bool
+    # Off in the server's settings, so it can't be switched on in the panel.
+    locked: bool
+
+
+class PluginSwitchIn(BaseModel):
+    enabled: bool
+    # Other plugins the person agreed to switch off along with this one.
+    together: list[str] = Field(default_factory=list, alias="with")
+
+
+class CapabilitiesTeam(BaseModel):
+    slug: str
+    name: str
+
+
+class CapabilitiesPerson(BaseModel):
+    name: str
+    email: str
+    role: str
+
+
+class CapabilitiesOut(BaseModel):
+    team: CapabilitiesTeam
+    person: CapabilitiesPerson
+    plugins: list[str]
+    items: PluginItemsOut
+
+
+def _items_out(items: dict[str, list[Item]]) -> PluginItemsOut:
+    return PluginItemsOut(
+        **{place: [PluginItemOut.model_validate(i) for i in found] for place, found in items.items()}
+    )
+
+
+def _plugins_out(views: list[PluginView]) -> list[PluginOut]:
+    return [
+        PluginOut(
+            key=view.meta.key,
+            version=view.meta.version,
+            label=view.meta.label,
+            description=view.meta.description,
+            requires=list(view.meta.requires),
+            audience=view.meta.audience,
+            core=view.meta.core,
+            pauses=view.meta.pauses,
+            contributes=PluginItemsOut.model_validate(view.meta.contributes),
+            enabled=view.enabled,
+            locked=view.locked,
+        )
+        for view in views
+    ]
+
+
+async def _switch(
+    state: PluginStateService, key: str, body: PluginSwitchIn, tenant_id: str, actor: AdminUser
+) -> None:
+    try:
+        await state.switch(
+            key, enabled=body.enabled, tenant_id=tenant_id, actor=actor, together=body.together
+        )
+    except PluginSwitchError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    # Saved before answering: the panel asks for its capabilities again right away.
+    await state.session.commit()
+
+
+@router.get("/meta/capabilities", response_model=CapabilitiesOut)
+async def api_capabilities(
+    current_admin: AdminUser = Depends(get_current_api_admin),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> CapabilitiesOut:
+    """Who is asking, and everything the panel shows them."""
+    tenant, role = current_admin.tenant, current_admin.role
+    return CapabilitiesOut(
+        team=CapabilitiesTeam(slug=tenant.slug, name=tenant.name),
+        person=CapabilitiesPerson(
+            name=current_admin.full_name, email=current_admin.email, role=role
+        ),
+        plugins=await state.keys_on(tenant.id, role),
+        items=_items_out(await state.items(tenant.id, role)),
+    )
+
+
+@router.get("/plugins", response_model=list[PluginOut])
+async def api_plugins(
+    current_admin: AdminUser = Depends(get_current_api_admin),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> list[PluginOut]:
+    return _plugins_out(await state.for_team(current_admin.tenant_id))
+
+
+@router.put("/plugins/{key}", response_model=list[PluginOut])
+async def api_switch_plugin(
+    key: str,
+    body: PluginSwitchIn,
+    current_admin: AdminUser = Depends(require_team_manager),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> list[PluginOut]:
+    """Switch a plugin for the signed-in person's team. Answers the list as it is now."""
+    await _switch(state, key, body, current_admin.tenant_id, current_admin)
+    return _plugins_out(await state.for_team(current_admin.tenant_id))
+
+
+@router.get("/admin/plugins", response_model=list[PluginOut])
+async def api_platform_plugins(
+    _: AdminUser = Depends(require_platform_admin),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> list[PluginOut]:
+    return _plugins_out(await state.for_platform())
+
+
+@router.put("/admin/plugins/{key}", response_model=list[PluginOut])
+async def api_switch_platform_plugin(
+    key: str,
+    body: PluginSwitchIn,
+    current_admin: AdminUser = Depends(require_platform_admin),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> list[PluginOut]:
+    """Switch a plugin for every team."""
+    await _switch(state, key, body, PLATFORM, current_admin)
+    return _plugins_out(await state.for_platform())

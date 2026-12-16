@@ -10,6 +10,7 @@ from app.models import AdminUser
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
+from app.services.plugin_state import PluginStateService
 
 
 async def get_auth_service(session: AsyncSession = Depends(get_db_session)) -> AuthService:
@@ -48,6 +49,10 @@ async def get_current_admin(
     request.state.current_tenant_slug = admin.tenant.slug if admin.tenant else None
     request.state.current_tenant_name = admin.tenant.name if admin.tenant else None
     request.state.csrf_token = ensure_csrf_token(request)
+    state = PluginStateService(auth_service.session, request.state.settings)
+    request.state.nav_items = [
+        item for item in request.state.nav_items if await state.is_on(item.key, admin.tenant_id)
+    ]
     if (
         admin.role != ROLE_PLATFORM_ADMIN
         and request.method in {"POST", "PUT", "PATCH", "DELETE"}
@@ -76,6 +81,20 @@ async def require_admin(
         status_code=status.HTTP_303_SEE_OTHER,
         headers={"Location": f"/auth/login?next={destination}"},
     )
+
+
+def require_plugin_page(key: str) -> Callable[..., Awaitable[None]]:
+    """The old panel's counterpart of ``require_plugin``: 404 when the plugin is off."""
+
+    async def guard(
+        request: Request,
+        current_admin: AdminUser = Depends(require_admin),
+        session: AsyncSession = Depends(get_db_session),
+    ) -> None:
+        state = PluginStateService(session, request.state.settings)
+        await state.ensure_on(key, current_admin.tenant_id)
+
+    return guard
 
 
 async def require_platform_admin(

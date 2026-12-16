@@ -10,8 +10,7 @@ class WorkspacesPlugin:
         "workspaces",
         "Workspaces",
         "Team → project → environment → app hierarchy",
-        "",
-        "",
+        core=True,
     )
 
     def register(self, app: FastAPI) -> None:

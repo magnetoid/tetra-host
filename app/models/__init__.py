@@ -1,6 +1,7 @@
 from app.models.admin import AdminUser
 from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
+from app.models.app_settings import AppSettings
 from app.models.audit import AuditEvent
 from app.models.billing import (
     AiUsageEvent,
@@ -17,6 +18,7 @@ from app.models.import_run import ImportRun
 from app.models.job import JobRun, ScheduledJob
 from app.models.notification import NotificationChannel
 from app.models.plan import Plan
+from app.models.plugin_state import PluginSwitch
 from app.models.preview_env import PreviewEnv
 from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
@@ -30,6 +32,7 @@ __all__ = [
     "AiUsageEvent",
     "ApiToken",
     "AppEnvVar",
+    "AppSettings",
     "AuditEvent",
     "CreditTransaction",
     "DatabaseBackup",
@@ -42,6 +45,7 @@ __all__ = [
     "ManagedDatabase",
     "NotificationChannel",
     "Plan",
+    "PluginSwitch",
     "ScheduledJob",
     "PreviewEnv",
     "PricingRule",

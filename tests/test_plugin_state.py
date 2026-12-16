@@ -1,0 +1,324 @@
+"""Which plugins are on: the server setting, the platform's switches and a team's switches."""
+
+import asyncio
+import logging
+
+import pytest
+from sqlalchemy import inspect, select, text
+
+from app.config import Settings
+from app.db import close_db, init_db, session_scope
+from app.models import AdminUser, AuditEvent, PluginSwitch, Tenant
+from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta, registry
+from app.services import plugin_state
+from app.services.plugin_state import (
+    PLATFORM,
+    PluginStateService,
+    PluginSwitchError,
+    warn_about_ignored_keys,
+)
+
+ACME, OTHER = "tenant-acme", "tenant-other"
+
+
+def run(scenario, *, disabled: str = ""):
+    """Run ``scenario(service, actor)`` on a fresh database with two teams."""
+
+    async def go():
+        await init_db()
+        async with session_scope() as session:
+            session.add_all(
+                [Tenant(id=ACME, name="Acme", slug="acme"), Tenant(id=OTHER, name="Other", slug="other")]
+            )
+            await session.flush()
+            actor = AdminUser(
+                tenant_id=ACME, email="owner@acme.example", full_name="Owner", password_hash="x"
+            )
+            session.add(actor)
+        async with session_scope() as session:
+            service = PluginStateService(session, Settings(plugins_disabled=disabled))
+            return await scenario(service, actor)
+
+    async def go_and_close():
+        try:
+            return await go()
+        finally:
+            await close_db()
+
+    return asyncio.run(go_and_close())
+
+
+async def refusal(switching) -> tuple[int, str]:
+    with pytest.raises(PluginSwitchError) as caught:
+        await switching
+    return caught.value.status_code, caught.value.message
+
+
+def state(views) -> dict[str, bool]:
+    return {view.meta.key: view.enabled for view in views}
+
+
+def test_everything_is_on_without_rows():
+    async def scenario(service, actor):
+        team, platform = await service.for_team(ACME), await service.for_platform()
+        assert all(state(team).values()) and all(state(platform).values())
+        assert "importers" not in state(team) and "importers" in state(platform)
+        assert "core" not in state(platform)
+
+    run(scenario)
+
+
+def test_a_team_switch_reaches_only_that_team():
+    async def scenario(service, actor):
+        await service.switch("mail", enabled=False, tenant_id=ACME, actor=actor)
+        assert state(await service.for_team(ACME))["mail"] is False
+        assert await service.is_on("mail", ACME) is False
+        assert state(await service.for_team(OTHER))["mail"] is True
+        assert state(await service.for_platform())["mail"] is True
+
+    run(scenario)
+
+
+def test_the_platform_switch_reaches_every_team():
+    async def scenario(service, actor):
+        await service.switch("mail", enabled=False, tenant_id=PLATFORM, actor=actor)
+        for tenant in (ACME, OTHER):
+            assert await service.is_on("mail", tenant) is False
+            assert "mail" not in state(await service.for_team(tenant))
+            assert await refusal(
+                service.switch("mail", enabled=True, tenant_id=tenant, actor=actor)
+            ) == (404, "Plugin not found.")
+
+    run(scenario)
+
+
+def test_a_plugin_is_off_when_one_it_needs_is_off():
+    async def scenario(service, actor):
+        service.session.add(PluginSwitch(plugin_key="domains", enabled=False))
+        await service.session.flush()
+        assert await service.is_on("mail", ACME) is False
+
+    run(scenario)
+
+
+def test_switching_off_names_what_needs_it():
+    async def scenario(service, actor):
+        assert await refusal(
+            service.switch("domains", enabled=False, tenant_id=ACME, actor=actor)
+        ) == (409, "Mail needs Domains.")
+        assert await service.is_on("domains", ACME)
+        await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
+        now = state(await service.for_team(ACME))
+        assert (now["domains"], now["mail"]) == (False, False)
+
+    run(scenario)
+
+
+def test_switching_on_needs_what_it_needs():
+    async def scenario(service, actor):
+        await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
+        assert await refusal(
+            service.switch("mail", enabled=True, tenant_id=ACME, actor=actor)
+        ) == (409, "Mail needs Domains.")
+        await service.switch("domains", enabled=True, tenant_id=ACME, actor=actor)
+        await service.switch("mail", enabled=True, tenant_id=ACME, actor=actor)
+        assert await service.is_on("mail", ACME)
+
+    run(scenario)
+
+
+@pytest.mark.parametrize("level", [ACME, PLATFORM])
+def test_the_core_stays_on(level):
+    async def scenario(service, actor):
+        assert await refusal(
+            service.switch("core", enabled=False, tenant_id=level, actor=actor)
+        ) == (409, "The core can't be switched off.")
+        assert await service.is_on("core", ACME)
+
+    run(scenario, disabled="core")
+
+
+def test_an_unknown_plugin_is_not_found():
+    async def scenario(service, actor):
+        for level in (ACME, PLATFORM):
+            assert await refusal(
+                service.switch("nope", enabled=False, tenant_id=level, actor=actor)
+            ) == (404, "Plugin not found.")
+        assert await service.is_on("nope", ACME) is False
+
+    run(scenario)
+
+
+def test_a_team_cannot_switch_a_plugin_for_platform_admins():
+    async def scenario(service, actor):
+        assert await refusal(
+            service.switch("importers", enabled=False, tenant_id=ACME, actor=actor)
+        ) == (404, "Plugin not found.")
+
+    run(scenario)
+
+
+def test_changes_are_in_the_audit_log_once():
+    async def scenario(service, actor):
+        for _ in range(2):
+            await service.switch(
+                "domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"]
+            )
+        await service.switch("uptime", enabled=False, tenant_id=PLATFORM, actor=actor)
+        await service.switch("uptime", enabled=True, tenant_id=PLATFORM, actor=actor)
+        events = (await service.session.scalars(select(AuditEvent))).all()
+        assert sorted((e.action, e.target, e.actor_email) for e in events) == [
+            ("plugin.switch_off", "acme/domains", "owner@acme.example"),
+            ("plugin.switch_off", "acme/mail", "owner@acme.example"),
+            ("plugin.switch_off", "platform/uptime", "owner@acme.example"),
+            ("plugin.switch_on", "platform/uptime", "owner@acme.example"),
+        ]
+        row = await service.session.scalar(
+            select(PluginSwitch).where(PluginSwitch.plugin_key == "mail")
+        )
+        assert row.changed_by == "owner@acme.example" and row.changed_at is not None
+
+    run(scenario)
+
+
+def test_the_server_setting_wins_and_is_locked():
+    async def scenario(service, actor):
+        uptime = next(v for v in await service.for_platform() if v.meta.key == "uptime")
+        assert (uptime.enabled, uptime.locked) == (False, True)
+        assert await service.is_on("uptime", ACME) is False
+        assert await refusal(
+            service.switch("uptime", enabled=True, tenant_id=PLATFORM, actor=actor)
+        ) == (409, "Switched off in the server's settings (PLUGINS_DISABLED).")
+        assert [v.meta.key for v in await service.for_platform() if v.locked] == ["uptime"]
+
+    run(scenario, disabled="uptime")
+
+
+def test_unknown_names_in_the_server_setting_are_logged_and_ignored(caplog, monkeypatch):
+    # Alembic's logging setup, which other tests run in this process, switches loggers off.
+    monkeypatch.setattr(plugin_state.logger, "disabled", False)
+    settings = Settings(plugins_disabled=" uptme, core ,Cron,")
+    with caplog.at_level(logging.WARNING):
+        warn_about_ignored_keys(settings)
+    assert "core, uptme" in caplog.text and "cron" not in caplog.text
+
+    async def scenario(service, actor):
+        off = [key for key, on in state(await service.for_platform()).items() if not on]
+        assert off == ["cron"]
+        assert await service.is_on("core", ACME)
+
+    run(scenario, disabled=" uptme, core ,Cron,")
+
+
+def test_a_row_for_a_removed_plugin_is_ignored():
+    async def scenario(service, actor):
+        service.session.add(PluginSwitch(plugin_key="gone", enabled=False))
+        await service.session.flush()
+        platform = state(await service.for_platform())
+        assert "gone" not in platform and all(platform.values())
+
+    run(scenario)
+
+
+def test_two_people_switching_at_once_leave_one_row(monkeypatch):
+    read = PluginStateService._row
+    beaten = False
+
+    async def row(self, key, tenant_id):
+        """Somebody else adds the row right after the first look."""
+        nonlocal beaten
+        found = await read(self, key, tenant_id)
+        if not beaten:
+            beaten = True
+            async with session_scope() as theirs:
+                theirs.add(PluginSwitch(plugin_key=key, tenant_id=tenant_id, enabled=True, changed_by="them"))
+        return found
+
+    monkeypatch.setattr(PluginStateService, "_row", row)
+
+    async def scenario(service, actor):
+        await service.switch("errors", enabled=False, tenant_id=ACME, actor=actor)
+        await service.session.commit()
+        rows = (await service.session.scalars(select(PluginSwitch))).all()
+        assert [(r.plugin_key, r.enabled, r.changed_by) for r in rows] == [
+            ("errors", False, "owner@acme.example")
+        ]
+
+    run(scenario)
+
+
+def test_items_are_sorted_and_only_for_who_may_see_them(monkeypatch):
+    shop = PluginMeta(
+        "shop", "Shop", "",
+        contributes=Contributes(
+            new_items=(Item("shop.first", "First", 1), Item("shop.owners", "Owners", 2, roles=("owner",)))
+        ),
+    )
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(shop)])
+
+    async def scenario(service, actor):
+        owner, member = await service.items(ACME, "owner"), await service.items(ACME, "member")
+        assert [i.id for i in owner["new_items"]][:3] == ["shop.first", "shop.owners", "core.project"]
+        assert "shop.owners" not in [i.id for i in member["new_items"]]
+        assert [i.label for i in owner["menu"]] == ["Projects", "Domains", "Activity", "Usage", "Settings"]
+        await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
+        menu = (await service.items(ACME, "owner"))["menu"]
+        assert [i.label for i in menu] == ["Projects", "Activity", "Usage", "Settings"]
+
+    run(scenario)
+
+
+def test_admin_items_follow_the_platform_not_the_team(monkeypatch):
+    shop = PluginMeta(
+        "shop", "Shop", "", contributes=Contributes(admin_sections=(Item("shop.plans", "Plans", 1),))
+    )
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(shop)])
+
+    async def scenario(service, actor):
+        async def sections(role):
+            return [i.id for i in (await service.items(ACME, role))["admin_sections"]]
+
+        assert await sections("owner") == []
+        await service.switch("shop", enabled=False, tenant_id=ACME, actor=actor)
+        assert await sections("platform_admin") == ["shop.plans", "core.plugins"]
+        await service.switch("shop", enabled=False, tenant_id=PLATFORM, actor=actor)
+        assert await sections("platform_admin") == ["core.plugins"]
+
+    run(scenario)
+
+
+def test_paused_lists_teams():
+    async def scenario(service, actor):
+        assert (await service.paused("cron")).covers(ACME) is False
+        await service.switch("cron", enabled=False, tenant_id=ACME, actor=actor)
+        paused = await service.paused("cron")
+        assert paused.covers(ACME) and not paused.covers(OTHER) and not paused.everywhere
+        await service.switch("domains", enabled=False, tenant_id=OTHER, actor=actor, together=["mail"])
+        assert (await service.paused("mail")).covers(OTHER)
+        await service.switch("cron", enabled=False, tenant_id=PLATFORM, actor=actor)
+        assert (await service.paused("cron")).covers(OTHER)
+
+    run(scenario)
+
+
+def test_the_migration_creates_the_table_and_can_run_twice(tmp_path):
+    from alembic.config import Config
+    from sqlalchemy import create_engine
+
+    from alembic import command
+    from app.db.session import _REPO_ROOT, ALEMBIC_INI
+
+    config = Config(str(ALEMBIC_INI))
+    config.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
+    engine = create_engine(f"sqlite:///{tmp_path / 'm.db'}")
+    for _ in range(2):  # the second time the table is already there, as after create_all
+        with engine.begin() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+            config.attributes["connection"] = conn
+            command.stamp(config, "0008_service_kinds")
+            command.upgrade(config, "0009_plugin_state")
+    with engine.connect() as conn:
+        declared = {c.name for c in PluginSwitch.__table__.columns}
+        assert {c["name"] for c in inspect(conn).get_columns("plugin_state")} == declared
+        unique = inspect(conn).get_unique_constraints("plugin_state")
+        assert [u["column_names"] for u in unique] == [["tenant_id", "plugin_key"]]

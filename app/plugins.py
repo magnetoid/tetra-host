@@ -1,20 +1,77 @@
-from dataclasses import dataclass
-from typing import Protocol
+"""Plugins: what each one declares, and the registry of those that are loaded.
+
+A manifest says what a plugin adds to the panel. The panel is built from these and nothing
+else, so the core knows no feature by name. Whether a plugin is on is decided in
+``app/services/plugin_state.py``.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, fields
+from typing import Literal, Protocol
 
 from fastapi import FastAPI
+
+from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.team import ROLE_ADMIN, ROLE_MEMBER
+
+ROLES = frozenset({ROLE_PLATFORM_ADMIN, ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER})
+
+# Anything else would crowd the main menu until it is as confusing as the one it replaces.
+MENU_ALLOWED = frozenset({"core", "domains", "usage"})
+
+
+@dataclass(frozen=True)
+class Item:
+    """Something a plugin adds to the panel."""
+
+    # "{plugin key}.{segment}". The segment is the last part of the item's address.
+    id: str
+    label: str
+    order: int
+    description: str = ""
+    # Who may see it. Everyone when empty.
+    roles: tuple[str, ...] = ()
+    # Project settings that only make sense for an app deployed from Git.
+    for_git_apps: bool = False
+
+    @property
+    def segment(self) -> str:
+        return self.id.partition(".")[2]
+
+
+@dataclass(frozen=True)
+class Contributes:
+    """The fixed places a plugin may add to."""
+
+    menu: tuple[Item, ...] = ()
+    project_tabs: tuple[Item, ...] = ()
+    overview_cards: tuple[Item, ...] = ()
+    project_settings: tuple[Item, ...] = ()
+    team_settings: tuple[Item, ...] = ()
+    admin_sections: tuple[Item, ...] = ()
+    new_items: tuple[Item, ...] = ()
+
+
+PLACES: tuple[str, ...] = tuple(f.name for f in fields(Contributes))
 
 
 @dataclass(frozen=True)
 class PluginMeta:
-    name: str
+    key: str
     label: str
     description: str
-    nav_label: str
-    nav_href: str
-    enabled: bool = True
-    # When true, this plugin's nav entry is only shown to platform admins
-    # (filtered in inject_core_context by the current admin's role).
-    platform_admin_only: bool = False
+    version: str = "1.0.0"
+    # Keys of plugins this one can't work without.
+    requires: tuple[str, ...] = ()
+    audience: Literal["team", "platform_admin"] = "team"
+    # The core can't be switched off.
+    core: bool = False
+    # What stops or goes on when it is switched off, shown before confirming.
+    pauses: str = ""
+    contributes: Contributes = Contributes()
+    # The old server-rendered panel only.
+    nav_label: str = ""
+    nav_href: str = ""
 
 
 class TetraPlugin(Protocol):
@@ -22,6 +79,67 @@ class TetraPlugin(Protocol):
 
     def register(self, app: FastAPI) -> None:
         ...
+
+
+class DeclaredPlugin:
+    """A plugin whose routes still live in ``app/api/routes.py``, guarded by ``require_plugin``."""
+
+    def __init__(self, meta: PluginMeta) -> None:
+        self.meta = meta
+
+    def register(self, app: FastAPI) -> None:
+        return None
+
+
+def problems(metas: Sequence[PluginMeta]) -> list[str]:
+    """Every broken manifest rule in plain words. Empty when all is well."""
+    by_key = {meta.key: meta for meta in metas}
+    found: list[str] = []
+    keys = [meta.key for meta in metas]
+    found += [f"two plugins are called {key}" for key in by_key if keys.count(key) > 1]
+    segments: dict[str, list[str]] = {place: [] for place in PLACES}
+    for meta in by_key.values():
+        if meta.contributes.menu and meta.key not in MENU_ALLOWED:
+            found.append(f"{meta.key} may not add to the menu")
+        found += [
+            f"{meta.key} needs {key}, which doesn't exist"
+            for key in meta.requires
+            if key not in by_key
+        ]
+        for place in PLACES:
+            for item in getattr(meta.contributes, place):
+                segments[place].append(item.segment)
+                if not item.id.startswith(f"{meta.key}."):
+                    found.append(f"{item.id} doesn't start with {meta.key}.")
+                found += [
+                    f"{item.id} names an unknown role: {role}"
+                    for role in item.roles
+                    if role not in ROLES
+                ]
+    for place, used in segments.items():
+        found += [
+            f"{place} has two items at {segment}"
+            for segment in dict.fromkeys(used)
+            if used.count(segment) > 1
+        ]
+
+    def needed(key: str) -> set[str]:
+        seen: set[str] = set()
+        waiting = list(by_key[key].requires)
+        while waiting:
+            current = waiting.pop()
+            if current in by_key and current not in seen:
+                seen.add(current)
+                waiting += by_key[current].requires
+        return seen
+
+    circles = {
+        frozenset(other for other in needed(key) if key in needed(other))
+        for key in by_key
+        if key in needed(key)
+    }
+    found += [f"{' and '.join(sorted(circle))} need each other" for circle in circles]
+    return found
 
 
 class PluginRegistry:
@@ -33,14 +151,19 @@ class PluginRegistry:
 
     def register_all(self, app: FastAPI) -> None:
         for plugin in self._plugins:
-            if plugin.meta.enabled:
-                plugin.register(app)
+            plugin.register(app)
 
     def nav_items(self) -> list[PluginMeta]:
-        return [p.meta for p in self._plugins if p.meta.enabled and p.meta.nav_href]
+        return [p.meta for p in self._plugins if p.meta.nav_href]
 
     def plugins(self) -> list[TetraPlugin]:
         return list(self._plugins)
+
+    def get(self, key: str) -> PluginMeta | None:
+        return next((p.meta for p in self._plugins if p.meta.key == key), None)
+
+    def switchable(self) -> list[PluginMeta]:
+        return [p.meta for p in self._plugins if not p.meta.core]
 
     def clear(self) -> None:
         self._plugins.clear()

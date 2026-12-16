@@ -44,6 +44,27 @@
     "request": null,
     "response": "AppActionResponse"
   },
+  "DELETE /api/v1/console/projects/{slug}": {
+    "operationId": "api_console_delete_project_api_v1_console_projects__slug__delete",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
+  "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
+    "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
+    "parameters": [
+      "header:authorization",
+      "path:key!",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "VariablesOut"
+  },
   "DELETE /api/v1/databases/{database_id}": {
     "operationId": "api_databases_delete_api_v1_databases__database_id__delete",
     "parameters": [
@@ -293,6 +314,14 @@
     "request": null,
     "response": "PlatformOverview"
   },
+  "GET /api/v1/admin/plugins": {
+    "operationId": "api_platform_plugins_api_v1_admin_plugins_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[PluginOut]"
+  },
   "GET /api/v1/ai/keys": {
     "operationId": "api_ai_keys_api_v1_ai_keys_get",
     "parameters": [
@@ -531,6 +560,89 @@
     "request": null,
     "response": "ZoneSubscriptionSummary"
   },
+  "GET /api/v1/console/projects": {
+    "operationId": "api_console_projects_api_v1_console_projects_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[ProjectSummaryOut]"
+  },
+  "GET /api/v1/console/projects/{slug}": {
+    "operationId": "api_console_project_api_v1_console_projects__slug__get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "ProjectDetailOut"
+  },
+  "GET /api/v1/console/projects/{slug}/deployments": {
+    "operationId": "api_console_deployments_api_v1_console_projects__slug__deployments_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "list[DeploymentOut]"
+  },
+  "GET /api/v1/console/projects/{slug}/deployments/{deployment_id}": {
+    "operationId": "api_console_deployment_api_v1_console_projects__slug__deployments__deployment_id__get",
+    "parameters": [
+      "header:authorization",
+      "path:deployment_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "DeploymentOut"
+  },
+  "GET /api/v1/console/projects/{slug}/logs": {
+    "operationId": "api_console_logs_api_v1_console_projects__slug__logs_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "LogsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/settings/general": {
+    "operationId": "api_console_general_api_v1_console_projects__slug__settings_general_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "object"
+  },
+  "GET /api/v1/console/projects/{slug}/settings/{section}": {
+    "operationId": "api_console_settings_api_v1_console_projects__slug__settings__section__get",
+    "parameters": [
+      "header:authorization",
+      "path:section!",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "object"
+  },
+  "GET /api/v1/console/projects/{slug}/variables": {
+    "operationId": "api_console_variables_api_v1_console_projects__slug__variables_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "VariablesOut"
+  },
   "GET /api/v1/dashboard": {
     "operationId": "api_dashboard_api_v1_dashboard_get",
     "parameters": [
@@ -596,8 +708,11 @@
     "operationId": "api_list_deploys_api_v1_deploys_get",
     "parameters": [
       "header:authorization",
+      "query:environment",
       "query:limit",
-      "query:offset"
+      "query:offset",
+      "query:project",
+      "query:since"
     ],
     "request": null,
     "response": "list[DeploymentStatus]"
@@ -648,6 +763,15 @@
     ],
     "request": null,
     "response": "list[ServiceReferenceTarget]"
+  },
+  "GET /api/v1/deploys/{project}/settings": {
+    "operationId": "api_app_settings_api_v1_deploys__project__settings_get",
+    "parameters": [
+      "header:authorization",
+      "path:project!"
+    ],
+    "request": null,
+    "response": "AppSettingsOut"
   },
   "GET /api/v1/dns": {
     "operationId": "api_dns_api_v1_dns_get",
@@ -815,6 +939,14 @@
     "request": null,
     "response": "list[MailRelayhostSummary]"
   },
+  "GET /api/v1/meta/capabilities": {
+    "operationId": "api_capabilities_api_v1_meta_capabilities_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "CapabilitiesOut"
+  },
   "GET /api/v1/plans": {
     "operationId": "api_list_plans_api_v1_plans_get",
     "parameters": [
@@ -833,6 +965,14 @@
     ],
     "request": null,
     "response": "list[WorkspaceAppOut]"
+  },
+  "GET /api/v1/plugins": {
+    "operationId": "api_plugins_api_v1_plugins_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[PluginOut]"
   },
   "GET /api/v1/previews": {
     "operationId": "api_list_previews_api_v1_previews_get",
@@ -940,7 +1080,7 @@
       "path:team!"
     ],
     "request": null,
-    "response": "list[EnvironmentOut]"
+    "response": "list[app__modules__workspaces__routes__EnvironmentOut]"
   },
   "GET /api/v1/tenants": {
     "operationId": "api_list_tenants_api_v1_tenants_get",
@@ -1052,6 +1192,28 @@
     "request": "AiKeyUpdateRequest",
     "response": "AiKeySummary"
   },
+  "PATCH /api/v1/console/projects/{slug}/settings/general": {
+    "operationId": "api_console_change_general_api_v1_console_projects__slug__settings_general_patch",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "GeneralIn",
+    "response": "object"
+  },
+  "PATCH /api/v1/console/projects/{slug}/settings/{section}": {
+    "operationId": "api_console_change_settings_api_v1_console_projects__slug__settings__section__patch",
+    "parameters": [
+      "header:authorization",
+      "path:section!",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": "object",
+    "response": "object"
+  },
   "PATCH /api/v1/databases/{database_id}": {
     "operationId": "api_databases_update_api_v1_databases__database_id__patch",
     "parameters": [
@@ -1060,6 +1222,15 @@
     ],
     "request": "DatabaseUpdateRequest",
     "response": "DatabaseOut"
+  },
+  "PATCH /api/v1/deploys/{project}/settings": {
+    "operationId": "api_update_app_settings_api_v1_deploys__project__settings_patch",
+    "parameters": [
+      "header:authorization",
+      "path:project!"
+    ],
+    "request": "AppSettingsUpdate",
+    "response": "AppSettingsOut"
   },
   "PATCH /api/v1/dns/zones/{zone_id}/dnssec": {
     "operationId": "api_update_dnssec_api_v1_dns_zones__zone_id__dnssec_patch",
@@ -1346,6 +1517,62 @@
     "request": "PlanActivateRequest",
     "response": "ZoneSubscriptionSummary"
   },
+  "POST /api/v1/console/projects": {
+    "operationId": "api_console_create_project_api_v1_console_projects_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "NewApp",
+    "response": "AppAddedOut"
+  },
+  "POST /api/v1/console/projects/{slug}/apps": {
+    "operationId": "api_console_add_app_api_v1_console_projects__slug__apps_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "NewApp",
+    "response": "AppAddedOut"
+  },
+  "POST /api/v1/console/projects/{slug}/deploy": {
+    "operationId": "api_console_deploy_api_v1_console_projects__slug__deploy_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "DeployIn",
+    "response": "DeploymentOut"
+  },
+  "POST /api/v1/console/projects/{slug}/deployments/{deployment_id}/cancel": {
+    "operationId": "api_console_cancel_api_v1_console_projects__slug__deployments__deployment_id__cancel_post",
+    "parameters": [
+      "header:authorization",
+      "path:deployment_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "DeploymentOut"
+  },
+  "POST /api/v1/console/projects/{slug}/deployments/{deployment_id}/rollback": {
+    "operationId": "api_console_roll_back_api_v1_console_projects__slug__deployments__deployment_id__rollback_post",
+    "parameters": [
+      "header:authorization",
+      "path:deployment_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "DeploymentOut"
+  },
+  "POST /api/v1/console/projects/{slug}/make-live": {
+    "operationId": "api_console_make_live_api_v1_console_projects__slug__make_live_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "MakeLiveIn",
+    "response": "DeploymentOut"
+  },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",
     "parameters": [
@@ -1434,6 +1661,15 @@
     ],
     "request": "AppEnvVarRequest",
     "response": "list[AppEnvVarSummary]"
+  },
+  "POST /api/v1/deploys/{project}/redeploy": {
+    "operationId": "api_redeploy_api_v1_deploys__project__redeploy_post",
+    "parameters": [
+      "header:authorization",
+      "path:project!"
+    ],
+    "request": "RedeployRequest",
+    "response": "DeployStartResponse"
   },
   "POST /api/v1/dns/zones/{zone_id}/import": {
     "operationId": "api_import_dns_records_api_v1_dns_zones__zone_id__import_post",
@@ -1639,7 +1875,7 @@
       "path:team!"
     ],
     "request": "WorkspaceEnvironmentCreate",
-    "response": "EnvironmentOut"
+    "response": "app__modules__workspaces__routes__EnvironmentOut"
   },
   "POST /api/v1/tenant-admins": {
     "operationId": "api_create_tenant_admin_api_v1_tenant_admins_post",
@@ -1773,6 +2009,15 @@
     "request": "Body_token_oidc_token_post",
     "response": null
   },
+  "PUT /api/v1/admin/plugins/{key}": {
+    "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",
+    "parameters": [
+      "header:authorization",
+      "path:key!"
+    ],
+    "request": "PluginSwitchIn",
+    "response": "list[PluginOut]"
+  },
   "PUT /api/v1/billing/pricing/{offering_key}": {
     "operationId": "api_billing_set_pricing_api_v1_billing_pricing__offering_key__put",
     "parameters": [
@@ -1781,6 +2026,17 @@
     ],
     "request": "PricingRuleRequest",
     "response": "PricingRuleSummary"
+  },
+  "PUT /api/v1/console/projects/{slug}/variables": {
+    "operationId": "api_console_set_variables_api_v1_console_projects__slug__variables_put",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": "VariablesIn",
+    "response": "VariablesOut"
   },
   "PUT /api/v1/dns/zones/{zone_id}/records/{record_id}": {
     "operationId": "api_update_dns_record_api_v1_dns_zones__zone_id__records__record_id__put",
@@ -1791,6 +2047,15 @@
     ],
     "request": "DNSRecordCreateRequest",
     "response": "ActionResponse"
+  },
+  "PUT /api/v1/plugins/{key}": {
+    "operationId": "api_switch_plugin_api_v1_plugins__key__put",
+    "parameters": [
+      "header:authorization",
+      "path:key!"
+    ],
+    "request": "PluginSwitchIn",
+    "response": "list[PluginOut]"
   },
   "PUT /api/v1/sso": {
     "operationId": "api_put_sso_api_v1_sso_put",

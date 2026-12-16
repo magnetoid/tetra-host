@@ -7,6 +7,7 @@ import { AlertBanner } from "@/components/ui/alert-banner"
 import { Card, CardHeader } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { StatCard } from "@/components/ui/stat-card"
+import { withBase } from "@/lib/base-path"
 import { faGaugeHigh, faLayerGroup, faServer } from "@/lib/icons"
 import type { ComputeMetrics } from "@/lib/types"
 
@@ -26,7 +27,7 @@ export function ComputePanel({
   useEffect(() => {
     let cancelled = false
     const tick = () => {
-      fetch(`/api/proxy/apps/${project}/compute`)
+      fetch(withBase(`/api/proxy/apps/${project}/compute`))
         .then(async (res) => {
           if (cancelled) return
           if (!res.ok) {

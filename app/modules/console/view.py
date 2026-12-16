@@ -1,0 +1,177 @@
+"""What the console is told about projects. The same shapes as ``apps/console/src/contract/projects.ts``."""
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+from app.models import Deployment
+from app.models.deployment import STATUS_ERROR, STATUS_READY
+from app.services.app_origin import Origin
+from app.services.build_diagnostics import analyze_build_log
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class StepOut(Out):
+    name: Literal["code", "build", "health", "live"]
+    state: Literal["done", "running", "failed", "waiting"]
+    seconds: float | None
+
+
+class FailureOut(Out):
+    title: str
+    advice: str
+
+
+class DeploymentOut(Out):
+    id: str
+    app: str
+    kind: Literal["deployment", "rollback", "made_live"]
+    status: Literal["queued", "building", "ready", "error", "cancelled"]
+    message: str | None
+    author: str | None
+    branch: str
+    commit: str
+    created_at: datetime
+    live_at: datetime | None
+    seconds: float | None
+    steps: list[StepOut]
+    # Only when one deployment is asked for, as is ``failure``.
+    log: str
+    failure: FailureOut | None
+    can_roll_back: bool
+
+
+class EnvironmentOut(Out):
+    slug: str
+    name: str
+    kind: Literal["production", "staging", "preview"]
+
+
+class ServiceOut(Out):
+    id: str
+    kind: Literal["app", "database"]
+    name: str
+    detail: str
+    state: Literal["running", "stopped", "unknown"]
+    origin: Origin | None
+    # False for an app whose first deployment failed. It goes along when the project is deleted.
+    ever_ran: bool
+
+
+class ProjectSummaryOut(Out):
+    slug: str
+    name: str
+    address: str | None
+    # Unknown when the server can't be asked.
+    state: Literal["live", "stopped", "unknown", "empty"]
+    deployments: list[DeploymentOut]
+
+
+class ProjectDetailOut(Out):
+    slug: str
+    name: str
+    environments: list[EnvironmentOut]
+    environment: EnvironmentOut
+    address: str | None
+    services: list[ServiceOut]
+    main_app: str | None
+    live: DeploymentOut | None
+
+
+class AppAddedOut(Out):
+    slug: str
+    app: str
+    deployment_id: str
+
+
+class LogsOut(Out):
+    lines: list[str]
+
+
+class VariableOut(Out):
+    key: str
+    # None for a secret: its value never leaves the server.
+    value: str | None
+    secret: bool
+
+
+class ReferenceOut(Out):
+    service: str
+    fields: list[str]
+
+
+class VariablesOut(Out):
+    variables: list[VariableOut]
+    # A preview uses the variables of its app.
+    read_only: bool
+    references: list[ReferenceOut]
+
+
+def aware(when: datetime) -> datetime:
+    """SQLite gives times back without their zone, which is always UTC."""
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def live_since(d: Deployment) -> datetime | None:
+    if d.status != STATUS_READY:
+        return None
+    # Deployments from before this was kept: they went live when they ended.
+    return aware(d.live_at or d.updated_at)
+
+
+def live_version(rows: Sequence[Deployment]) -> Deployment | None:
+    """What visitors of one app see now, whichever deployment was started last."""
+    return max((d for d in rows if d.status == STATUS_READY), key=live_since, default=None)
+
+
+def kept_images(rows: Sequence[Deployment], keep: int | None) -> set[str]:
+    """The images that a rollback can start. Counted as ``DeploysService._prune_old_images`` does:
+    different images, newest first. Without ``keep`` nothing is ever cleaned up."""
+    ready = sorted((d for d in rows if d.status == STATUS_READY and d.image), key=lambda d: aware(d.created_at))
+    return set(list(dict.fromkeys(d.image for d in reversed(ready)))[:keep])
+
+
+def failure_of(d: Deployment) -> FailureOut | None:
+    if d.status != STATUS_ERROR:
+        return None
+    failed = next((s["name"] for s in d.steps or [] if s["state"] == "failed"), None)
+    if failed == "health":
+        return FailureOut(
+            title=d.error, advice="Check that the app starts, and that it listens on the port it is given."
+        )
+    known = analyze_build_log(d.log, status=d.status, error=d.error)
+    if failed in ("build", None) or (failed == "code" and known.category == "source"):
+        if known.category != "unknown":
+            return FailureOut(title=known.likely_causes[0], advice=known.suggested_fixes[0])
+        if failed == "build":
+            return FailureOut(title="The build stopped with an error.", advice="The end of the log says why.")
+    return FailureOut(title=d.error or "The deployment stopped.", advice="Try again, or look at the log.")
+
+
+def view_deployment(d: Deployment, *, can_roll_back: bool, whole: bool = False) -> DeploymentOut:
+    """``whole`` adds the log and what went wrong, which are read for one deployment at a time."""
+    steps = [StepOut(**step) for step in d.steps or []]
+    ended = d.status in (STATUS_READY, STATUS_ERROR)
+    return DeploymentOut(
+        id=d.id,
+        app=d.project,
+        kind=d.kind,
+        status=d.status,
+        message=d.commit_message or None,
+        author=d.started_by or d.commit_author or None,
+        branch=d.ref if d.git_url else "",
+        commit=d.commit,
+        created_at=aware(d.created_at),
+        live_at=live_since(d),
+        seconds=sum(s.seconds or 0 for s in steps) if steps and ended else None,
+        steps=steps,
+        log=d.log if whole else "",
+        failure=failure_of(d) if whole else None,
+        can_roll_back=can_roll_back,
+    )

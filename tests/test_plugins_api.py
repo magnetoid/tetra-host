@@ -1,0 +1,119 @@
+"""The endpoints the panel is built from: what is on for me, and switching it."""
+
+import pytest
+
+from tests.plugin_people import seed_people
+
+API = "/api/v1"
+
+
+@pytest.fixture
+def people(client):
+    return seed_people(client)
+
+
+def capabilities(client, who) -> dict:
+    answer = client.get(f"{API}/meta/capabilities", headers=who)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def ids(body: dict) -> set[str]:
+    return {item["id"] for items in body["items"].values() for item in items}
+
+
+def switches(client, who, path: str = "/plugins") -> dict[str, bool]:
+    answer = client.get(f"{API}{path}", headers=who)
+    assert answer.status_code == 200, answer.text
+    return {plugin["key"]: plugin["enabled"] for plugin in answer.json()}
+
+
+def switch(client, who, key: str, enabled: bool, *together: str, path: str = "/plugins"):
+    return client.put(
+        f"{API}{path}/{key}", headers=who, json={"enabled": enabled, "with": list(together)}
+    )
+
+
+def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
+    body = capabilities(client, people.owner)
+    assert body["team"] == {"slug": "acme", "name": "Acme"}
+    assert body["person"] == {"name": "Acme Owner", "email": "owner@acme.example", "role": "owner"}
+    assert "mail" in body["plugins"] and "importers" not in body["plugins"]
+    assert [item["id"] for item in body["items"]["menu"]] == [
+        "core.projects", "domains.domains", "core.activity", "usage.usage", "core.settings",
+    ]
+    assert body["items"]["new_items"][0] == {
+        "id": "core.project", "label": "Project from Git", "order": 10,
+        "description": "Connect a repository and deploy it", "roles": [], "for_git_apps": False,
+    }
+
+
+def test_a_plugin_is_listed_as_it_is_declared(client, people):
+    plugins = client.get(f"{API}/plugins", headers=people.owner).json()
+    uptime = next(plugin for plugin in plugins if plugin["key"] == "uptime")
+    assert set(uptime) == {
+        "key", "version", "label", "description", "requires", "audience", "core", "pauses",
+        "contributes", "enabled", "locked",
+    }
+    assert uptime["enabled"] is True and uptime["locked"] is False
+    assert uptime["pauses"] == "Checks and alerts stop until you switch it on again."
+    assert uptime["contributes"]["overview_cards"][0]["id"] == "uptime.uptime"
+
+
+def test_a_member_can_look_but_not_switch(client, people):
+    assert switches(client, people.member)["mail"] is True
+    refused = switch(client, people.member, "mail", False)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        403, "Only owners and admins can change plugins.",
+    )
+    assert switches(client, people.member)["mail"] is True
+
+
+def test_an_admin_switches_a_plugin_for_their_team_only(client, people):
+    answer = switch(client, people.admin, "domains", False, "mail")
+    assert answer.status_code == 200, answer.text
+    assert {p["key"]: p["enabled"] for p in answer.json()} == switches(client, people.owner)
+    body = capabilities(client, people.member)
+    assert not [i for i in ids(body) if i.startswith(("domains.", "mail."))]
+    assert not {"domains", "mail"} & set(body["plugins"])
+    assert {"domains.domains", "mail.mailbox"} <= ids(capabilities(client, people.other))
+
+
+def test_a_refusal_gives_the_reason(client, people):
+    refused = client.put(f"{API}/plugins/domains", headers=people.owner, json={"enabled": False})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Mail needs Domains.")
+    assert switches(client, people.owner)["domains"] is True
+
+
+def test_a_plugin_off_for_the_platform_is_invisible_to_teams(client, people):
+    answer = switch(client, people.platform, "cron", False, path="/admin/plugins")
+    assert answer.status_code == 200, answer.text
+    assert "cron" not in switches(client, people.owner)
+    assert "cron.cron-jobs" not in ids(capabilities(client, people.owner))
+    refused = switch(client, people.owner, "cron", True)
+    assert (refused.status_code, refused.json()["detail"]) == (404, "Plugin not found.")
+
+
+def test_platform_endpoints_need_a_platform_admin(client, people):
+    assert client.get(f"{API}/admin/plugins", headers=people.owner).status_code == 403
+    assert switch(client, people.owner, "mail", False, path="/admin/plugins").status_code == 403
+    assert switches(client, people.platform, "/admin/plugins")["importers"] is True
+
+
+def test_only_platform_admins_get_admin_items(client, people):
+    assert capabilities(client, people.owner)["items"]["admin_sections"] == []
+    body = capabilities(client, people.platform)
+    assert [i["id"] for i in body["items"]["admin_sections"]] == ["core.plugins"]
+    assert "importers" in body["plugins"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/meta/capabilities"), ("GET", "/plugins"), ("PUT", "/plugins/mail"),
+        ("GET", "/admin/plugins"), ("PUT", "/admin/plugins/mail"),
+    ],
+)
+def test_all_five_need_a_sign_in(client, method, path):
+    body = {"enabled": False} if method == "PUT" else None
+    assert client.request(method, f"{API}{path}", json=body).status_code == 401

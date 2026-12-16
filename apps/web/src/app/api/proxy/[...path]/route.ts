@@ -1,4 +1,5 @@
 import { proxyBackendRequest } from "@/lib/api"
+import { isSameOrigin, refuseOtherSites } from "@/lib/same-origin"
 import { getSessionToken } from "@/lib/session"
 
 type RouteContext = {
@@ -6,6 +7,7 @@ type RouteContext = {
 }
 
 async function handleProxy(request: Request, context: RouteContext) {
+  if (request.method !== "GET" && !isSameOrigin(request)) return refuseOtherSites()
   const { path } = await context.params
   const token = await getSessionToken()
   const targetPath = path.join("/")

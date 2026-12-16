@@ -19,9 +19,11 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.models import UptimeMonitor
 from app.models.uptime import UPTIME_DOWN, UPTIME_UNKNOWN, UPTIME_UP
 from app.services.notifications import NotificationService
+from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger(__name__)
 
@@ -125,11 +127,16 @@ class UptimeService:
         await NotificationService(self.session).dispatch(tenant_id, event, payload)
 
     async def run_all_due(self, notify: Notifier | None = None) -> int:
-        """Probe every enabled monitor across all tenants. Returns how many ran."""
+        """Probe every enabled monitor of the teams that have the plugin on.
+
+        Returns how many ran. The others keep their last status, so nobody is alerted about
+        what happened in between.
+        """
+        paused = await PluginStateService(self.session, get_settings()).paused("uptime")
         rows = await self.session.execute(
             select(UptimeMonitor).where(UptimeMonitor.enabled.is_(True))
         )
-        monitors = list(rows.scalars())
+        monitors = [m for m in rows.scalars() if not paused.covers(m.tenant_id)]
         for monitor in monitors:
             await self.check_one(monitor, notify)
         return len(monitors)

@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db.session import _REPO_ROOT, session_scope
 from app.models.audit import AuditEvent
-from app.models.deployment import STATUS_READY, Deployment
+from app.models.deployment import BUILDER_IMPORT, STATUS_READY, Deployment
 from app.models.import_run import (
     IMPORT_BUSY_STATES,
     IMPORT_CUTTING_OVER,
@@ -60,6 +60,7 @@ from app.models.import_run import (
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP, TenantResource
 from app.modules.importers.compose import ComposeImportError, ImportPlan, build_stack
 from app.modules.importers.host import HostOps, probe_port, probe_upstream
+from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.http import ProviderAPIError
 from app.services.secrets import decrypt, encrypt
@@ -70,7 +71,6 @@ logger = logging.getLogger(__name__)
 STAGE_PORT_OFFSET = 10000
 # Loopback ports handed to routed services (stage copies use these + STAGE_PORT_OFFSET).
 ROUTE_PORT_RANGE = range(9200, 9900)
-BUILDER_IMPORT = "import"
 _UUID_RE = re.compile(r"^[a-z0-9]{6,64}$")
 
 ACTION_STAGE = "stage"
@@ -711,6 +711,7 @@ class CoolifyImporter:
                     display_name=f"{run.project} (imported from Coolify)",
                 )
             )
+        await forget_app(session, run.tenant_id, run.project)
         fqdn = (run.summary.get("coolify") or {}).get("fqdn", "") or ""
         domain = fqdn.split(",")[0].removeprefix("https://").removeprefix("http://").strip("/")
         routes = run.summary.get("routes") or []

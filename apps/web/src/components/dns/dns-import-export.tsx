@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 
 import { AlertBanner } from "@/components/ui/alert-banner"
+import { withBase } from "@/lib/base-path"
 
 const buttonClass =
   "rounded-lg border border-border px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-60"
@@ -21,7 +22,7 @@ export function DnsImportExport({ zoneId, zoneName }: { zoneId: string; zoneName
     setMessage(null)
     setError(null)
     try {
-      const response = await fetch(`/api/proxy/dns/zones/${zoneId}/export`)
+      const response = await fetch(withBase(`/api/proxy/dns/zones/${zoneId}/export`))
       const payload = (await response.json().catch(() => ({}))) as {
         bind?: string
         record_count?: number
@@ -46,7 +47,7 @@ export function DnsImportExport({ zoneId, zoneName }: { zoneId: string; zoneName
     setError(null)
     try {
       const bind = await file.text()
-      const response = await fetch(`/api/proxy/dns/zones/${zoneId}/import`, {
+      const response = await fetch(withBase(`/api/proxy/dns/zones/${zoneId}/import`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bind }),

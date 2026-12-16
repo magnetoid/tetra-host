@@ -1,0 +1,9 @@
+from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
+
+# Plans, credits and what a team uses. Limits stay enforced when it is off.
+plugin = DeclaredPlugin(
+    PluginMeta(
+        "usage", "Usage and billing", "Plans, limits and what you use",
+        contributes=Contributes(menu=(Item("usage.usage", "Usage", 40),)),
+    )
+)

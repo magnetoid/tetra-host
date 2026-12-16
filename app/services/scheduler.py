@@ -14,9 +14,11 @@ from datetime import UTC, datetime
 import httpx
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import session_scope
 from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, JobRun, ScheduledJob
 from app.services.cron import cron_matches
+from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger("tetra.scheduler")
 
@@ -34,12 +36,18 @@ async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob) -> tuple[s
 
 
 async def run_due_jobs(http_client: httpx.AsyncClient, now: datetime) -> int:
-    """Run every enabled job whose cron matches ``now``. Returns how many fired."""
+    """Run every enabled job whose cron matches ``now``. Returns how many fired.
+
+    Jobs of teams that switched the plugin off stay as they are and don't catch up later.
+    """
     async with session_scope() as session:
+        paused = await PluginStateService(session, get_settings()).paused("cron")
         jobs = list(
             (await session.scalars(select(ScheduledJob).where(ScheduledJob.enabled.is_(True)))).all()
         )
-        due = [job for job in jobs if cron_matches(job.cron, now)]
+        due = [
+            job for job in jobs if cron_matches(job.cron, now) and not paused.covers(job.tenant_id)
+        ]
         for job in due:
             status, detail, duration = await _execute(http_client, job)
             if status == JOB_STATUS_ERROR:

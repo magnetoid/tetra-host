@@ -1,0 +1,412 @@
+"""What is kept about a deployment, and how one ends."""
+
+import asyncio
+
+import pytest
+from sqlalchemy import select
+
+from app.db import session_scope
+from app.models import Deployment, TenantResource
+from app.modules.apps.service import AppsService
+from app.modules.deploys import service as deploys
+from app.modules.deploys.app_settings import AppSettingsService
+from app.modules.deploys.recovery import close_interrupted_deployments
+from app.modules.deploys.service import DeploysService, health_copy_name, leave_deployments
+from app.modules.deploys.steps import StepLog
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
+from tests.plugin_people import seed_people, team_id
+
+
+def steps_of(row) -> list[tuple[str, str]]:
+    return [(s["name"], s["state"]) for s in row.steps]
+
+
+def run(client, scenario):
+    seed_people(client)
+
+    async def go():
+        await scenario(await team_id("acme"))
+
+    asyncio.run(go())
+
+
+def test_the_step_log_counts_time():
+    now = {"t": 100.0}
+    steps = StepLog(clock=lambda: now["t"])
+    steps.start("code")
+    now["t"] += 2.04
+    steps.start("build")
+    now["t"] += 40
+    steps.fail()
+    assert steps.view() == [
+        {"name": "code", "state": "done", "seconds": 2.0},
+        {"name": "build", "state": "failed", "seconds": 40.0},
+        {"name": "health", "state": "waiting", "seconds": None},
+        {"name": "live", "state": "waiting", "seconds": None},
+    ]
+
+
+def test_a_deployment_remembers_its_commit_and_steps(client, host):  # noqa: F811
+    async def scenario(team):
+        row = await deployment(await first_deploy(team, started_by="Olive Owner"))
+        assert (row.status, row.kind, row.started_by) == ("ready", "deployment", "Olive Owner")
+        assert (row.commit, row.commit_message, row.commit_author) == (FIRST, "Change 1", "Ada Lind")
+        assert steps_of(row) == [(n, "done") for n in ("code", "build", "health", "live")]
+        assert row.live_at is not None
+        # The copy was checked and removed around the real one.
+        copy = health_copy_name("blog", row.id)
+        assert host.did == [("up", copy), ("down", copy), ("up", "blog")]
+        assert "tetra.reverse_proxy" not in host.images["blog"]  # no edge in tests
+
+    run(client, scenario)
+
+
+def test_a_broken_version_never_replaces_the_old_one(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        host.next, host.broken = SECOND, {SECOND}
+        row = await deployment(await DeploysService(None).deploy_again(team, "blog"))
+        await settled()
+        row = await deployment(row.id)
+        assert row.status == "error" and row.live_at is None
+        assert steps_of(row) == [("code", "done"), ("build", "done"), ("health", "failed"), ("live", "waiting")]
+        assert "Error: no such table" in row.log
+        assert FIRST[:12] in host.images["blog"]
+        assert [name for what, name in host.did if what == "up"].count("blog") == 1
+
+    run(client, scenario)
+
+
+def test_a_rollback_is_checked_and_says_what_it_is(client, host):  # noqa: F811
+    async def scenario(team):
+        first = await first_deploy(team)
+        host.next = SECOND
+        service = DeploysService(None)
+        await service.deploy_again(team, "blog")
+        await settled()
+        back = await service.rollback_for_tenant(team, first, started_by="Olive Owner")
+        await settled()
+        row = await deployment(back)
+        assert (row.kind, row.status, row.commit_message, row.started_by) == (
+            "rollback", "ready", "Change 1", "Olive Owner",
+        )
+        assert steps_of(row) == [("health", "done"), ("live", "done")]
+        assert ("up", health_copy_name("blog", back)) in host.did
+        assert FIRST[:12] in host.images["blog"]
+
+    run(client, scenario)
+
+
+def test_deploying_again(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        service = DeploysService(None)
+        async with session_scope() as session:
+            await AppSettingsService(session).update(
+                team, "blog", {"repository": "github.com/example/new", "branch": "live", "folder": "/web/"}
+            )
+        host.next = SECOND
+        await service.deploy_again(team, "blog")
+        await settled()
+        newest = host.built[-1]
+        assert (newest.url, newest.ref, newest.commit) == ("https://github.com/example/new", "live", SECOND)
+        assert newest.options.folder == "web"
+        await service.deploy_again(team, "blog", commit=FIRST)
+        await settled()
+        assert (host.built[-1].ref, host.built[-1].commit) == ("main", FIRST)
+        for project, commit, reason in (("blog", "3" * 40, "Commit not found."), ("shop", "", "App not found.")):
+            with pytest.raises(DockerEngineError, match=reason) as refused:
+                await service.deploy_again(team, project, commit=commit)
+            assert refused.value.code == 404
+        with pytest.raises(DockerEngineError, match="App not found."):
+            await service.deploy_again(await team_id("other"), "blog")
+
+    run(client, scenario)
+
+
+def test_one_deployment_at_a_time(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        host.gate = asyncio.Event()
+        service = DeploysService(None)
+        push = {"git_url": GIT, "ref": "main", "project": "blog", "port": 3000}
+        one = await service.redeploy_for_tenant(team, **push)
+        two = await service.redeploy_for_tenant(team, **push)  # a second push
+        with pytest.raises(DockerEngineError, match="already running") as refused:
+            await service.deploy_again(team, "blog")
+        assert refused.value.code == 409
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if (await deployment(one)).status == "building":
+                break
+        assert (await deployment(two)).status == "queued"
+        assert len(host.built) == 2  # the first deployment and the first push
+        host.gate.set()
+        await settled()
+        done = [await deployment(i) for i in (one, two)]
+        assert [d.status for d in done] == ["ready", "ready"]
+        assert done[0].live_at < done[1].live_at
+
+    run(client, scenario)
+
+
+def test_a_failed_first_deployment_can_be_tried_again(client, host):  # noqa: F811
+    async def scenario(team):
+        host.unbuildable = {FIRST}
+        row = await deployment(await first_deploy(team))
+        assert (row.status, row.commit_message) == ("error", "Change 1")
+        assert steps_of(row)[:2] == [("code", "done"), ("build", "failed")]
+        host.next = SECOND
+        again = await DeploysService(None).deploy_again(team, "blog")
+        await settled()
+        assert (await deployment(again)).status == "ready"
+        async with session_scope() as session:
+            from sqlalchemy import select
+
+            apps = (await session.scalars(select(TenantResource.external_id))).all()
+            assert apps == ["blog"]
+
+    run(client, scenario)
+
+
+def test_make_live_builds_the_previews_commit_for_its_app(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        service = DeploysService(None)
+        host.next = SECOND
+        await service.deploy_preview_for_tenant(team, git_url=GIT, branch="new-menu", project="blog", port=3000)
+        await settled()
+        made = await service.make_live(team, "blog-git-new-menu", started_by="Olive Owner")
+        await settled()
+        row = await deployment(made)
+        assert (row.project, row.kind, row.ref, row.commit, row.status) == (
+            "blog", "made_live", "new-menu", SECOND, "ready",
+        )
+        # The next ordinary deployment is from the app's own branch again.
+        await service.deploy_again(team, "blog")
+        await settled()
+        assert host.built[-1].ref == "main"
+        for project in ("blog", "nothing"):
+            with pytest.raises(DockerEngineError, match="Nothing to make live."):
+                await service.make_live(team, project)
+        with pytest.raises(DockerEngineError, match="Nothing to make live."):
+            await service.make_live(await team_id("other"), "blog-git-new-menu")
+
+    run(client, scenario)
+
+
+def test_a_restart_of_the_panel_closes_what_was_running(client, host):  # noqa: F811
+    async def scenario(team):
+        ready = await first_deploy(team)
+        async with session_scope() as session:
+            steps = StepLog()
+            steps.start("code")
+            steps.start("health")
+            left = Deployment(
+                tenant_id=team, project="blog", git_url=GIT, status="building", log="→ cloning",
+                steps=steps.view(),
+            )
+            session.add(left)
+            await session.flush()
+            left_id = left.id
+        host.did.clear()
+        await close_interrupted_deployments()
+        row = await deployment(left_id)
+        assert (row.status, row.error) == ("error", "The panel restarted during this deployment.")
+        assert ("health", "failed") in steps_of(row)
+        assert host.did == [("down", health_copy_name("blog", left_id))]
+        assert (await deployment(ready)).status == "ready"
+        await DeploysService(None).deploy_again(team, "blog")  # nothing stands in the way
+        await settled()
+
+    run(client, scenario)
+
+
+def test_a_new_app_doesnt_inherit_the_history_of_a_removed_one(client, host):  # noqa: F811
+    async def scenario(team):
+        old = await first_deploy(team)
+        async with session_scope() as session:
+            await AppSettingsService(session).update(team, "blog", {"folder": "old"})
+            await AppsService(_request()).remove_for_tenant(session, team, "blog")
+        assert (await deployment(old)).removed_at is not None
+        new = await first_deploy(team)
+        assert host.built[-1].options.folder == ""
+        service = DeploysService(None)
+        async with session_scope() as session:
+            rows, total = await service.page_of_deployments(session, team)
+            assert ([d.id for d in rows], total) == ([new], 1)
+        with pytest.raises(DockerEngineError, match="Deployment not found."):
+            await service.rollback_for_tenant(team, old)
+
+    run(client, scenario)
+
+
+def test_a_new_app_takes_nothing_from_a_removed_one(client, host):  # noqa: F811
+    """Not its variables either, which can be secrets, nor what a push to its repository did."""
+    async def scenario(team):
+        await first_deploy(team)
+        service = DeploysService(None)
+        async with session_scope() as session:
+            await service.set_env_for_tenant(session, team, "blog", key="TOKEN", value="old", is_secret=True)
+            await service.create_hook_for_tenant(session, team, "blog", git_url=GIT, ref="old")
+        async with session_scope() as session:
+            await AppsService(_request()).remove_for_tenant(session, team, "blog")
+        async with session_scope() as session:
+            assert await service.list_hooks_for_tenant(session, team) == []
+        # One from before removing took hooks along, and one that was made ahead for the new app.
+        async with session_scope() as session:
+            await service.create_hook_for_tenant(session, team, "blog", git_url=GIT, ref="old")
+            new = "https://github.com/example/new"
+            await service.create_hook_for_tenant(session, team, "blog", git_url=f"{new}.git", ref="main")
+        await service.start_deploy_for_tenant(team, git_url=new, ref="main", name="blog", port=3000)
+        await settled()
+        assert await service.env_map_for_deploy(team, "blog") == {}
+        async with session_scope() as session:
+            assert [h.git_url for h in await service.list_hooks_for_tenant(session, team)] == [f"{new}.git"]
+        await service.deploy_again(team, "blog")
+        await settled()
+        assert "example/new" in host.built[-1].url
+
+    run(client, scenario)
+
+
+async def building(host):  # noqa: F811
+    """Wait until the build that ``host.gate`` holds up has begun."""
+    before = len(host.built)
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if len(host.built) > before:
+            return
+    raise AssertionError("no build began")
+
+
+def test_a_preview_removed_while_it_builds_never_starts(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        host.gate = asyncio.Event()
+        service = DeploysService(None)
+        began = asyncio.create_task(building(host))
+        await asyncio.sleep(0)
+        preview, _ = await service.deploy_preview_for_tenant(
+            team, git_url=GIT, branch="menu", project="blog", port=3000
+        )
+        await began
+        assert await service.teardown_preview_for_branch(team, "blog", "menu")
+        host.gate.set()
+        await settled()
+        assert list(host.images) == ["blog"]
+        assert (await deployment(preview)).status == "cancelled"
+
+    run(client, scenario)
+
+
+@pytest.mark.parametrize("moment", ["build", "check", "replace"])
+def test_an_app_removed_during_a_deployment_stays_removed(client, host, monkeypatch, moment):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        reached, go = asyncio.Event(), asyncio.Event()
+        start = DockerEngine.deploy_stack
+
+        async def slow(self, project, compose, env=None):
+            if (moment == "check" and project != "blog") or (moment == "replace" and project == "blog"):
+                reached.set()
+                await go.wait()
+            await start(self, project, compose, env)
+
+        monkeypatch.setattr(DockerEngine, "deploy_stack", slow)
+        if moment == "build":
+            host.gate = go
+            began = asyncio.create_task(building(host))
+            await asyncio.sleep(0)
+        row = await DeploysService(None).deploy_again(team, "blog")
+        await (began if moment == "build" else reached.wait())
+        async with session_scope() as session:
+            await AppsService(_request()).remove_for_tenant(session, team, "blog")
+        go.set()
+        await settled()
+        assert host.images == {}
+        assert (await deployment(row)).status == "cancelled"
+
+    run(client, scenario)
+
+
+async def interrupted(team, at: str, *, image: str = "", project: str = "blog") -> str:
+    """A deployment as a panel leaves it that stops in the step ``at``."""
+    steps = StepLog()
+    for name in ("code", "build", "health", "live"):
+        steps.start(name)
+        if name == at:
+            break
+    async with session_scope() as session:
+        left = Deployment(
+            tenant_id=team, project=project, git_url=GIT, status="building", log="→ cloning",
+            steps=steps.view(), image=image, commit=SECOND, port=3000,
+        )
+        session.add(left)
+        await session.flush()
+        return left.id
+
+
+def test_a_restart_while_visitors_are_moved_finishes_that(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        host.images.clear()  # the old one was already stopped
+        left = await interrupted(team, "live", image=f"tetra-blog:{SECOND[:12]}")
+        await close_interrupted_deployments()
+        await settled()
+        row = await deployment(left)
+        assert (row.status, row.domain) == ("ready", "blog.apps.example") and row.live_at is not None
+        assert steps_of(row)[-1] == ("live", "done")
+        assert row.log.startswith("→ cloning\n")
+        assert SECOND[:12] in host.images["blog"]
+
+    run(client, scenario)
+
+
+def test_a_first_deployment_cut_off_by_a_restart_gives_its_place_back(client, host):  # noqa: F811
+    async def scenario(team):
+        async def apps():
+            async with session_scope() as session:
+                return list(await session.scalars(select(TenantResource.external_id)))
+
+        await first_deploy(team, "shop")
+        async with session_scope() as session:
+            session.add(
+                TenantResource(
+                    tenant_id=team, provider="docker", resource_type="app", external_id="blog", display_name="blog"
+                )
+            )
+        await interrupted(team, "build")
+        await interrupted(team, "build", project="shop")  # this one is online
+        await close_interrupted_deployments()
+        assert await apps() == ["shop"]
+
+    run(client, scenario)
+
+
+def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        host.gate = asyncio.Event()
+        began = asyncio.create_task(building(host))
+        await asyncio.sleep(0)
+        left = await DeploysService(None).deploy_again(team, "blog")
+        await began
+        await leave_deployments()
+        assert not deploys._background_tasks
+        assert (await deployment(left)).status == "building"
+        await close_interrupted_deployments()
+        assert (await deployment(left)).error == "The panel restarted during this deployment."
+        host.gate.set()
+        again = await DeploysService(None).deploy_again(team, "blog")
+        await settled()
+        assert (await deployment(again)).status == "ready"
+
+    run(client, scenario)
+
+
+def _request():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None)))

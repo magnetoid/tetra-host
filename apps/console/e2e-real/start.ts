@@ -1,0 +1,43 @@
+import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test"
+
+const API = process.env.TETRA_TEST_API!
+/** Everybody's password. Made up for each run. */
+export const PASSWORD = process.env.TETRA_TEST_PASSWORD!
+export const PLATFORM_ADMIN = "platform@tetra.example"
+
+export type Team = { owner: string; member: string }
+
+async function call<T>(request: APIRequestContext, path: string, data: object, token = ""): Promise<T> {
+  const answer = await request.post(API + path, { data, headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  expect(answer.ok(), `${path}: ${await answer.text()}`).toBe(true)
+  return (await answer.json()) as T
+}
+
+const tokenOf = async (request: APIRequestContext, email: string) =>
+  (await call<{ token: string }>(request, "/auth/login", { email, password: PASSWORD })).token
+
+let teams = 0
+
+/** A team of its own for each test, so that no test sees what another one switched. */
+export const test = base.extend<{ team: Team }>({
+  team: async ({ request }, provide) => {
+    const slug = `team-${++teams}-${Date.now()}`
+    const [owner, member] = [`owner@${slug}.example`, `member@${slug}.example`]
+    const platform = await tokenOf(request, PLATFORM_ADMIN)
+    await call(request, "/tenants", { name: "Acme", slug }, platform)
+    await call(request, "/tenant-admins", { tenant_slug: slug, email: owner, full_name: "Olive Owner", password: PASSWORD }, platform)
+    const ownerToken = await tokenOf(request, owner)
+    const invite = await call<{ token: string }>(request, "/team/invites", { email: member, role: "member" }, ownerToken)
+    await call(request, "/auth/accept-invite", { token: invite.token, full_name: "Max Member", password: PASSWORD })
+    await provide({ owner, member })
+  },
+})
+
+export async function signIn(page: Page, email: string, password = PASSWORD) {
+  if (!new URL(page.url(), "http://x").pathname.startsWith("/auth/")) await page.goto("/auth/login")
+  await page.getByLabel("Email").fill(email)
+  await page.getByLabel("Password").fill(password)
+  await page.getByRole("button", { name: "Sign in" }).click()
+}
+
+export { expect }

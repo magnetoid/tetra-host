@@ -6,6 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { Command } from "cmdk"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 
+import { SIGN_IN, withBase } from "@/lib/base-path"
 import { platformSections, teamSections, type NavSection } from "@/lib/navigation"
 import { toggleTheme } from "@/lib/theme"
 import {
@@ -43,7 +44,7 @@ export function CommandMenu({ adminRole }: { adminRole?: string }) {
   useEffect(() => {
     if (!open || apps.length > 0) return
     let active = true
-    fetch("/api/proxy/apps", { headers: { Accept: "application/json" } })
+    fetch(withBase("/api/proxy/apps"), { headers: { Accept: "application/json" } })
       .then((res) => (res.ok ? res.json() : []))
       .then((data: AppLite[]) => {
         if (active && Array.isArray(data)) {
@@ -165,8 +166,8 @@ export function CommandMenu({ adminRole }: { adminRole?: string }) {
                     label="Sign out"
                     onSelect={() =>
                       run(() => {
-                        fetch("/api/auth/logout", { method: "POST" }).finally(() => {
-                          window.location.href = "/auth/login"
+                        fetch(withBase("/api/auth/logout"), { method: "POST" }).finally(() => {
+                          window.location.href = SIGN_IN
                         })
                       })
                     }

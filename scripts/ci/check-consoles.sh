@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Both dashboards answer at one address, and the old addresses lead to the classic one.
+set -euo pipefail
+site="${1:-http://127.0.0.1:8099}"
+fail() { echo "✗ $*" >&2; exit 1; }
+
+page="$(curl -fsS "$site/auth/login")"
+[[ "$page" == *"Other ways to sign in"* ]] || fail "$site/auth/login isn't the new console"
+page="$(curl -fsS "$site/classic/auth/login")"
+[[ "$page" == *"/classic/_next/"* ]] || fail "$site/classic isn't the classic dashboard"
+to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/mail")"
+[[ "$to" == */classic/mail ]] || fail "$site/mail leads to '$to'"
+to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/projects")"
+[[ "$to" == */auth/login* ]] || fail "$site/projects is open without signing in ('$to')"
+echo "✓ both dashboards answer at $site"

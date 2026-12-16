@@ -46,6 +46,9 @@ async def _seed(*, slug: str = "cx", with_app: bool = False) -> str:
                     resource_type=RESOURCE_TYPE_APP, external_id="blog", display_name="blog",
                 )
             )
+            session.add(
+                Deployment(tenant_id=tenant.id, project="blog", git_url=GIT, status=STATUS_READY)
+            )
         return tenant.id
 
 
@@ -80,7 +83,7 @@ def engine_fakes(monkeypatch):
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     state = {"build_gate": None, "deploy_gate": None, "building": False, "deployed": []}
 
-    async def fake_build(self, git_url, ref, *, project, on_line=None):
+    async def fake_build(self, git_url, ref, *, project, on_line=None, **_):
         state["building"] = True
         if on_line is not None:
             await on_line("step 1/3 : FROM node")
@@ -99,6 +102,7 @@ def engine_fakes(monkeypatch):
     monkeypatch.setattr("app.services.builder.Builder.build_from_git", fake_build)
     monkeypatch.setattr("app.services.docker_engine.DockerEngine.deploy_stack", fake_deploy)
     monkeypatch.setattr(DeploysService, "_prune_old_images", noop)
+    monkeypatch.setattr("app.services.health.HealthCheck.run", noop)
     return state
 
 
@@ -142,7 +146,7 @@ def test_cancel_redeploy_keeps_the_running_app(client, engine_fakes):
 
 
 def test_failed_redeploy_keeps_the_running_app(client, monkeypatch, engine_fakes):
-    async def failing_build(self, git_url, ref, *, project, on_line=None):
+    async def failing_build(self, git_url, ref, *, project, on_line=None, **_):
         raise BuildError(message="npm ERR! missing script: build", code=502)
 
     monkeypatch.setattr("app.services.builder.Builder.build_from_git", failing_build)
@@ -169,7 +173,7 @@ def test_cancel_is_refused_once_the_new_version_is_starting(client, engine_fakes
         dep_id = await service.redeploy_for_tenant(
             tenant_id, git_url=GIT, ref="main", project="blog", port=3000
         )
-        await _wait_for(lambda: _log_has(dep_id, "starting container"))
+        await _wait_for(lambda: _log_has(dep_id, "sending visitors"))
 
         with pytest.raises(DockerEngineError) as exc:
             await service.cancel_for_tenant(tenant_id, dep_id)

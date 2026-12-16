@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Deployment, TenantResource
-from app.models.deployment import STATUS_READY
+from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
 from app.modules.workspaces.service import WorkspaceService
@@ -25,6 +25,7 @@ from app.services.app_catalog import (
     render_service_vars,
 )
 from app.services.compute import ComputeSample, parse_compute_samples
+from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
@@ -173,6 +174,7 @@ class AppsService:
             await quota.release(project)
             raise
 
+        await forget_app(session, tenant_id, project)
         # Record the install as a Deployment so it appears in the deployments history
         # alongside git deploys. builder="app" marks it as a marketplace/compose install
         # (no git fields, no rollback); the stack came up, so it's ready.
@@ -183,7 +185,7 @@ class AppsService:
                 tenant_id=tenant_id or "",
                 project=project,
                 status=STATUS_READY,
-                builder="app",
+                builder=BUILDER_TEMPLATE,
                 image=template.slug,
                 domain=resolved_domain,
                 port=port,
@@ -219,8 +221,11 @@ class AppsService:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        result = await self.engine.remove_stack(project, volumes=volumes)
+        from app.modules.deploys.service import stop_deployments
+
         clean_project = sanitize_project_name(project)
+        await stop_deployments(tenant_id, clean_project)
+        result = await self.engine.remove_stack(project, volumes=volumes)
         await session.execute(
             delete(TenantResource).where(
                 TenantResource.tenant_id == (tenant_id or ""),
@@ -234,9 +239,10 @@ class AppsService:
             delete(Deployment).where(
                 Deployment.tenant_id == (tenant_id or ""),
                 Deployment.project == clean_project,
-                Deployment.builder == "app",
+                Deployment.builder == BUILDER_TEMPLATE,
             )
         )
+        await remove_app_data(session, tenant_id, clean_project)
         return result
 
     async def logs_for_tenant(

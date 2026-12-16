@@ -63,12 +63,20 @@ sudo /opt/tetra-host/scripts/deploy.sh --rollback-console # back to the previous
     `check-production.sh`;
   - restarts `tetra-host` and waits for `/ready`.
   - If it isn't ready, it prints the commit and backup to go back to.
-- **Console:**
-  - builds into the idle slot (`apps/web/.next-a` or `.next-b`) while the current
-    build keeps serving;
-  - switches `tetra-console` to the new slot only after a successful build;
-  - switches back if the new build doesn't answer.
-  - The active slot is recorded in `data/console.env`.
+- **Console:** two Next.js apps at one address.
+  - `tetra-console` (`apps/console`, port 8099) is the console. It passes `/classic` on to
+    `tetra-classic` (`apps/web`, port 8097), the dashboard from before it, for the screens the
+    console doesn't have yet. One sign-in counts for both. Old addresses such as `/mail` lead to
+    the classic dashboard.
+  - Each app builds into its idle slot (`.next-a` or `.next-b`) while the current build keeps
+    serving, and is switched only after a successful build. If the new build doesn't answer, the
+    old one comes back.
+  - The active slots are recorded in `data/console.env` and `data/classic.env`.
+  - On a server where `apps/web` was the console, the first run of this script puts the new one in
+    its place. `--rollback-console` brings the earlier dashboard back as it was, until the next
+    deploy. nginx needs no change.
+  - That first time, run it in two steps, because the script that is on the server doesn't know the
+    new console yet: `deploy.sh --backend-only`, then `deploy.sh --console-only`.
 - **Node:** the console needs Node 22. If the system `node` is older, put a Node 22
   install (with `pnpm`) in `/opt/tetra-host/.node`. Both the script and
   `tetra-console.service` look there first.
@@ -97,6 +105,36 @@ systemctl restart tetra-host
   (rsync, restic or an R2 bucket) until off-host copies are built in.
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
+
+## Deployments
+
+- A new version first runs beside the old one, as the stack `<app>_next-<id>`, without visitors. It replaces
+  the old one only when it answers: the page set under Health check with a status from 200 to 399, or,
+  without a page, an open connection on the app's port. Otherwise the old version stays, and the
+  deployment fails with the reason in its log.
+- An app that listens on no port, such as a pure worker, fails this check. Deploy such an app as
+  part of one that answers, or don't move it to this version yet.
+- For a moment both versions run, so a server needs memory for one more app than it hosts.
+- Changes of the database schema must work with the version before, which keeps running meanwhile.
+- Stopping the panel doesn't wait for a deployment. At the next start, one that was already replacing
+  the old version is finished, because its version passed the check. Every other one is marked
+  failed, the old version still runs, and the `_next-` stack is removed. This needs `KillMode=mixed`
+  from `systemd/tetra-host.service`; copy that unit to servers installed before, then run
+  `systemctl daemon-reload`.
+- Removing an app also deletes its variables, push hooks and build settings, so that a new app of the
+  same name starts clean. Its domains and volumes are handled as before.
+- Migration `0010_deployment_details` adds the columns and `app_settings`.
+
+## Plugins
+
+- Switch a plugin off for everyone under Platform admin, Plugins in the new console, or with
+  `tetra plugins off <key> --platform`. Teams switch their own with `tetra plugins off <key>`. Both
+  work at once, without a restart, and delete nothing.
+- `PLUGINS_DISABLED=mail,ai` in `.env` switches plugins off for everyone and can't be undone in the
+  panel. Use it in an emergency. It needs a restart. A name that doesn't exist is ignored, with a
+  warning in the log.
+- What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
+- Migration `0009_plugin_state` adds the table. It starts empty, and no row means on.
 
 ## Runtime hardening
 

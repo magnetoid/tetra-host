@@ -1,0 +1,707 @@
+"""Projects as the console shows them, put together from the index, the deployments and Docker."""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from fastapi import Request
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
+
+from app.config import get_settings
+from app.db import session_scope
+from app.models import (
+    AdminUser,
+    AppEnvVar,
+    AuditEvent,
+    DeployHook,
+    Deployment,
+    Domain,
+    Environment,
+    ManagedDatabase,
+    PreviewEnv,
+    TenantResource,
+    WorkspaceApp,
+    WorkspaceProject,
+)
+from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, STATUS_READY
+from app.models.domain import DOMAIN_VERIFIED
+from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, KIND_APP, KIND_DATABASE
+from app.modules.console import view
+from app.modules.deploys.app_settings import (
+    DEFAULT_PORT,
+    AppConfig,
+    AppSettingsService,
+    clean_setting,
+    shown,
+)
+from app.modules.deploys.service import DeploysService
+from app.modules.workspaces.references import ServiceReferences
+from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
+from app.services.app_origin import app_origin, origin_from
+from app.services.deployment_history import remove_app_data
+from app.services.docker_engine import DockerEngineError
+from app.services.plugin_state import PluginStateService
+from app.services.secrets import decrypt
+from app.services.stack_names import stack_owner
+
+logger = logging.getLogger(__name__)
+
+WINDOW = timedelta(days=30)
+MOST_DEPLOYMENTS = 100
+LOG_LINES = 500
+
+_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_LOG_PREFIX = re.compile(r"^([\w.-]+)\s+\| ?")
+_ENGINES = {"postgres": "Postgres", "mysql": "MySQL", "mariadb": "MariaDB", "redis": "Redis"}
+_APP_DETAIL = {
+    "git": "App from Git", "imported": "Imported app", "template": "App from a template", None: "App",
+}
+
+# What each settings section holds: the name in the console, and the name in ``AppConfig``.
+SECTIONS: dict[str, dict[str, str]] = {
+    "git": {"repository": "repository", "branch": "branch"},
+    "build": {"folder": "folder", "build": "build_command", "start": "start_command"},
+    "health-check": {"path": "health_path", "seconds": "health_seconds"},
+}
+
+
+class ProjectNotEmpty(Exception):
+    def __init__(self, left: list[str]) -> None:
+        super().__init__("Remove everything in this project first.")
+        self.left = left
+
+
+@dataclass(frozen=True, slots=True)
+class Variable:
+    key: str
+    value: str
+    secret: bool
+
+
+class ConsoleService:
+    """Everything is asked for the team of the person signed in."""
+
+    def __init__(self, session: AsyncSession, admin: AdminUser, request: Request) -> None:
+        self.session = session
+        self.admin = admin
+        self.team = admin.tenant_id or ""
+        self.workspaces = WorkspaceService(session)
+        self.deploys = DeploysService(request)
+
+    # ── Finding things ────────────────────────────────────────────
+
+    async def _refresh_index(self) -> None:
+        try:
+            async with self.session.begin_nested():
+                await self.workspaces.sync()
+        except IntegrityError:
+            logger.info("console: another request indexed the same rows")
+        except OperationalError as exc:
+            if "locked" not in str(exc).lower():
+                raise
+            logger.info("console: index not refreshed, another request is writing")
+        # Deployments are started in a session of their own, which must not wait for this one.
+        await self.session.commit()
+
+    async def _project(self, slug: str) -> WorkspaceProject:
+        project = await self.session.scalar(
+            select(WorkspaceProject).where(
+                WorkspaceProject.tenant_id == self.team, WorkspaceProject.slug == slug
+            )
+        )
+        if project is None:
+            raise WorkspaceError("Project not found.", 404)
+        return project
+
+    async def _environment(self, project: WorkspaceProject, slug: str) -> Environment:
+        env = await self.session.scalar(
+            select(Environment).where(Environment.project_id == project.id, Environment.slug == slug)
+        )
+        if env is None:
+            raise WorkspaceError("This environment no longer exists.", 404)
+        return env
+
+    async def _services(self, environment_ids: list[str]) -> list[WorkspaceApp]:
+        rows = await self.session.scalars(
+            select(WorkspaceApp)
+            .where(WorkspaceApp.environment_id.in_(environment_ids))
+            .order_by(WorkspaceApp.created_at, WorkspaceApp.name)
+        )
+        return list(rows)
+
+    @staticmethod
+    def _main_app(env: Environment, services: list[WorkspaceApp]) -> WorkspaceApp | None:
+        apps = [s for s in services if s.environment_id == env.id and s.kind == KIND_APP]
+        return next((a for a in apps if a.id == env.main_app_id), apps[0] if apps else None)
+
+    async def _app(self, slug: str, env_slug: str, name: str | None) -> WorkspaceApp:
+        """An app by its stack name, or the main app of the environment."""
+        env = await self._environment(await self._project(slug), env_slug)
+        services = await self._services([env.id])
+        if name is None:
+            app = self._main_app(env, services)
+        else:
+            app = next((s for s in services if s.kind == KIND_APP and s.external_id == name), None)
+        if app is None:
+            raise WorkspaceError("App not found.", 404)
+        return app
+
+    async def _stacks(self) -> dict[str, bool] | None:
+        """Every stack on the server and whether it runs. ``None`` when Docker can't be asked."""
+        try:
+            stacks = await self.deploys.engine.list_stacks()
+        except DockerEngineError as exc:
+            logger.info("console: Docker didn't answer: %s", exc)
+            return None
+        return {
+            str(s.get("Name") or ""): str(s.get("Status") or "").startswith("running") for s in stacks
+        }
+
+    async def _addresses(self, apps: list[WorkspaceApp]) -> dict[str, str]:
+        """Where people find each app: its own domain, else the one it got from the panel."""
+        own: dict[str, str] = {}
+        for stack, hostname in await self.session.execute(
+            select(Domain.project, Domain.hostname)
+            .where(Domain.tenant_id == self.team, Domain.status == DOMAIN_VERIFIED)
+            .order_by(Domain.created_at)
+        ):
+            own.setdefault(stack, hostname)
+        return {a.external_id: own.get(a.external_id) or a.domain for a in apps}
+
+    # ── Deployments ───────────────────────────────────────────────
+
+    def _history(self, stacks: list[str]):
+        """Without the logs, which can be long."""
+        return (
+            select(Deployment)
+            .options(defer(Deployment.log), defer(Deployment.error))
+            .where(
+                Deployment.tenant_id == self.team,
+                Deployment.project.in_(stacks),
+                Deployment.removed_at.is_(None),
+            )
+            .order_by(Deployment.created_at.desc())
+        )
+
+    async def _all_of(self, stack: str) -> list[Deployment]:
+        return list(await self.session.scalars(self._history([stack])))
+
+    async def _is_preview(self, stack: str) -> PreviewEnv | None:
+        return await self.session.scalar(
+            select(PreviewEnv).where(
+                PreviewEnv.tenant_id == self.team, PreviewEnv.preview_project == stack
+            )
+        )
+
+    def _can_roll_back(self, rows: list[Deployment], *, preview: bool) -> set[str]:
+        """The deployments of one app whose version can be started again."""
+        live = view.live_version(rows)
+        if live is None or preview:
+            return set()
+        if origin_from({d.builder for d in rows}, has_git=True) != "git":
+            return set()
+        keep = self.deploys.keep_images if self.deploys.registry.enabled else 0
+        kept = view.kept_images(rows, keep if keep > 0 else None) - {live.image}
+        return {d.id for d in rows if d.status == STATUS_READY and d.git_url and d.image in kept}
+
+    async def _view_one(self, deployment_id: str) -> view.DeploymentOut:
+        found = await self.session.get(Deployment, deployment_id, populate_existing=True)
+        if found is None or found.tenant_id != self.team or found.removed_at is not None:
+            raise WorkspaceError("Deployment not found.", 404)
+        rows = await self._all_of(found.project)
+        preview = await self._is_preview(found.project) is not None
+        allowed = found.id in self._can_roll_back(rows, preview=preview)
+        await self.session.refresh(found, ["log", "error"])
+        return view.view_deployment(found, can_roll_back=allowed, whole=True)
+
+    async def deployments(self, slug: str, env: str, name: str | None) -> list[view.DeploymentOut]:
+        await self._refresh_index()
+        app = await self._app(slug, env, name)
+        rows = await self._all_of(app.external_id)
+        allowed = self._can_roll_back(rows, preview=await self._is_preview(app.external_id) is not None)
+        live = view.live_version(rows)
+        return [
+            view.view_deployment(d, can_roll_back=d.id in allowed)
+            for place, d in enumerate(rows)
+            if place < MOST_DEPLOYMENTS or d is live
+        ]
+
+    async def deployment(self, slug: str, deployment_id: str) -> view.DeploymentOut:
+        await self._in_project(slug, deployment_id)
+        return await self._view_one(deployment_id)
+
+    async def _in_project(self, slug: str, deployment_id: str) -> None:
+        """404 unless the deployment is of an app in this project."""
+        project = await self._project(slug)
+        found = await self.session.scalar(
+            select(Deployment.id)
+            .join(
+                WorkspaceApp,
+                (WorkspaceApp.external_id == Deployment.project)
+                & (WorkspaceApp.tenant_id == Deployment.tenant_id),
+            )
+            .join(Environment, Environment.id == WorkspaceApp.environment_id)
+            .where(
+                Deployment.id == deployment_id,
+                Deployment.removed_at.is_(None),
+                Environment.project_id == project.id,
+            )
+        )
+        if found is None:
+            raise WorkspaceError("Deployment not found.", 404)
+
+    async def cancel(self, slug: str, deployment_id: str) -> view.DeploymentOut:
+        await self._in_project(slug, deployment_id)
+        await self.deploys.cancel_for_tenant(self.team, deployment_id)
+        return await self._view_one(deployment_id)
+
+    async def roll_back(self, slug: str, deployment_id: str) -> view.DeploymentOut:
+        await self._in_project(slug, deployment_id)
+        target = await self._view_one(deployment_id)
+        if not target.can_roll_back:
+            raise WorkspaceError("This version is no longer kept.", 409)
+        return await self._view_one(
+            await self.deploys.rollback_for_tenant(
+                self.team, deployment_id, started_by=self.admin.full_name
+            )
+        )
+
+    async def deploy(
+        self, slug: str, env: str, name: str | None, commit: str
+    ) -> view.DeploymentOut:
+        await self._refresh_index()
+        app = await self._app(slug, env, name)
+        return await self._view_one(
+            await self.deploys.deploy_again(
+                self.team, app.external_id, commit=commit, started_by=self.admin.full_name
+            )
+        )
+
+    async def make_live(self, slug: str, env: str) -> view.DeploymentOut:
+        await self._refresh_index()
+        app = await self._app(slug, env, None)
+        return await self._view_one(
+            await self.deploys.make_live(self.team, app.external_id, started_by=self.admin.full_name)
+        )
+
+    # ── Projects ──────────────────────────────────────────────────
+
+    async def projects(self) -> list[view.ProjectSummaryOut]:
+        """Each with what happened to its main app in the last 30 days, and the version that was
+        live when they began."""
+        await self._refresh_index()
+        projects = list(
+            await self.session.scalars(
+                select(WorkspaceProject)
+                .where(WorkspaceProject.tenant_id == self.team)
+                .order_by(func.lower(WorkspaceProject.name))
+            )
+        )
+        environments = list(
+            await self.session.scalars(select(Environment).where(Environment.tenant_id == self.team))
+        )
+        services = await self._services([e.id for e in environments])
+        production = {e.project_id: e for e in environments if e.slug == ENV_PRODUCTION}
+        project_of = {e.id: e.project_id for e in environments}
+        filled = {project_of[s.environment_id] for s in services}
+        main = {
+            project_id: app
+            for project_id, env in production.items()
+            if (app := self._main_app(env, services)) is not None
+        }
+        recent = await self._recent([a.external_id for a in main.values()])
+        stacks = await self._stacks()
+        addresses = await self._addresses(list(main.values()))
+
+        out = []
+        for project in projects:
+            app = main.get(project.id)
+            rows = recent.get(app.external_id, []) if app else []
+            deployed = view.live_version(rows) is not None
+            if project.id not in filled:
+                state = "empty"
+            elif app and deployed and stacks is None:
+                state = "unknown"
+            else:
+                state = "live" if app and deployed and stacks.get(app.external_id) else "stopped"
+            out.append(
+                view.ProjectSummaryOut(
+                    slug=project.slug,
+                    name=project.name,
+                    address=(addresses[app.external_id] or None) if app and deployed else None,
+                    state=state,
+                    deployments=[view.view_deployment(d, can_roll_back=False) for d in rows],
+                )
+            )
+        return out
+
+    async def _recent(self, stacks: list[str]) -> dict[str, list[Deployment]]:
+        since = datetime.now(UTC) - WINDOW
+        ranked = (
+            select(
+                Deployment.id,
+                func.row_number()
+                .over(partition_by=Deployment.project, order_by=Deployment.created_at.desc())
+                .label("place"),
+            )
+            .where(
+                Deployment.tenant_id == self.team,
+                Deployment.project.in_(stacks),
+                Deployment.removed_at.is_(None),
+                Deployment.status == STATUS_READY,
+                Deployment.created_at < since,
+            )
+            .subquery()
+        )
+        rows = await self.session.scalars(
+            self._history(stacks).where(
+                or_(
+                    Deployment.created_at >= since,
+                    Deployment.id.in_(select(ranked.c.id).where(ranked.c.place == 1)),
+                )
+            )
+        )
+        found: dict[str, list[Deployment]] = defaultdict(list)
+        for row in rows:
+            found[row.project].append(row)
+        return found
+
+    async def project(self, slug: str, env_slug: str) -> view.ProjectDetailOut:
+        await self._refresh_index()
+        project = await self._project(slug)
+        env = await self._environment(project, env_slug)
+        environments = [row.environment for row in await self.workspaces.list_environments(project)]
+        services = await self._services([env.id])
+        main = self._main_app(env, services)
+        live = None
+        if main is not None:
+            rows = await self._all_of(main.external_id)
+            found = view.live_version(rows)
+            live = found and view.view_deployment(found, can_roll_back=False)
+        return view.ProjectDetailOut(
+            slug=project.slug,
+            name=project.name,
+            environments=[self._view_environment(e) for e in environments],
+            environment=self._view_environment(env),
+            address=((await self._addresses([main]))[main.external_id] or None) if main and live else None,
+            services=await self._view_services(services),
+            main_app=main.external_id if main else None,
+            live=live,
+        )
+
+    @staticmethod
+    def _view_environment(env: Environment) -> view.EnvironmentOut:
+        return view.EnvironmentOut(slug=env.slug, name=env.name, kind=env.kind)
+
+    async def _view_services(self, services: list[WorkspaceApp]) -> list[view.ServiceOut]:
+        stacks = await self._stacks()
+        databases: dict[str, ManagedDatabase] = {}
+        if any(s.kind == KIND_DATABASE for s in services):
+            if await PluginStateService(self.session, get_settings()).is_on("databases", self.team):
+                databases = {
+                    db.project: db
+                    for db in await self.session.scalars(
+                        select(ManagedDatabase).where(ManagedDatabase.tenant_id == self.team)
+                    )
+                }
+        out = []
+        for s in services:
+            if s.kind == KIND_DATABASE:
+                db = databases.get(s.external_id)
+                if db is None:
+                    continue
+                name, origin = db.name, None
+                detail = f"{_ENGINES.get(db.engine, db.engine)} {db.version}".strip()
+            else:
+                origin = await app_origin(self.session, self.team, s.external_id)
+                name, detail = s.external_id, _APP_DETAIL[origin]
+            running = None if stacks is None else stacks.get(s.external_id, False)
+            state = "unknown" if running is None else "running" if running else "stopped"
+            out.append(
+                view.ServiceOut(
+                    id=s.id, kind=s.kind, name=name, detail=detail, state=state, origin=origin,
+                    ever_ran=not await self._never_ran(s),
+                )
+            )
+        return out
+
+    # ── Adding and deleting ───────────────────────────────────────
+
+    async def create(self, name: str, repository: str, branch: str) -> view.AppAddedOut:
+        WorkspaceService.ensure_can_write(self.admin)
+        name = self._clean_name(name)
+        source = self._clean_source(repository, branch)
+        project = await self.workspaces.create_project(
+            self.team, name=name, slug=await self._slug_without_letters(name), actor=self.admin.email
+        )
+        env = await self._environment(project, ENV_PRODUCTION)
+        slug, project_id, env_id = project.slug, project.id, env.id
+        await self.session.commit()
+        try:
+            return await self._add_app(slug, env_id, slug, source)
+        except Exception:
+            # Nothing was started, so the project would stay empty.
+            async with session_scope() as session:
+                made = await session.get(WorkspaceProject, project_id)
+                if made is not None:
+                    await WorkspaceService(session).delete_project(made, actor=self.admin.email)
+            raise
+
+    async def add_app(
+        self, slug: str, env_slug: str, name: str, repository: str, branch: str
+    ) -> view.AppAddedOut:
+        env = await self._environment(await self._project(slug), env_slug)
+        WorkspaceService.ensure_can_write(self.admin)
+        if env.kind == ENV_PREVIEW:
+            raise WorkspaceError("A preview holds only the app it was made from.", 409)
+        source = self._clean_source(repository, branch)
+        return await self._add_app(slug, env.id, slugify(self._clean_name(name), fallback="app"), source)
+
+    async def _slug_without_letters(self, name: str) -> str | None:
+        """Addresses have Latin letters and digits only. A name without any gets a number instead
+        of being refused because of a word that nobody typed."""
+        if slugify(name, fallback=""):
+            return None
+        taken = set(
+            await self.session.scalars(
+                select(WorkspaceProject.slug).where(WorkspaceProject.tenant_id == self.team)
+            )
+        )
+        names = ("project" if n == 1 else f"project-{n}" for n in range(1, len(taken) + 2))
+        return next(slug for slug in names if slug not in taken)
+
+    @staticmethod
+    def _clean_name(name: str) -> str:
+        name = name.strip()
+        if not name or len(name) > 120 or not name.isprintable():
+            raise WorkspaceError("Enter a name of at most 120 characters.", 422)
+        return name
+
+    @staticmethod
+    def _clean_source(repository: str, branch: str) -> tuple[str, str]:
+        return str(clean_setting("repository", repository)), str(clean_setting("branch", branch))
+
+    async def _add_app(
+        self, slug: str, environment_id: str, wanted: str, source: tuple[str, str]
+    ) -> view.AppAddedOut:
+        app = await self._free_name(wanted)
+        await self.session.commit()
+        deployment_id = await self.deploys.start_deploy_for_tenant(
+            self.team, git_url=source[0], ref=source[1], name=app, port=DEFAULT_PORT,
+            environment_id=environment_id, started_by=self.admin.full_name,
+        )
+        return view.AppAddedOut(slug=slug, app=app, deployment_id=deployment_id)
+
+    async def _free_name(self, wanted: str) -> str:
+        """An app's name is also its name on the server, where every team's apps are."""
+        wanted = wanted[:40].strip("-")
+        for number in range(1, 100):
+            name = wanted if number == 1 else f"{wanted}-{number}"
+            taken = await stack_owner(self.session, name) is not None or await self.session.scalar(
+                select(WorkspaceApp.id).where(WorkspaceApp.external_id == name).limit(1)
+            )
+            if not taken:
+                return name
+        raise WorkspaceError("This name is taken. Choose another one.", 409)
+
+    async def delete(self, slug: str) -> None:
+        await self._refresh_index()
+        project = await self._project(slug)
+        WorkspaceService.ensure_can_write(self.admin)
+        services = list(
+            await self.session.scalars(
+                select(WorkspaceApp)
+                .join(Environment, Environment.id == WorkspaceApp.environment_id)
+                .where(Environment.project_id == project.id)
+                .order_by(WorkspaceApp.created_at)
+            )
+        )
+        never_ran = [s for s in services if await self._never_ran(s)]
+        left = [s.name for s in services if s not in never_ran]
+        if left:
+            raise ProjectNotEmpty(left)
+        for service in never_ran:
+            await remove_app_data(self.session, self.team, service.external_id)
+            await self.session.delete(service)
+        await self.session.flush()
+        await self.workspaces.delete_project(project, actor=self.admin.email)
+
+    async def _never_ran(self, service: WorkspaceApp) -> bool:
+        """An app whose first deployment failed: there is nothing on the server to lose."""
+        if service.kind != KIND_APP or await self._is_preview(service.external_id):
+            return False
+        record = await self.session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.tenant_id == self.team,
+                TenantResource.provider == PROVIDER_DOCKER,
+                TenantResource.resource_type == RESOURCE_TYPE_APP,
+                TenantResource.external_id == service.external_id,
+            )
+        )
+        busy = await self.session.scalar(
+            select(Deployment.id).where(
+                Deployment.tenant_id == self.team,
+                Deployment.project == service.external_id,
+                Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)),
+            ).limit(1)
+        )
+        return record is None and busy is None
+
+    # ── Settings ──────────────────────────────────────────────────
+
+    async def general(self, slug: str, env_slug: str) -> dict[str, str]:
+        project = await self._project(slug)
+        env = await self._environment(project, env_slug)
+        main = self._main_app(env, await self._services([env.id]))
+        return {"name": project.name, "mainApp": main.external_id if main else ""}
+
+    async def change_general(
+        self, slug: str, env_slug: str, name: str | None, main_app: str | None
+    ) -> dict[str, str]:
+        project = await self._project(slug)
+        WorkspaceService.ensure_can_write(self.admin)
+        env = await self._environment(project, env_slug)
+        if name is not None:
+            if not name.strip():
+                raise WorkspaceError("Enter a name for the project.", 422)
+            await self.workspaces.rename_project(
+                project, name=self._clean_name(name), actor=self.admin.email
+            )
+        if main_app:
+            app = next(
+                (s for s in await self._services([env.id]) if s.kind == KIND_APP and s.external_id == main_app),
+                None,
+            )
+            if app is None:
+                raise WorkspaceError("Choose an app of this project.", 422)
+            env.main_app_id = app.id
+            await self.session.flush()
+        return await self.general(slug, env_slug)
+
+    async def app_settings(
+        self, slug: str, env: str, name: str | None, section: str, changes: dict[str, str]
+    ) -> dict[str, str]:
+        """One section, after changing what is given."""
+        fields = SECTIONS.get(section)
+        app = await self._app(slug, env, name)
+        stack = app.external_id
+        if fields is None or await app_origin(self.session, self.team, stack) != "git":
+            raise WorkspaceError("These settings don't exist for this project.", 404)
+        settings = AppSettingsService(self.session)
+        if preview := await self._is_preview(stack):
+            stack = preview.project  # A preview is built the way its app is.
+            if changes:
+                raise WorkspaceError("Change these settings in the app this preview was made from.", 409)
+        known = {fields[key]: value for key, value in changes.items() if key in fields}
+        config: AppConfig = (
+            await settings.update(self.team, stack, known) if known else await settings.get(self.team, stack)
+        )
+        if known:
+            self._audit("app.settings", stack, ", ".join(sorted(known)))
+        values = shown(config)
+        out = {key: str(values[field]) for key, field in fields.items()}
+        if section == "git":
+            hooks = list(
+                await self.session.scalars(
+                    select(DeployHook.previews).where(
+                        DeployHook.tenant_id == self.team, DeployHook.project == stack,
+                        DeployHook.enabled.is_(True),
+                    )
+                )
+            )
+            # What a push does: nothing, deploy, or also make previews of other branches.
+            out["pushes"] = "previews" if any(hooks) else "yes" if hooks else "no"
+        return out
+
+    # ── Logs and variables ────────────────────────────────────────
+
+    async def logs(self, slug: str, env: str, name: str | None) -> view.LogsOut:
+        app = await self._app(slug, env, name)
+        text = await self.deploys.engine.logs(app.external_id, tail=LOG_LINES)
+        lines = text.splitlines()
+        found = [_LOG_PREFIX.match(line) for line in lines]
+        if lines and all(found) and len({m[1] for m in found if m}) == 1:
+            # One container: which one it was says nothing.
+            lines = [line[m.end():] for line, m in zip(lines, found, strict=True) if m]
+        return view.LogsOut(lines=lines)
+
+    async def variables(self, slug: str, env: str, name: str | None) -> view.VariablesOut:
+        app = await self._app(slug, env, name)
+        preview = await self._is_preview(app.external_id)
+        stack = preview.project if preview else app.external_id
+        rows = await self.deploys.list_env_for_tenant(self.session, self.team, stack)
+        references = [] if preview else await ServiceReferences(self.session).available(self.team, stack)
+        return view.VariablesOut(
+            variables=[
+                view.VariableOut(
+                    key=r.key, value=None if r.is_secret else decrypt(r.value), secret=r.is_secret
+                )
+                for r in rows
+            ],
+            read_only=preview is not None,
+            references=[view.ReferenceOut(service=r.service, fields=list(r.fields)) for r in references],
+        )
+
+    async def _own_variables(self, slug: str, env: str, name: str | None) -> str:
+        app = await self._app(slug, env, name)
+        if await self._is_preview(app.external_id):
+            raise WorkspaceError("A preview uses the variables of its app. Change them there.", 409)
+        if await app_origin(self.session, self.team, app.external_id) in ("imported", "template"):
+            raise WorkspaceError("The variables of this app can't be changed here yet.", 409)
+        return app.external_id
+
+    async def set_variables(
+        self, slug: str, env: str, name: str | None, variables: list[Variable]
+    ) -> view.VariablesOut:
+        """All of them or none."""
+        stack = await self._own_variables(slug, env, name)
+        for v in variables:
+            if not _KEY.fullmatch(v.key) or len(v.key) > 200:
+                raise WorkspaceError(
+                    f'"{v.key[:60]}" can\'t be a name. Use letters, digits and _, and don\'t start with a digit.',
+                    422,
+                )
+            if "\x00" in v.value:
+                raise WorkspaceError(f"The value of {v.key} can't be used.", 422)
+        build_time = {
+            r.key: r.is_build_time
+            for r in await self.session.scalars(
+                select(AppEnvVar).where(AppEnvVar.tenant_id == self.team, AppEnvVar.project == stack)
+            )
+        }
+        for v in variables:
+            await self.deploys.set_env_for_tenant(
+                self.session, self.team, stack, key=v.key, value=v.value, is_secret=v.secret,
+                is_build_time=build_time.get(v.key, False),
+            )
+        if variables:
+            self._audit("app.variables.set", stack, ", ".join(v.key for v in variables))
+            await self.session.flush()
+        return await self.variables(slug, env, name)
+
+    async def delete_variable(
+        self, slug: str, env: str, name: str | None, key: str
+    ) -> view.VariablesOut:
+        stack = await self._own_variables(slug, env, name)
+        if not await self.deploys.delete_env_for_tenant(self.session, self.team, stack, key):
+            raise WorkspaceError("Variable not found.", 404)
+        self._audit("app.variables.remove", stack, key)
+        await self.session.flush()
+        return await self.variables(slug, env, name)
+
+    def _audit(self, action: str, stack: str, details: str) -> None:
+        self.session.add(
+            AuditEvent(
+                actor_email=self.admin.email, action=action, target=f"{self.team}/{stack}",
+                details=details[:500],
+            )
+        )
+

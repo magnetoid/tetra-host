@@ -20,6 +20,8 @@ from app.csrf import CSRFMiddleware
 from app.db import close_db, init_db, session_scope
 from app.modules import load_plugins
 from app.modules.auth.service import AuthService
+from app.modules.deploys.recovery import close_interrupted_deployments
+from app.modules.deploys.service import leave_deployments
 from app.observability import (
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
@@ -28,6 +30,7 @@ from app.observability import (
 from app.plugins import registry
 from app.rate_limit import InMemoryRateLimiter
 from app.services.http import ProviderAPIError
+from app.services.plugin_state import PluginDisabled, warn_about_ignored_keys
 from app.services.quota import QuotaExceeded
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.templating import build_templates
@@ -48,6 +51,7 @@ async def lifespan(app: FastAPI):
     async with session_scope() as session:
         auth_service = AuthService(session)
         await auth_service.ensure_bootstrap_admin(settings)
+    await close_interrupted_deployments()
     app.state.uptime_checks_enabled = settings.uptime_checks_enabled
     if settings.scheduler_enabled:
         start_scheduler(app)
@@ -56,6 +60,7 @@ async def lifespan(app: FastAPI):
     finally:
         if settings.scheduler_enabled:
             await stop_scheduler(app)
+        await leave_deployments()
         await app.state.http_client.aclose()
         await close_db()
 
@@ -112,6 +117,19 @@ def create_app() -> FastAPI:
 
     app.add_exception_handler(QuotaExceeded, _quota_exceeded_handler)
 
+    async def _plugin_disabled_handler(request: Request, exc: PluginDisabled) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "code": "plugin_disabled",
+                "plugin": exc.key,
+                "detail": exc.message,
+                "request_id": getattr(request.state, "request_id", ""),
+            },
+        )
+
+    app.add_exception_handler(PluginDisabled, _plugin_disabled_handler)
+
     async def _provider_error_handler(request: Request, exc: ProviderAPIError) -> JSONResponse:
         # Safety net for provider failures not translated by a route: a clean 502
         # instead of a stack-trace 500, with the provider named.
@@ -131,6 +149,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(ProviderAPIError, _provider_error_handler)
 
     load_plugins()
+    warn_about_ignored_keys(settings)
     registry.register_all(app)
     app.include_router(api_router)
     # GraphQL surface over the same services (contract-first parity with /api/v1).
@@ -140,11 +159,12 @@ def create_app() -> FastAPI:
     async def inject_core_context(request: Request, call_next):
         request.state.settings = settings
         session = request.scope.get("session", {})
-        # Full nav set (minus public/auth); the template filters platform_admin_only
+        # Full nav set (minus public/auth); the template filters platform admin
         # entries by request.state.current_admin_role, which get_current_admin sets
         # authoritatively from the DB on protected routes (session role is the fallback).
+        # It also takes out the entries of plugins that are off.
         request.state.nav_items = [
-            item for item in registry.nav_items() if item.name not in {"public", "auth"}
+            item for item in registry.nav_items() if item.key not in {"public", "auth"}
         ]
         request.state.plugins = registry.plugins()
         request.state.current_admin_email = session.get("admin_email") if isinstance(session, dict) else None

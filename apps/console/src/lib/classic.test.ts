@@ -1,0 +1,33 @@
+import { expect, it } from "vitest"
+
+import { classicRedirects, classicRewrites } from "./classic"
+
+const CLASSIC = "http://127.0.0.1:8097"
+
+it("passes everything under /classic on to the classic dashboard", () => {
+  expect(classicRewrites(CLASSIC)).toEqual([
+    { source: "/classic", destination: `${CLASSIC}/classic` },
+    { source: "/classic/:path*", destination: `${CLASSIC}/classic/:path*` },
+    // Tabs that were open when this console took its place, and monitors.
+    { source: "/api/auth/logout", destination: `${CLASSIC}/classic/api/auth/logout` },
+    { source: "/api/stream/:path*", destination: `${CLASSIC}/classic/api/stream/:path*` },
+    { source: "/api/health", destination: `${CLASSIC}/classic/api/health` },
+  ])
+})
+
+it("sends old addresses to where they are now", () => {
+  const to = Object.fromEntries(classicRedirects(CLASSIC).map((r) => [r.source, r]))
+  expect(to["/mail/:path*"]).toMatchObject({ destination: "/classic/mail/:path*", permanent: false })
+  // In e-mails and at identity providers.
+  expect(to["/auth/accept-invite"].destination).toBe("/classic/auth/accept-invite")
+  expect(to["/auth/sso/:path*"].destination).toBe("/classic/auth/sso/:path*")
+  // This console has these itself.
+  expect(to["/domains/:name/:path*"].destination).toBe("/classic/domains/:name/:path*")
+  for (const own of ["", "projects", "domains", "activity", "usage", "settings", "admin", "new", "auth/login", "api"]) {
+    expect(to[`/${own}`] ?? to[`/${own}/:path*`], own).toBeUndefined()
+  }
+})
+
+it("does nothing without a classic dashboard", () => {
+  expect([classicRewrites(undefined), classicRedirects(undefined)]).toEqual([[], []])
+})

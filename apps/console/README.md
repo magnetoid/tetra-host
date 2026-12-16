@@ -1,0 +1,83 @@
+# Tetra console
+
+The project-first hosting panel. Next.js, its own app in this repository, beside the current console in `apps/web`.
+
+It runs on sample data, which is invented and kept in memory, or against a real backend. With a real backend, the
+core works: signing in, projects from Git, deployments, logs, variables, settings and the plugin switches. What plugins
+show inside a project, such as visitors and cron jobs, comes with stage 4 of
+[the design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md). Until then those cards are left out,
+and their settings say so.
+
+## Start it
+
+From the repository's root:
+
+```bash
+pnpm install
+TETRA_SAMPLE_DATA=1 pnpm console:dev
+```
+
+Then open http://localhost:3100. Restarting puts the sample data back. A build with `TETRA_SAMPLE_DATA=1` is refused, so
+invented data can't reach a real server.
+
+```bash
+pnpm console:check                     # lint, types, unit tests
+pnpm console:build
+pnpm --dir apps/console test:e2e       # the whole app on sample data, in your installed Chrome
+pnpm --dir apps/console test:real      # the same with the real backend
+```
+
+`test:real` builds both consoles, then starts them and a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
+repository's root, or an interpreter that has them in `TETRA_PYTHON`. Git is real there, with repositories made during the
+test. Docker is replaced by `e2e-real/fake-docker.py`, which runs nothing.
+
+### With a real backend
+
+Start the backend with an admin to sign in with, then the console:
+
+```bash
+ADMIN_BOOTSTRAP_EMAIL=you@example.com ADMIN_BOOTSTRAP_PASSWORD=<a password> .venv/bin/uvicorn app.main:app --port 8088
+pnpm console:dev
+```
+
+Set `BACKEND_API_BASE_URL` when the backend isn't at `http://127.0.0.1:8088/api/v1`. The browser never talks to it: the
+console's server keeps the session in a cookie that scripts can't read, and passes requests on.
+
+## Beside the classic dashboard
+
+Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that was built with
+`NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. Screens that aren't built here yet then link to the
+classic one, and old addresses lead there. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
+
+When a screen is built here, take its address out of `src/lib/classic.ts`.
+
+## Plugins add everything
+
+The panel has fixed places: the menu, the project's tabs, the cards on Overview, "+ New", project settings and team
+settings. A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
+draws only those, so a plugin that is off leaves no trace.
+
+To add something to a plugin:
+
+1. Add an item to its manifest, with an id such as `uptime.alerts`. The part after the dot is the address. Manifests
+   are in the backend, `app/modules/<plugin>/plugin.py`. Then run `UPDATE_SNAPSHOTS=1 .venv/bin/pytest
+   tests/test_plugin_manifests.py`, which writes them to `src/sample/manifests.json` for the sample and the tests.
+2. Write the screen in `src/plugins/<plugin>/`.
+3. Name it in `src/plugins/<plugin>/index.ts`, under the same place and id.
+
+A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
+A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
+
+## Imports
+
+- Outside `src/plugins`, only `@/plugins/registry` may be imported from it.
+- A plugin can't import another plugin. What two of them need goes to `src/components` or `src/lib`.
+- Nothing here imports from `apps/web`.
+
+The linter checks the first two. They keep every plugin removable.
+
+## Data
+
+Screens call `api()`: from `@/lib/api-server` on the server, from `@/lib/api-client` in the browser. Both have the same
+paths, and only the server one knows where the answers come from. `src/contract` has their shapes. The backend's side is
+`app/modules/console`, and `src/sample/backend.ts` answers the same requests from memory, so a change goes to both.

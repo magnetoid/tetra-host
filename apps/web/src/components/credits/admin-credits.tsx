@@ -8,6 +8,7 @@ import { AlertBanner } from "@/components/ui/alert-banner"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/ui/data-table"
 import { EmptyState } from "@/components/ui/empty-state"
+import { withBase } from "@/lib/base-path"
 import type { TenantCreditOverview } from "@/lib/types"
 
 const INPUT =
@@ -35,7 +36,7 @@ export function AdminCredits({ rows }: { rows: TenantCreditOverview[] }) {
     setError(null)
     setNotice(null)
     try {
-      const res = await fetch("/api/proxy/billing/credits", {
+      const res = await fetch(withBase("/api/proxy/billing/credits"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tenant_id: tenantId, amount_usd: amount }),

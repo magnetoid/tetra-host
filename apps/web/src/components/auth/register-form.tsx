@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 
 import { AlertBanner } from "@/components/ui/alert-banner"
+import { withBase } from "@/lib/base-path"
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25"
@@ -22,7 +23,7 @@ export function RegisterForm() {
     setError(null)
 
     try {
-      const response = await fetch("/api/auth/register", {
+      const response = await fetch(withBase("/api/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

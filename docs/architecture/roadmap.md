@@ -30,7 +30,8 @@ be switched on and off at runtime.
 - Tenancy is flat (`Tenant` has no parent); one user belongs to exactly one tenant; roles are four
   strings and `admin`/`member` behave the same.
 - The plugin boundary covers only the legacy Jinja routes. All of `/api/v1` lives in
-  `app/api/routes.py` (4,494 lines, 167 endpoints). Console nav is hard-coded.
+  `app/api/routes.py` (4,494 lines, 167 endpoints). Console nav is hard-coded. *(Since ADR 0020 every
+  endpoint of a plugin is guarded and the new console's menu comes from the manifests.)*
 - No payment provider, invoices, white-label, or provider abstraction. Production runs on SQLite.
 
 ## Market inputs (researched 2026-11)
@@ -53,9 +54,9 @@ be switched on and off at runtime.
    `nav`, `api_router`, `models`, `subscribers`. Each plugin owns its API router, models, CLI commands
    and MCP tools.
 3. **Runtime toggles**: routers are always mounted; `require_plugin(key)` returns 404
-   (`plugin_disabled`) when off. One resolver checks installation → plan → organisation override. Only
-   the installation level ships now (`plugin_state` table plus a `PLUGINS_DISABLED` kill switch); plan
-   and org levels arrive with billing, behind the same function.
+   (`plugin_disabled`) when off. One resolver checks installation → plan → organisation override. Shipped
+   2026-12-15 (ADR 0020) at two levels, the platform and each team (`plugin_state` table plus a
+   `PLUGINS_DISABLED` kill switch); plan limits arrive with billing, behind the same service.
 4. **One `AuthContext`** (user, org, role, permissions, visible org ids, impersonator) and a
    `require("dns.write")` dependency replace per-endpoint role checks. It lands before the org
    hierarchy so handlers are touched once.
@@ -80,9 +81,9 @@ be switched on and off at runtime.
 | # | Phase | Ships | Exit criteria |
 |---|---|---|---|
 | 0 | Hygiene | Green CI (ruff), dead legacy files removed, OpenAPI contract snapshot test, ADR 0017, refreshed `CLAUDE.md`/`.torsor/` | `ruff` and `pytest` green on main |
-| 1 | Kernel + authz seam | Manifest; `app/api/deps.py`; `routes.py` becomes an aggregator and modules move one per PR (`jobs` first, then the engine cluster: apps, deploys, previews, domains, edge, webhooks, infra); install-level toggle; `/meta/capabilities`; `AuthContext`; `AuditService` with `tenant_id`; CLI and MCP split per plugin | OpenAPI snapshot unchanged; disabling a plugin returns 404 and removes it from nav, CLI and MCP without a restart |
+| 1 | Kernel + authz seam | Manifest; `app/api/deps.py`; `routes.py` becomes an aggregator and modules move one per PR (`jobs` first, then the engine cluster: apps, deploys, previews, domains, edge, webhooks, infra); toggles and `/meta/capabilities` (both shipped 2026-12-15, ADR 0020); `AuthContext`; `AuditService` with `tenant_id`; CLI and MCP split per plugin | OpenAPI snapshot unchanged; disabling a plugin returns 404 and removes it from nav, CLI and MCP without a restart |
 | 2 | Postgres + tasks | Production on Postgres; real Alembic baseline; `init_db()` for SQLite tests only; `app/worker.py` + `platform_tasks`; builds off the web process; CI on both databases | Suite green on both; a build survives a web restart; `alembic check` clean |
-| 3 | Unified apps + node 1 | `apps` table (engine only, ADR 0018); engine replacements for what Coolify gave the panel — managed databases + backups, volume management, exec, build settings (restart, cancel and a read-only volume listing shipped 2026-11-12; managed Postgres/MySQL/MariaDB/Redis with scheduled backups and restore on a per-tenant private network shipped 2026-11-13, off-host backup copies still to come); `nodes` table, second server with its own IPv4, Caddy on-demand TLS, per-app network + cap-drop, Railpack, health-gated cutover | Managed databases and volumes work on the engine; a custom domain gets a certificate on node 1 without Cloudflare for SaaS |
+| 3 | Unified apps + node 1 | `apps` table (engine only, ADR 0018); engine replacements for what Coolify gave the panel — managed databases + backups, volume management, exec, build settings (restart, cancel and a read-only volume listing shipped 2026-11-12; managed Postgres/MySQL/MariaDB/Redis with scheduled backups and restore on a per-tenant private network shipped 2026-11-13, off-host backup copies still to come); `nodes` table, second server with its own IPv4, Caddy on-demand TLS, per-app network + cap-drop, Railpack, health-gated cutover (the health check before a version goes live shipped 2026-12-16) | Managed databases and volumes work on the engine; a custom domain gets a certificate on node 1 without Cloudflare for SaaS |
 | 4 | Dogfood migration | `site` type (PHP/WordPress/static, PHP version, per-site DB, SFTP, cron, WP-CLI tools, staging/clone, restic backups); Plesk→engine and Coolify→engine importers as per-site state machines; then operator mail to a dedicated Mailcow | All Coolify apps and Plesk sites served by the engine after a 7-day soak; a restore drill passes; Plesk switched off |
 | 5 | Organisations | Hierarchy, memberships, roles, impersonation, branding by panel hostname, three panels; remaining routers moved | Isolation matrix (platform / reseller A / reseller B / customer) passes; one login switches orgs; a reseller hostname shows its branding |
 | 6 | Commercial | Plan and org entitlements; all plan caps enforced; plan changes; metering into the existing ledger; Stripe; invoices; provisioning API + WHMCS module | Stripe test signup provisions a plan; a downgrade disables a plugin at runtime; WHMCS creates, suspends and terminates |

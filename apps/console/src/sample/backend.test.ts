@@ -1,0 +1,220 @@
+import { beforeEach, describe, expect, it } from "vitest"
+
+import type { Capabilities, PluginState } from "@/contract/plugins"
+import type { Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
+
+import { handle } from "./backend"
+import { createStore, type Store } from "./store"
+
+const start = new Date("2026-12-15T12:00:00Z")
+const at = (seconds: number) => new Date(start.getTime() + seconds * 1000)
+
+let store: Store
+beforeEach(() => {
+  store = createStore(start)
+})
+
+const call = (method: string, path: string, body?: unknown, now = start) => handle(store, method, path, body, now)
+const project = (slug: string, now = start, query = "") =>
+  call("GET", `/console/projects/${slug}${query}`, undefined, now).body as ProjectDetail
+const list = (slug: string, app: string, now = start) =>
+  call("GET", `/console/projects/${slug}/deployments?env=production&app=${app}`, undefined, now).body as Deployment[]
+const read = (slug: string, id: string, now: Date) =>
+  call("GET", `/console/projects/${slug}/deployments/${id}`, undefined, now).body as Deployment
+const deploy = (slug: string, app: string, now = start) =>
+  call("POST", `/console/projects/${slug}/deploy`, { env: "production", app }, now)
+const liveId = (slug: string, app: string, now = start) =>
+  list(slug, app, now).filter((d) => d.liveAt).sort((a, b) => b.liveAt!.localeCompare(a.liveAt!))[0].id
+
+describe("deployments", () => {
+  it("runs a deployment to live and replaces the old version", () => {
+    const started = deploy("harbor-cafe", "web", at(0)).body as Deployment
+    expect(read("harbor-cafe", started.id, at(3)).steps.map((s) => s.state)).toEqual([
+      "done", "running", "waiting", "waiting",
+    ])
+    expect(project("harbor-cafe", at(3)).live?.id).not.toBe(started.id)
+    expect(read("harbor-cafe", started.id, at(11))).toMatchObject({ status: "ready", seconds: 10 })
+    expect(project("harbor-cafe", at(11)).live?.id).toBe(started.id)
+  })
+
+  it("keeps the old version live when the health check fails", () => {
+    const before = liveId("atlas-docs", "api")
+    const started = deploy("atlas-docs", "api", at(0)).body as Deployment
+    const after = read("atlas-docs", started.id, at(11))
+    expect(after).toMatchObject({
+      status: "error",
+      liveAt: null,
+      failure: { title: "The new version didn't answer its health check." },
+    })
+    expect(after.steps.map((s) => s.state)).toEqual(["done", "done", "failed", "waiting"])
+    expect(liveId("atlas-docs", "api", at(11))).toBe(before)
+  })
+
+  it("starts only one deployment at a time for an app", () => {
+    expect(deploy("harbor-cafe", "web", at(0)).status).toBe(201)
+    expect(deploy("harbor-cafe", "web", at(1))).toMatchObject({
+      status: 409,
+      body: { detail: "A deployment is already running." },
+    })
+    expect(deploy("harbor-cafe", "web", at(11)).status).toBe(201)
+  })
+
+  it("refuses to deploy an imported app", () => {
+    expect(deploy("old-journal", "web").status).toBe(409)
+  })
+
+  it("recovers field-notes when it is tried again", () => {
+    expect(list("field-notes", "web")[0]).toMatchObject({ status: "error", liveAt: null })
+    const started = deploy("field-notes", "web", at(0)).body as Deployment
+    expect(read("field-notes", started.id, at(11)).status).toBe("ready")
+  })
+
+  it("rolls back to a kept version and refuses one that isn't kept", () => {
+    const versions = list("harbor-cafe", "web").filter((d) => d.liveAt)
+    const kept = versions.find((d) => d.canRollBack)!
+    const gone = versions.at(-1)!
+    expect(gone.canRollBack).toBe(false)
+    expect(call("POST", `/console/projects/harbor-cafe/deployments/${gone.id}/rollback`).status).toBe(409)
+    const back = call("POST", `/console/projects/harbor-cafe/deployments/${kept.id}/rollback`, undefined, at(0))
+    expect(back).toMatchObject({ status: 201, body: { kind: "rollback", commit: kept.commit } })
+    expect(project("harbor-cafe", at(11)).live?.commit).toBe(kept.commit)
+  })
+
+  it("cancels while building and not after the build", () => {
+    const first = deploy("harbor-cafe", "web", at(0)).body as Deployment
+    const path = (id: string) => `/console/projects/harbor-cafe/deployments/${id}/cancel`
+    expect(call("POST", path(first.id), undefined, at(3))).toMatchObject({ status: 200, body: { status: "cancelled" } })
+    const second = deploy("harbor-cafe", "web", at(20)).body as Deployment
+    expect(call("POST", path(second.id), undefined, at(29)).status).toBe(409)
+  })
+
+  it("makes a preview live as a production deployment", () => {
+    const preview = project("harbor-cafe", start, "?env=new-menu")
+    expect(preview.environment.kind).toBe("preview")
+    const made = call("POST", "/console/projects/harbor-cafe/make-live", { env: "new-menu" }, at(0))
+    expect(made).toMatchObject({ status: 201, body: { kind: "made_live", commit: preview.live!.commit } })
+    expect(project("harbor-cafe", at(11)).live?.commit).toBe(preview.live!.commit)
+  })
+})
+
+describe("projects", () => {
+  it("lists every project with its state", () => {
+    const all = call("GET", "/console/projects").body as ProjectSummary[]
+    expect(all.map((p) => [p.slug, p.state])).toEqual([
+      ["harbor-cafe", "live"], ["atlas-docs", "live"], ["field-notes", "live"],
+      ["old-journal", "live"], ["spring-campaign", "empty"],
+    ])
+  })
+
+  it("uses only invented addresses", () => {
+    const all = call("GET", "/console/projects").body as ProjectSummary[]
+    expect(all.filter((p) => p.address && !p.address.endsWith(".example"))).toEqual([])
+  })
+
+  it("won't delete a project that has services", () => {
+    expect(call("DELETE", "/console/projects/harbor-cafe")).toMatchObject({
+      status: 409, body: { left: ["web", "database"] },
+    })
+    expect(call("DELETE", "/console/projects/spring-campaign").status).toBe(204)
+    expect(call("GET", "/console/projects/spring-campaign").status).toBe(404)
+  })
+
+  it("answers 404 with a reason", () => {
+    expect(call("GET", "/console/projects/nope")).toEqual({ status: 404, body: { detail: "Project not found." } })
+    expect(call("GET", "/console/projects/harbor-cafe?env=gone")).toEqual({
+      status: 404, body: { detail: "This environment no longer exists." },
+    })
+  })
+
+  it("saves a changed setting for one app only", () => {
+    const path = "/console/projects/atlas-docs/settings/build"
+    call("PATCH", `${path}?app=api`, { folder: "/api" })
+    expect(call("GET", `${path}?app=api`).body).toMatchObject({ folder: "/api" })
+    expect(call("GET", `${path}?app=web`).body).toMatchObject({ folder: "/" })
+  })
+
+  it("renames a project", () => {
+    call("PATCH", "/console/projects/harbor-cafe/settings/general", { name: "Harbour" })
+    expect(project("harbor-cafe").name).toBe("Harbour")
+  })
+
+  it.each([
+    ["general", { name: " " }],
+    ["health-check", { path: "health" }],
+    ["health-check", { seconds: "0" }],
+    ["health-check", { seconds: "601" }],
+    ["health-check", { seconds: "1.5" }],
+  ])("refuses a bad value in %s", (section, body) => {
+    const answer = call("PATCH", `/console/projects/harbor-cafe/settings/${section}`, body)
+    expect(answer.status).toBe(422)
+    expect((answer.body as { detail: string }).detail).toMatch(/\.$/)
+  })
+})
+
+describe("plugins", () => {
+  const off = (key: string, body: object = {}) => call("PUT", `/plugins/${key}`, { enabled: false, ...body })
+  const menu = () => (call("GET", "/meta/capabilities").body as Capabilities).items.menu.map((i) => i.label)
+  const enabled = (key: string) => (call("GET", "/plugins").body as PluginState[]).find((p) => p.key === key)!.enabled
+
+  it("needs the dependents named before switching a plugin off", () => {
+    expect(off("domains").status).toBe(409)
+    expect(enabled("domains")).toBe(true)
+    expect(off("domains", { with: ["mail"] }).status).toBe(200)
+    expect([enabled("domains"), enabled("mail")]).toEqual([false, false])
+    expect(menu()).not.toContain("Domains")
+  })
+
+  it("won't switch a plugin on while one it needs is off", () => {
+    off("domains", { with: ["mail"] })
+    expect(call("PUT", "/plugins/mail", { enabled: true }).status).toBe(409)
+    call("PUT", "/plugins/domains", { enabled: true })
+    expect(call("PUT", "/plugins/mail", { enabled: true }).status).toBe(200)
+  })
+
+  it("names what is on, as the real backend does", () => {
+    const on = () => (call("GET", "/meta/capabilities").body as Capabilities).plugins
+    expect(on()).toContain("mail")
+    expect(on()).not.toContain("core")
+    off("mail")
+    expect(on()).not.toContain("mail")
+    expect((call("GET", "/plugins").body as PluginState[]).every((p) => p.locked === false)).toBe(true)
+  })
+
+  it("hides a plugin from teams when the platform switched it off", () => {
+    const everywhere = () => call("GET", "/admin/plugins").body as PluginState[]
+    expect(call("PUT", "/admin/plugins/domains", { enabled: false }).status).toBe(409)
+    expect(call("PUT", "/admin/plugins/domains", { enabled: false, with: ["mail"] }).status).toBe(200)
+    expect(everywhere().filter((p) => ["domains", "mail"].includes(p.key)).map((p) => p.enabled)).toEqual([false, false])
+    expect((call("GET", "/plugins").body as PluginState[]).map((p) => p.key)).not.toContain("domains")
+    expect(menu()).not.toContain("Domains")
+    expect(call("PUT", "/plugins/domains", { enabled: true })).toMatchObject({ status: 404, body: { detail: "Plugin not found." } })
+    call("PUT", "/admin/plugins/domains", { enabled: true })
+    expect(enabled("domains")).toBe(true)
+  })
+
+  it("keeps the platform's plugins apart from what a team switched off", () => {
+    off("analytics")
+    const everywhere = call("GET", "/admin/plugins").body as PluginState[]
+    expect(everywhere.find((p) => p.key === "analytics")!.enabled).toBe(true)
+  })
+
+  it("never switches core off", () => {
+    expect(off("core").status).toBe(409)
+  })
+
+  it("leaves databases out of services when the plugin is off", () => {
+    expect(project("harbor-cafe").services.map((s) => s.name)).toEqual(["web", "database"])
+    off("databases")
+    expect(project("harbor-cafe").services.map((s) => s.name)).toEqual(["web"])
+    // Hidden isn't gone: the project still can't be deleted.
+    expect(call("DELETE", "/console/projects/harbor-cafe")).toMatchObject({ status: 409, body: { left: ["web", "database"] } })
+  })
+
+  it("answers 404 for a switched-off plugin's card", () => {
+    expect(call("GET", "/console/projects/harbor-cafe/cards/visitors").status).toBe(200)
+    off("analytics")
+    expect(call("GET", "/console/projects/harbor-cafe/cards/visitors")).toMatchObject({
+      status: 404, body: { detail: "plugin_disabled" },
+    })
+  })
+})
