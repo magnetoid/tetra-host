@@ -487,6 +487,13 @@ class DomainSummary(BaseModel):
     cname_target: str = ""
 
 
+class RoutingStatus(BaseModel):
+    """``works`` is null when nobody knows."""
+
+    works: bool | None
+    reason: str = ""
+
+
 class DomainServiceRef(BaseModel):
     name: str
     kind: str

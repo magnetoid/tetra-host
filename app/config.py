@@ -131,6 +131,8 @@ class Settings(BaseSettings):
     # Shared external Docker network the Caddy edge is attached to. Empty = edge disabled
     # (apps still deploy, just not routed). See app/services/edge.py.
     edge_network: str = ""
+    # The router's container, which scripts/install-edge.sh makes.
+    edge_container: str = "tetra-caddy"
     # The idle container that carries an app's own addresses (app/modules/domains/routes_stack.py).
     # Any image with ``sleep`` does. The router's own is on the server already.
     edge_route_image: str = "lucaslorentz/caddy-docker-proxy:alpine"

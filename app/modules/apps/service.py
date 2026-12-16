@@ -28,7 +28,7 @@ from app.services.app_catalog import (
 from app.services.compute import ComputeSample, parse_compute_samples
 from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
-from app.services.edge import apply_edge
+from app.services.edge import apply_edge, edge_enabled
 from app.services.limits import apply_resource_limits
 from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
@@ -166,6 +166,8 @@ class AppsService:
 
         logger.info("installing app '%s' from template '%s' (tenant %s)", project, slug, tenant_id)
         try:
+            if edge_enabled():
+                await self.engine.ensure_network(get_settings().edge_network)
             await self.engine.deploy_stack(project, compose, env)
         except Exception:
             # Release the reservation so a failed install leaves no orphan slot.

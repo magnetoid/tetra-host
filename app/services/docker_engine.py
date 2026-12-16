@@ -34,6 +34,7 @@ _EDGE_LINE = (
     '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
     '"proxy":{{json (.Label "tetra.reverse_proxy")}}}'
 )
+_LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
 
@@ -52,6 +53,12 @@ class ContainerState:
 
     status: str  # created | running | restarting | exited | dead | missing ...
     address: str
+
+
+@dataclass(frozen=True, slots=True)
+class SingleContainer:
+    status: str
+    networks: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +275,22 @@ class DockerEngine:
         own = [c for c in await self.edge_containers() if c.stack == project]
         found = next((c for c in own if c.running), own[0] if own else None)
         return (found.name, found.port) if found else None
+
+    async def look_at(self, container: str) -> "SingleContainer | None":
+        """A container that isn't part of an app. ``None`` when there is none of that name."""
+        try:
+            out = await self._docker("inspect", "--type", "container", "--format", _LOOK, container)
+        except DockerEngineError as exc:
+            if "no such" in exc.message.lower():
+                return None
+            raise
+        found = _parse_json_objects(out)
+        if not found:
+            return None
+        return SingleContainer(
+            status=str(found[0].get("status") or ""),
+            networks=frozenset(found[0].get("networks") or {}),
+        )
 
     async def start_stack(self, project: str) -> dict[str, Any]:
         project = sanitize_project_name(project)

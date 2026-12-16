@@ -122,8 +122,25 @@ systemctl restart tetra-host
   from `systemd/tetra-host.service`; copy that unit to servers installed before, then run
   `systemctl daemon-reload`.
 - Removing an app also deletes its variables, push hooks and build settings, so that a new app of the
-  same name starts clean. Its domains and volumes are handled as before.
+  same name starts clean. Its domains go too. Volumes are handled as before.
 - Migration `0010_deployment_details` adds the columns and `app_settings`.
+
+## The router and own domains
+
+- Visitors reach apps through one container, the router (`EDGE_CONTAINER`, default `tetra-caddy`), which
+  reads its routes from container labels with the prefix `tetra`. `scripts/install-edge.sh` sets it up.
+  Give it the values of `EDGE_NETWORK`, `EDGE_CONTAINER` and `EDGE_LISTEN` if they differ from the defaults.
+- After a restart of Docker the router can stay stopped, or remember a network that is gone. Apps run on
+  but nobody can open them. Run `scripts/install-edge.sh` again: it creates the network, connects the
+  router to it and starts it. Running it when nothing is wrong changes nothing.
+- The panel creates a missing network at the next deployment, but never starts the router. A deployment's
+  log, the console's Domains page, `tetra domains list` and `scripts/check-production.sh` say when
+  it doesn't run.
+- An app's own domains are on an idle container in the stack `<app>_domains`. Connecting or deleting a
+  domain replaces that container and leaves the app alone. Deleting the stack by hand cuts the domains off
+  until one of them is checked again or the app is deployed again.
+- An app that was deployed before this version, with an own domain, keeps that address on its own
+  container until its next deployment.
 
 ## Plugins
 

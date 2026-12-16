@@ -48,7 +48,8 @@ from app.services.app_origin import refuse_other_origins
 from app.services.builder import Builder, BuildError, Source, is_git_address
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
-from app.services.edge import app_hostname, apply_edge
+from app.services.edge import app_hostname, apply_edge, edge_enabled
+from app.services.edge_status import edge_status
 from app.services.health import HealthCheck
 from app.services.limits import apply_resource_limits
 from app.services.notifications import DEPLOY_FAILED, DEPLOY_SUCCEEDED, NotificationService
@@ -543,6 +544,8 @@ class DeploysService:
             host=(own_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
         )
         steps.start("live")
+        if warning := await self._prepare_edge():
+            await say(warning)
         await say("→ sending visitors to the new version")
         address = await self._replace(
             deployment_id, project, finished(apply_edge(plain, project=project, port=str(port))),
@@ -551,6 +554,16 @@ class DeploysService:
         if warning := await self._connect_domains(tenant_id, project):
             await say(warning)
         return address
+
+    async def _prepare_edge(self) -> str:
+        """The new version joins the router's network, which Docker may have lost. A router that
+        is stopped is no reason not to deploy, but the log says so."""
+        if not edge_enabled():
+            return ""
+        await self.engine.ensure_network(get_settings().edge_network)
+        if (await edge_status(self.engine)).works is False:
+            return "! visitors can't reach apps: the router isn't running on this server"
+        return ""
 
     async def _connect_domains(self, tenant_id: str | None, project: str) -> str:
         """The route of the app's own domains, in case it couldn't be made when they were proven.
@@ -609,6 +622,8 @@ class DeploysService:
                 env = await self.env_map_for_deploy(tenant_id, env_project)
                 plain, finished, _, _ = await self._stack(tenant_id, project, image, port, env)
                 compose = finished(apply_edge(plain, project=project, port=str(port)))
+                if warning := await self._prepare_edge():
+                    log.append(warning)
                 domain = await self._replace(deployment_id, project, compose, steps)
                 if warning := await self._connect_domains(tenant_id, project):
                     log.append(warning)
