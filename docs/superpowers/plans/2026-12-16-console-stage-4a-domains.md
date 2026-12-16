@@ -88,7 +88,7 @@ In `tests/test_real_docker.py`, with the real router image: an address opens the
 Settings gain `EDGE_CONTAINER` (default `tetra-caddy`). Create `app/services/edge_status.py`: `async def edge_status(engine) -> EdgeStatus` with `works: bool | None` and `reason: str`. `None` when Docker can't be asked or no router is configured.
 Before a deployment goes live the panel creates the network if it is missing (`DockerEngine.ensure_network`). When the router doesn't run, the deployment goes on and its log says "! visitors can't reach apps: the router isn't running on this server".
 `GET /domains/routing` returns the status. `scripts/check-production.sh` prints it as a warning and never blocks a start.
-Create `scripts/install-edge.sh`, like `install-registry.sh`: creates the network and the router with label prefix `tetra`, listening on `127.0.0.1:8090`, and can be run again safely. `docs/OPERATIONS.md` gets a section for it. It is not run on the live server as part of this plan.
+Create `scripts/install-edge.sh`, like `install-registry.sh`: creates the network and the router with label prefix `tetra`, listening on `127.0.0.1:8090`, and can be run again safely. After Docker lost the network, a router that is still there has to be disconnected from the old one and connected to the new one of the same name before it starts (tried on 2026-12-16). `docs/OPERATIONS.md` gets a section for it. It is not run on the live server as part of this plan.
 Tests `tests/test_edge_status.py`: running, stopped, missing network, Docker silent, no router configured; `test_deployment_creates_the_missing_network`, `test_deployment_log_says_the_router_is_stopped`.
 
 ### 6. The true state of an address
@@ -144,7 +144,7 @@ Then everything: `pytest`, `ruff check .`, `pnpm console:check`, `pnpm web:check
 
 Not part of building it. Each needs the owner's go-ahead:
 1. The router, its network and the image registry must run on the server.
-2. Check that the Cloudflare token may manage certificates (ADR 0009), and that an outside address reaches the router. The server's nginx only passes on the apps' base domain today, and ADR 0009 leaves open how customer addresses get in. Until this works, own addresses stay at "connecting" and the screen says why.
+2. Check that the Cloudflare token may manage certificates (ADR 0009), and prove once with a real domain that Cloudflare reaches the router on its public port, which only lets Cloudflare in. Until this works, own addresses stay at "connecting" and the screen says why.
 
 ## Not in this part
 
