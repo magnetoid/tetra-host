@@ -125,6 +125,32 @@ systemctl restart tetra-host
   same name starts clean. Its domains go too. Volumes are handled as before.
 - Migration `0010_deployment_details` adds the columns and `app_settings`.
 
+### The GitHub token
+
+- `GITHUB_TOKEN` lets the panel read private repositories on github.com. Only apps of the platform's own
+  team (`is_platform_scope`) are deployed with it, because whoever can deploy a repository can read it. It
+  counts whose app it is, not who starts the deployment.
+- Every other team deploys public repositories. A private one fails with "This repository is private, or
+  its address is wrong."
+- Give the token read access to the contents of only the repositories that the panel deploys.
+- The token isn't written into the cloned folder, so it isn't in an app's image. After updating from a
+  version of 2026-12-16 or older, replace the token on GitHub and in `.env`, restart `tetra-host`, and
+  deploy the apps built from GitHub once more.
+- Programs that the panel starts (git, nixpacks, docker) get none of the panel's settings, and Compose
+  doesn't read its `.env`. A template that asks for a name such as `ANTHROPIC_API_KEY` no longer gets the
+  panel's key: give the app its own.
+- An app without a Dockerfile can't contain links to files outside its repository.
+- Don't give the service user an SSH key, a `.netrc` or a git credential helper for private
+  repositories: git would use those for every team.
+- To find apps of other teams that may have needed the token, and will fail at their next deployment if
+  their repository is private:
+
+  ```bash
+  sqlite3 -readonly data/tetra_host.db "select distinct t.slug, d.project, d.git_url from deployments d
+    left join tenants t on t.id = d.tenant_id
+    where coalesce(t.is_platform_scope, 0) = 0 and d.git_url like 'https://github.com/%'"
+  ```
+
 ## The router and own domains
 
 - Visitors reach apps through one container, the router (`EDGE_CONTAINER`, default `tetra-caddy`), which

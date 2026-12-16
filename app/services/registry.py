@@ -19,6 +19,7 @@ import httpx
 
 # (argv, cwd) -> (returncode, stdout, stderr) — mirrors app/services/builder.py
 from app.services.builder import CommandRunner
+from app.services.child_env import child_env
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ async def _default_runner(argv: list[str], cwd: str | None) -> tuple[int, str, s
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
+        env=child_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )

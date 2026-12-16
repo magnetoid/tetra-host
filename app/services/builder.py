@@ -8,12 +8,15 @@ repo, generates a build, and produces a local image via the Docker daemon. Comma
 """
 
 import asyncio
+import base64
 import json
 import logging
 import os
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+
+from app.services.child_env import child_env
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +84,7 @@ async def _default_runner(argv: list[str], cwd: str | None) -> tuple[int, str, s
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
+        env=child_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -104,6 +108,7 @@ async def _default_stream_runner(
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
+        env=child_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )
@@ -120,6 +125,8 @@ async def _default_stream_runner(
         raise
     return rc or 0, "\n".join(captured)
 
+
+_GITHUB = "https://github.com/"
 
 # A web or ssh address. Not a path on this server, not an option, and not a helper program.
 _GIT_ADDRESS = re.compile(
@@ -151,20 +158,22 @@ class Builder:
         self.workdir = workdir.rstrip("/")
         self.github_token = github_token
 
-    def _auth_url(self, git_url: str) -> str:
-        """Inject the GitHub token so PRIVATE github.com HTTPS repos can clone. Other hosts and
-        non-HTTPS URLs pass through untouched (SSH/public need no token)."""
-        if self.github_token and git_url.startswith("https://github.com/"):
-            return git_url.replace(
-                "https://", f"https://x-access-token:{self.github_token}@", 1
-            )
-        return git_url
+    def _git_for(self, git_url: str, panel_access: bool) -> list[str]:
+        """``git``, with the panel's token for private repositories on github.com if it may be
+        used. The token is an option of this one command. In the address, git would save it in
+        the folder, and from there it would get into the app's image."""
+        if not (panel_access and self.github_token and git_url.startswith(_GITHUB)):
+            return [self.git]
+        return [self.git, "-c", f"http.{_GITHUB}.extraHeader=Authorization: Basic {self._encoded()}"]
+
+    def _encoded(self) -> str:
+        return base64.b64encode(f"x-access-token:{self.github_token}".encode()).decode()
 
     def _scrub(self, text: str) -> str:
         """Never let the token reach a build log or error surface."""
         if not self.github_token:
             return text
-        return text.replace(self.github_token, "***").replace("x-access-token:***@", "")
+        return text.replace(self.github_token, "***").replace(self._encoded(), "***")
 
     async def _exec(
         self, argv: list[str], *, cwd: str | None = None, on_line: LineSink | None = None
@@ -173,7 +182,10 @@ class Builder:
         (used for the long build step); otherwise capture and return the output."""
         try:
             if on_line is not None:
-                rc, out = await self._stream(argv, cwd, on_line)
+                async def scrubbed(line: str) -> None:
+                    await on_line(self._scrub(line))
+
+                rc, out = await self._stream(argv, cwd, scrubbed)
                 err = ""
             else:
                 rc, out, err = await self._run(argv, cwd)
@@ -188,33 +200,43 @@ class Builder:
         rc, _, _ = await self._run(["test", "-f", f"{src_dir}/Dockerfile"], None)
         return rc == 0
 
-    async def clone(self, git_url: str, ref: str, dest: str, *, commit: str = "") -> str:
+    async def clone(
+        self, git_url: str, ref: str, dest: str, *, commit: str = "", panel_access: bool = False
+    ) -> str:
         """Shallow-clone ``ref`` of ``git_url`` into ``dest``; return the resolved commit SHA.
         With ``commit`` exactly that commit is fetched, wherever the branch is now.
 
-        Private github.com repos are authenticated with the configured token (never logged).
-        A missing-credentials failure on an unauthenticated clone gets a clear hint."""
+        ``panel_access`` lets it read what the panel's own GitHub token can read. Only for the
+        platform's own apps: whoever can deploy a repository can read it."""
         if commit and not _WHOLE_SHA.match(commit):
             raise BuildError(message="That isn't a whole commit id.", code=422)
         # Checked here as well as when it is saved: rows can be older than that check.
         if not is_git_address(git_url):
             raise BuildError(message="That isn't the address of a Git repository.", code=422)
-        url = self._auth_url(git_url)
+        git = self._git_for(git_url, panel_access)
         try:
             if commit:
                 await self._exec([self.git, "init", "--quiet", dest])
-                await self._exec([self.git, "-C", dest, "fetch", "--depth", "1", "--", url, commit])
+                await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", git_url, commit])
                 await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
             else:
-                await self._exec([self.git, "clone", "--depth", "1", "--branch", ref, "--", url, dest])
+                await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", git_url, dest])
         except BuildError as exc:
             message = self._scrub(exc.message)
-            if not self.github_token and "could not read Username" in exc.message:
-                message = (
-                    "Authentication required — this looks like a private repository. "
-                    "Set GITHUB_TOKEN on the host (a PAT with repo:read) to deploy it. "
-                    f"({message})"
-                )
+            if "could not read Username" in exc.message:
+                if panel_access and git_url.startswith(_GITHUB):
+                    hint = (
+                        "GitHub didn't accept the panel's GITHUB_TOKEN. It may have expired."
+                        if self.github_token else
+                        "Authentication required: this looks like a private repository. "
+                        "Set GITHUB_TOKEN on the host (a PAT with repo:read) to deploy it."
+                    )
+                else:
+                    hint = (
+                        "This repository is private, or its address is wrong. "
+                        "The panel can't read private repositories of your team."
+                    )
+                message = f"{hint} ({message})"
             logger.warning("git clone failed for %s@%s: %s", git_url, ref, message)
             raise BuildError(message=message, code=exc.code) from exc
         out = await self._exec([self.git, "-C", dest, "rev-parse", "HEAD"])
@@ -236,6 +258,26 @@ class Builder:
         if not path.startswith(root + os.sep) or not os.path.isdir(path):
             raise BuildError(message=f"There is no folder '{folder}' in this repository.", code=422)
         return os.path.join(dest, folder)
+
+    @staticmethod
+    def _refuse_links_out(repo: str, names: list[str] | None = None) -> None:
+        """Nixpacks runs on the server as the panel's user and follows links, so one in the
+        repository could show it any file that the panel can read, such as its `.env`.
+        With ``names`` only those files in ``repo``'s own folder are looked at."""
+        root = os.path.realpath(repo)
+        paths = (
+            (os.path.join(repo, name) for name in names) if names is not None else
+            (os.path.join(at, name) for at, folders, files in os.walk(repo) for name in folders + files)
+        )
+        for path in paths:
+            if os.path.islink(path):
+                target = os.path.realpath(path)
+                if target != root and not target.startswith(root + os.sep):
+                    raise BuildError(
+                        message=f"'{os.path.relpath(path, repo)}' is a link to a file outside "
+                        "this repository.",
+                        code=422,
+                    )
 
     async def detect_port(self, image: str) -> int:
         """Read the first EXPOSE port from a built image (0 if none declared)."""
@@ -283,14 +325,18 @@ class Builder:
     async def build_from_git(
         self, git_url: str, ref: str, *, project: str, commit: str = "",
         options: BuildOptions | None = None, on_line: LineSink | None = None,
-        on_source: SourceSink | None = None,
+        on_source: SourceSink | None = None, panel_access: bool = False,
     ) -> BuildResult:
         """Clone + build a git repo into an immutable ``tetra-<project>:<sha>`` image."""
         logger.info("building project '%s' from %s@%s", project, git_url, ref)
         dest = f"{self.workdir}/{project}"
         await self._exec(["rm", "-rf", dest])
-        sha = await self.clone(git_url, ref, dest, commit=commit)
+        sha = await self.clone(git_url, ref, dest, commit=commit, panel_access=panel_access)
         src_dir = self._folder(dest, options.folder if options else "")
+        # Docker itself only reads these two. Other links point into the image.
+        self._refuse_links_out(src_dir, ["Dockerfile", ".dockerignore"])
+        if not await self._has_dockerfile(src_dir):
+            await asyncio.to_thread(self._refuse_links_out, dest)
         if on_source is not None:
             await on_source(await self._describe(dest, sha))
         tag = sha[:12] if sha else "latest"

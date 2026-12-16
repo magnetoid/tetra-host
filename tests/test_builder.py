@@ -1,4 +1,5 @@
 import asyncio
+import base64
 
 import pytest
 
@@ -81,55 +82,109 @@ def test_build_raises_on_nonzero_exit():
     assert exc.value.code == 502
 
 
-def test_clone_injects_github_token_for_private_repo():
+# ── The panel's own access to GitHub ───────────────────────────────────────
+
+TOKEN = "ghp_secret"
+ENCODED = base64.b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def fetched(url: str = "https://github.com/x/y", **more) -> tuple[list[str], list[list[str]]]:
+    """The command that fetches the code, and all the others."""
     rec: list[list[str]] = []
-    builder = Builder(runner=make_runner(rec, has_dockerfile=True), github_token="ghp_secret")
-    asyncio.run(builder.build_from_git("https://github.com/x/y", "main", project="p"))
-    clone = next(a for a in rec if a[:2] == ["git", "clone"])
-    assert any("https://x-access-token:ghp_secret@github.com/x/y" == part for part in clone)
+    builder = Builder(runner=make_runner(rec, sha=COMMIT), github_token=TOKEN)
+    asyncio.run(builder.build_from_git(url, "main", project="p", **more))
+    (fetch,) = [argv for argv in rec if "clone" in argv or "fetch" in argv]
+    return fetch, [argv for argv in rec if argv is not fetch]
 
 
-def test_clone_hints_private_repo_when_no_token():
+@pytest.mark.parametrize("commit", ["", COMMIT])
+def test_panel_access_never_gets_into_the_folder(commit):
+    """``git clone`` saves the address it was given, and the folder goes into the app's image.
+    An option before the command is for this one command only."""
+    fetch, others = fetched(commit=commit, panel_access=True)
+    assert fetch[1:3] == [
+        "-c", f"http.https://github.com/.extraHeader=Authorization: Basic {ENCODED}",
+    ]
+    assert "https://github.com/x/y" in fetch
+    assert not [part for part in fetch if TOKEN in part]
+    assert not [part for argv in others for part in argv if TOKEN in part or ENCODED in part]
+
+
+@pytest.mark.parametrize("commit", ["", COMMIT])
+def test_without_panel_access_the_token_is_not_used(commit):
+    fetch, others = fetched(commit=commit)
+    assert "https://github.com/x/y" in fetch
+    for argv in [fetch, *others]:
+        assert not [part for part in argv if TOKEN in part or ENCODED in part or "extraHeader" in part]
+
+
+@pytest.mark.parametrize(
+    "url", ["https://github.com.evil.example/x/y", "http://github.com/x/y", "https://gitlab.com/x/y",
+            "https://me:mine@github.com/x/y"],
+)
+def test_the_token_is_for_github_only(url):
+    fetch, _ = fetched(url, panel_access=True)
+    assert "-c" not in fetch
+
+
+def _failing(message: str):
     async def runner(argv, cwd):
-        if argv[:2] == ["git", "clone"]:
-            return (128, "", "fatal: could not read Username for 'https://github.com': No such device or address")
-        return (0, "", "")
+        return (128, "", message) if "clone" in argv else (0, "", "")
 
+    return runner
+
+
+ASKS = "fatal: could not read Username for 'https://github.com': No such device or address"
+
+
+def test_private_repository_without_a_token_on_the_server():
     with pytest.raises(BuildError) as exc:
-        asyncio.run(Builder(runner=runner).build_from_git("https://github.com/x/y", "main", project="p"))
-    msg = str(exc.value)
-    assert "private repository" in msg.lower()
-    assert "GITHUB_TOKEN" in msg
+        asyncio.run(
+            Builder(runner=_failing(ASKS)).build_from_git(
+                "https://github.com/x/y", "main", project="p", panel_access=True
+            )
+        )
+    assert "private repository" in str(exc.value).lower()
+    assert "GITHUB_TOKEN" in str(exc.value)
+
+
+@pytest.mark.parametrize("token", ["", TOKEN])
+def test_private_repository_of_a_customer(token):
+    """A customer can't set anything on the server, and needn't know how it is set up."""
+    with pytest.raises(BuildError) as exc:
+        asyncio.run(
+            Builder(runner=_failing(ASKS), github_token=token).build_from_git(
+                "https://github.com/x/y", "main", project="p"
+            )
+        )
+    assert "This repository is private, or its address is wrong." in str(exc.value)
+    assert "GITHUB_TOKEN" not in str(exc.value)
 
 
 def test_clone_scrubs_token_from_errors():
-    async def runner(argv, cwd):
-        if argv[:2] == ["git", "clone"]:
-            return (128, "", "fatal: Authentication failed for 'https://x-access-token:ghp_secret@github.com/x/y'")
-        return (0, "", "")
-
-    builder = Builder(runner=runner, github_token="ghp_secret")
+    runner = _failing(f"fatal: {TOKEN} Authorization: Basic {ENCODED} refused")
     with pytest.raises(BuildError) as exc:
-        asyncio.run(builder.build_from_git("https://github.com/x/y", "main", project="p"))
-    msg = str(exc.value)
-    assert "ghp_secret" not in msg
-    assert "x-access-token" not in msg
+        asyncio.run(
+            Builder(runner=runner, github_token=TOKEN).build_from_git(
+                "https://github.com/x/y", "main", project="p", panel_access=True
+            )
+        )
+    assert TOKEN not in str(exc.value)
+    assert ENCODED not in str(exc.value)
 
 
 # ── Exact commits, names, folders and commands ─────────────────────────────
 
-COMMIT = "0123456789abcdef0123456789abcdef01234567"
-
-
 def test_build_of_one_exact_commit():
     rec: list[list[str]] = []
-    builder = Builder(runner=make_runner(rec, sha=COMMIT), github_token="ghp_secret")
+    builder = Builder(runner=make_runner(rec, sha=COMMIT))
     result = asyncio.run(
         builder.build_from_git("https://github.com/x/y", "main", project="p", commit=COMMIT)
     )
     assert result.commit == COMMIT
     fetch = next(a for a in rec if "fetch" in a)
-    assert fetch[-2:] == ["https://x-access-token:ghp_secret@github.com/x/y", COMMIT]
+    assert fetch[-2:] == ["https://github.com/x/y", COMMIT]
     assert not any(a[:2] == ["git", "clone"] for a in rec)
 
 
@@ -243,3 +298,80 @@ def test_options_end_before_the_address(commit):
 )
 def test_which_addresses_git_gets(address, fine):
     assert is_git_address(address) is fine
+
+
+# ── Links out of the repository ────────────────────────────────────────────
+
+
+def _build_repo(tmp_path, links: dict[str, str], *, dockerfile: bool) -> list[list[str]]:
+    """Build a repository with these links. A file of the server lies beside it."""
+    (tmp_path / "server.env").write_text("APP_SECRET=x")
+    rec: list[list[str]] = []
+    plain = make_runner(rec, has_dockerfile=dockerfile)
+
+    async def runner(argv, cwd):
+        if "clone" in argv:
+            repo = tmp_path / "p"
+            (repo / "web").mkdir(parents=True)
+            (repo / "web" / "app.js").write_text("")
+            for name, target in links.items():
+                (repo / name).symlink_to(target)
+        return await plain(argv, cwd)
+
+    asyncio.run(
+        Builder(runner=runner, workdir=str(tmp_path)).build_from_git("https://g/x", "main", project="p")
+    )
+    return rec
+
+
+@pytest.mark.parametrize("target", ["../server.env", "/proc/self/environ", "/etc", "../../nothing"])
+@pytest.mark.parametrize("name", ["nixpacks.toml", "web/Procfile"])
+def test_nixpacks_does_not_read_files_of_the_server(tmp_path, name, target):
+    """Nixpacks runs on the server as the panel's user, and follows links."""
+    if name.startswith("web/") and target.startswith(".."):
+        target = f"../{target}"
+    with pytest.raises(BuildError) as exc:
+        _build_repo(tmp_path, {name: target}, dockerfile=False)
+    assert str(exc.value) == f"'{name}' is a link to a file outside this repository."
+    assert exc.value.code == 422
+
+
+def test_links_inside_the_repository_are_fine(tmp_path):
+    rec = _build_repo(tmp_path, {"latest": "web", "main.js": "web/app.js"}, dockerfile=False)
+    assert any(argv[0] == "nixpacks" for argv in rec)
+
+
+def test_other_links_do_not_stop_a_dockerfile(tmp_path):
+    """Docker leaves other links as they are: they point into the image."""
+    _build_repo(tmp_path, {"localtime": "/etc/localtime"}, dockerfile=True)
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", ".dockerignore"])
+def test_a_dockerfile_outside_is_refused(tmp_path, name):
+    with pytest.raises(BuildError, match="outside this repository"):
+        _build_repo(tmp_path, {name: "../server.env"}, dockerfile=True)
+
+
+def test_a_refused_token_is_named_as_the_reason():
+    with pytest.raises(BuildError) as exc:
+        asyncio.run(
+            Builder(runner=_failing(ASKS), github_token=TOKEN).build_from_git(
+                "https://github.com/x/y", "main", project="p", panel_access=True
+            )
+        )
+    assert "GitHub didn't accept the panel's GITHUB_TOKEN" in str(exc.value)
+
+
+def test_build_output_never_shows_the_token():
+    async def stream_runner(argv, cwd, sink):
+        await sink(f"fetching with {TOKEN} or {ENCODED}")
+        return 0, ""
+
+    seen: list[str] = []
+
+    async def on_line(line):
+        seen.append(line)
+
+    builder = Builder(runner=make_runner([]), stream_runner=stream_runner, github_token=TOKEN)
+    asyncio.run(builder.build("/src", "img:1", on_line=on_line))
+    assert seen == ["fetching with *** or ***"]

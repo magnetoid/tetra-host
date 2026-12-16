@@ -301,9 +301,6 @@ def _backfill_task14(connection) -> None:
             text("UPDATE tenants SET status='suspended' WHERE is_active = 0 AND status='active'")
         )
 
-    # Mark the default/bootstrap tenant as platform scope.
-    connection.execute(text("UPDATE tenants SET is_platform_scope=1 WHERE slug='default'"))
-
     # Backfill plan_id to free for tenants without a plan.
     connection.execute(
         text(
@@ -311,11 +308,17 @@ def _backfill_task14(connection) -> None:
         )
     )
 
-    # Role backfill: set bootstrap admin email to platform_admin. The configured
-    # bootstrap identity is the ONLY email this backfill will ever elevate.
+    # Role backfill for databases from before roles: set bootstrap admin email to
+    # platform_admin. The configured bootstrap identity is the ONLY email this backfill will
+    # ever elevate, and only while there is no platform admin: later, a customer who got hold
+    # of the address must not be handed the panel by a restart.
     bootstrap_email = get_settings().admin_bootstrap_email.strip().lower()
     connection.execute(
-        text("UPDATE admin_users SET role='platform_admin' WHERE lower(email)=:e"),
+        text(
+            "UPDATE admin_users SET role='platform_admin' WHERE lower(email)=:e "
+            "AND NOT EXISTS (SELECT 1 FROM admin_users WHERE role='platform_admin') "
+            "AND tenant_id IN (SELECT id FROM tenants WHERE signup_ip IS NULL)"
+        ),
         {"e": bootstrap_email},
     )
 
@@ -341,6 +344,15 @@ def _backfill_task14(connection) -> None:
             "WHERE signup_ip IS NULL "
             "  AND id IN (SELECT DISTINCT tenant_id FROM admin_users "
             "             WHERE role='platform_admin')"
+        )
+    )
+
+    # An old database whose platform team isn't marked yet: it is the default tenant. Where
+    # there is a platform team, one called `default` is a customer.
+    connection.execute(
+        text(
+            "UPDATE tenants SET is_platform_scope=1 WHERE slug='default' AND signup_ip IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM tenants WHERE is_platform_scope=1)"
         )
     )
 

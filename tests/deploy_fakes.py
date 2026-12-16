@@ -29,9 +29,12 @@ def host(monkeypatch):
         next=FIRST, broken=set(), unbuildable=set(), did=[], built=[], gate=None, images={}, down=False,
     )
 
-    async def build(self, git_url, ref, *, project, commit="", options=None, on_line=None, on_source=None):
+    async def build(self, git_url, ref, *, project, commit="", options=None, on_line=None, on_source=None, panel_access=False):
         sha = commit or state.next
-        state.built.append(SimpleNamespace(url=git_url, ref=ref, project=project, commit=sha, options=options))
+        state.built.append(SimpleNamespace(
+            url=git_url, ref=ref, project=project, commit=sha, options=options,
+            panel_access=panel_access,
+        ))
         if on_source is not None:
             await on_source(Source(sha, "Ada Lind", f"Change {sha[0]}"))
         if state.gate is not None:
