@@ -3,8 +3,8 @@
 The project-first hosting panel. Next.js, its own app in this repository, beside the current console in `apps/web`.
 
 It runs on sample data, which is invented and kept in memory, or against a real backend. With a real backend, the
-core works: signing in, projects from Git, deployments, logs, variables, settings and the plugin switches. What plugins
-show inside a project, such as visitors and cron jobs, comes with stage 4 of
+core works: signing in, projects from Git, deployments, logs, variables, settings and the plugin switches. So does
+Domains. What other plugins show, such as visitors and cron jobs, comes with the rest of stage 4 of
 [the design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md). Until then those cards are left out,
 and their settings say so.
 
@@ -49,12 +49,13 @@ Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that w
 `NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. Screens that aren't built here yet then link to the
 classic one, and old addresses lead there. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
 
-When a screen is built here, take its address out of `src/lib/classic.ts`.
+When a screen is built here, take its address out of `SCREENS` in `src/lib/classic.ts`. If it has another address now, add
+the old one to `MOVED`.
 
 ## Plugins add everything
 
-The panel has fixed places: the menu, the project's tabs, the cards on Overview, "+ New", project settings and team
-settings. A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
+The panel has fixed places: the menu, the project's tabs, the cards on Overview, a domain's tabs, "+ New", project
+settings and team settings. A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
 draws only those, so a plugin that is off leaves no trace.
 
 To add something to a plugin:

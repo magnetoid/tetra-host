@@ -94,7 +94,7 @@ export function AddressList({
                 {canChange && (
                   <div className="flex gap-2">
                     {a.state !== "live" && (
-                      <Button aria-label={`Check ${a.hostname} again`} disabled={busy !== null} onClick={() => check(a)}>
+                      <Button aria-label={`Check again: ${a.hostname}`} disabled={busy !== null} onClick={() => check(a)}>
                         {busy === a.id ? "Checking" : "Check again"}
                       </Button>
                     )}

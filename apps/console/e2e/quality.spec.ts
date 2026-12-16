@@ -9,6 +9,12 @@ const SCREENS = {
   Deployments: "/projects/field-notes/deployments",
   Logs: "/projects/harbor-cafe/logs",
   Variables: "/projects/harbor-cafe/variables",
+  Domains: "/domains",
+  "DNS records": "/domains/harborcafe.example/dns",
+  "DNS kept elsewhere": "/domains/oldshop.example/dns",
+  "A domain's addresses": "/domains/harborcafe.example/web",
+  "Project domains": "/projects/field-notes/domains",
+  "New domain": "/new/domain?project=harbor-cafe",
   "New project": "/new/project",
   "Project settings": "/projects/harbor-cafe/settings/general",
   Plugins: "/settings/plugins",
@@ -88,7 +94,8 @@ test.describe("a project that is hard to show", () => {
   for (const width of [1280, 375]) {
     test(`fits at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
-      for (const path of ["/projects", `${project}/overview`, `${project}/deployments`, `${project}/settings/general`]) {
+      const domains = ["many-records.example/dns", "many-records.example/web", "unreadable.example/dns"].map((d) => `/domains/${d}`)
+      for (const path of ["/projects", ...domains, `${project}/overview`, `${project}/deployments`, `${project}/domains`, `${project}/settings/general`]) {
         await open(page, path)
         await expectToFit(page)
       }

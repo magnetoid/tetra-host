@@ -61,11 +61,11 @@ it("copies a value", async () => {
 it("checks again, and shows what is different now", async () => {
   render(<List given={[waiting()]} />)
   api.mockRejectedValueOnce(new ApiError(409, { detail: "TXT record not found yet." }))
-  await userEvent.click(screen.getByRole("button", { name: "Check www.acme.example again" }))
+  await userEvent.click(screen.getByRole("button", { name: "Check again: www.acme.example" }))
   expect(await screen.findByRole("alert")).toHaveTextContent("TXT record not found yet.")
   expect(row("www.")).toHaveTextContent("Waiting for proof")
   api.mockResolvedValueOnce(address())
-  await userEvent.click(screen.getByRole("button", { name: "Check www.acme.example again" }))
+  await userEvent.click(screen.getByRole("button", { name: "Check again: www.acme.example" }))
   expect(await screen.findByText("www.acme.example is live.")).toBeInTheDocument()
   expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /again/ })).not.toBeInTheDocument()

@@ -21,8 +21,11 @@ it("sends old addresses to where they are now", () => {
   // In e-mails and at identity providers.
   expect(to["/auth/accept-invite"].destination).toBe("/classic/auth/accept-invite")
   expect(to["/auth/sso/:path*"].destination).toBe("/classic/auth/sso/:path*")
+  // Until Mail has a tab here.
+  expect(to["/domains/:name/mail"].destination).toBe("/classic/domains/:name/mail")
+  expect(to["/domains/:name/:path*"]).toBeUndefined()
+  expect(to["/dns/:path*"]).toEqual({ source: "/dns/:path*", destination: "/domains", permanent: false })
   // This console has these itself.
-  expect(to["/domains/:name/:path*"].destination).toBe("/classic/domains/:name/:path*")
   for (const own of ["", "projects", "domains", "activity", "usage", "settings", "admin", "new", "auth/login", "api"]) {
     expect(to[`/${own}`] ?? to[`/${own}/:path*`], own).toBeUndefined()
   }

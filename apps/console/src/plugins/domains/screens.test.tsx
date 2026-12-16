@@ -254,7 +254,7 @@ it("adds a domain to the chosen app, proves it and puts it live", async () => {
   await userEvent.type(screen.getByLabelText("Domain"), "https://API.atlas.example/start{Enter}")
   await waitFor(() => expect(list("Domains")[0]).toHaveTextContent("api.atlas.exampleWaiting for proof"))
   expect(store.addresses[0]).toMatchObject({ hostname: "api.atlas.example", project: "atlas-docs", app: "api" })
-  const check = () => userEvent.click(screen.getByRole("button", { name: "Check api.atlas.example again" }))
+  const check = () => userEvent.click(screen.getByRole("button", { name: "Check again: api.atlas.example" }))
   await check()
   expect(await screen.findByRole("alert")).toHaveTextContent("TXT record not found yet.")
   await check()

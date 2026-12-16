@@ -175,6 +175,7 @@ fixed places:
 | `project_tabs` | Analytics |
 | `overview_cards` | Uptime |
 | `project_settings` | Backups |
+| `domain_tabs` | DNS |
 | `team_settings` | Add-ons |
 | `admin_sections` | Plans |
 | `new_items` | Database |

@@ -5,10 +5,11 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
   page.on("response", (r) => {
     if (r.status() === 404 || r.status() >= 500) failed.push(`${r.status()} ${new URL(r.url()).pathname}`)
   })
-  await page.goto("/domains")
+  await page.goto("/settings/members")
   await signIn(page, team.owner)
   await page.getByRole("link", { name: "Open in the classic dashboard" }).click()
-  await expect(page).toHaveURL("/classic/domains")
+  await expect(page).toHaveURL("/classic/team")
+  await page.goto("/classic/domains")
   await expect(page.getByRole("heading", { level: 1, name: "Domains" })).toBeVisible()
 
   // Its own links, and what it asks for after loading.
@@ -36,6 +37,10 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
     await page.goto(`/${address}`)
     await expect(page).toHaveURL(`/classic/${address}`)
   }
+  await page.goto("/domains/acme.example/mail")
+  await expect(page).toHaveURL("/classic/domains/acme.example/mail")
+  await page.goto("/dns/records")
+  await expect(page).toHaveURL("/domains")
   await page.goto("/auth/accept-invite?token=nothing")
   await expect(page).toHaveURL("/classic/auth/accept-invite?token=nothing")
 })

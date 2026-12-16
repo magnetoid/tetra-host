@@ -21,7 +21,7 @@ The repo contains **three independent applications**:
 
 - `app/` — the primary backend: Python **FastAPI** + **Jinja2/HTMX** server-rendered panel. This is the mature, deployed app (systemd → `uvicorn app.main:app` on `127.0.0.1:8088`).
 - `apps/web/` — a separate **Next.js 16 / React 19** frontend (its own toolchain, tests, and `CLAUDE.md`/`AGENTS.md`). It talks to the FastAPI `/api/v1` contract. Treat it as a distinct project; see `apps/web/AGENTS.md` (note its warning: this Next.js has breaking changes vs. training data — read `node_modules/next/dist/docs/` before writing Next code).
-- `apps/console/` — the project-first console (same stack, port 3100). On servers it answers the console's address and passes `/classic` on to `apps/web` for the screens it doesn't have yet (`src/lib/classic.ts`); in `apps/web`, addresses outside `<Link>` and the router need `withBase`. Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data (`TETRA_SAMPLE_DATA=1 pnpm console:dev`) or against a real backend (`BACKEND_API_BASE_URL`, default this machine's port 8088), where the core's screens work and what plugins show inside a project comes with stage 4 of `docs/superpowers/specs/2026-12-15-project-first-console-design.md`. Its project endpoints are `/api/v1/console/*` in `app/modules/console/`; the sample in `src/sample/backend.ts` answers the same ones, so change both. Check with `pnpm console:check`, and both halves together in a browser with `pnpm --dir apps/console test:real`. It must not import from `apps/web`; see `apps/console/README.md`.
+- `apps/console/` — the project-first console (same stack, port 3100). On servers it answers the console's address and passes `/classic` on to `apps/web` for the screens it doesn't have yet (`src/lib/classic.ts`); in `apps/web`, addresses outside `<Link>` and the router need `withBase`. Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data (`TETRA_SAMPLE_DATA=1 pnpm console:dev`) or against a real backend (`BACKEND_API_BASE_URL`, default this machine's port 8088), where the core's screens and Domains work and what the other plugins show comes with stage 4 of `docs/superpowers/specs/2026-12-15-project-first-console-design.md`. Its project endpoints are `/api/v1/console/*` in `app/modules/console/`; the sample in `src/sample/backend.ts` answers the same ones, so change both. Check with `pnpm console:check`, and both halves together in a browser with `pnpm --dir apps/console test:real`. It must not import from `apps/web`; see `apps/console/README.md`.
 
 ## Commands
 
@@ -53,7 +53,7 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 `python -m tetra_cli ...` or `scripts/tetra ...`; `pip install -e .` exposes the `tetra` command.
 
 - `tetra login --url https://panel.cloud-industry.com` saves a token to `~/.config/tetra-host/config.json` (override with `TETRA_API_URL` / `TETRA_TOKEN` env).
-- `tetra deploys list|git|redeploy|settings|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics|errors <app>`, `tetra dns zones|records|add|rm`, `tetra teams`, `tetra project …`, `tetra plugins list|on|off` (your team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
+- `tetra deploys list|git|redeploy|settings|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics|errors <app>`, `tetra dns zones|records|add|rm`, `tetra domains list|overview|add|check|verify|rm`, `tetra teams`, `tetra project …`, `tetra plugins list|on|off` (your team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
 - It's a thin client over [tetra_cli/client.py](tetra_cli/client.py) (injectable httpx transport → tested in-process with `httpx.MockTransport`). **When you add a dashboard feature, add the matching CLI command.**
 - `tetra mcp serve` ([tetra_cli/mcp.py](tetra_cli/mcp.py)) exposes the **third parity surface**: a hand-rolled MCP (JSON-RPC over stdio, no new deps) wrapping the same `/api/v1` contract so an AI agent sees exactly what a human does. Writes are double-gated — `--allow-writes` at startup **and** `confirm=true` per call; billable/admin ops (Hetzner, plans, tenants) and DNS writes are not exposed at all (ADR 0012).
 
@@ -63,7 +63,7 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 in order in [app/modules/\_\_init\_\_.py](app/modules/__init__.py) `load_plugins()` and mounted through the global
 `registry` ([app/plugins.py](app/plugins.py)). Its `PluginMeta` is the **manifest** (ADR 0020): key, label, what it
 `requires`, what it `pauses` when off, and what it adds to the panel (`contributes`: menu, project tabs, overview
-cards, settings, "+ New"). **To add a feature, create a new module + plugin and add it to `load_plugins()`** —
+cards, settings, a domain's tabs, "+ New"). **To add a feature, create a new module + plugin and add it to `load_plugins()`** —
 don't bolt routes onto existing modules. `auth`, `public`, `dashboard`, `account`, `admin`, `oidc` and `workspaces`
 belong to the core, which can't be switched off.
 
@@ -79,7 +79,8 @@ plugin, guarded by `tests/test_openapi_snapshot.py` — regenerate with `UPDATE_
 A module typically has: `routes.py` (thin handlers), `service.py` (business/provider logic), `plugin.py`,
 and sometimes `schemas.py`. Plugins without pages of their own only declare a manifest (`DeclaredPlugin`:
 `analytics`, `uptime`, `errors`, `jobs` as `cron`, `apps` as `templates`, `billing` as `usage`, and `reseller` as
-`storage`, `ai` and `addons`); their endpoints are in `app/api/routes.py`. `console` (the new console's
+`storage`, `ai` and `addons`); their endpoints are in `app/api/routes.py`. An app's own domains are routes beside it: `app/modules/domains/state.py` says whether one
+really opens its app (see "The router and own domains" in `docs/OPERATIONS.md`). `console` (the new console's
 project endpoints), `deploys`, `sso` and `team` are part of the core, the last two service-only. Analytics and errors resolve an engine app through
 `app/services/engine_apps.py` (`resolve_engine_app`).
 
