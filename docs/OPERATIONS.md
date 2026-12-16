@@ -122,8 +122,43 @@ systemctl restart tetra-host
   from `systemd/tetra-host.service`; copy that unit to servers installed before, then run
   `systemctl daemon-reload`.
 - Removing an app also deletes its variables, push hooks and build settings, so that a new app of the
-  same name starts clean. Its domains and volumes are handled as before.
+  same name starts clean. Its domains go too. Volumes are handled as before.
 - Migration `0010_deployment_details` adds the columns and `app_settings`.
+
+## The router and own domains
+
+- Visitors reach apps through one container, the router (`EDGE_CONTAINER`, default `tetra-caddy`), which
+  reads its routes from container labels with the prefix `tetra`. `scripts/install-edge.sh` sets it up.
+  Give it the values of `EDGE_NETWORK`, `EDGE_CONTAINER` and `EDGE_LISTEN` if they differ from the defaults.
+- After a restart of Docker the router can stay stopped, or remember a network that is gone. Apps run on
+  but nobody can open them. Run `scripts/install-edge.sh` again: it creates the network, connects the
+  router and every app to it, and starts the router and the apps that failed because of the network. Apps
+  that somebody stopped stay stopped. It names each container it connected and fails if one couldn't be.
+  Running it when nothing is wrong changes nothing.
+- The panel creates a missing network at the next deployment, but never starts the router. A deployment's
+  log, the console's Domains page, `tetra domains list` and `scripts/check-production.sh` say when
+  it doesn't run.
+- An app's own domains are on an idle container in the stack `<app>_domains`. Connecting or deleting a
+  domain replaces that container and leaves the app alone. Deleting the stack by hand cuts the domains off
+  until one of them is checked again or the app is deployed again.
+- An app that was deployed before this version, with an own domain, keeps that address on its own
+  container until its next deployment. Until then, deleting the domain doesn't close it, and it can't be
+  connected to another app: the panel says so in both cases. So after updating to this version, deploy
+  every app with own domains once (`tetra domains list` names them), then run `tetra domains check` on
+  each address.
+- New apps can't have a name that ends in `_domains`. If an app from before this rule is called
+  `<app>_domains`, it is left alone, and own domains of `<app>` can't be connected: the deployment log
+  says that the name is taken. Remove that older app, or set one of the two up again under another name.
+- **Going back to a version before `<app>_domains` existed:** remove those containers first. The older
+  version puts own domains on the app's container again, and an address in two places can make the router
+  refuse its routes:
+
+  ```bash
+  docker ps -a --format '{{.Names}}' | grep '_domains-route-1$' | xargs -r docker rm -f
+  ```
+
+  Own domains don't open until each app was deployed again with the older version. Addresses from the
+  panel (`*.APPS_BASE_DOMAIN`) keep working.
 
 ## Plugins
 

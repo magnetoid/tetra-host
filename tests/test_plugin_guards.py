@@ -21,6 +21,7 @@ API = "/api/v1"
 PLUGIN_ROUTES = [
     (r"\w+ /dns(/|$)", "domains", "team"),
     (r"\w+ /domains(/|$)", "domains", "team"),
+    (r"\w+ /console/projects/\{slug\}/domains$", "domains", "team"),
     (r"\w+ /mail(/|$)", "mail", "team"),
     (r"\w+ /databases(/|$)", "databases", "team"),
     (r"GET /apps/\{project\}/analytics$", "analytics", "team"),
@@ -54,7 +55,7 @@ CORE_ROUTES = [
     r"GET /apps/\{project\}/(compute|logs|volumes)$",
     r"POST /apps/\{project\}/(start|stop|restart)$",
     r"\w+ /(deploys|deploy-hooks|previews)(/|$)",
-    r"\w+ /console/projects(/|$)",
+    r"\w+ /console/projects(?!/\{slug\}/domains$)(/|$)",
     r"\w+ /(team|teams|sso)(/|$)",
     r"\w+ /(tenants|tenant-admins|tenant-resources)(/|$)",
     r"GET /platform/apps$",

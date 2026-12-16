@@ -10,9 +10,12 @@ type Rule = { source: string; destination: string }
 
 /** Its screens that this console has no address of its own for. */
 const SCREENS = [
-  "account", "ai", "apps", "audit", "credits", "dashboard", "databases", "deploys", "dns", "docs", "jobs", "logs", "mail",
+  "account", "ai", "apps", "audit", "credits", "dashboard", "databases", "deploys", "docs", "jobs", "logs", "mail",
   "marketplace", "monitors", "plans", "status", "storage", "super-admin", "team", "tenants",
 ]
+
+/** Screens that moved here under another address. */
+const MOVED: Record<string, string> = { "/dns/:path*": "/domains" }
 
 export function classicRewrites(url: string | undefined): Rule[] {
   if (!url) return []
@@ -26,12 +29,15 @@ export function classicRewrites(url: string | undefined): Rule[] {
 /** People have bookmarks, invitations in their mail, and sign-in addresses registered elsewhere. */
 export function classicRedirects(url: string | undefined): (Rule & { permanent: boolean })[] {
   if (!url) return []
-  const moved = [
+  const there = [
     ...SCREENS.map((screen) => `/${screen}/:path*`),
-    "/domains/:name/:path*", "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
+    "/domains/:name/mail", "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
   ]
   // Not for good: each screen moves back here once it is built.
-  return moved.map((source) => ({ source, destination: `${PATH}${source}`, permanent: false }))
+  return [
+    ...there.map((source) => ({ source, destination: `${PATH}${source}`, permanent: false })),
+    ...Object.entries(MOVED).map(([source, destination]) => ({ source, destination, permanent: false })),
+  ]
 }
 
 /**

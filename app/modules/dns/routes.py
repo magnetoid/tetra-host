@@ -6,7 +6,7 @@ from app.db import get_db_session
 from app.models import AdminUser
 from app.modules.dns.service import DnsService
 from app.routes import require_admin
-from app.routes.deps import verify_csrf_token
+from app.routes.deps import require_manager, verify_csrf_token
 from app.services.http import ProviderAPIError
 from app.templating import build_templates
 
@@ -71,7 +71,7 @@ async def create_dns_record(
     ttl: int = Form(1),
     proxied: bool = Form(False),
     csrf_token: str = Form(...),
-    current_admin: AdminUser = Depends(require_admin),
+    current_admin: AdminUser = Depends(require_manager),
     session: AsyncSession = Depends(get_db_session),
 ):
     verify_csrf_token(request, csrf_token)
@@ -89,6 +89,7 @@ async def create_dns_record(
             ttl=ttl,
             proxied=proxied,
         )
+        await service.note(session, current_admin, "dns.record_add", zone_id, f"{record_type} {name}")
         return _redirect(zone_id, success="Record created")
     except ProviderAPIError as exc:
         return _redirect(zone_id, error=str(exc))
@@ -105,7 +106,7 @@ async def edit_dns_record(
     ttl: int = Form(1),
     proxied: bool = Form(False),
     csrf_token: str = Form(...),
-    current_admin: AdminUser = Depends(require_admin),
+    current_admin: AdminUser = Depends(require_manager),
     session: AsyncSession = Depends(get_db_session),
 ):
     verify_csrf_token(request, csrf_token)
@@ -124,6 +125,7 @@ async def edit_dns_record(
             ttl=ttl,
             proxied=proxied,
         )
+        await service.note(session, current_admin, "dns.record_change", zone_id, f"{record_type} {name}")
         return _redirect(zone_id, success="Record updated")
     except ProviderAPIError as exc:
         return _redirect(zone_id, error=str(exc))
@@ -135,7 +137,7 @@ async def delete_dns_record(
     record_id: str,
     zone_id: str = Form(...),
     csrf_token: str = Form(...),
-    current_admin: AdminUser = Depends(require_admin),
+    current_admin: AdminUser = Depends(require_manager),
     session: AsyncSession = Depends(get_db_session),
 ):
     verify_csrf_token(request, csrf_token)
@@ -143,7 +145,9 @@ async def delete_dns_record(
         return _redirect(zone_id, error="Provider actions are disabled")
     service = DnsService(request)
     try:
+        label = await service.label_of(session, current_admin.tenant_id, zone_id, record_id)
         await service.delete_record_for_tenant(session, current_admin.tenant_id, zone_id, record_id)
+        await service.note(session, current_admin, "dns.record_delete", zone_id, label)
         return _redirect(zone_id, success="Record deleted")
     except ProviderAPIError as exc:
         return _redirect(zone_id, error=str(exc))

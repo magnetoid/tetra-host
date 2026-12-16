@@ -1,4 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 
 class SignupRequest(BaseModel):
@@ -263,6 +264,22 @@ class DNSRecordCreateRequest(BaseModel):
     priority: int | None = None
 
 
+class DNSRecordSeen(BaseModel):
+    """A record as the person saw it when they started to change it."""
+
+    type: str
+    name: str
+    content: str
+    ttl: int
+    proxied: bool | None = None
+    priority: int | None = None
+
+
+class DNSRecordUpdateRequest(DNSRecordCreateRequest):
+    # With it, a record that somebody else changed meanwhile is refused instead of overwritten.
+    was: DNSRecordSeen | None = None
+
+
 class ZoneSettings(BaseModel):
     ssl: str = ""
     always_use_https: str = ""
@@ -485,12 +502,45 @@ class DomainSummary(BaseModel):
     txt_name: str = ""
     txt_value: str = ""
     cname_target: str = ""
+    # ``status`` only says whether it was proven. This is whether it opens the app, and if not,
+    # what is missing: app/modules/domains/state.py.
+    state: str = ""  # waiting | connecting | live
+    points_here: bool | None = None
+    certificate: str = "unknown"  # active | waiting | none | unknown
+    reason: str = ""
+
+
+class RoutingStatus(BaseModel):
+    """``works`` is null when nobody knows."""
+
+    works: bool | None
+    reason: str = ""
+
+
+class ProjectAddresses(BaseModel):
+    """The addresses of one app in a project, for the new console."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    app: str | None
+    addresses: list[DomainSummary]
+    # The one it got from the panel.
+    automatic: str | None
+    can_add: bool
+    # Why a domain can't be added to this app.
+    note: str = ""
+
+
+class NewAddress(BaseModel):
+    app: str
+    hostname: str
 
 
 class DomainServiceRef(BaseModel):
     name: str
     kind: str
     project_slug: str
+    project_name: str
     environment_slug: str
 
 

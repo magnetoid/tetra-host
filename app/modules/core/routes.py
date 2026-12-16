@@ -46,6 +46,7 @@ class PluginItemsOut(BaseModel):
     project_tabs: list[PluginItemOut]
     overview_cards: list[PluginItemOut]
     project_settings: list[PluginItemOut]
+    domain_tabs: list[PluginItemOut]
     team_settings: list[PluginItemOut]
     admin_sections: list[PluginItemOut]
     new_items: list[PluginItemOut]

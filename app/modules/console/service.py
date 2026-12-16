@@ -154,6 +154,17 @@ class ConsoleService:
             raise WorkspaceError("App not found.", 404)
         return app
 
+    async def find_app(
+        self, slug: str, env_slug: str, name: str | None
+    ) -> tuple[Environment, WorkspaceApp | None]:
+        """For plugins that show something about an app of a project. Without ``name`` the main
+        app, or ``None`` when the environment has no app."""
+        await self._refresh_index()
+        env = await self._environment(await self._project(slug), env_slug)
+        if name is None:
+            return env, self._main_app(env, await self._services([env.id]))
+        return env, await self._app(slug, env_slug, name)
+
     async def _stacks(self) -> dict[str, bool] | None:
         """Every stack on the server and whether it runs. ``None`` when Docker can't be asked."""
         try:

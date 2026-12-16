@@ -1453,3 +1453,57 @@ def test_deploys_redeploy_settings_and_list(monkeypatch, capsys):
     ]
     out = capsys.readouterr().out
     assert "live" in out and "used from the next deployment" in out
+
+
+# ── Own domains ────────────────────────────────────────────────────────────
+
+_ADDRESSES = [
+    {"id": "aaaaaaaa-1", "project": "blog", "hostname": "www.acme.example", "status": "verified",
+     "state": "connecting", "reason": "The certificate is being made. This can take a few minutes."},
+    {"id": "bbbbbbbb-2", "project": "blog", "hostname": "acme.example", "status": "verified",
+     "state": "live", "reason": ""},
+]
+
+
+@pytest.fixture
+def domain_calls(monkeypatch):
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        calls.append((request.method, path))
+        if path == "/domains":
+            return httpx.Response(200, json=_ADDRESSES)
+        if path == "/domains/routing":
+            return httpx.Response(200, json={"works": False, "reason": ""})
+        if path == "/domains/aaaaaaaa-1/verify":
+            return httpx.Response(200, json={**_ADDRESSES[0], "state": "live", "reason": ""})
+        if path == "/domains/bbbbbbbb-2/verify":
+            return httpx.Response(409, json={"detail": "TXT record not found."})
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return calls
+
+
+def test_domains_list_shows_the_true_state(domain_calls, capsys):
+    assert main(["domains", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "www.acme.example" in out and "connecting" in out and "live" in out
+    assert "The certificate is being made. This can take a few minutes." in out
+    assert "Visitors can't reach apps on this server right now." in out
+
+
+def test_domains_check_by_hostname(domain_calls, capsys):
+    assert main(["domains", "check", "www.acme.example"]) == 0
+    assert ("POST", "/domains/aaaaaaaa-1/verify") in domain_calls
+    assert "live" in capsys.readouterr().out
+    assert main(["domains", "check", "acme.example"]) == 1
+    assert "TXT record not found." in capsys.readouterr().err
+    assert main(["domains", "check", "nobody.example"]) == 1
+    assert "nobody.example" in capsys.readouterr().err
+
+
+def test_domains_rm_takes_the_short_id_that_the_list_shows(domain_calls):
+    assert main(["domains", "rm", "aaaaaaaa"]) == 0
+    assert domain_calls[-1] == ("DELETE", "/domains/aaaaaaaa-1")

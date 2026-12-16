@@ -39,6 +39,7 @@ class ServiceRef:
     name: str
     kind: str
     project_slug: str
+    project_name: str
     environment_slug: str
 
 
@@ -163,7 +164,8 @@ def _service_refs(rows: list[AppRow]) -> dict[str, ServiceRef]:
     return {
         row.app.external_id: ServiceRef(
             name=row.app.name, kind=row.app.kind,
-            project_slug=row.project.slug, environment_slug=row.environment.slug,
+            project_slug=row.project.slug, project_name=row.project.name,
+            environment_slug=row.environment.slug,
         )
         for row in rows
     }

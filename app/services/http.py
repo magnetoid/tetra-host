@@ -15,6 +15,15 @@ class ProviderAPIError(Exception):
         return self.message
 
 
+def _reason(response: httpx.Response) -> str:
+    """What the provider says is wrong, when it says so in Cloudflare's form."""
+    try:
+        errors = response.json()["errors"]
+        return " ".join(str(error["message"]) for error in errors)[:300]
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 async def _send_with_retries(
     client: httpx.AsyncClient,
     *,
@@ -67,10 +76,15 @@ async def _send_with_retries(
             await asyncio.sleep(delay)
             continue
 
+        if response.status_code == 401:
+            # Passed on as it is, it would tell the person at the panel to sign in again.
+            raise ProviderAPIError(
+                service=service, message=f"{service} refused the panel's access.", status_code=502
+            )
         if response.is_error:
             raise ProviderAPIError(
                 service=service,
-                message=f"{service} request failed: {response.text[:300]}",
+                message=_reason(response) or f"{service} request failed: {response.text[:300]}",
                 status_code=response.status_code,
             )
 

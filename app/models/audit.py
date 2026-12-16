@@ -15,6 +15,9 @@ class AuditEvent(Base):
     __tablename__ = "audit_events"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    # The team of the person who made the change. Empty for events from before 2026-12-16, and for
+    # those that nobody's team is known of: only platform admins see them.
+    tenant_id: Mapped[str | None] = mapped_column(String(36), index=True)
     actor_email: Mapped[str] = mapped_column(String(255), default="system", nullable=False)
     action: Mapped[str] = mapped_column(String(120), nullable=False)
     target: Mapped[str] = mapped_column(String(255), nullable=False)

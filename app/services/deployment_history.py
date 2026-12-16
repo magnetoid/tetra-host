@@ -5,7 +5,7 @@ import re
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AppEnvVar, AppSettings, DeployHook, Deployment
+from app.models import AppEnvVar, AppSettings, DeployHook, Deployment, Domain
 from app.models.deployment import utc_now
 
 
@@ -25,11 +25,13 @@ async def forget_app(session: AsyncSession, tenant_id: str | None, project: str)
 
 
 async def remove_app_data(session: AsyncSession, tenant_id: str | None, project: str) -> None:
-    """The app was removed. Besides its history, its variables and push hooks go, or the next app
-    of this name would get the old secrets and be deployed from the old repository."""
+    """The app was removed. Besides its history, its variables, push hooks and domains go, or the
+    next app of this name would get the old secrets and visitors, and be deployed from the old
+    repository. Domains with a route need ``DomainsService.remove_app`` before this."""
     await forget_app(session, tenant_id, project)
     await _delete_all(session, AppEnvVar, tenant_id, project)
     await _delete_all(session, DeployHook, tenant_id, project)
+    await _delete_all(session, Domain, tenant_id, project)
 
 
 async def drop_other_hooks(

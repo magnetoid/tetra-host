@@ -62,6 +62,7 @@ from app.api.contracts import (
     DnsImportRequest,
     DNSRecordCreateRequest,
     DNSRecordSummary,
+    DNSRecordUpdateRequest,
     DNSResponse,
     DnssecUpdateRequest,
     DNSZoneSummary,
@@ -165,6 +166,7 @@ from app.api.deps import (
     get_plugin_state,
     require_platform_admin,
     require_plugin,
+    require_team_manager,
     require_tenant_owner,
 )
 from app.api.security import create_api_token
@@ -179,6 +181,7 @@ from app.models.billing import (
     ResellerCharge,
     TenantCredit,
 )
+from app.models.domain import DOMAIN_VERIFIED
 from app.models.plan import Plan
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING, TENANT_REJECTED, TENANT_SUSPENDED
 from app.models.tenant_resource import (
@@ -195,6 +198,7 @@ from app.modules.deploys.service import DeploysService
 from app.modules.dns.service import DnsService
 from app.modules.domains.overview import DomainsOverviewService
 from app.modules.domains.service import DomainsService
+from app.modules.domains.summaries import domain_summaries, domain_summary
 from app.modules.errors.service import ErrorsService
 from app.modules.jobs.service import JobError, JobsService
 from app.modules.mail.service import MailService
@@ -207,6 +211,7 @@ from app.modules.team.service import TeamError, TeamService
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.routes.deps import get_auth_service
 from app.services.api_tokens import ApiTokenService
+from app.services.audit import record
 from app.services.builder import BuildError
 from app.services.cloudflare import CloudflareClient, count_bind_records
 from app.services.docker_engine import DockerEngineError
@@ -325,7 +330,6 @@ async def api_status(request: Request) -> StatusResponse:
     cached 30s so public traffic can't amplify into provider load."""
     from datetime import UTC, datetime
 
-    from app.services.cloudflare import CloudflareClient
     from app.services.docker_engine import DockerEngine, DockerEngineError
 
     async def compute() -> dict:
@@ -1436,7 +1440,7 @@ async def api_create_dns_record(
     payload: DNSRecordCreateRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     try:
@@ -1454,6 +1458,7 @@ async def api_create_dns_record(
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.note(session, current_admin, "dns.record_add", zone_id, f"{payload.type} {payload.name}")
     return ActionResponse(message="DNS record created.")
 
 
@@ -1463,10 +1468,10 @@ async def api_create_dns_record(
 async def api_update_dns_record(
     zone_id: str,
     record_id: str,
-    payload: DNSRecordCreateRequest,
+    payload: DNSRecordUpdateRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     try:
@@ -1481,10 +1486,12 @@ async def api_update_dns_record(
             ttl=payload.ttl,
             proxied=payload.proxied,
             priority=payload.priority,
+            was=payload.was.model_dump() if payload.was else None,
         )
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.note(session, current_admin, "dns.record_change", zone_id, f"{payload.type} {payload.name}")
     return ActionResponse(message="DNS record updated.")
 
 
@@ -1496,14 +1503,16 @@ async def api_delete_dns_record(
     record_id: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     try:
+        label = await service.label_of(session, current_admin.tenant_id, zone_id, record_id)
         await service.delete_record_for_tenant(session, current_admin.tenant_id, zone_id, record_id)
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.note(session, current_admin, "dns.record_delete", zone_id, label)
     return ActionResponse(message="DNS record deleted.")
 
 
@@ -1535,7 +1544,7 @@ async def api_update_zone_setting(
     payload: ZoneSettingUpdateRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     try:
@@ -1545,6 +1554,7 @@ async def api_update_zone_setting(
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.note(session, current_admin, "dns.setting", zone_id, f"{payload.setting}: {payload.value}")
     return ActionResponse(message=f"{payload.setting} updated.")
 
 
@@ -1554,7 +1564,7 @@ async def api_update_dnssec(
     payload: DnssecUpdateRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     try:
@@ -1562,6 +1572,7 @@ async def api_update_dnssec(
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.note(session, current_admin, "dns.dnssec", zone_id, payload.status)
     return ActionResponse(message="DNSSEC updated.")
 
 
@@ -1571,7 +1582,7 @@ async def api_purge_cache(
     payload: CachePurgeRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     try:
@@ -1581,6 +1592,8 @@ async def api_purge_cache(
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    purged = "everything" if payload.everything or not payload.files else f"{len(payload.files)} files"
+    await service.note(session, current_admin, "dns.purge", zone_id, purged)
     return ActionResponse(message="Cache purge requested.")
 
 
@@ -1634,7 +1647,7 @@ async def api_import_dns_records(
     payload: DnsImportRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
     if not payload.bind.strip():
@@ -1646,6 +1659,9 @@ async def api_import_dns_records(
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.note(
+        session, current_admin, "dns.import", zone_id, f"{count_bind_records(payload.bind)} records"
+    )
     recs_added = ((result.get("result") or {}).get("recs_added")) if isinstance(result, dict) else None
     message = f"Imported {recs_added} records." if recs_added is not None else "DNS records imported."
     return ActionResponse(message=message)
@@ -2112,22 +2128,6 @@ async def api_infra_destroy(
 
 
 # ── Custom domains (verified via DNS TXT; routed at the edge) ──────────────
-def _domains_service(request: Request) -> DomainsService:
-    """DomainsService with the Cloudflare client attached (SaaS TLS, ADR 0009)."""
-    cf = CloudflareClient.from_settings(
-        http_client=request.app.state.http_client, cache=request.app.state.cache
-    )
-    return DomainsService(cf_client=cf)
-
-
-def _domain_summary(service: DomainsService, domain) -> DomainSummary:
-    info = service.instructions(domain)
-    return DomainSummary(
-        id=domain.id, project=domain.project, hostname=domain.hostname, status=domain.status,
-        txt_name=info["txt_name"], txt_value=info["txt_value"], cname_target=info["cname_target"],
-    )
-
-
 @router.get("/domains/overview", response_model=DomainsOverviewResponse, dependencies=_DOMAINS)
 async def api_domains_overview(
     request: Request,
@@ -2146,8 +2146,9 @@ async def api_domains_overview(
 @router.post("/domains", response_model=DomainSummary, dependencies=_DOMAINS)
 async def api_add_domain(
     payload: DomainRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
     service = DomainsService()
     try:
@@ -2158,21 +2159,30 @@ async def api_add_domain(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
-    return _domain_summary(service, domain)
+    record(session, current_admin, "domain.add", domain.hostname)
+    # Looking takes seconds, in which nobody else could write.
+    await session.commit()
+    return await domain_summary(request, domain)
 
 
 @router.get("/domains", response_model=list[DomainSummary], dependencies=_DOMAINS)
 async def api_list_domains(
+    request: Request,
     response: Response,
     project: str | None = None,
+    under: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DomainSummary]:
+    """``under`` leaves only this domain and the names below it."""
     service = DomainsService()
     domains = await service.list_for_tenant(session, current_admin.tenant_id, project)
-    return _paginate(response, [_domain_summary(service, d) for d in domains], limit, offset)
+    if under:
+        apex = under.strip(".").lower()
+        domains = [d for d in domains if f".{d.hostname}".endswith(f".{apex}")]
+    return await domain_summaries(request, _paginate(response, domains, limit, offset))
 
 
 @router.post("/domains/{domain_id}/verify", response_model=DomainSummary, dependencies=_DOMAINS)
@@ -2180,29 +2190,42 @@ async def api_verify_domain(
     domain_id: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
-    service = _domains_service(request)
+    service = DomainsService.for_request(request)
+    before = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
+    proven = before is not None and before.status == DOMAIN_VERIFIED
     try:
         domain = await service.verify_for_tenant(session, current_admin.tenant_id, domain_id)
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
-    return _domain_summary(service, domain)
+    if not proven:
+        record(session, current_admin, "domain.verify", domain.hostname)
+        await session.commit()
+    return await domain_summary(request, domain)
 
 
-@router.delete("/domains/{domain_id}", dependencies=_DOMAINS)
+@router.delete("/domains/{domain_id}", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_delete_domain(
     domain_id: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
-) -> dict[str, bool]:
-    removed = await _domains_service(request).delete_for_tenant(
-        session, current_admin.tenant_id, domain_id
-    )
-    if not removed:
+    current_admin: AdminUser = Depends(require_team_manager),
+) -> ActionResponse:
+    service = DomainsService.for_request(request)
+    domain = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
+    if domain is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Domain not found.")
-    return {"ok": True}
+    try:
+        await service.delete_for_tenant(session, current_admin.tenant_id, domain_id)
+    except DockerEngineError as exc:
+        raise _engine_exc_to_http(exc) from exc
+    record(session, current_admin, "domain.delete", domain.hostname)
+    await session.commit()
+    message = f"{domain.hostname} is deleted."
+    if await service.still_answers(domain):
+        message += " The app still opens there until its next deployment."
+    return ActionResponse(message=message)
 
 
 @router.get("/edge/ask")

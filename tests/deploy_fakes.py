@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from app.config import get_settings
 from app.db import session_scope
@@ -11,7 +12,7 @@ from app.models import Deployment
 from app.modules.deploys import service as deploys
 from app.modules.deploys.service import DeploysService
 from app.services.builder import BuildError, BuildResult, Source
-from app.services.docker_engine import ContainerState
+from app.services.docker_engine import ContainerState, EdgeContainer, SingleContainer
 
 GIT = "https://github.com/example/blog.git"
 FIRST = "1" * 40
@@ -62,6 +63,24 @@ def host(monkeypatch):
             raise deploys.DockerEngineError(message="docker not available", code=503)
         return [{"Name": name, "Status": "running(1)"} for name in state.images]
 
+    async def edge_containers(self):
+        """What `docker ps` would say about the stacks that were started here."""
+        return [
+            EdgeContainer.read({
+                "name": f"{project}-{name}-1", "stack": project, "state": "running",
+                "sites": service["labels"]["tetra"], "proxy": service["labels"]["tetra.reverse_proxy"],
+            })
+            for project, compose in state.images.items()
+            for name, service in yaml.safe_load(compose)["services"].items()
+            if "tetra" in (service.get("labels") or {})
+        ]
+
+    async def ensure_network(self, name, *, labels=None):
+        return None
+
+    async def look_at(self, container):
+        return SingleContainer("running", frozenset({get_settings().edge_network}))
+
     async def exists(self, image):
         return True
 
@@ -69,6 +88,7 @@ def host(monkeypatch):
     engine = "app.services.docker_engine.DockerEngine."
     for name, fake in {
         "deploy_stack": up, "remove_stack": down, "container_state": look, "logs": logs, "list_stacks": stacks,
+        "edge_containers": edge_containers, "ensure_network": ensure_network, "look_at": look_at,
     }.items():
         monkeypatch.setattr(engine + name, fake)
     monkeypatch.setattr("app.services.health.HealthCheck.__init__.__kwdefaults__", {

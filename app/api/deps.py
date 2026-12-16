@@ -11,7 +11,7 @@ from app.config import Settings, get_settings
 from app.db import get_db_session
 from app.models import AdminUser
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
-from app.models.team import ROLE_ADMIN
+from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService, looks_like_personal_token
@@ -111,11 +111,8 @@ async def require_tenant_owner(current_admin: AdminUser = Depends(get_current_ap
 
 async def require_team_manager(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:
     """Owners and admins of a team, and platform admins."""
-    if current_admin.role not in {ROLE_OWNER, ROLE_ADMIN, ROLE_PLATFORM_ADMIN}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only owners and admins can change plugins.",
-        )
+    if current_admin.role not in TEAM_MANAGERS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MANAGERS_ONLY)
     return current_admin
 
 

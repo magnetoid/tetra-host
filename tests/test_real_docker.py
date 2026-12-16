@@ -59,8 +59,9 @@ def visitors_see() -> str:
 
 
 class Panel:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, **settings: str) -> None:
         self.folder = folder
+        self.settings = settings
         self.process: subprocess.Popen | None = None
         self.http = httpx.Client(base_url=f"http://127.0.0.1:{PORT}/api/v1", timeout=30)
 
@@ -76,6 +77,7 @@ class Panel:
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.file://{self.folder}/.insteadOf",
             "GIT_CONFIG_VALUE_0": "https://git.example/",
+            **self.settings,
         }
         # A group of its own, like the service's: what it started can be stopped with it.
         self.process = subprocess.Popen(
@@ -125,7 +127,7 @@ def panel(tmp_path):
     yield panel
     if panel.process and panel.process.poll() is None:
         panel.stop(signal.SIGKILL)
-    for stack in {APP, *copies()}:
+    for stack in {APP, f"{APP}_domains", *copies()}:
         subprocess.run(["docker", "compose", "-p", stack, "down", "--volumes"], check=False)
 
 
@@ -184,3 +186,119 @@ def test_versions_replace_each_other_and_a_restart_in_between_is_survived(panel,
     panel.send("DELETE", f"/apps/{APP}", params={"volumes": True})
     assert containers(APP) == []
     assert volumes() <= before
+
+
+# ── Own domains, with the real router ─────────────────────────────────────
+
+ROUTER = {"EDGE_CONTAINER": "tetra-caddy-test", "EDGE_NETWORK": "tetra-edge-test"}
+# Asked for "TXT name", it prints what the test put into the file "TXT-name".
+DIG = """#!/bin/sh
+while [ $# -gt 2 ]; do shift; done
+cat "{folder}/$1-$2" 2>/dev/null || true
+"""
+
+
+def install_router() -> None:
+    subprocess.run(
+        [str(ROOT / "scripts" / "install-edge.sh")], check=True,
+        env={**os.environ, **ROUTER, "EDGE_LISTEN": "127.0.0.1:8097"},
+    )
+
+
+@pytest.fixture
+def dns(tmp_path) -> Path:
+    folder = tmp_path / "dns"
+    folder.mkdir()
+    (folder / "dig").write_text(DIG.format(folder=folder))
+    (folder / "dig").chmod(0o755)
+    return folder
+
+
+def browse(host: str) -> str:
+    try:
+        return httpx.get("http://127.0.0.1:8097/", headers={"Host": host}, timeout=5).text.strip()
+    except httpx.HTTPError as exc:
+        return f"({type(exc).__name__})"
+
+
+def opens(host: str, says: str, seconds: float = 60) -> None:
+    until = time.monotonic() + seconds
+    while (seen := browse(host)) != says:
+        assert time.monotonic() < until, f"{host} says {seen!r}, not {says!r}"
+        time.sleep(0.3)
+
+
+@pytest.fixture
+def router():
+    install_router()
+    yield
+    subprocess.run(["docker", "rm", "--force", "--volumes", ROUTER["EDGE_CONTAINER"]], check=False)
+    subprocess.run(["docker", "network", "rm", ROUTER["EDGE_NETWORK"]], check=False)
+
+
+def test_own_domains_come_and_go_without_touching_the_app(router, dns, tmp_path):
+    panel = Panel(
+        tmp_path, **ROUTER, APPS_BASE_DOMAIN="apps.example", PATH=f"{dns}:{os.environ['PATH']}"
+    )
+    panel.start()
+    try:
+        _come_and_go(panel, dns, tmp_path)
+    finally:
+        if panel.process and panel.process.poll() is None:
+            panel.stop(signal.SIGKILL)
+        for stack in {APP, f"{APP}_domains", *copies()}:
+            subprocess.run(["docker", "compose", "-p", stack, "down", "--volumes"], check=False)
+
+
+def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
+    def connect(hostname: str) -> str:
+        added = panel.send("POST", "/domains", json={"project": APP, "hostname": hostname})
+        (dns / f"TXT-{added['txt_name']}").write_text(f'"{added["txt_value"]}"\n')
+        panel.send("POST", f"/domains/{added['id']}/verify")
+        return added["id"]
+
+    commit(folder, "one")
+    row = panel.wait(panel.send("POST", "/deploys/git", json={
+        "git_url": "https://git.example/acme/shop", "ref": "main", "name": APP, "port": 8000,
+    })["deployment_id"])
+    assert row["status"] == "ready", row
+    assert "visitors can't" not in row["log"]
+    opens(f"{APP}.apps.example", "one")
+
+    (before,) = containers(APP)
+    first = connect("www.acme.example")
+    opens("www.acme.example", "one")
+    connect("acme.example")
+    opens("acme.example", "one")
+    opens("www.acme.example", "one")
+    (after,) = containers(APP)
+    assert (after["Id"], after["State"]["StartedAt"]) == (before["Id"], before["State"]["StartedAt"])
+
+    commit(folder, "two")
+    row = panel.wait(panel.send("POST", f"/deploys/{APP}/redeploy", json={})["deployment_id"])
+    assert row["status"] == "ready", row
+    for host in (f"{APP}.apps.example", "www.acme.example", "acme.example"):
+        opens(host, "two")
+
+    panel.send("DELETE", f"/domains/{first}")
+    opens("www.acme.example", "")
+    opens("acme.example", "two")
+
+    # The router stopped and its network was lost, as after a restart of Docker.
+    assert panel.send("GET", "/domains/routing")["works"] is True
+    docker("stop", ROUTER["EDGE_CONTAINER"])
+    assert panel.send("GET", "/domains/routing")["works"] is False
+    for container in containers(APP):
+        docker("network", "disconnect", "--force", ROUTER["EDGE_NETWORK"], container["Id"])
+    docker("network", "disconnect", "--force", ROUTER["EDGE_NETWORK"], ROUTER["EDGE_CONTAINER"])
+    docker("network", "rm", ROUTER["EDGE_NETWORK"])
+    install_router()
+    assert panel.send("GET", "/domains/routing")["works"] is True
+    commit(folder, "three")
+    row = panel.wait(panel.send("POST", f"/deploys/{APP}/redeploy", json={})["deployment_id"])
+    assert row["status"] == "ready", row
+    opens("acme.example", "three")
+
+    panel.send("DELETE", f"/apps/{APP}", params={"volumes": True})
+    assert containers(f"{APP}_domains") == []
+    assert panel.send("GET", "/domains") == []

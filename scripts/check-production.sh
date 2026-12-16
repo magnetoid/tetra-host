@@ -52,5 +52,18 @@ if settings.is_production:
         raise SystemExit("FORCE_HTTPS_REDIRECT must be true in production.")
 
 print("Configuration preflight passed.")
+
+# Never a reason not to start: the panel is needed to see what is wrong.
+try:
+    import asyncio
+
+    from app.services.docker_engine import DockerEngine
+    from app.services.edge_status import edge_status
+
+    routing = asyncio.run(edge_status(DockerEngine(docker_bin=settings.docker_bin)))
+    if routing.works is False:
+        print(f"! Visitors can't reach apps: {routing.reason} See scripts/install-edge.sh.")
+except Exception as exc:
+    print(f"! Could not check the router: {exc}")
 PY
 )

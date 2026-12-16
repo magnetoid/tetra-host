@@ -190,3 +190,9 @@ it("shows the server's reason when a plugin vanished", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Analytics wasn't changed. Plugin not found.")
   expect(router.refresh).toHaveBeenCalled()
 })
+
+it("shows on the map what a plugin adds to a domain's page", () => {
+  open()
+  const map = within(screen.getByRole("region", { name: "Your panel right now" }))
+  expect(map.getByRole("heading", { name: "On a domain" }).nextElementSibling).toHaveTextContent("DNSWeb")
+})

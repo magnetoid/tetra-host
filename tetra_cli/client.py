@@ -620,6 +620,10 @@ class TetraClient:
         """Account-level domains joined by apex: DNS zone, mail and routed hostnames."""
         return self._request("GET", "/domains/overview")
 
+    def domains_routing(self) -> Any:
+        """Whether visitors can reach the apps on the server: ``works`` is null when unknown."""
+        return self._request("GET", "/domains/routing")
+
     def domain_add(self, project: str, hostname: str) -> Any:
         return self._request(
             "POST", "/domains", json_body={"project": project, "hostname": hostname}

@@ -6,6 +6,7 @@ const PLACES: [Place, string][] = [
   ["project_tabs", "Project tabs"],
   ["overview_cards", "Project overview"],
   ["project_settings", "Project settings"],
+  ["domain_tabs", "On a domain"],
   ["team_settings", "Settings"],
   ["new_items", "+ New"],
 ]

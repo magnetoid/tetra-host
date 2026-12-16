@@ -17,6 +17,7 @@ from app.models import Deployment, TenantResource
 from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
+from app.modules.domains.service import DomainsService
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_catalog import (
     AppCatalog,
@@ -27,7 +28,7 @@ from app.services.app_catalog import (
 from app.services.compute import ComputeSample, parse_compute_samples
 from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
-from app.services.edge import apply_edge
+from app.services.edge import apply_edge, edge_enabled
 from app.services.limits import apply_resource_limits
 from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
@@ -165,6 +166,8 @@ class AppsService:
 
         logger.info("installing app '%s' from template '%s' (tenant %s)", project, slug, tenant_id)
         try:
+            if edge_enabled():
+                await self.engine.ensure_network(get_settings().edge_network)
             await self.engine.deploy_stack(project, compose, env)
         except Exception:
             # Release the reservation so a failed install leaves no orphan slot.
@@ -226,6 +229,7 @@ class AppsService:
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)
+        await DomainsService.for_request(self.request).remove_app(session, tenant_id, clean_project)
         await session.execute(
             delete(TenantResource).where(
                 TenantResource.tenant_id == (tenant_id or ""),

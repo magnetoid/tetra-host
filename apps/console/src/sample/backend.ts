@@ -2,15 +2,12 @@ import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugi
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
+import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
+import { domains, projectDomains } from "./domains"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
-
-export type Answer = { status: number; body: unknown }
-
-const ok = (body: unknown, status = 200): Answer => ({ status, body })
-const refuse = (status: number, detail: string, more: object = {}): Answer => ({ status, body: { detail, ...more } })
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const TEAM = { slug: "northlight", name: "Northlight Studio" }
@@ -320,6 +317,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
+  if (parts[0] === "domains" || parts[0] === "dns") {
+    if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
+    return domains(store, method, parts, query, data, now, isPluginOn(store, "mail"))
+  }
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 
   if (at("POST console/projects")) return addApp(store, null, data, "production", now)
@@ -352,6 +353,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
     return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body)
+  }
+  if (at("GET console/projects/*/domains") || at("POST console/projects/*/domains")) {
+    if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
+    return projectDomains(store, project, method, query("env") ?? "production", query("app"), data)
   }
   if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)

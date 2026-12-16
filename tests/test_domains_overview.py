@@ -44,7 +44,9 @@ def test_registrable_guess():
 
 
 def test_build_overview_joins_by_apex():
-    ref = ServiceRef(name="web", kind="app", project_slug="site", environment_slug="production")
+    ref = ServiceRef(
+        name="web", kind="app", project_slug="site", project_name="Site", environment_slug="production"
+    )
     entries = build_overview(
         [ZONES[0]],
         MAIL[:3],
@@ -135,7 +137,8 @@ def test_overview_is_tenant_scoped_and_links_services(client, monkeypatch):
     assert domain["zone"]["id"] == "z-acme"
     assert [m["domain_name"] for m in domain["mail"]] == ["acme.test"]
     assert domain["hostnames"][0]["service"] == {
-        "name": "acme-web", "kind": "app", "project_slug": "site", "environment_slug": "production",
+        "name": "acme-web", "kind": "app", "project_slug": "site", "project_name": "site",
+        "environment_slug": "production",
     }
 
     # Another team sees none of it.

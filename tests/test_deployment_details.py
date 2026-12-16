@@ -409,4 +409,4 @@ def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
 def _request():
     from types import SimpleNamespace
 
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None)))
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))

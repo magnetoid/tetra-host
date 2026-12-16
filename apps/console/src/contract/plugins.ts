@@ -9,6 +9,7 @@ export const PLACES = [
   "project_tabs",
   "overview_cards",
   "project_settings",
+  "domain_tabs",
   "team_settings",
   "admin_sections",
   "new_items",

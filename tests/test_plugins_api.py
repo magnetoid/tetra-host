@@ -1,7 +1,10 @@
 """The endpoints the panel is built from: what is on for me, and switching it."""
 
+from dataclasses import fields
+
 import pytest
 
+from app.plugins import Contributes
 from tests.plugin_people import seed_people
 
 API = "/api/v1"
@@ -48,6 +51,12 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     }
 
 
+def test_every_place_reaches_the_console(client, people):
+    """It asks for each by name, and no page opens when one is missing."""
+    places = {field.name for field in fields(Contributes)}
+    assert set(capabilities(client, people.owner)["items"]) == places
+
+
 def test_a_plugin_is_listed_as_it_is_declared(client, people):
     plugins = client.get(f"{API}/plugins", headers=people.owner).json()
     uptime = next(plugin for plugin in plugins if plugin["key"] == "uptime")
@@ -64,7 +73,7 @@ def test_a_member_can_look_but_not_switch(client, people):
     assert switches(client, people.member)["mail"] is True
     refused = switch(client, people.member, "mail", False)
     assert (refused.status_code, refused.json()["detail"]) == (
-        403, "Only owners and admins can change plugins.",
+        403, "Only owners and admins can change this.",
     )
     assert switches(client, people.member)["mail"] is True
 

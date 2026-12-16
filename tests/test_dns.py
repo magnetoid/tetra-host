@@ -129,3 +129,51 @@ def test_dns_degrades_gracefully_when_provider_down(client, monkeypatch):
     payload = response.json()
     assert payload["zones"] == []
     assert payload["providers"][0]["status"] == "degraded"
+
+
+# ── Reading everything, not only the first page ────────────────────────────
+
+
+def _client_answering(pages: dict[str, list[dict]], *, with_info: bool = True):
+    """A real client over a fake Cloudflare that hands out ``pages`` one at a time."""
+    import httpx
+
+    from app.cache import TTLCache
+    from app.services.cloudflare import CloudflareClient
+
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        page = request.url.params.get("page", "1")
+        asked.append(page)
+        body: dict = {"result": pages[page]}
+        if with_info:
+            body["result_info"] = {"page": int(page), "total_pages": len(pages)}
+        return httpx.Response(200, json=body)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    return CloudflareClient(api_token="test", http_client=http, cache=TTLCache()), asked
+
+
+def _record(number: int) -> dict:
+    return {"id": f"r{number}", "type": "A", "name": f"h{number}.a.test", "content": "192.0.2.1"}
+
+
+def test_reads_all_pages_of_records():
+    pages = {"1": [_record(1), _record(2)], "2": [_record(3), _record(4)], "3": [_record(5)]}
+    client, asked = _client_answering(pages)
+    records = asyncio.run(client.list_dns_records("zone-a"))
+    assert [r.id for r in records] == ["r1", "r2", "r3", "r4", "r5"]
+    assert asked == ["1", "2", "3"]
+
+
+def test_reads_all_pages_of_zones():
+    pages = {"1": [{"id": "z1", "name": "a.test"}], "2": [{"id": "z2", "name": "b.test"}]}
+    client, _ = _client_answering(pages)
+    assert [z.name for z in asyncio.run(client.list_zones())] == ["a.test", "b.test"]
+
+
+def test_answer_without_result_info_is_one_page():
+    client, asked = _client_answering({"1": [_record(1)]}, with_info=False)
+    assert len(asyncio.run(client.list_dns_records("zone-a"))) == 1
+    assert asked == ["1"]

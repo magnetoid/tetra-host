@@ -1,5 +1,7 @@
+import type { DnsRecord, DomainMail, ZoneSettings } from "@/contract/domains"
 import type { CronJob, Environment, Service } from "@/contract/projects"
 
+import { sampleDomains } from "./domains"
 import { STARTS_OFF } from "./manifests"
 
 /** In-memory data for trying the console. Everything here is invented. */
@@ -37,8 +39,38 @@ export type StoredProject = {
   variables: Record<string, { key: string; value: string; secret: boolean }[]>
 }
 
-/** `off` is the team's choice, `offEverywhere` the platform's. */
-export type Store = { off: Set<string>; offEverywhere: Set<string>; projects: StoredProject[]; counter: number }
+export type StoredZone = {
+  id: string
+  name: string
+  status: string
+  records: DnsRecord[]
+  settings: ZoneSettings
+  /** Its records and numbers can't be read. */
+  broken: boolean
+}
+
+/** An own address of an app, and how far it has come. */
+export type StoredAddress = {
+  id: string
+  hostname: string
+  project: string
+  env: string
+  app: string
+  step: "waiting" | "connecting" | "live"
+  tries: number
+}
+
+export type Store = {
+  /** The team's choice. */
+  off: Set<string>
+  /** The platform's. */
+  offEverywhere: Set<string>
+  projects: StoredProject[]
+  zones: StoredZone[]
+  addresses: StoredAddress[]
+  mailDomains: DomainMail[]
+  counter: number
+}
 
 /** Quick enough to watch. */
 export const SAMPLE_TIMING = { code: 2, build: 6, health: 2 }
@@ -61,6 +93,7 @@ export function createStore(now: Date): Store {
     off: new Set(STARTS_OFF),
     offEverywhere: new Set(),
     projects: [],
+    ...sampleDomains(),
     counter: 0,
   }
   const past = (

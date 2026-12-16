@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
+import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/contract/domains"
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
 
 import { handle } from "./backend"
+import { addHardCase } from "./hard-case"
 import { createStore, type Store } from "./store"
 
 const start = new Date("2026-12-15T12:00:00Z")
@@ -216,5 +218,89 @@ describe("plugins", () => {
     expect(call("GET", "/console/projects/harbor-cafe/cards/visitors")).toMatchObject({
       status: 404, body: { detail: "plugin_disabled" },
     })
+  })
+})
+
+describe("domains", () => {
+  const own = (slug: string, query = "env=production") => call("GET", `/console/projects/${slug}/domains?${query}`).body as ProjectAddresses
+  const claim = (hostname: string, slug = "harbor-cafe", app = "web", env = "production") =>
+    call("POST", `/console/projects/${slug}/domains?env=${env}`, { app, hostname })
+  const zone = "/dns/zones/z-harborcafe"
+  const records = (id = "z-harborcafe") => call("GET", `/dns?zone=${id}`).body as DnsAnswer
+
+  it("joins zones, mail and addresses under one domain", () => {
+    const { domains } = call("GET", "/domains/overview").body as DomainsOverview
+    expect(domains.map((d) => [d.name, d.zone?.id ?? null, d.mail[0]?.mailboxes ?? 0, d.hostnames[0]?.service?.project_slug ?? null])).toEqual([
+      ["harborcafe.example", "z-harborcafe", 0, "harbor-cafe"],
+      ["northlight.example", "z-northlight", 3, null],
+      ["oldshop.example", null, 0, "field-notes"],
+    ])
+  })
+
+  it("takes an address from claimed to live, then gives it up", () => {
+    const { id, state } = claim("Shop.harborcafe.example").body as Address
+    expect(state).toBe("waiting")
+    expect(own("harbor-cafe").addresses.map((a) => a.hostname)).toEqual(["shop.harborcafe.example", "www.harborcafe.example"])
+    const check = () => call("POST", `/domains/${id}/verify`)
+    expect(check().status).toBe(409)
+    expect(check().body).toMatchObject({ state: "connecting", status: "verified", certificate: "waiting" })
+    expect(check().body).toMatchObject({ state: "live", certificate: "active", reason: "" })
+    expect(call("DELETE", `/domains/${id}`).status).toBe(200)
+    expect(own("harbor-cafe").addresses).toHaveLength(1)
+    expect(check().status).toBe(404)
+  })
+
+  it.each([
+    ["not a domain", "harbor-cafe", "web", "production", 422],
+    ["oldshop.example", "harbor-cafe", "web", "production", 409],
+    ["new.example", "harbor-cafe", "nothing", "production", 404],
+    ["new.example", "harbor-cafe", "web", "new-menu", 409],
+  ])("refuses %s for %s %s %s with %i", (hostname, slug, app, env, status) => {
+    expect(claim(hostname, slug, app, env).status).toBe(status)
+    expect(store.addresses).toHaveLength(2)
+  })
+
+  it("gives only the addresses under one domain", () => {
+    claim("notharborcafe.example")
+    const under = call("GET", "/domains?under=harborcafe.example").body as Address[]
+    expect(under.map((a) => a.hostname)).toEqual(["www.harborcafe.example"])
+  })
+
+  it("adds, changes and deletes records", () => {
+    const change = { type: "A", name: "shop.harborcafe.example", content: "192.0.2.30", ttl: 1, proxied: true, priority: null }
+    expect(call("POST", `${zone}/records`, { ...change, content: "here" }).status).toBe(400)
+    call("POST", `${zone}/records`, change)
+    const added = records().records.at(-1)!
+    expect(added).toMatchObject(change)
+    expect(call("POST", `${zone}/records`, change).body).toEqual({ detail: "An identical record already exists." })
+    call("PUT", `${zone}/records/${added.id}`, { ...change, content: "192.0.2.31" })
+    expect(records().records.at(-1)).toMatchObject({ id: added.id, content: "192.0.2.31" })
+    const stale = call("PUT", `${zone}/records/${added.id}`, { ...change, was: change })
+    expect(stale).toMatchObject({ status: 409, body: { detail: expect.stringContaining("Somebody changed this record meanwhile.") } })
+    expect(call("PUT", `${zone}/records/${added.id}`, { ...change, was: { ...change, content: "192.0.2.31" } }).status).toBe(200)
+    call("DELETE", `${zone}/records/${added.id}`)
+    expect(records().records).toHaveLength(8)
+    expect(call("DELETE", `${zone}/records/${added.id}`).status).toBe(404)
+  })
+
+  it("has a domain with 250 records and one that can't be read", () => {
+    addHardCase(store, start)
+    const named = (name: string) => records(store.zones.find((z) => z.name === name)!.id)
+    expect(named("many-records.example").records).toHaveLength(250)
+    expect(named("unreadable.example")).toMatchObject({ records: [], providers: [{ status: "degraded" }] })
+  })
+
+  it("answers nothing once Domains is off", () => {
+    call("PUT", "/plugins/domains", { enabled: false, with: ["mail"] })
+    for (const path of ["/domains", "/domains/overview", "/domains/routing", "/dns?zone=z-harborcafe", `${zone}/settings`, "/console/projects/harbor-cafe/domains?env=production"]) {
+      expect(call("GET", path), path).toMatchObject({ status: 404, body: { detail: "plugin_disabled" } })
+    }
+  })
+
+  it("leaves mail out when only Mail is off", () => {
+    call("PUT", "/plugins/mail", { enabled: false })
+    const overview = call("GET", "/domains/overview").body as DomainsOverview
+    expect(overview.providers.map((p) => p.name)).toEqual(["Cloudflare"])
+    expect(overview.domains.every((d) => d.mail.length === 0)).toBe(true)
   })
 })

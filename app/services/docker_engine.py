@@ -27,6 +27,14 @@ PipeRunner = Callable[[list[str], str | None, str | None], Awaitable[tuple[int, 
 _CHUNK = 1 << 16
 
 _PROJECT_SANITIZE = re.compile(r"[^a-z0-9_-]+")
+# The port in "{{upstreams 3000}}" and in "blog-app-1:3000".
+_UPSTREAM_PORT = re.compile(r"[ :](\d+)(?:}}|$)")
+_EDGE_LINE = (
+    '{"name":{{json .Names}},"stack":{{json (.Label "com.docker.compose.project")}},'
+    '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
+    '"proxy":{{json (.Label "tetra.reverse_proxy")}}}'
+)
+_LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
 
@@ -45,6 +53,35 @@ class ContainerState:
 
     status: str  # created | running | restarting | exited | dead | missing ...
     address: str
+
+
+@dataclass(frozen=True, slots=True)
+class SingleContainer:
+    status: str
+    networks: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class EdgeContainer:
+    """A container that the router reads: which addresses it names, and where they lead."""
+
+    name: str
+    stack: str
+    running: bool
+    addresses: tuple[str, ...]
+    port: str
+
+    @classmethod
+    def read(cls, line: dict[str, Any]) -> "EdgeContainer":
+        sites = str(line.get("sites") or "").replace(",", " ").split()
+        found = _UPSTREAM_PORT.search(str(line.get("proxy") or ""))
+        return cls(
+            name=str(line.get("name") or ""),
+            stack=str(line.get("stack") or ""),
+            running=line.get("state") == "running",
+            addresses=tuple(site.split("://")[-1] for site in sites),
+            port=found.group(1) if found else "80",
+        )
 
 
 def sanitize_project_name(name: str) -> str:
@@ -225,6 +262,34 @@ class DockerEngine:
         return ContainerState(
             status=str((found[0].get("State") or {}).get("Status") or ""),
             address=next((a for a in addresses if a), ""),
+        )
+
+    async def edge_containers(self) -> list[EdgeContainer]:
+        """Every container that the router reads a route from, whoever it belongs to. Stopped
+        ones too: they count again as soon as somebody starts them."""
+        out = await self._docker("ps", "--all", "--filter", "label=tetra", "--format", _EDGE_LINE)
+        return [EdgeContainer.read(line) for line in _parse_json_objects(out)]
+
+    async def public_container(self, project: str) -> tuple[str, str] | None:
+        """Name and port of the app's container that answers visitors."""
+        own = [c for c in await self.edge_containers() if c.stack == project]
+        found = next((c for c in own if c.running), own[0] if own else None)
+        return (found.name, found.port) if found else None
+
+    async def look_at(self, container: str) -> "SingleContainer | None":
+        """A container that isn't part of an app. ``None`` when there is none of that name."""
+        try:
+            out = await self._docker("inspect", "--type", "container", "--format", _LOOK, container)
+        except DockerEngineError as exc:
+            if "no such" in exc.message.lower():
+                return None
+            raise
+        found = _parse_json_objects(out)
+        if not found:
+            return None
+        return SingleContainer(
+            status=str(found[0].get("status") or ""),
+            networks=frozenset(found[0].get("networks") or {}),
         )
 
     async def start_stack(self, project: str) -> dict[str, Any]:

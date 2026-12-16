@@ -31,9 +31,9 @@ from app.models import (
     WorkspaceApp,
     WorkspaceProject,
 )
-from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.deployment import STATUS_READY
-from app.models.team import ROLE_ADMIN
+from app.models.team import TEAM_MANAGERS
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import (
     DRIVER_ENGINE,
@@ -52,7 +52,7 @@ PREVIEW_SLUG = "preview-"
 
 logger = logging.getLogger(__name__)
 
-WRITE_ROLES = frozenset({ROLE_PLATFORM_ADMIN, ROLE_OWNER, ROLE_ADMIN})
+WRITE_ROLES = TEAM_MANAGERS
 
 
 class WorkspaceError(Exception):
