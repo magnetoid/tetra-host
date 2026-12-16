@@ -99,4 +99,6 @@ async def api_console_add_domain(
     except DockerEngineError as exc:
         raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
     record(session, admin, "domain.add", domain.hostname)
+    # Looking takes seconds, in which nobody else could write.
+    await session.commit()
     return await domain_summary(request, domain)

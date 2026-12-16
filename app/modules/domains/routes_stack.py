@@ -17,7 +17,7 @@ import yaml
 from app.config import get_settings
 from app.db import session_scope
 from app.modules.domains.verified import verified_hostnames
-from app.services.docker_engine import DockerEngine
+from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import edge_enabled
 from app.services.stack_names import routes_stack
 
@@ -68,6 +68,17 @@ class DomainRoutes:
     @staticmethod
     def active() -> bool:
         return edge_enabled() and get_settings().enable_provider_actions
+
+    async def still_answers(self, project: str, hostname: str) -> bool:
+        """Whether the app's own container names the address, as one does that was deployed
+        before routes were apart. Only its next deployment ends that."""
+        if not self.active():
+            return False
+        try:
+            containers = await self.engine.edge_containers()
+        except DockerEngineError:
+            return False
+        return any(c.running and c.stack == project and hostname in c.addresses for c in containers)
 
     async def sync(self, tenant_id: str | None, project: str) -> None:
         """Make the route match the app's proven addresses, as the database has them now: commit

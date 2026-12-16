@@ -16,14 +16,15 @@ from app.config import get_settings
 from app.models import Domain
 from app.models.domain import DOMAIN_VERIFIED
 from app.modules.domains.dns_lookup import DnsSilent, Resolver
-from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.docker_engine import DockerEngine, DockerEngineError, EdgeContainer
 from app.services.edge import app_hostname
 from app.services.edge_status import edge_status
 from app.services.http import ProviderAPIError
+from app.services.stack_names import routes_stack
 
 State = Literal["waiting", "connecting", "live"]
 Certificate = Literal["active", "waiting", "none", "unknown"]
-# Where DNS says that an address leads. "hidden" behind the proxy of another Cloudflare account.
+# Where DNS says that an address leads. "hidden" behind Cloudflare's proxy.
 Leads = Literal["here", "elsewhere", "hidden", "silent"]
 
 # Seconds for Cloudflare to answer about one address, so that a page with many still opens.
@@ -48,9 +49,8 @@ class Server:
     """What this server does for visitors. ``None`` where Docker can't be asked."""
 
     routing: bool | None
-    # The addresses that the router knows, and the apps it can send visitors to.
-    addresses: frozenset[str] | None
-    apps: frozenset[str] | None
+    # Every container that the router reads, stopped ones too.
+    containers: tuple[EdgeContainer, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,25 +71,21 @@ def cname_target(project: str) -> str:
 async def look_at_server(engine: DockerEngine) -> Server:
     status = await edge_status(engine)
     if status.works is None:
-        return Server(None, None, None)
+        return Server(None, None)
     try:
-        containers = await engine.edge_containers()
+        return Server(status.works, tuple(await engine.edge_containers()))
     except DockerEngineError:
-        return Server(status.works, None, None)
-    return Server(
-        status.works,
-        frozenset(address for c in containers if c.running for address in c.addresses),
-        frozenset(c.stack for c in containers),
-    )
+        return Server(status.works, None)
 
 
 async def state_of(domain: Domain, *, resolver: Resolver, cf, edge: Server) -> AddressState:
     """``cf`` is a ``CloudflareClient``."""
+    target = cname_target(domain.project)
     (certificate, confirmed), leads = await asyncio.gather(
-        _certificate(domain, cf), _where(domain.hostname, cname_target(domain.project), resolver)
+        _certificate(domain, cf), _where(domain.hostname, target, resolver)
     )
-    if leads == "hidden" and confirmed:
-        leads = "here"
+    if leads == "hidden":
+        leads = "here" if confirmed else await _in_our_zone(domain.hostname, target, resolver, cf)
     reason = _missing(domain, leads, certificate, edge)
     points_here = {"here": True, "elsewhere": False}.get(leads)
     state: State = "connecting" if reason else "live"
@@ -103,10 +99,8 @@ def _missing(domain: Domain, leads: Leads, certificate: Certificate, edge: Serve
         return "Add the TXT record that proves this address is yours, then check again."
     if leads == "elsewhere":
         return "This address doesn't lead here yet. Add the CNAME record, then check again."
-    if edge.addresses is not None and domain.hostname not in edge.addresses:
-        if domain.project in (edge.apps or ()):
-            return "The address isn't connected to the app yet. Check again to retry."
-        return "Deploy the app once more."
+    if edge.containers is not None and (reason := _not_connected(domain, edge.containers)):
+        return reason
     if certificate == "waiting":
         if not domain.cf_hostname_id:
             return "The certificate couldn't be requested. Check again to retry."
@@ -116,12 +110,27 @@ def _missing(domain: Domain, leads: Leads, certificate: Certificate, edge: Serve
     if edge.routing is False:
         return "Visitors can't reach apps on this server right now."
     if leads == "hidden":
-        return "This address goes through another Cloudflare account, which hides where it leads."
+        return "This address goes through Cloudflare, which hides where it leads."
     if leads == "silent":
         return "DNS doesn't answer, so nobody knows where this address leads."
-    if edge.routing is None or edge.addresses is None:
+    if edge.routing is None or edge.containers is None:
         return "The server doesn't answer, so nobody knows whether visitors get through."
     return ""
+
+
+def _not_connected(domain: Domain, containers: tuple[EdgeContainer, ...]) -> str:
+    app = [c for c in containers if c.stack == domain.project]
+    if not app:
+        return "Deploy the app once more."
+    if not any(c.running for c in app):
+        return "The app is stopped."
+    naming = [c for c in containers if domain.hostname in c.addresses]
+    own = (domain.project, routes_stack(domain.project))
+    if any(c.running and c.stack in own for c in naming):
+        return ""
+    if any(c.stack not in own for c in naming):
+        return "Another app on this server still has this address, until that app's next deployment."
+    return "The address isn't connected to the app yet. Check again to retry."
 
 
 async def _certificate(domain: Domain, cf) -> tuple[Certificate, bool]:
@@ -152,10 +161,43 @@ async def _where(hostname: str, target: str, resolver: Resolver) -> Leads:
             own = _addresses(answers)
             if own and own & _addresses(await resolver(kind, target)):
                 return "here"
-            proxied = proxied or any(address in block for address in own for block in _CLOUDFLARE)
+            proxied = proxied or _behind_cloudflare(own)
     except DnsSilent:
         return "silent"
     return "hidden" if proxied else "elsewhere"
+
+
+async def _in_our_zone(hostname: str, target: str, resolver: Resolver, cf) -> Leads:
+    """Behind Cloudflare's proxy DNS doesn't show the record. If the panel keeps the domain's DNS
+    itself, the record can be read there."""
+    try:
+        async with asyncio.timeout(_PATIENCE):
+            zones = [z for z in await cf.list_zones() if f".{hostname}".endswith(f".{z.name}")]
+            if not zones:
+                return "hidden"
+            records = await cf.list_dns_records(max(zones, key=lambda z: len(z.name)).id)
+            for name in (hostname, f"*.{hostname.partition('.')[2]}"):
+                found = [r for r in records if r.name == name and r.type in ("A", "AAAA", "CNAME")]
+                if found:
+                    break
+            else:
+                return "hidden"
+            for record in found:
+                if record.type == "CNAME":
+                    content = record.content.rstrip(".").lower()
+                    return "here" if content == target else await _where(content, target, resolver)
+                wanted = _addresses(await resolver(record.type, target))
+                if _addresses([record.content]) & wanted:
+                    return "here"
+                if _behind_cloudflare(wanted):
+                    return "hidden"
+            return "elsewhere"
+    except (ProviderAPIError, DnsSilent, TimeoutError):
+        return "hidden"
+
+
+def _behind_cloudflare(addresses: set) -> bool:
+    return any(address in block for address in addresses for block in _CLOUDFLARE)
 
 
 def _addresses(lines: list[str]) -> set:

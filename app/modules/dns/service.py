@@ -65,6 +65,19 @@ class DnsService:
             return ""
         return next((f"{r.type} {r.name}" for r in records if r.id == record_id), "")
 
+    async def _ensure_unchanged(self, zone_id: str, record_id: str, was: dict) -> None:
+        records = await self.client.list_dns_records(zone_id, refresh=True)
+        now = next((r for r in records if r.id == record_id), None)
+        if now is None:
+            raise ProviderAPIError(
+                service="Cloudflare", message="This record no longer exists.", status_code=404
+            )
+        if now.model_dump(include=set(was)) != was:
+            raise ProviderAPIError(
+                service="Cloudflare", status_code=409,
+                message="Somebody changed this record meanwhile. The list shows it as it is now.",
+            )
+
     async def load(
         self,
         *,
@@ -176,8 +189,12 @@ class DnsService:
         ttl: int = 1,
         proxied: bool = False,
         priority: int | None = None,
+        was: dict | None = None,
     ) -> dict:
+        """``was`` is the record as the person saw it."""
         await self._ensure_zone_access(session, tenant_id, zone_id)
+        if was is not None:
+            await self._ensure_unchanged(zone_id, record_id, was)
         return await self.update_record(
             zone_id,
             record_id,

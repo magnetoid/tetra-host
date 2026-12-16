@@ -1821,8 +1821,8 @@ def cmd_domains_verify(args: argparse.Namespace) -> int:
 
 def cmd_domains_rm(args: argparse.Namespace) -> int:
     client = client_from_config()
-    client.domain_rm(_find_domain(client, args.domain_id))
-    print(c("✓", "32") + " removed domain")
+    gone = client.domain_rm(_find_domain(client, args.domain_id))
+    print(c("✓", "32") + f" {gone.get('message') or 'removed domain'}")
     return 0
 
 

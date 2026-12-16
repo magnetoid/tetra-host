@@ -190,6 +190,11 @@ class DomainsService:
         await self._delete(session, domain)
         return True
 
+    async def still_answers(self, domain: Domain) -> bool:
+        return self._routes is not None and await self._routes.still_answers(
+            domain.project, domain.hostname
+        )
+
     async def remove_app(
         self, session: AsyncSession, tenant_id: str | None, project: str
     ) -> None:

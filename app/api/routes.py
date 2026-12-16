@@ -62,6 +62,7 @@ from app.api.contracts import (
     DnsImportRequest,
     DNSRecordCreateRequest,
     DNSRecordSummary,
+    DNSRecordUpdateRequest,
     DNSResponse,
     DnssecUpdateRequest,
     DNSZoneSummary,
@@ -1467,7 +1468,7 @@ async def api_create_dns_record(
 async def api_update_dns_record(
     zone_id: str,
     record_id: str,
-    payload: DNSRecordCreateRequest,
+    payload: DNSRecordUpdateRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(require_team_manager),
@@ -1485,6 +1486,7 @@ async def api_update_dns_record(
             ttl=payload.ttl,
             proxied=payload.proxied,
             priority=payload.priority,
+            was=payload.was.model_dump() if payload.was else None,
         )
     except ProviderAPIError as exc:
         status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
@@ -2158,6 +2160,8 @@ async def api_add_domain(
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
     record(session, current_admin, "domain.add", domain.hostname)
+    # Looking takes seconds, in which nobody else could write.
+    await session.commit()
     return await domain_summary(request, domain)
 
 
@@ -2197,16 +2201,17 @@ async def api_verify_domain(
         raise _engine_exc_to_http(exc) from exc
     if not proven:
         record(session, current_admin, "domain.verify", domain.hostname)
+        await session.commit()
     return await domain_summary(request, domain)
 
 
-@router.delete("/domains/{domain_id}", dependencies=_DOMAINS)
+@router.delete("/domains/{domain_id}", response_model=ActionResponse, dependencies=_DOMAINS)
 async def api_delete_domain(
     domain_id: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(require_team_manager),
-) -> dict[str, bool]:
+) -> ActionResponse:
     service = DomainsService.for_request(request)
     domain = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
     if domain is None:
@@ -2216,7 +2221,11 @@ async def api_delete_domain(
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
     record(session, current_admin, "domain.delete", domain.hostname)
-    return {"ok": True}
+    await session.commit()
+    message = f"{domain.hostname} is deleted."
+    if await service.still_answers(domain):
+        message += " The app still opens there until its next deployment."
+    return ActionResponse(message=message)
 
 
 @router.get("/edge/ask")

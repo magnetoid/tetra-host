@@ -10,13 +10,21 @@ from app.models.domain import DOMAIN_PENDING, DOMAIN_VERIFIED
 from app.modules.domains.dns_lookup import DnsSilent, look_up
 from app.modules.domains.service import DomainsService
 from app.modules.domains.state import Server, state_of
+from app.services.cloudflare import CloudflareDNSRecord, CloudflareZone
+from app.services.docker_engine import EdgeContainer
 from app.services.http import ProviderAPIError
 
 TARGET = "edge.example"
 HOST = "www.acme.example"
-WORKS = Server(
-    routing=True, addresses=frozenset({HOST, "acme.example"}), apps=frozenset({"blog"})
-)
+
+
+def container(stack: str, *addresses: str, running: bool = True) -> EdgeContainer:
+    return EdgeContainer(f"{stack}-app-1", stack, running, addresses, "80")
+
+
+APP = container("blog", "blog.apps.example")
+ROUTE = container("blog_domains", HOST, "acme.example")
+WORKS = Server(True, (APP, ROUTE))
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +40,7 @@ class FakeCloudflare:
         self.answer = {"id": "ch-1", "status": status, "ssl": {"status": ssl}}
         self.fails = fails
         self.created: list[str] = []
+        self.records: list[CloudflareDNSRecord] = []
 
     def is_configured(self) -> bool:
         return True
@@ -40,6 +49,14 @@ class FakeCloudflare:
         if self.fails:
             raise ProviderAPIError(service="Cloudflare", message="down", status_code=502)
         return self.answer
+
+    async def list_zones(self):
+        if self.fails:
+            raise ProviderAPIError(service="Cloudflare", message="down", status_code=502)
+        return [CloudflareZone(id="z", name="acme.example", status="active")] if self.records else []
+
+    async def list_dns_records(self, zone_id):
+        return self.records
 
     async def create_custom_hostname(self, zone_id, hostname):
         if self.fails:
@@ -98,14 +115,21 @@ def test_waiting_until_it_is_proven():
          "Cloudflare doesn't answer, so nobody knows whether the certificate is ready."),
         ({"row": domain(cf="")}, True, "waiting",
          "The certificate couldn't be requested. Check again to retry."),
-        ({"edge": Server(False, WORKS.addresses, WORKS.apps)}, True, "active",
+        ({"edge": Server(False, WORKS.containers)}, True, "active",
          "Visitors can't reach apps on this server right now."),
-        ({"edge": Server(None, None, None)}, True, "active",
+        ({"edge": Server(None, None)}, True, "active",
          "The server doesn't answer, so nobody knows whether visitors get through."),
-        ({"edge": Server(True, frozenset(), frozenset({"blog"}))}, True, "active",
+        ({"edge": Server(True, (APP,))}, True, "active",
          "The address isn't connected to the app yet. Check again to retry."),
-        ({"edge": Server(True, frozenset(), frozenset())}, True, "active",
+        ({"edge": Server(True, (APP, container("blog_domains", HOST, running=False)))}, True, "active",
+         "The address isn't connected to the app yet. Check again to retry."),
+        ({"edge": Server(True, ())}, True, "active",
          "Deploy the app once more."),
+        ({"edge": Server(True, (container("blog", running=False), ROUTE))}, True, "active",
+         "The app is stopped."),
+        # Deployed before routes were apart, so it still names the address itself.
+        ({"edge": Server(True, (APP, container("shop", "shop.apps.example", HOST)))}, True, "active",
+         "Another app on this server still has this address, until that app's next deployment."),
     ],
 )
 def test_connecting_says_what_is_missing(change, points, certificate, reason):
@@ -134,6 +158,35 @@ def test_behind_another_cloudflare_account_only_cloudflare_can_tell(status, poin
     """Its own proxy hides the CNAME. Cloudflare confirms a hostname once it leads here."""
     resolver = dns(**{f"A {HOST}": ["104.16.1.1"], f"A {TARGET}": ["104.18.2.2"]})
     assert see(resolver=resolver, cf=FakeCloudflare(status=status)).points_here is points
+
+
+def in_our_zone(kind: str, name: str, content: str) -> FakeCloudflare:
+    cf = FakeCloudflare(status="pending")
+    cf.records = [CloudflareDNSRecord(id="r", type=kind, name=name, content=content, ttl=1, proxied=True)]
+    return cf
+
+
+@pytest.mark.parametrize(
+    ("cf", "points"),
+    [
+        (in_our_zone("CNAME", HOST, TARGET), True),
+        (in_our_zone("CNAME", "*.acme.example", TARGET), True),
+        (in_our_zone("A", HOST, "192.0.2.7"), True),
+        (in_our_zone("CNAME", HOST, "shop.elsewhere.example"), False),
+        (in_our_zone("A", HOST, "198.51.100.1"), False),
+        # Nothing there leads anywhere, so what DNS shows comes from somewhere else.
+        (in_our_zone("TXT", HOST, TARGET), None),
+        (in_our_zone("CNAME", "other.acme.example", TARGET), None),
+    ],
+)
+def test_behind_our_own_cloudflare_the_zone_tells(cf, points):
+    resolver = dns(**{f"A {HOST}": ["104.16.1.1"], f"A {TARGET}": ["192.0.2.7"]})
+    seen = see(resolver=resolver, cf=cf)
+    assert (seen.points_here, seen.state) == (points, "live" if points else "connecting")
+
+
+def test_an_app_that_names_its_own_address_is_live():
+    assert see(edge=Server(True, (container("blog", "blog.apps.example", HOST),))).state == "live"
 
 
 def test_cloudflare_that_hangs_gives_unknown(monkeypatch):

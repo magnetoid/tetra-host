@@ -295,3 +295,41 @@ def test_names_of_route_stacks_are_refused_for_apps(client, acme):
     )
     assert answer.status_code == 422
     assert "_domains" in answer.json()["detail"]
+
+
+# ── Adding and deleting, as people meet it ────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [("/domains", {"project": "blog"}), ("/console/projects/blog/domains", {"app": "blog"})],
+)
+def test_a_claim_is_kept_before_anybody_is_asked(client, acme, edge, monkeypatch, path, body):
+    """DNS and Docker take seconds. Until the claim is committed, nobody else can write."""
+    kept: list[bool] = []
+
+    async def slow(kind, name):
+        async with session_scope() as session:
+            kept.append(await session.scalar(select(Domain.hostname)) is not None)
+        return []
+
+    monkeypatch.setattr("app.modules.domains.dns_lookup.look_up", slow)
+    added = client.post(f"/api/v1{path}", headers=acme.owner, json={**body, "hostname": "www.acme.example"})
+    assert added.status_code in (200, 201), added.text
+    assert kept and all(kept)
+
+
+def test_deleting_says_when_the_app_still_answers(client, acme, edge):
+    """One that was deployed before routes were apart names the address itself."""
+    plain = connect(client, acme, "www.acme.example")
+    gone = client.delete(f"/api/v1/domains/{plain}", headers=acme.owner).json()
+    assert (gone["ok"], gone["message"]) == (True, "www.acme.example is deleted.")
+
+    old = connect(client, acme, "acme.example")
+    edge.images["blog"] = edge.images["blog"].replace(
+        "http://blog.apps.example", "http://blog.apps.example, http://acme.example"
+    )
+    gone = client.delete(f"/api/v1/domains/{old}", headers=acme.owner).json()
+    assert gone["message"] == (
+        "acme.example is deleted. The app still opens there until its next deployment."
+    )

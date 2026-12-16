@@ -60,9 +60,9 @@ export function AddressList({
     if (!removing || typed.trim().toLowerCase() !== removing.hostname || sending.current) return
     sending.current = true
     try {
-      await api(`/domains/${encodeURIComponent(removing.id)}`, { method: "DELETE" })
+      const { message } = await api<{ message: string }>(`/domains/${encodeURIComponent(removing.id)}`, { method: "DELETE" })
       onChange(addresses.filter((a) => a.id !== removing.id))
-      toast(`${removing.hostname} is deleted.`)
+      toast(message)
     } catch (error) {
       toast.error(reasonOf(error))
     }
@@ -119,7 +119,7 @@ export function AddressList({
       <ConfirmDialog
         open={removing !== null}
         title={`Delete ${removing?.hostname}?`}
-        text="It stops opening the app right away. The app and its other addresses stay."
+        text="It stops opening the app. The app and its other addresses stay."
         confirm="Delete"
         danger
         disabled={typed.trim().toLowerCase() !== removing?.hostname}

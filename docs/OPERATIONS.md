@@ -132,7 +132,9 @@ systemctl restart tetra-host
   Give it the values of `EDGE_NETWORK`, `EDGE_CONTAINER` and `EDGE_LISTEN` if they differ from the defaults.
 - After a restart of Docker the router can stay stopped, or remember a network that is gone. Apps run on
   but nobody can open them. Run `scripts/install-edge.sh` again: it creates the network, connects the
-  router to it and starts it. Running it when nothing is wrong changes nothing.
+  router and every app to it, and starts the router and the apps that failed because of the network. Apps
+  that somebody stopped stay stopped. It names each container it connected and fails if one couldn't be.
+  Running it when nothing is wrong changes nothing.
 - The panel creates a missing network at the next deployment, but never starts the router. A deployment's
   log, the console's Domains page, `tetra domains list` and `scripts/check-production.sh` say when
   it doesn't run.
@@ -140,7 +142,20 @@ systemctl restart tetra-host
   domain replaces that container and leaves the app alone. Deleting the stack by hand cuts the domains off
   until one of them is checked again or the app is deployed again.
 - An app that was deployed before this version, with an own domain, keeps that address on its own
-  container until its next deployment.
+  container until its next deployment. Until then, deleting the domain doesn't close it, and it can't be
+  connected to another app: the panel says so in both cases. So after updating to this version, deploy
+  every app with own domains once (`tetra domains list` names them), then run `tetra domains check` on
+  each address.
+- **Going back to a version before `<app>_domains` existed:** remove those containers first. The older
+  version puts own domains on the app's container again, and an address in two places can make the router
+  refuse its routes:
+
+  ```bash
+  docker ps -a --format '{{.Names}}' | grep '_domains-route-1$' | xargs -r docker rm -f
+  ```
+
+  Own domains don't open until each app was deployed again with the older version. Addresses from the
+  panel (`*.APPS_BASE_DOMAIN`) keep working.
 
 ## Plugins
 

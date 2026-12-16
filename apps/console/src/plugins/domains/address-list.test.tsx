@@ -79,11 +79,12 @@ it("deletes only after its name was typed", async () => {
   await userEvent.type(dialog.getByRole("textbox"), "www.acme.example{Enter}")
   expect(dialog.getByRole("button", { name: "Delete" })).toBeDisabled()
   expect(api).not.toHaveBeenCalled()
-  api.mockResolvedValue({ ok: true })
+  api.mockResolvedValue({ ok: true, message: "acme.example is deleted. The app still opens there until its next deployment." })
   await userEvent.clear(dialog.getByRole("textbox"))
   await userEvent.type(dialog.getByRole("textbox"), "acme.example{Enter}")
   await waitFor(() => expect(within(screen.getByRole("list", { name: "Domains" })).getAllByRole("listitem")).toHaveLength(1))
   expect(api.mock.calls).toEqual([["/domains/a2", { method: "DELETE" }]])
+  expect(screen.getByText("acme.example is deleted. The app still opens there until its next deployment.")).toBeInTheDocument()
 })
 
 it("keeps an address that couldn't be deleted", async () => {

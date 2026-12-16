@@ -141,7 +141,7 @@ function overview(store: Store, withMail: boolean): DomainsOverview {
   }
 }
 
-type RecordChange = { type?: string; name?: string; content?: string; ttl?: number; proxied?: boolean; priority?: number | null }
+type RecordChange = { type?: string; name?: string; content?: string; ttl?: number; proxied?: boolean; priority?: number | null; was?: Partial<DnsRecord> }
 
 /** What Cloudflare would say about it. */
 function problemWith(zone: StoredZone, change: RecordChange, id?: string): string | null {
@@ -162,6 +162,10 @@ function zoneCall(store: Store, zone: StoredZone, method: string, parts: string[
     if (method === "DELETE") {
       zone.records.splice(at, 1)
       return ok({ ok: true, message: "DNS record deleted." })
+    }
+    const was = change.was
+    if (was && (Object.keys(was) as (keyof DnsRecord)[]).some((key) => was[key] !== zone.records[at][key])) {
+      return refuse(409, "Somebody changed this record meanwhile. The list shows it as it is now.")
     }
     const problem = problemWith(zone, change, id)
     if (problem) return refuse(400, problem)
@@ -239,7 +243,7 @@ export function domains(
   if (!address) return refuse(404, "Domain not found.")
   if (method === "DELETE") {
     store.addresses = store.addresses.filter((a) => a !== address)
-    return ok({ ok: true })
+    return ok({ ok: true, message: `${address.hostname} is deleted.` })
   }
   return check(address)
 }

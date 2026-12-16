@@ -120,7 +120,7 @@
       "path:domain_id!"
     ],
     "request": null,
-    "response": "object"
+    "response": "ActionResponse"
   },
   "DELETE /api/v1/infra/servers/{server_id}": {
     "operationId": "api_infra_destroy_api_v1_infra_servers__server_id__delete",
@@ -2075,7 +2075,7 @@
       "path:record_id!",
       "path:zone_id!"
     ],
-    "request": "DNSRecordCreateRequest",
+    "request": "DNSRecordUpdateRequest",
     "response": "ActionResponse"
   },
   "PUT /api/v1/plugins/{key}": {

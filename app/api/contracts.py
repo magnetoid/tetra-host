@@ -264,6 +264,22 @@ class DNSRecordCreateRequest(BaseModel):
     priority: int | None = None
 
 
+class DNSRecordSeen(BaseModel):
+    """A record as the person saw it when they started to change it."""
+
+    type: str
+    name: str
+    content: str
+    ttl: int
+    proxied: bool | None = None
+    priority: int | None = None
+
+
+class DNSRecordUpdateRequest(DNSRecordCreateRequest):
+    # With it, a record that somebody else changed meanwhile is refused instead of overwritten.
+    was: DNSRecordSeen | None = None
+
+
 class ZoneSettings(BaseModel):
     ssl: str = ""
     always_use_https: str = ""

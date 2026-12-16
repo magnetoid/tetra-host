@@ -42,6 +42,11 @@ export function Records({
     const answer = await api<DnsAnswer>(`/dns?${new URLSearchParams({ zone, refresh: "1" })}`)
     if (answer.providers.some((p) => p.status === "degraded")) throw new Error(NOT_READ)
     setRecords(answer.records)
+    // The next try is about the record as it is now. What was typed stays.
+    setOpen((now) => {
+      const fresh = now?.what === "edit" && answer.records.find((r) => r.id === now.record.id)
+      return fresh ? { what: "edit", record: fresh } : now
+    })
   }
 
   /** Null when it worked, else the reason why it didn't. The list is read again either way. */
@@ -68,7 +73,7 @@ export function Records({
 
   const save = (change: RecordChange, record?: DnsRecord) =>
     record
-      ? send("PUT", `/records/${encodeURIComponent(record.id)}`, "The record is saved.", change)
+      ? send("PUT", `/records/${encodeURIComponent(record.id)}`, "The record is saved.", { ...change, was: seen(record) })
       : send("POST", "/records", "The record is added.", change)
 
   async function remove() {
@@ -164,6 +169,9 @@ export function Records({
     </section>
   )
 }
+
+/** With it the backend refuses to write over somebody else's change. */
+const seen = ({ type, name, content, ttl, proxied, priority }: DnsRecord) => ({ type, name, content, ttl, proxied, priority })
 
 /** The domain itself first, then its names from A to Z. */
 const order = (r: DnsRecord, domain: string) => `${r.name === domain ? 0 : 1} ${r.name} ${r.type} ${r.content}`

@@ -131,7 +131,25 @@ it("changes one and keeps its lifetime", async () => {
   await userEvent.type(box, "192.0.2.2{Enter}")
   await waitFor(() => expect(changes()).toEqual([["PUT", "/dns/zones/z/records/r1", {
     type: "A", name: "www.acme.example", content: "192.0.2.2", ttl: 300, proxied: false, priority: null,
+    was: { type: "A", name: "www.acme.example", content: "192.0.2.1", ttl: 300, proxied: false, priority: null },
   }]]))
+})
+
+it("shows what somebody else changed, and saves over it only when asked again", async () => {
+  show([dnsRecord()])
+  await userEvent.click(screen.getByRole("button", { name: "Edit A www.acme.example" }))
+  await userEvent.clear(screen.getByLabelText("IPv4 address"))
+  await userEvent.type(screen.getByLabelText("IPv4 address"), "192.0.2.2")
+  refusal = "Somebody changed this record meanwhile. The list shows it as it is now."
+  held = [dnsRecord({ content: "192.0.2.99" })]
+  await userEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Somebody changed this record meanwhile.")
+  await waitFor(() => expect(rows()[0]).toHaveTextContent("192.0.2.99"))
+  expect(screen.getByLabelText("IPv4 address")).toHaveValue("192.0.2.2")
+  refusal = null
+  await userEvent.click(screen.getByRole("button", { name: "Save" }))
+  await waitFor(() => expect(changes()).toHaveLength(2))
+  expect(changes()[1][2]).toMatchObject({ content: "192.0.2.2", was: { content: "192.0.2.99" } })
 })
 
 it("keeps the form and shows what is there now when a change is refused", async () => {
