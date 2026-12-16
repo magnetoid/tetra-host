@@ -1,14 +1,24 @@
 import asyncio
 import base64
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from app.services.builder import Builder, BuildError, BuildOptions, is_git_address
+from app.services.builder import (
+    Builder,
+    BuildError,
+    BuildOptions,
+    _default_runner,
+    is_git_address,
+)
 
 
 def make_runner(record, *, has_dockerfile=True, sha="abcdef1234567890"):
-    async def runner(argv, cwd):
+    async def runner(argv, cwd, env=None):
         record.append(argv)
+        if env:
+            record.append(["env", *(f"{name}={value}" for name, value in env.items())])
         if argv[:2] == ["test", "-f"]:
             return (0 if has_dockerfile else 1, "", "")
         if "rev-parse" in argv:
@@ -103,12 +113,11 @@ def test_panel_access_never_gets_into_the_folder(commit):
     """``git clone`` saves the address it was given, and the folder goes into the app's image.
     An option before the command is for this one command only."""
     fetch, others = fetched(commit=commit, panel_access=True)
-    assert fetch[1:3] == [
-        "-c", f"http.https://github.com/.extraHeader=Authorization: Basic {ENCODED}",
-    ]
     assert "https://github.com/x/y" in fetch
-    assert not [part for part in fetch if TOKEN in part]
-    assert not [part for argv in others for part in argv if TOKEN in part or ENCODED in part]
+    # Other accounts on the server can read a command, but not its variables.
+    assert not [part for part in fetch if TOKEN in part or ENCODED in part]
+    given = [argv for argv in others if any(TOKEN in part or ENCODED in part for part in argv)]
+    assert [argv[0] for argv in given] == ["env"]
 
 
 @pytest.mark.parametrize("commit", ["", COMMIT])
@@ -116,7 +125,7 @@ def test_without_panel_access_the_token_is_not_used(commit):
     fetch, others = fetched(commit=commit)
     assert "https://github.com/x/y" in fetch
     for argv in [fetch, *others]:
-        assert not [part for part in argv if TOKEN in part or ENCODED in part or "extraHeader" in part]
+        assert not [part for part in argv if TOKEN in part or ENCODED in part or "credential" in part]
 
 
 @pytest.mark.parametrize(
@@ -128,8 +137,62 @@ def test_the_token_is_for_github_only(url):
     assert "-c" not in fetch
 
 
+class _GitHub(BaseHTTPRequestHandler):
+    """Like GitHub, it refuses a wrong token for a public repository too."""
+
+    asked: list[tuple[str, str]] = []
+
+    def do_GET(self):
+        sent = self.headers.get("Authorization", "")
+        self.asked.append((self.path.split("/")[1], sent))
+        right = sent == f"Basic {ENCODED}"
+        if right or (not sent and self.path.startswith("/public/")):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(f"{COMMIT}\trefs/heads/main\n".encode())
+        else:
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="GitHub"')
+            self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def github(monkeypatch):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _GitHub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{server.server_port}/"
+    monkeypatch.setattr("app.services.builder._GITHUB", address)
+    monkeypatch.setattr(_GitHub, "asked", [])
+    yield address
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("repository", "token", "panel_access", "readable"),
+    [
+        ("public/blog", TOKEN, True, True),
+        ("public/blog", "an-expired-token", True, True),
+        ("private/shop", TOKEN, True, True),
+        ("private/shop", "an-expired-token", True, False),
+        ("private/shop", TOKEN, False, False),
+    ],
+)
+def test_git_offers_the_token_when_github_asks(github, repository, token, panel_access, readable):
+    url = f"{github}{repository}"
+    git, env = Builder(github_token=token)._git_for(url, panel_access)
+    code, out, err = asyncio.run(_default_runner([*git, "ls-remote", url], None, env))
+    assert (code == 0, COMMIT in out) == (readable, readable), err
+    assert token not in err
+    if repository.startswith("public"):
+        assert not [sent for _, sent in _GitHub.asked if sent]
+
+
 def _failing(message: str):
-    async def runner(argv, cwd):
+    async def runner(argv, cwd, env=None):
         return (128, "", message) if "clone" in argv else (0, "", "")
 
     return runner
@@ -352,10 +415,15 @@ def test_a_dockerfile_outside_is_refused(tmp_path, name):
         _build_repo(tmp_path, {name: "../server.env"}, dockerfile=True)
 
 
-def test_a_refused_token_is_named_as_the_reason():
+REFUSED = """remote: Invalid username or token. Password authentication is not supported for Git operations.
+fatal: Authentication failed for 'https://github.com/x/y/'"""
+
+
+@pytest.mark.parametrize("answer", [ASKS, REFUSED])
+def test_a_refused_token_is_named_as_the_reason(answer):
     with pytest.raises(BuildError) as exc:
         asyncio.run(
-            Builder(runner=_failing(ASKS), github_token=TOKEN).build_from_git(
+            Builder(runner=_failing(answer), github_token=TOKEN).build_from_git(
                 "https://github.com/x/y", "main", project="p", panel_access=True
             )
         )

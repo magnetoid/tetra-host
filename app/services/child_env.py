@@ -21,4 +21,5 @@ def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
         name: value for name, value in os.environ.items()
         if name.upper() in _NAMES or name.startswith(_PREFIXES)
     }
-    return {**passed, **(extra or {})}
+    # Nobody is there to answer when git asks for a password.
+    return {**passed, "GIT_TERMINAL_PROMPT": "0", **(extra or {})}

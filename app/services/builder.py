@@ -20,8 +20,8 @@ from app.services.child_env import child_env
 
 logger = logging.getLogger(__name__)
 
-# (argv, cwd) -> (returncode, stdout, stderr)
-CommandRunner = Callable[[list[str], str | None], Awaitable[tuple[int, str, str]]]
+# (argv, cwd[, env]) -> (returncode, stdout, stderr); env comes only with a command that needs one
+CommandRunner = Callable[..., Awaitable[tuple[int, str, str]]]
 # per-output-line sink, awaited for each build line as it is produced
 LineSink = Callable[[str], Awaitable[None]]
 # (argv, cwd, sink) -> (returncode, combined_output) — streams each line to `sink` live
@@ -80,11 +80,13 @@ async def _kill(proc: asyncio.subprocess.Process) -> None:
         await proc.wait()
 
 
-async def _default_runner(argv: list[str], cwd: str | None) -> tuple[int, str, str]:
+async def _default_runner(
+    argv: list[str], cwd: str | None, env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
-        env=child_env(),
+        env=child_env(env),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -127,6 +129,8 @@ async def _default_stream_runner(
 
 
 _GITHUB = "https://github.com/"
+# Git runs this when a server asks who it is, and only then.
+_TOKEN_HELPER = """!f() { test "$1" = get && echo username=x-access-token && echo "password=$TETRA_GIT_TOKEN"; }; f"""
 
 # A web or ssh address. Not a path on this server, not an option, and not a helper program.
 _GIT_ADDRESS = re.compile(
@@ -158,13 +162,15 @@ class Builder:
         self.workdir = workdir.rstrip("/")
         self.github_token = github_token
 
-    def _git_for(self, git_url: str, panel_access: bool) -> list[str]:
-        """``git``, with the panel's token for private repositories on github.com if it may be
-        used. The token is an option of this one command. In the address, git would save it in
-        the folder, and from there it would get into the app's image."""
+    def _git_for(self, git_url: str, panel_access: bool) -> tuple[list[str], dict[str, str]]:
+        """``git`` and its variables, with the panel's token for private repositories on
+        github.com if it may be used. In the address, git would save the token in the folder,
+        and from there it would get into the app's image. Git offers it only when GitHub asks:
+        GitHub refuses a token that has expired for public repositories too."""
         if not (panel_access and self.github_token and git_url.startswith(_GITHUB)):
-            return [self.git]
-        return [self.git, "-c", f"http.{_GITHUB}.extraHeader=Authorization: Basic {self._encoded()}"]
+            return [self.git], {}
+        options = ["-c", "credential.helper=", "-c", f"credential.{_GITHUB}.helper={_TOKEN_HELPER}"]
+        return [self.git, *options], {"TETRA_GIT_TOKEN": self.github_token}
 
     def _encoded(self) -> str:
         return base64.b64encode(f"x-access-token:{self.github_token}".encode()).decode()
@@ -176,7 +182,8 @@ class Builder:
         return text.replace(self.github_token, "***").replace(self._encoded(), "***")
 
     async def _exec(
-        self, argv: list[str], *, cwd: str | None = None, on_line: LineSink | None = None
+        self, argv: list[str], *, cwd: str | None = None, on_line: LineSink | None = None,
+        env: dict[str, str] | None = None,
     ) -> str:
         """Run a command. When ``on_line`` is given, stream each output line to it live
         (used for the long build step); otherwise capture and return the output."""
@@ -188,7 +195,7 @@ class Builder:
                 rc, out = await self._stream(argv, cwd, scrubbed)
                 err = ""
             else:
-                rc, out, err = await self._run(argv, cwd)
+                rc, out, err = await self._run(argv, cwd, **({"env": env} if env else {}))
         except OSError as exc:
             raise BuildError(message=f"{argv[0]} not available: {exc}", code=503) from exc
         if rc != 0:
@@ -213,17 +220,17 @@ class Builder:
         # Checked here as well as when it is saved: rows can be older than that check.
         if not is_git_address(git_url):
             raise BuildError(message="That isn't the address of a Git repository.", code=422)
-        git = self._git_for(git_url, panel_access)
+        git, env = self._git_for(git_url, panel_access)
         try:
             if commit:
                 await self._exec([self.git, "init", "--quiet", dest])
-                await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", git_url, commit])
+                await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", git_url, commit], env=env)
                 await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
             else:
-                await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", git_url, dest])
+                await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", git_url, dest], env=env)
         except BuildError as exc:
             message = self._scrub(exc.message)
-            if "could not read Username" in exc.message:
+            if "could not read Username" in exc.message or "Authentication failed" in exc.message:
                 if panel_access and git_url.startswith(_GITHUB):
                     hint = (
                         "GitHub didn't accept the panel's GITHUB_TOKEN. It may have expired."
