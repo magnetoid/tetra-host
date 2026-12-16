@@ -599,6 +599,17 @@
     "request": null,
     "response": "DeploymentOut"
   },
+  "GET /api/v1/console/projects/{slug}/domains": {
+    "operationId": "api_console_domains_api_v1_console_projects__slug__domains_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "ProjectAddresses"
+  },
   "GET /api/v1/console/projects/{slug}/logs": {
     "operationId": "api_console_logs_api_v1_console_projects__slug__logs_get",
     "parameters": [
@@ -826,6 +837,14 @@
     ],
     "request": null,
     "response": "DomainsOverviewResponse"
+  },
+  "GET /api/v1/domains/routing": {
+    "operationId": "api_domains_routing_api_v1_domains_routing_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "RoutingStatus"
   },
   "GET /api/v1/edge/ask": {
     "operationId": "api_edge_ask_api_v1_edge_ask_get",
@@ -1563,6 +1582,16 @@
     ],
     "request": null,
     "response": "DeploymentOut"
+  },
+  "POST /api/v1/console/projects/{slug}/domains": {
+    "operationId": "api_console_add_domain_api_v1_console_projects__slug__domains_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "NewAddress",
+    "response": "DomainSummary"
   },
   "POST /api/v1/console/projects/{slug}/make-live": {
     "operationId": "api_console_make_live_api_v1_console_projects__slug__make_live_post",

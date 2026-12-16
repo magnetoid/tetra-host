@@ -1744,13 +1744,36 @@ def cmd_infra_rm(args: argparse.Namespace) -> int:
 
 
 def cmd_domains_list(args: argparse.Namespace) -> int:
-    rows = client_from_config().domains(getattr(args, "project", None))
+    client = client_from_config()
+    rows = client.domains(getattr(args, "project", None))
     if not isinstance(rows, list) or not rows:
         print(c("no custom domains", "90"))
         return 0
+    if client.domains_routing().get("works") is False:
+        print(c("! Visitors can't reach apps on this server right now.", "33"))
     for d in rows:
-        state = c("verified", "32") if d.get("status") == "verified" else c("pending", "33")
-        print(f"{c(d.get('id', '')[:8], '1;36')}  {d.get('hostname', '')}  → {d.get('project', '')}  [{state}]")
+        print(f"{c(d.get('id', '')[:8], '1;36')}  {_address_line(d)}")
+    return 0
+
+
+def _address_line(d: dict) -> str:
+    state = d.get("state") or d.get("status", "")
+    line = f"{d.get('hostname', '')}  → {d.get('project', '')}  [{c(state, '32' if state == 'live' else '33')}]"
+    return f"{line}  {d['reason']}" if d.get("reason") else line
+
+
+def _find_domain(client: TetraClient, wanted: str) -> str:
+    """The id of an address, from the address itself, its id, or the start of it."""
+    name = wanted.strip().lower().rstrip(".")
+    for d in client.domains():
+        if name == d.get("hostname") or (len(name) >= 8 and d.get("id", "").startswith(name)):
+            return d["id"]
+    raise TetraError(f"No domain '{wanted}'. See: tetra domains list")
+
+
+def cmd_domains_check(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    print(_address_line(client.domain_verify(_find_domain(client, args.hostname))))
     return 0
 
 
@@ -1783,20 +1806,22 @@ def cmd_domains_overview(args: argparse.Namespace) -> int:
 def cmd_domains_add(args: argparse.Namespace) -> int:
     d = client_from_config().domain_add(args.project, args.hostname)
     print(c("✓ domain claimed", "1;32") + f"  {d.get('hostname', '')}")
-    print("Publish these DNS records, then run: tetra domains verify " + d.get("id", "")[:8])
+    print(f"Publish these DNS records, then run: tetra domains check {d.get('hostname', '')}")
     print(f"  TXT   {d.get('txt_name', '')}  \"{d.get('txt_value', '')}\"")
     print(f"  CNAME {d.get('hostname', '')}  →  {d.get('cname_target', '')}")
     return 0
 
 
 def cmd_domains_verify(args: argparse.Namespace) -> int:
-    d = client_from_config().domain_verify(args.domain_id)
-    print(c("✓ verified", "1;32") + f"  {d.get('hostname', '')}  (redeploy the app to route it)")
+    client = client_from_config()
+    d = client.domain_verify(_find_domain(client, args.domain_id))
+    print(c("✓ verified", "1;32") + f"  {_address_line(d)}")
     return 0
 
 
 def cmd_domains_rm(args: argparse.Namespace) -> int:
-    client_from_config().domain_rm(args.domain_id)
+    client = client_from_config()
+    client.domain_rm(_find_domain(client, args.domain_id))
     print(c("✓", "32") + " removed domain")
     return 0
 
@@ -2499,11 +2524,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("project")
     sp.add_argument("hostname")
     sp.set_defaults(func=cmd_domains_add)
+    sp = domains.add_parser("check", help="look again whether a domain opens its app")
+    sp.add_argument("hostname")
+    sp.set_defaults(func=cmd_domains_check)
     sp = domains.add_parser("verify", help="verify the DNS TXT challenge")
-    sp.add_argument("domain_id")
+    sp.add_argument("domain_id", help="the domain, or its id")
     sp.set_defaults(func=cmd_domains_verify)
     sp = domains.add_parser("rm", help="remove a domain")
-    sp.add_argument("domain_id")
+    sp.add_argument("domain_id", help="the domain, or its id")
     sp.set_defaults(func=cmd_domains_rm)
 
     hook = deploys.add_parser("hook", help="manage GitHub push-to-deploy webhooks").add_subparsers(

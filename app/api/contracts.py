@@ -1,4 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 
 class SignupRequest(BaseModel):
@@ -485,6 +486,12 @@ class DomainSummary(BaseModel):
     txt_name: str = ""
     txt_value: str = ""
     cname_target: str = ""
+    # ``status`` only says whether it was proven. This is whether it opens the app, and if not,
+    # what is missing: app/modules/domains/state.py.
+    state: str = ""  # waiting | connecting | live
+    points_here: bool | None = None
+    certificate: str = "unknown"  # active | waiting | none | unknown
+    reason: str = ""
 
 
 class RoutingStatus(BaseModel):
@@ -492,6 +499,25 @@ class RoutingStatus(BaseModel):
 
     works: bool | None
     reason: str = ""
+
+
+class ProjectAddresses(BaseModel):
+    """The addresses of one app in a project, for the new console."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    app: str | None
+    addresses: list[DomainSummary]
+    # The one it got from the panel.
+    automatic: str | None
+    can_add: bool
+    # Why a domain can't be added to this app.
+    note: str = ""
+
+
+class NewAddress(BaseModel):
+    app: str
+    hostname: str
 
 
 class DomainServiceRef(BaseModel):

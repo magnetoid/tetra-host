@@ -238,7 +238,10 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_domains",
-        "description": "Custom domains with verification status and the DNS records to set.",
+        "description": (
+            "Custom domains with the DNS records to set, whether each opens its app "
+            "(state: waiting, connecting or live) and what is missing (reason)."
+        ),
         "inputSchema": _schema(_project_arg("Optional app/project filter")),
         "write": False,
         "handler": lambda c, a: c.domains(project=a.get("project")),

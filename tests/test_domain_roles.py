@@ -12,6 +12,7 @@ WRITES = [
     ("POST", "/api/v1/domains", {"project": "blog", "hostname": "www.acme.example"}),
     ("POST", "/api/v1/domains/d1/verify", None),
     ("DELETE", "/api/v1/domains/d1", None),
+    ("POST", "/api/v1/console/projects/shop/domains", {"app": "shop", "hostname": "a.example"}),
     ("POST", f"{ZONE}/records", RECORD),
     ("PUT", f"{ZONE}/records/r1", RECORD),
     ("DELETE", f"{ZONE}/records/r1", None),
@@ -46,9 +47,9 @@ def test_no_write_was_forgotten(client):
         (method.upper(), re.sub(r"{[^}]+}", "x", path))
         for path, methods in client.app.openapi()["paths"].items()
         for method in methods
-        if method != "get" and re.match(r"/api/v1/(domains|dns)(/|$)", path)
+        if method != "get" and re.match(r"/api/v1/(domains|dns)(/|$)|.*/console/projects/[^/]+/domains$", path)
     }
-    tested = {(m, re.sub(r"/(d1|z1|r1)(?=/|$)", "/x", a)) for m, a, _ in WRITES}
+    tested = {(m, re.sub(r"/(d1|z1|r1|shop)(?=/|$)", "/x", a)) for m, a, _ in WRITES}
     assert writes == tested
 
 

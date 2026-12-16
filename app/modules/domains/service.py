@@ -8,7 +8,6 @@ mirroring the builder/docker_engine runner pattern) so verification is unit-test
 without network access.
 """
 
-import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -22,11 +21,12 @@ from app.config import get_settings
 from app.models import Domain, TenantResource
 from app.models.domain import DOMAIN_PENDING, DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.domains.dns_lookup import DnsSilent, look_up
 from app.modules.domains.routes_stack import DomainRoutes
+from app.modules.domains.state import cname_target
 from app.services.app_origin import app_origin
 from app.services.cloudflare import CloudflareClient
 from app.services.docker_engine import DockerEngine, DockerEngineError
-from app.services.edge import app_hostname
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +41,7 @@ IMPORTED = "This app was imported. Its addresses are still set up on the server.
 
 
 async def _dig_txt_resolver(name: str) -> list[str]:
-    """Default resolver: ``dig +short TXT <name>`` (ubiquitous on the hosts we target)."""
-    proc = await asyncio.create_subprocess_exec(
-        "dig", "+short", "TXT", name,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    out_b, _ = await proc.communicate()
-    lines = out_b.decode("utf-8", "replace").splitlines()
-    return [line.strip().strip('"') for line in lines if line.strip()]
+    return await look_up("TXT", name)
 
 
 class DomainsService:
@@ -146,7 +138,12 @@ class DomainsService:
         if domain is None:
             raise DockerEngineError(message="Domain not found.", code=404)
         if domain.status != DOMAIN_VERIFIED:
-            records = await self._resolve(f"{CHALLENGE_PREFIX}.{domain.hostname}")
+            try:
+                records = await self._resolve(f"{CHALLENGE_PREFIX}.{domain.hostname}")
+            except DnsSilent as exc:
+                raise DockerEngineError(
+                    message="DNS doesn't answer. Try again in a minute.", code=503
+                ) from exc
             if domain.token not in records:
                 raise DockerEngineError(
                     message=(
@@ -248,12 +245,9 @@ class DomainsService:
 
     @staticmethod
     def instructions(domain: Domain) -> dict[str, str]:
-        """What the tenant must publish: the TXT challenge + a CNAME. With Cloudflare
-        for SaaS configured, the CNAME targets the proxied edge hostname (CF terminates
-        TLS there); otherwise the app's auto subdomain (HTTP via the wildcard edge)."""
-        target = get_settings().cloudflare_saas_cname_target or app_hostname(domain.project)
+        """What the tenant must publish: the TXT challenge + a CNAME."""
         return {
             "txt_name": f"{CHALLENGE_PREFIX}.{domain.hostname}",
             "txt_value": domain.token,
-            "cname_target": target,
+            "cname_target": cname_target(domain.project),
         }

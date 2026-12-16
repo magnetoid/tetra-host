@@ -197,6 +197,7 @@ from app.modules.deploys.service import DeploysService
 from app.modules.dns.service import DnsService
 from app.modules.domains.overview import DomainsOverviewService
 from app.modules.domains.service import DomainsService
+from app.modules.domains.summaries import domain_summaries, domain_summary
 from app.modules.errors.service import ErrorsService
 from app.modules.jobs.service import JobError, JobsService
 from app.modules.mail.service import MailService
@@ -2125,14 +2126,6 @@ async def api_infra_destroy(
 
 
 # ── Custom domains (verified via DNS TXT; routed at the edge) ──────────────
-def _domain_summary(service: DomainsService, domain) -> DomainSummary:
-    info = service.instructions(domain)
-    return DomainSummary(
-        id=domain.id, project=domain.project, hostname=domain.hostname, status=domain.status,
-        txt_name=info["txt_name"], txt_value=info["txt_value"], cname_target=info["cname_target"],
-    )
-
-
 @router.get("/domains/overview", response_model=DomainsOverviewResponse, dependencies=_DOMAINS)
 async def api_domains_overview(
     request: Request,
@@ -2151,6 +2144,7 @@ async def api_domains_overview(
 @router.post("/domains", response_model=DomainSummary, dependencies=_DOMAINS)
 async def api_add_domain(
     payload: DomainRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
@@ -2164,11 +2158,12 @@ async def api_add_domain(
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
     record(session, current_admin, "domain.add", domain.hostname)
-    return _domain_summary(service, domain)
+    return await domain_summary(request, domain)
 
 
 @router.get("/domains", response_model=list[DomainSummary], dependencies=_DOMAINS)
 async def api_list_domains(
+    request: Request,
     response: Response,
     project: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
@@ -2178,7 +2173,7 @@ async def api_list_domains(
 ) -> list[DomainSummary]:
     service = DomainsService()
     domains = await service.list_for_tenant(session, current_admin.tenant_id, project)
-    return _paginate(response, [_domain_summary(service, d) for d in domains], limit, offset)
+    return await domain_summaries(request, _paginate(response, domains, limit, offset))
 
 
 @router.post("/domains/{domain_id}/verify", response_model=DomainSummary, dependencies=_DOMAINS)
@@ -2197,7 +2192,7 @@ async def api_verify_domain(
         raise _engine_exc_to_http(exc) from exc
     if not proven:
         record(session, current_admin, "domain.verify", domain.hostname)
-    return _domain_summary(service, domain)
+    return await domain_summary(request, domain)
 
 
 @router.delete("/domains/{domain_id}", dependencies=_DOMAINS)

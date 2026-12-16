@@ -48,6 +48,17 @@ def _isolate_test_db():
         TEST_DB_PATH.unlink()
 
 
+@pytest.fixture(autouse=True)
+def _no_dns(monkeypatch):
+    """Tests ask no DNS server. Those of the lookup itself put their own ``dig`` in place."""
+    from app.modules.domains import dns_lookup
+
+    async def silent(kind: str, name: str) -> list[str]:
+        raise dns_lookup.DnsSilent
+
+    monkeypatch.setattr(dns_lookup, "look_up", silent)
+
+
 @pytest.fixture
 def client() -> TestClient:
     with TestClient(app) as test_client:
