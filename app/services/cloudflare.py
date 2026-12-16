@@ -154,6 +154,19 @@ class CloudflareClient:
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_token}", "Accept": "application/json"}
 
+    async def _all_pages(self, url: str, *, per_page: int) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        page = total = 1
+        while page <= total:
+            payload = await request_json(
+                self.http_client, service="Cloudflare", method="GET", url=url,
+                headers=self.headers(), params={"per_page": per_page, "page": page},
+            )
+            items += payload.get("result") or []
+            total = int((payload.get("result_info") or {}).get("total_pages") or 1)
+            page += 1
+        return items
+
     async def list_zones(self, refresh: bool = False) -> list[CloudflareZone]:
         if not self.is_configured():
             return []
@@ -161,15 +174,8 @@ class CloudflareClient:
         settings = get_settings()
 
         async def fetch() -> list[CloudflareZone]:
-            payload = await request_json(
-                self.http_client,
-                service="Cloudflare",
-                method="GET",
-                url="https://api.cloudflare.com/client/v4/zones",
-                headers=self.headers(),
-                params={"per_page": 50},
-            )
-            return [normalize_zone(item) for item in payload.get("result", [])]
+            items = await self._all_pages("https://api.cloudflare.com/client/v4/zones", per_page=50)
+            return [normalize_zone(item) for item in items]
 
         if refresh:
             await self.cache.delete("cloudflare:zones")
@@ -187,15 +193,10 @@ class CloudflareClient:
         cache_key = f"cloudflare:records:{zone_id}"
 
         async def fetch() -> list[CloudflareDNSRecord]:
-            payload = await request_json(
-                self.http_client,
-                service="Cloudflare",
-                method="GET",
-                url=f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records",
-                headers=self.headers(),
-                params={"per_page": 100},
+            items = await self._all_pages(
+                f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records", per_page=100
             )
-            return [normalize_record(item) for item in payload.get("result", [])]
+            return [normalize_record(item) for item in items]
 
         if refresh:
             await self.cache.delete(cache_key)
