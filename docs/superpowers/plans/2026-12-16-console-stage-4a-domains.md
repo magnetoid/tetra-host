@@ -174,7 +174,7 @@ Endpoints are under `/api/v1`. "Gone" lists what leaves `src/lib/classic.ts`. Ev
 
 ### 4d. Activity, Members, Account
 - **Plugin:** `core` (`core.activity`, `core.members`, `core.general`), with the SSO settings.
-- **There:** `/team`, invitations, member roles, `/sso`, `/account`, `/2fa`, `/tokens`, `/password`, `/audit` for platform admins.
+- **There:** `/team`, invitations, member roles, `/sso`, `/account` with `/2fa`, `/tokens` and `/password` under it, `/audit` for platform admins.
 - **Missing:** `GET /activity` for the team, with pages and a filter; events for sign-ins, deployments, variables and member changes.
 - **Sample:** 60 events, four members, one open invitation, one token.
 - **Tests:** a team never sees another team's events or the older ones without a team, the last owner can't leave, invitation and SSO links keep working from today's addresses.
