@@ -27,6 +27,13 @@ def test_the_addresses_of_the_main_app(client, shop):  # noqa: F811
     assert client.get("/api/v1/domains", headers=shop.people.owner).json() == [address]
 
 
+def test_the_addresses_under_one_domain(client, shop):  # noqa: F811
+    for hostname in ("acme.example", "www.acme.example", "notacme.example"):
+        assert shop.call("POST", "/domains", {"app": "shop", "hostname": hostname}).status_code == 201
+    seen = client.get("/api/v1/domains", headers=shop.people.owner, params={"under": "Acme.example"})
+    assert {d["hostname"] for d in seen.json()} == {"acme.example", "www.acme.example"}
+
+
 def test_members_look_but_do_not_add(shop):  # noqa: F811
     member = shop.people.member
     seen = shop.call("GET", "/domains", who=member)

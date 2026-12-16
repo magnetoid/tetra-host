@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -67,15 +68,57 @@ def normalize_zone(raw: dict[str, Any]) -> CloudflareZone:
     )
 
 
+_SRV = re.compile(r"(?:(\d+)\s+)?(\d+)\s+(\d+)\s+(\S+)")
+_CAA = re.compile(r"(\d+)\s+(\w+)\s+\"?([^\"]+)\"?")
+
+
+def record_body(
+    record_type: str, name: str, content: str, *, ttl: int, proxied: bool, priority: int | None
+) -> dict[str, Any]:
+    """What Cloudflare wants for a record. It takes SRV and CAA only in parts."""
+    body: dict[str, Any] = {"type": record_type, "name": name, "ttl": ttl, "proxied": proxied}
+    if record_type == "SRV":
+        parts = _SRV.fullmatch(content.strip())
+        if parts is None:
+            raise ProviderAPIError(
+                service="Cloudflare", status_code=422,
+                message="Write an SRV record as weight, port and target, such as 5 5060 sip.example.com.",
+            )
+        first, weight, port, target = parts.groups()
+        if priority is None:
+            priority = int(first or 0)
+        body["data"] = {
+            "priority": priority, "weight": int(weight), "port": int(port), "target": target
+        }
+    elif record_type == "CAA":
+        parts = _CAA.fullmatch(content.strip())
+        if parts is None:
+            raise ProviderAPIError(
+                service="Cloudflare", status_code=422,
+                message='Write a CAA record as flags, tag and value, such as 0 issue "letsencrypt.org".',
+            )
+        flags, tag, value = parts.groups()
+        body["data"] = {"flags": int(flags), "tag": tag, "value": value}
+    else:
+        body["content"] = content
+        if priority is not None:
+            body["priority"] = priority
+    return body
+
+
 def normalize_record(raw: dict[str, Any]) -> CloudflareDNSRecord:
+    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
     priority = raw.get("priority")
-    if priority is None and isinstance(raw.get("data"), dict):
-        priority = raw["data"].get("priority")
+    if priority is None:
+        priority = data.get("priority")
+    content = str(raw.get("content") or "")
+    if raw.get("type") == "SRV" and {"weight", "port", "target"} <= data.keys():
+        content = f"{data['weight']} {data['port']} {data['target']}"
     return CloudflareDNSRecord(
         id=str(raw.get("id") or ""),
         type=str(raw.get("type") or ""),
         name=str(raw.get("name") or ""),
-        content=str(raw.get("content") or ""),
+        content=content,
         ttl=int(raw.get("ttl") or 0),
         proxied=raw.get("proxied"),
         priority=int(priority) if priority is not None else None,
@@ -208,9 +251,7 @@ class CloudflareClient:
     ) -> dict[str, Any]:
         if not self.is_configured():
             return {"ok": False, "message": "Cloudflare is not configured."}
-        body: dict[str, Any] = {"type": record_type, "name": name, "content": content, "ttl": ttl, "proxied": proxied}
-        if priority is not None:
-            body["priority"] = priority
+        body = record_body(record_type, name, content, ttl=ttl, proxied=proxied, priority=priority)
         logger.info("creating %s record %s in zone %s", record_type, name, zone_id)
         payload = await request_json(
             self.http_client, service="Cloudflare", method="POST",
@@ -330,9 +371,7 @@ class CloudflareClient:
     ) -> dict[str, Any]:
         if not self.is_configured():
             return {"ok": False, "message": "Cloudflare is not configured."}
-        body: dict[str, Any] = {"type": record_type, "name": name, "content": content, "ttl": ttl, "proxied": proxied}
-        if priority is not None:
-            body["priority"] = priority
+        body = record_body(record_type, name, content, ttl=ttl, proxied=proxied, priority=priority)
         logger.info("updating %s record %s in zone %s", record_type, name, zone_id)
         payload = await request_json(
             self.http_client, service="Cloudflare", method="PUT",

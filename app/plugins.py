@@ -47,6 +47,8 @@ class Contributes:
     project_tabs: tuple[Item, ...] = ()
     overview_cards: tuple[Item, ...] = ()
     project_settings: tuple[Item, ...] = ()
+    # The tabs of one domain's page.
+    domain_tabs: tuple[Item, ...] = ()
     team_settings: tuple[Item, ...] = ()
     admin_sections: tuple[Item, ...] = ()
     new_items: tuple[Item, ...] = ()

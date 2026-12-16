@@ -26,6 +26,9 @@ Certificate = Literal["active", "waiting", "none", "unknown"]
 # Where DNS says that an address leads. "hidden" behind the proxy of another Cloudflare account.
 Leads = Literal["here", "elsewhere", "hidden", "silent"]
 
+# Seconds for Cloudflare to answer about one address, so that a page with many still opens.
+_PATIENCE = 5.0
+
 # https://www.cloudflare.com/ips. Behind these a CNAME can't be seen.
 _CLOUDFLARE = [
     ip_network(block)
@@ -129,8 +132,9 @@ async def _certificate(domain: Domain, cf) -> tuple[Certificate, bool]:
     if not domain.cf_hostname_id:
         return "waiting", False
     try:
-        found = await cf.get_custom_hostname(zone_id, domain.cf_hostname_id)
-    except ProviderAPIError:
+        async with asyncio.timeout(_PATIENCE):
+            found = await cf.get_custom_hostname(zone_id, domain.cf_hostname_id)
+    except (ProviderAPIError, TimeoutError):
         return "unknown", False
     ready = (found.get("ssl") or {}).get("status") == "active"
     return ("active" if ready else "waiting"), found.get("status") == "active"

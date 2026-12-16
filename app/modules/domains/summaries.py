@@ -13,8 +13,8 @@ from app.modules.domains.state import look_at_server, state_of
 from app.services.cloudflare import CloudflareClient
 from app.services.docker_engine import DockerEngine
 
-# Each takes a few questions to DNS and Cloudflare.
-_AT_ONCE = 8
+# Each takes a few questions to DNS and Cloudflare, and nobody waits for a page longer than 30 s.
+_AT_ONCE = 16
 
 
 async def domain_summaries(request: Request, domains: list[Domain]) -> list[DomainSummary]:

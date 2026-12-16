@@ -2166,13 +2166,18 @@ async def api_list_domains(
     request: Request,
     response: Response,
     project: str | None = None,
+    under: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DomainSummary]:
+    """``under`` leaves only this domain and the names below it."""
     service = DomainsService()
     domains = await service.list_for_tenant(session, current_admin.tenant_id, project)
+    if under:
+        apex = under.strip(".").lower()
+        domains = [d for d in domains if f".{d.hostname}".endswith(f".{apex}")]
     return await domain_summaries(request, _paginate(response, domains, limit, offset))
 
 

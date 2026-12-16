@@ -524,6 +524,7 @@ class DomainServiceRef(BaseModel):
     name: str
     kind: str
     project_slug: str
+    project_name: str
     environment_slug: str
 
 

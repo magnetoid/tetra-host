@@ -136,6 +136,15 @@ def test_behind_another_cloudflare_account_only_cloudflare_can_tell(status, poin
     assert see(resolver=resolver, cf=FakeCloudflare(status=status)).points_here is points
 
 
+def test_cloudflare_that_hangs_gives_unknown(monkeypatch):
+    class Slow(FakeCloudflare):
+        async def get_custom_hostname(self, zone_id, hostname_id):
+            await asyncio.sleep(30)
+
+    monkeypatch.setattr("app.modules.domains.state._PATIENCE", 0.05)
+    assert see(cf=Slow()).certificate == "unknown"
+
+
 def test_lookup_that_hangs_gives_none():
     async def silent(kind, name):
         raise DnsSilent
