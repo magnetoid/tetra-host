@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 
 # Assignable tenant roles for invited teammates. `owner` and `platform_admin`
 # are deliberately NOT invitable — ownership transfer and platform staff are
@@ -12,6 +13,10 @@ from app.db.base import Base
 ROLE_ADMIN = "admin"
 ROLE_MEMBER = "member"
 INVITABLE_ROLES = frozenset({ROLE_ADMIN, ROLE_MEMBER})
+
+# Who may change what belongs to the team. Everybody else in it can look.
+TEAM_MANAGERS = frozenset({ROLE_OWNER, ROLE_ADMIN, ROLE_PLATFORM_ADMIN})
+MANAGERS_ONLY = "Only owners and admins can change this."
 
 INVITE_PENDING = "pending"
 INVITE_ACCEPTED = "accepted"

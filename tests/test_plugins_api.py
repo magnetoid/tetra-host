@@ -64,7 +64,7 @@ def test_a_member_can_look_but_not_switch(client, people):
     assert switches(client, people.member)["mail"] is True
     refused = switch(client, people.member, "mail", False)
     assert (refused.status_code, refused.json()["detail"]) == (
-        403, "Only owners and admins can change plugins.",
+        403, "Only owners and admins can change this.",
     )
     assert switches(client, people.member)["mail"] is True
 

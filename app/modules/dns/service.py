@@ -3,7 +3,9 @@ import logging
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import AdminUser
 from app.models.tenant_resource import PROVIDER_CLOUDFLARE, RESOURCE_TYPE_DNS_ZONE
+from app.services.audit import record
 from app.services.cloudflare import CloudflareClient, CloudflareDNSRecord, CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.tenant_resources import TenantResourceFilter
@@ -36,6 +38,32 @@ class DnsService:
                 message="Zone is not assigned to this tenant.",
                 status_code=403,
             )
+
+    # ── Who changed what ──────────────────────────────────────────────────
+
+    async def note(
+        self, session: AsyncSession, admin: AdminUser, action: str, zone_id: str, details: str
+    ) -> None:
+        """Record a change that was made. Never the content of a record: TXT can hold keys."""
+        record(session, admin, action, await self._zone_name(zone_id), details)
+
+    async def _zone_name(self, zone_id: str) -> str:
+        try:
+            zones = await self.client.list_zones()
+        except ProviderAPIError:
+            return zone_id
+        return next((zone.name for zone in zones if zone.id == zone_id), zone_id)
+
+    async def label_of(
+        self, session: AsyncSession, tenant_id: str | None, zone_id: str, record_id: str
+    ) -> str:
+        """Type and name of a record, for the event about its removal. Empty when unknown."""
+        await self._ensure_zone_access(session, tenant_id, zone_id)
+        try:
+            records = await self.client.list_dns_records(zone_id)
+        except ProviderAPIError:
+            return ""
+        return next((f"{r.type} {r.name}" for r in records if r.id == record_id), "")
 
     async def load(
         self,

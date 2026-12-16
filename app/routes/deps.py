@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db_session
 from app.models import AdminUser
 from app.models.admin import ROLE_PLATFORM_ADMIN
+from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services.plugin_state import PluginStateService
@@ -81,6 +82,13 @@ async def require_admin(
         status_code=status.HTTP_303_SEE_OTHER,
         headers={"Location": f"/auth/login?next={destination}"},
     )
+
+
+async def require_manager(current_admin: AdminUser = Depends(require_admin)) -> AdminUser:
+    """The old panel's counterpart of ``require_team_manager``."""
+    if current_admin.role not in TEAM_MANAGERS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MANAGERS_ONLY)
+    return current_admin
 
 
 def require_plugin_page(key: str) -> Callable[..., Awaitable[None]]:
