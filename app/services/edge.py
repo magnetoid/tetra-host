@@ -76,13 +76,12 @@ def _public_service(services: dict[str, Any]) -> tuple[str, dict[str, Any]] | No
     return None
 
 
-def apply_edge(
-    compose_yaml: str, *, project: str, port: str, extra_hosts: list[str] | None = None
-) -> str:
+def apply_edge(compose_yaml: str, *, project: str, port: str) -> str:
     """Attach Caddy routing labels + the shared edge network to a compose stack's public
-    service. ``extra_hosts`` (verified custom domains) are added as additional site
-    addresses on the same route. No-op (returns input unchanged) when the edge is not
-    configured."""
+    service. No-op (returns input unchanged) when the edge is not configured.
+
+    Only the address from the panel goes here. The app's own domains have a route beside the app
+    (``app/modules/domains/routes_stack.py``): an address must never be in two places."""
     if not edge_enabled():
         return compose_yaml
     try:
@@ -107,16 +106,11 @@ def apply_edge(
     # We run caddy-docker-proxy with a CUSTOM label prefix ("tetra") so it ONLY ever reads
     # our labels — never the `caddy.*` labels other tenants' containers carry on this shared
     # box. http:// => Caddy serves HTTP-only (no ACME); nginx terminates the wildcard TLS.
-    # Verified custom domains ride the same site block as extra comma-separated addresses.
-    addresses = [f"http://{host}"] + [f"http://{h}" for h in (extra_hosts or []) if h]
-    labels["tetra"] = ", ".join(addresses)
+    labels["tetra"] = f"http://{host}"
     labels["tetra.reverse_proxy"] = upstream
     svc["labels"] = labels
 
-    logger.info(
-        "edge route attached for project %s: %s (+%d custom host(s))",
-        project, host, len(extra_hosts or []),
-    )
+    logger.info("edge route attached for project %s: %s", project, host)
     svc["networks"] = _networks_with(svc.get("networks"), network)
     top_networks = doc.get("networks")
     if not isinstance(top_networks, dict):

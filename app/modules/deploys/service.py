@@ -531,7 +531,7 @@ class DeploysService:
         env: dict[str, str], config: AppConfig, steps: StepLog, say: Callable[[str], Awaitable[None]],
     ) -> str:
         """Check the new version beside the old one, then replace it. Returns the address."""
-        plain, finished, extra_hosts, network = await self._stack(tenant_id, project, image, port, env)
+        plain, finished, own_hosts, network = await self._stack(tenant_id, project, image, port, env)
         if network:
             await say("→ joining the private network shared with this team's databases")
         if deployment_id in _removed:
@@ -540,14 +540,30 @@ class DeploysService:
         await self.health.run(
             health_copy_name(project, deployment_id), finished(plain), port=port,
             path=config.health_path, seconds=config.health_seconds,
-            host=(extra_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
+            host=(own_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
         )
         steps.start("live")
         await say("→ sending visitors to the new version")
-        return await self._replace(
-            deployment_id, project, finished(apply_edge(plain, project=project, port=str(port), extra_hosts=extra_hosts)),
+        address = await self._replace(
+            deployment_id, project, finished(apply_edge(plain, project=project, port=str(port))),
             steps,
         )
+        if warning := await self._connect_domains(tenant_id, project):
+            await say(warning)
+        return address
+
+    async def _connect_domains(self, tenant_id: str | None, project: str) -> str:
+        """The route of the app's own domains, in case it couldn't be made when they were proven.
+        The app is live either way. Returns what to say in the log when it fails."""
+        from app.modules.domains.routes_stack import DomainRoutes
+
+        try:
+            if await self._custom_hosts(tenant_id, project):
+                await DomainRoutes(self.engine).sync(tenant_id, project)
+        except DockerEngineError as exc:
+            logger.warning("own domains of '%s' not connected: %s", project, exc)
+            return f"! the app's own domains aren't connected yet: {exc}"
+        return ""
 
     async def _replace(self, deployment_id: str, project: str, compose: str, steps: StepLog) -> str:
         if deployment_id in _removed:
@@ -564,7 +580,7 @@ class DeploysService:
     ) -> tuple[str, Callable[[str], str], list[str], str]:
         """What runs the image, how to finish that with limits and network, its own domains, and
         the team's network."""
-        extra_hosts = await self._custom_hosts(tenant_id, project)
+        own_hosts = await self._custom_hosts(tenant_id, project)
         cpu, mem = await self._limits_for(tenant_id, project)
         network = await self._tenant_network(tenant_id)
         plain = compose_for_image(image, port, env)
@@ -573,7 +589,7 @@ class DeploysService:
             compose = apply_resource_limits(compose, cpu_millicores=cpu, mem_mb=mem)
             return apply_tenant_network(compose, network)
 
-        return plain, finished, extra_hosts, network
+        return plain, finished, own_hosts, network
 
     def go_on(self, deployment_id: str) -> None:
         """Finish a deployment that the panel stopped in while it replaced the old version."""
@@ -591,9 +607,11 @@ class DeploysService:
         try:
             async with _one_at_a_time(project):
                 env = await self.env_map_for_deploy(tenant_id, env_project)
-                plain, finished, extra_hosts, _ = await self._stack(tenant_id, project, image, port, env)
-                compose = finished(apply_edge(plain, project=project, port=str(port), extra_hosts=extra_hosts))
+                plain, finished, _, _ = await self._stack(tenant_id, project, image, port, env)
+                compose = finished(apply_edge(plain, project=project, port=str(port)))
                 domain = await self._replace(deployment_id, project, compose, steps)
+                if warning := await self._connect_domains(tenant_id, project):
+                    log.append(warning)
                 log.append(f"✓ live at https://{domain}" if domain else "✓ running")
                 await self._set(
                     deployment_id, log, steps=steps.view(), status=STATUS_READY, domain=domain,
@@ -888,14 +906,11 @@ class DeploysService:
         return network
 
     async def _custom_hosts(self, tenant_id: str | None, project: str) -> list[str]:
-        """Verified custom domains to route alongside the auto subdomain (own session —
-        runs post-request). Imported lazily to avoid a deploys↔domains import cycle."""
-        from app.modules.domains.service import DomainsService
+        """The app's proven own domains (own session — runs post-request)."""
+        from app.modules.domains.verified import verified_hostnames
 
         async with session_scope() as session:
-            return await DomainsService().verified_hostnames_for_project(
-                session, tenant_id, project
-            )
+            return await verified_hostnames(session, tenant_id, project)
 
     async def env_map_for_deploy(self, tenant_id: str | None, project: str) -> dict[str, str]:
         """Decrypted {key: value} for injection at deploy time, with service references

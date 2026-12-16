@@ -17,6 +17,7 @@ from app.models import Deployment, TenantResource
 from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
+from app.modules.domains.service import DomainsService
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_catalog import (
     AppCatalog,
@@ -226,6 +227,7 @@ class AppsService:
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)
+        await DomainsService.for_request(self.request).remove_app(session, tenant_id, clean_project)
         await session.execute(
             delete(TenantResource).where(
                 TenantResource.tenant_id == (tenant_id or ""),

@@ -2,15 +2,12 @@
 
 import asyncio
 
-import yaml
-
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
 from app.modules.domains.service import DomainsService
-from app.services.edge import apply_edge
 
 
 async def _seed(*, slug: str, email: str, app: str = "blog") -> None:
@@ -227,17 +224,3 @@ def test_instructions_use_saas_cname_target_when_configured(monkeypatch):
     monkeypatch.setattr(get_settings(), "cloudflare_saas_cname_target", "edge.cloud-industry.com")
     d = DomainModel(tenant_id="t", project="blog", hostname="www.example.com", token="tok")
     assert DomainsService.instructions(d)["cname_target"] == "edge.cloud-industry.com"
-
-
-# ── Edge routing label ─────────────────────────────────────────────────────
-
-
-def test_apply_edge_adds_custom_hosts_to_site_addresses(monkeypatch):
-    monkeypatch.setattr(get_settings(), "edge_network", "tetra-edge")
-    monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.test")
-    compose = yaml.safe_dump({"services": {"app": {"image": "img", "expose": ["3000"]}}})
-    out = yaml.safe_load(
-        apply_edge(compose, project="blog", port="3000", extra_hosts=["www.example.com"])
-    )
-    label = out["services"]["app"]["labels"]["tetra"]
-    assert label == "http://blog.apps.test, http://www.example.com"

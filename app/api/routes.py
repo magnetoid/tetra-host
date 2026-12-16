@@ -328,7 +328,6 @@ async def api_status(request: Request) -> StatusResponse:
     cached 30s so public traffic can't amplify into provider load."""
     from datetime import UTC, datetime
 
-    from app.services.cloudflare import CloudflareClient
     from app.services.docker_engine import DockerEngine, DockerEngineError
 
     async def compute() -> dict:
@@ -2126,14 +2125,6 @@ async def api_infra_destroy(
 
 
 # ── Custom domains (verified via DNS TXT; routed at the edge) ──────────────
-def _domains_service(request: Request) -> DomainsService:
-    """DomainsService with the Cloudflare client attached (SaaS TLS, ADR 0009)."""
-    cf = CloudflareClient.from_settings(
-        http_client=request.app.state.http_client, cache=request.app.state.cache
-    )
-    return DomainsService(cf_client=cf)
-
-
 def _domain_summary(service: DomainsService, domain) -> DomainSummary:
     info = service.instructions(domain)
     return DomainSummary(
@@ -2197,7 +2188,7 @@ async def api_verify_domain(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
-    service = _domains_service(request)
+    service = DomainsService.for_request(request)
     before = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
     proven = before is not None and before.status == DOMAIN_VERIFIED
     try:
@@ -2216,11 +2207,14 @@ async def api_delete_domain(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> dict[str, bool]:
-    service = _domains_service(request)
+    service = DomainsService.for_request(request)
     domain = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
     if domain is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Domain not found.")
-    await service.delete_for_tenant(session, current_admin.tenant_id, domain_id)
+    try:
+        await service.delete_for_tenant(session, current_admin.tenant_id, domain_id)
+    except DockerEngineError as exc:
+        raise _engine_exc_to_http(exc) from exc
     record(session, current_admin, "domain.delete", domain.hostname)
     return {"ok": True}
 

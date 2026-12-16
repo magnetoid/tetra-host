@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Environment
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services.docker_engine import DockerEngineError
-from app.services.stack_names import stack_owner
+from app.services.stack_names import is_reserved, stack_owner
 
 
 async def placement_environment(
@@ -29,6 +29,8 @@ async def placement_environment(
 async def ensure_stack_name_free(
     session: AsyncSession, tenant_id: str | None, project: str, *, verb: str
 ) -> None:
+    if is_reserved(project):
+        raise DockerEngineError(message="A name can't end in _domains. Choose another name.", code=422)
     owner = await stack_owner(session, project)
     if owner is None:
         return

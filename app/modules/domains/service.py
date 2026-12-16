@@ -14,6 +14,7 @@ import re
 from collections.abc import Awaitable, Callable
 from secrets import token_hex
 
+from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +22,10 @@ from app.config import get_settings
 from app.models import Domain, TenantResource
 from app.models.domain import DOMAIN_PENDING, DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.services.docker_engine import DockerEngineError
+from app.modules.domains.routes_stack import DomainRoutes
+from app.services.app_origin import app_origin
+from app.services.cloudflare import CloudflareClient
+from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import app_hostname
 
 logger = logging.getLogger(__name__)
@@ -33,6 +37,7 @@ _HOSTNAME = re.compile(
     r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
 )
 CHALLENGE_PREFIX = "_tetra-challenge"
+IMPORTED = "This app was imported. Its addresses are still set up on the server."
 
 
 async def _dig_txt_resolver(name: str) -> list[str]:
@@ -48,11 +53,27 @@ async def _dig_txt_resolver(name: str) -> list[str]:
 
 
 class DomainsService:
-    def __init__(self, resolver: TxtResolver | None = None, cf_client=None) -> None:
+    def __init__(
+        self, resolver: TxtResolver | None = None, cf_client=None,
+        routes: DomainRoutes | None = None,
+    ) -> None:
         """``cf_client`` (a CloudflareClient) enables SaaS custom-hostname TLS (ADR 0009);
-        None or an empty cloudflare_saas_zone_id leaves TLS wiring off (HTTP routing only)."""
+        None or an empty cloudflare_saas_zone_id leaves TLS wiring off (HTTP routing only).
+        ``routes`` makes proven addresses open their app; without it nothing is started."""
         self._resolve = resolver or _dig_txt_resolver
         self._cf = cf_client
+        self._routes = routes
+
+    @classmethod
+    def for_request(cls, request: Request) -> "DomainsService":
+        """With everything that a change needs: Cloudflare and the server's Docker."""
+        cf = CloudflareClient.from_settings(
+            http_client=request.app.state.http_client, cache=request.app.state.cache
+        )
+        return cls(
+            cf_client=cf,
+            routes=DomainRoutes(DockerEngine(docker_bin=get_settings().docker_bin)),
+        )
 
     @staticmethod
     def _saas_zone_id() -> str:
@@ -87,6 +108,8 @@ class DomainsService:
     ) -> Domain:
         host = self.normalize_hostname(hostname)
         await self._ensure_app_owned(session, tenant_id, project)
+        if await app_origin(session, tenant_id, project) == "imported":
+            raise DockerEngineError(message=IMPORTED, code=409)
         existing = await session.scalar(select(Domain).where(Domain.hostname == host))
         if existing is not None:
             raise DockerEngineError(message="This domain is already claimed.", code=409)
@@ -122,22 +145,33 @@ class DomainsService:
         domain = await self.get_for_tenant(session, tenant_id, domain_id)
         if domain is None:
             raise DockerEngineError(message="Domain not found.", code=404)
-        if domain.status == DOMAIN_VERIFIED:
-            return domain
-        records = await self._resolve(f"{CHALLENGE_PREFIX}.{domain.hostname}")
-        if domain.token not in records:
-            raise DockerEngineError(
-                message=(
-                    f"TXT record not found. Add: {CHALLENGE_PREFIX}.{domain.hostname} "
-                    f"TXT \"{domain.token}\" and retry (DNS may take a few minutes)."
-                ),
-                code=409,
-            )
-        domain.status = DOMAIN_VERIFIED
-        logger.info("domain %s verified for project '%s'", domain.hostname, domain.project)
-        # ADR 0009: register the hostname with Cloudflare for SaaS so CF mints + renews
-        # the cert. Best-effort — routing works over HTTP even if registration fails,
-        # and a re-verify retries it.
+        if domain.status != DOMAIN_VERIFIED:
+            records = await self._resolve(f"{CHALLENGE_PREFIX}.{domain.hostname}")
+            if domain.token not in records:
+                raise DockerEngineError(
+                    message=(
+                        f"TXT record not found. Add: {CHALLENGE_PREFIX}.{domain.hostname} "
+                        f"TXT \"{domain.token}\" and retry (DNS may take a few minutes)."
+                    ),
+                    code=409,
+                )
+            domain.status = DOMAIN_VERIFIED
+            logger.info("domain %s verified for project '%s'", domain.hostname, domain.project)
+        await self._register_certificate(domain)
+        # The route is made from what is committed, so that two proofs at once both end up in it.
+        await session.commit()
+        if self._routes is not None:
+            try:
+                await self._routes.sync(tenant_id, domain.project)
+            except DockerEngineError as exc:
+                # Proven is proven. Checking again, or the app's next deployment, retries it.
+                logger.warning("no route for %s yet: %s", domain.hostname, exc)
+        return domain
+
+    async def _register_certificate(self, domain: Domain) -> None:
+        """ADR 0009: register the hostname with Cloudflare for SaaS so CF mints + renews the
+        cert. Best-effort — routing works over HTTP even if it fails, and verifying again
+        retries it."""
         zone_id = self._saas_zone_id()
         if self._cf is not None and zone_id and not domain.cf_hostname_id:
             try:
@@ -148,7 +182,6 @@ class DomainsService:
                     "Cloudflare SaaS registration failed for %s (retried on next verify)",
                     domain.hostname,
                 )
-        return domain
 
     async def delete_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, domain_id: str
@@ -156,6 +189,39 @@ class DomainsService:
         domain = await self.get_for_tenant(session, tenant_id, domain_id)
         if domain is None:
             return False
+        await self._take_off_route(session, tenant_id, domain.project, [domain])
+        await self._delete(session, domain)
+        return True
+
+    async def remove_app(
+        self, session: AsyncSession, tenant_id: str | None, project: str
+    ) -> None:
+        """The app is gone: its addresses must not lead to the next app of that name."""
+        domains = await self.list_for_tenant(session, tenant_id, project)
+        await self._take_off_route(session, tenant_id, project, domains)
+        for domain in domains:
+            await self._delete(session, domain)
+
+    async def _take_off_route(
+        self, session: AsyncSession, tenant_id: str | None, project: str, domains: list[Domain]
+    ) -> None:
+        """Before an address is given up, or whoever connects it next would have it in two
+        places. When Docker can't do it, everything stays as it was."""
+        routed = [domain for domain in domains if domain.status == DOMAIN_VERIFIED]
+        if self._routes is None or not routed:
+            return
+        for domain in routed:
+            domain.status = DOMAIN_PENDING
+        await session.commit()
+        try:
+            await self._routes.sync(tenant_id, project)
+        except DockerEngineError:
+            for domain in routed:
+                domain.status = DOMAIN_VERIFIED
+            await session.commit()
+            raise
+
+    async def _delete(self, session: AsyncSession, domain: Domain) -> None:
         zone_id = self._saas_zone_id()
         if self._cf is not None and zone_id and domain.cf_hostname_id:
             try:
@@ -166,10 +232,9 @@ class DomainsService:
                 )
         logger.info(
             "domain %s removed (project '%s', tenant %s)",
-            domain.hostname, domain.project, tenant_id,
+            domain.hostname, domain.project, domain.tenant_id,
         )
         await session.delete(domain)
-        return True
 
     async def is_hostname_verified(self, session: AsyncSession, hostname: str) -> bool:
         """Edge ``ask`` check — NOT tenant-scoped (Caddy is the caller, not a session)."""
@@ -180,18 +245,6 @@ class DomainsService:
             select(Domain).where(Domain.hostname == host, Domain.status == DOMAIN_VERIFIED)
         )
         return domain is not None
-
-    async def verified_hostnames_for_project(
-        self, session: AsyncSession, tenant_id: str | None, project: str
-    ) -> list[str]:
-        rows = await session.scalars(
-            select(Domain.hostname).where(
-                Domain.tenant_id == (tenant_id or ""),
-                Domain.project == project,
-                Domain.status == DOMAIN_VERIFIED,
-            )
-        )
-        return list(rows.all())
 
     @staticmethod
     def instructions(domain: Domain) -> dict[str, str]:

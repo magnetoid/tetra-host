@@ -13,6 +13,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import ManagedDatabase, PreviewEnv, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 
+# Ends the name of the stack that carries an app's own addresses. No app can be called that.
+_ROUTES = "_domains"
+
+
+def routes_stack(project: str) -> str:
+    return f"{project}{_ROUTES}"
+
+
+def is_reserved(project: str) -> bool:
+    return project.endswith(_ROUTES)
+
 
 async def stack_owner(session: AsyncSession, project: str) -> str | None:
     """The tenant id that already runs stack ``project`` (``""`` for platform scope), or
