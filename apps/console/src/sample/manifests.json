@@ -112,6 +112,7 @@
           "for_git_apps": true
         }
       ],
+      "domain_tabs": [],
       "team_settings": [
         {
           "id": "core.general",
@@ -176,6 +177,7 @@
       "project_tabs": [],
       "overview_cards": [],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -222,6 +224,24 @@
       ],
       "overview_cards": [],
       "project_settings": [],
+      "domain_tabs": [
+        {
+          "id": "domains.dns",
+          "label": "DNS",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        },
+        {
+          "id": "domains.web",
+          "label": "Web",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false
+        }
+      ],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -230,7 +250,11 @@
           "label": "Domain",
           "order": 20,
           "description": "Connect a domain you own",
-          "roles": [],
+          "roles": [
+            "admin",
+            "owner",
+            "platform_admin"
+          ],
           "for_git_apps": false
         }
       ]
@@ -259,6 +283,7 @@
           "for_git_apps": false
         }
       ],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -305,6 +330,7 @@
         }
       ],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": []
@@ -342,6 +368,7 @@
           "for_git_apps": false
         }
       ],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": []
@@ -370,6 +397,7 @@
         }
       ],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": []
@@ -398,6 +426,7 @@
           "for_git_apps": false
         }
       ],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": []
@@ -417,6 +446,7 @@
       "project_tabs": [],
       "overview_cards": [],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -454,6 +484,7 @@
       "project_tabs": [],
       "overview_cards": [],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": []
@@ -482,6 +513,7 @@
         }
       ],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -519,6 +551,7 @@
           "for_git_apps": false
         }
       ],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -547,6 +580,7 @@
       "project_tabs": [],
       "overview_cards": [],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [
         {
           "id": "addons.add-ons",
@@ -575,6 +609,7 @@
       "project_tabs": [],
       "overview_cards": [],
       "project_settings": [],
+      "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
       "new_items": []

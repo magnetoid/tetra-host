@@ -1,5 +1,4 @@
-import Link from "next/link"
-
+import { Tabs } from "@/components/shell/tabs"
 import { Button } from "@/components/ui/button"
 import { LinkMenu } from "@/components/ui/link-menu"
 import { segmentOf, type Item } from "@/contract/plugins"
@@ -77,18 +76,13 @@ export function ProjectHeader({
             )}
           </div>
         </div>
-        <nav aria-label="Project" className="flex gap-[22px] overflow-x-auto px-0.5 pt-0.5">
-          {tabs.map((item) => (
-            <Link
-              key={item.id}
-              href={projectLink(slug, segmentOf(item), { env, app, mainApp })}
-              aria-current={segmentOf(item) === tab ? "page" : undefined}
-              className="border-b-2 border-transparent pt-2 pb-2.5 whitespace-nowrap text-muted-foreground -outline-offset-2 hover:text-foreground aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-foreground"
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <Tabs
+          label="Project"
+          tabs={tabs.map((item) => ({
+            key: item.id, label: item.label, current: segmentOf(item) === tab,
+            href: projectLink(slug, segmentOf(item), { env, app, mainApp }),
+          }))}
+        />
       </div>
     </header>
   )

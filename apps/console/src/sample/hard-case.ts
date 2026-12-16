@@ -1,6 +1,6 @@
 import type { Store, StoredDeployment } from "./store"
 
-/** A project that is hard to show, for the browser tests: long names, and a busy first hour. */
+/** What is hard to show, for the browser tests: long names, a busy first hour, many DNS records, and a domain that fails. */
 export function addHardCase(store: Store, now: Date): void {
   const model = store.projects.find((p) => p.slug === "field-notes")!
   const long = "customer-notifications-background-worker"
@@ -27,4 +27,15 @@ export function addHardCase(store: Store, now: Date): void {
     ],
     next: {},
   })
+  const zone = { status: "active", settings: { ssl: "", always_use_https: "", development_mode: "", security_level: "", dnssec: "" } }
+  store.zones.push(
+    {
+      ...zone, id: "z-many", name: "many-records.example", broken: false,
+      records: Array.from({ length: 250 }, (_, i) => ({
+        id: `many${i}`, type: i % 2 ? "TXT" : "A", name: `${i % 2 ? "t".repeat(60) : "host"}${i}.many-records.example`,
+        content: i % 2 ? `${i}${"k".repeat(400)}` : "192.0.2.1", ttl: 1, proxied: i % 2 ? null : false, priority: null,
+      })),
+    },
+    { ...zone, id: "z-broken", name: "unreadable.example", broken: true, records: [] },
+  )
 }

@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react"
 
-import type { Place } from "@/contract/plugins"
+import type { DomainEntry } from "@/contract/domains"
+import type { Place, Role } from "@/contract/plugins"
 import type { ProjectDetail } from "@/contract/projects"
 
 import * as addons from "./addons"
@@ -26,6 +27,14 @@ export type ProjectScreenProps = {
   cards?: ReactNode
 }
 
+export type DomainScreenProps = {
+  domain: DomainEntry
+  /** Services that don't answer now, so that what `domain` lacks may only be unknown. */
+  silent: string[]
+  role: Role
+  searchParams: Record<string, string | undefined>
+}
+
 /** Where the new thing goes, when it was started from inside a project. */
 export type NewItemProps = { project?: string; env?: string }
 
@@ -38,6 +47,7 @@ export type Screens = {
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>
+  domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
 }
 
 /** The only file that knows which plugin folders exist. */
