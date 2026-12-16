@@ -22,7 +22,7 @@ from app.models import Domain, TenantResource
 from app.models.domain import DOMAIN_PENDING, DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.domains.dns_lookup import DnsSilent, look_up
-from app.modules.domains.routes_stack import DomainRoutes
+from app.modules.domains.routes_stack import DomainRoutes, RouteNameTaken
 from app.modules.domains.state import cname_target
 from app.services.app_origin import app_origin
 from app.services.cloudflare import CloudflareClient
@@ -217,6 +217,8 @@ class DomainsService:
         await session.commit()
         try:
             await self._routes.sync(tenant_id, project)
+        except RouteNameTaken:
+            return  # There never was a route to take it off.
         except DockerEngineError:
             for domain in routed:
                 domain.status = DOMAIN_VERIFIED

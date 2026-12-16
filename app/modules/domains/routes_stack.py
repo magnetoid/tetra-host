@@ -19,7 +19,7 @@ from app.db import session_scope
 from app.modules.domains.verified import verified_hostnames
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import edge_enabled
-from app.services.stack_names import routes_stack
+from app.services.stack_names import routes_stack, stack_owner
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,11 @@ def route_compose(hostnames: list[str], upstream: str) -> str:
     )
 
 
+class RouteNameTaken(DockerEngineError):
+    """An app from before the name was reserved runs under the name of the route. It can belong
+    to another team, so it is never touched, and there is no route."""
+
+
 class DomainRoutes:
     def __init__(self, engine: DockerEngine) -> None:
         self.engine = engine
@@ -88,6 +93,11 @@ class DomainRoutes:
         stack = routes_stack(project)
         async with _one_at_a_time(project):
             async with session_scope() as session:
+                if await stack_owner(session, stack) is not None:
+                    raise RouteNameTaken(
+                        message=f"The name '{stack}' is taken by an older app on this server.",
+                        code=409,
+                    )
                 wanted = await verified_hostnames(session, tenant_id, project)
             if not wanted:
                 await self.engine.remove_stack(stack)

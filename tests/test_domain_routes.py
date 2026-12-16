@@ -297,6 +297,39 @@ def test_names_of_route_stacks_are_refused_for_apps(client, acme):
     assert "_domains" in answer.json()["detail"]
 
 
+def test_an_older_app_with_the_name_of_the_route_is_left_alone(client, acme, edge):
+    """Before routes were apart, anybody could call an app that."""
+
+    async def older():
+        async with session_scope() as session:
+            session.add(
+                TenantResource(
+                    tenant_id=await team_id("other"), provider=PROVIDER_DOCKER,
+                    resource_type=RESOURCE_TYPE_APP, external_id=ROUTES, display_name=ROUTES,
+                )
+            )
+
+    asyncio.run(older())
+    theirs = edge.images[ROUTES] = yaml.safe_dump({"services": {"app": {"image": "theirs"}}})
+    domains = [connect(client, acme, name) for name in ("www.acme.example", "acme.example")]
+
+    async def again():
+        from app.modules.deploys.service import DeploysService
+        from tests.deploy_fakes import settled
+
+        deployment_id = await DeploysService(None).deploy_again(await team_id("acme"), "blog")
+        await settled()
+        return await deployment(deployment_id)
+
+    row = asyncio.run(again())
+    assert row.status == STATUS_READY
+    assert "! the app's own domains aren't connected yet: The name 'blog_domains' is taken" in row.log
+    for domain in domains:
+        assert client.delete(f"/api/v1/domains/{domain}", headers=acme.owner).status_code == 200
+    assert edge.images[ROUTES] == theirs
+    assert not [what for what in edge.did if what[1] == ROUTES]
+
+
 # ── Adding and deleting, as people meet it ────────────────────────────────
 
 

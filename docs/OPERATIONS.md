@@ -146,6 +146,9 @@ systemctl restart tetra-host
   connected to another app: the panel says so in both cases. So after updating to this version, deploy
   every app with own domains once (`tetra domains list` names them), then run `tetra domains check` on
   each address.
+- New apps can't have a name that ends in `_domains`. If an app from before this rule is called
+  `<app>_domains`, it is left alone, and own domains of `<app>` can't be connected: the deployment log
+  says that the name is taken. Remove that older app, or set one of the two up again under another name.
 - **Going back to a version before `<app>_domains` existed:** remove those containers first. The older
   version puts own domains on the app's container again, and an address in two places can make the router
   refuse its routes:
