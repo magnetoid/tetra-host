@@ -1,6 +1,6 @@
 # Hugging Face models: design
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-18, models in the US.
 
 **The owner decides with the approval:** models run in the US. On 2026-12-16 none of the machines that Hugging Face
 has tested these models on was available in the EU. What your apps send to a model, customers' data included,
