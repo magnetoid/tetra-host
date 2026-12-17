@@ -225,6 +225,20 @@ def test_private_repository_of_a_customer(token):
     assert "GITHUB_TOKEN" not in str(exc.value)
 
 
+@pytest.mark.parametrize("panel_access", [False, True])
+@pytest.mark.parametrize("host", ["gitlab.example", "github.com"])
+def test_a_refused_login_in_the_address(host, panel_access):
+    answer = f"remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://{host}/x.git/'"
+    with pytest.raises(BuildError) as exc:
+        asyncio.run(
+            Builder(runner=_failing(answer), github_token=TOKEN).build_from_git(
+                f"https://bob:old-word@{host}/x.git", "main", project="p", panel_access=panel_access
+            )
+        )
+    assert "The user name or password in the repository's address was refused." in str(exc.value)
+    assert "old-word" not in str(exc.value)
+
+
 def test_clone_scrubs_token_from_errors():
     runner = _failing(f"fatal: {TOKEN} Authorization: Basic {ENCODED} refused")
     with pytest.raises(BuildError) as exc:
