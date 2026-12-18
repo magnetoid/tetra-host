@@ -87,6 +87,7 @@ from app.api.contracts import (
     MailAppPasswordCreateRequest,
     MailAppPasswordCreateResponse,
     MailAppPasswordSummary,
+    MailboxChanged,
     MailboxCreateRequest,
     MailboxEditRequest,
     MailboxSummary,
@@ -201,7 +202,7 @@ from app.modules.domains.service import DomainsService
 from app.modules.domains.summaries import domain_summaries, domain_summary
 from app.modules.errors.service import ErrorsService
 from app.modules.jobs.service import JobError, JobsService
-from app.modules.mail.service import MailService
+from app.modules.mail.service import MailService, generate_password
 from app.modules.plans.service import PlanService
 from app.modules.reseller.ai_service import AiResellerService
 from app.modules.reseller.service import ResellerError, ResellerService
@@ -1110,49 +1111,51 @@ async def api_delete_mail_domain(
     )
 
 
-@router.post("/mail/mailboxes", response_model=ActionResponse, dependencies=_MAIL_WRITE)
+@router.post("/mail/mailboxes", response_model=MailboxChanged, dependencies=_MAIL_WRITE)
 async def api_create_mailbox(
     payload: MailboxCreateRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
-) -> ActionResponse:
+) -> MailboxChanged:
     service = MailService(request)
+    made = "" if payload.password else generate_password()
     try:
         username = await service.create_mailbox_for_tenant(
             session, current_admin.tenant_id,
             local_part=payload.local_part, domain=payload.domain,
-            password=payload.password, name=payload.name, quota_mb=payload.quota_mb,
+            password=payload.password or made, name=payload.name, quota_mb=payload.quota_mb,
         )
         record(session, current_admin, "mail.mailbox_add", username)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
         ) from exc
-    return ActionResponse(message=f"Mailbox {username} created.")
+    return MailboxChanged(message=f"Mailbox {username} created.", username=username, password=made)
 
 
-@router.patch("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL_WRITE)
+@router.patch("/mail/mailboxes/{username}", response_model=MailboxChanged, dependencies=_MAIL_WRITE)
 async def api_edit_mailbox(
     username: str,
     payload: MailboxEditRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
-) -> ActionResponse:
+) -> MailboxChanged:
     service = MailService(request)
+    made = generate_password() if payload.password == "" else ""
     try:
         await service.edit_mailbox_for_tenant(
             session, current_admin.tenant_id, username,
             quota_mb=payload.quota_mb, name=payload.name,
-            active=payload.active, password=payload.password,
+            active=payload.active, password=payload.password or made or None,
         )
         record(session, current_admin, "mail.mailbox_update", username, _mailbox_change(payload))
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
         ) from exc
-    return ActionResponse(message=f"Mailbox {username} updated.")
+    return MailboxChanged(message=f"Mailbox {username} updated.", username=username, password=made)
 
 
 @router.delete("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL_WRITE)

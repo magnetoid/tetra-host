@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -142,18 +142,36 @@ class MailboxCreateRequest(BaseModel):
     local_part: str
     domain: str
     name: str = ""
-    password: str
+    # Empty: the panel makes one and shows it once, in the answer.
+    password: str = ""
     quota_mb: int = 3072
 
 
 class MailboxEditRequest(BaseModel):
     """Partial mailbox update — only supplied fields change. `password` resets the
-    mailbox password when present; omit it to leave the password untouched."""
+    mailbox password when present; omit it to leave the password untouched. An empty
+    `password` has the panel make a new one, shown once in the answer."""
 
     quota_mb: int | None = Field(default=None, ge=1, le=1048576)
     name: str | None = None
     active: bool | None = None
-    password: str | None = Field(default=None, min_length=8)
+    password: str | None = None
+
+    @field_validator("password")
+    @classmethod
+    def _long_enough(cls, value: str | None) -> str | None:
+        if value and len(value) < 8:
+            raise ValueError("Use at least 8 characters.")
+        return value
+
+
+class MailboxChanged(BaseModel):
+    """`password` is set only when the panel made it: shown this once, never again.
+    A password someone typed is never sent back."""
+
+    message: str
+    username: str
+    password: str = ""
 
 
 class MailAppPasswordSummary(BaseModel):

@@ -1344,7 +1344,7 @@
       "path:username!"
     ],
     "request": "MailboxEditRequest",
-    "response": "ActionResponse"
+    "response": "MailboxChanged"
   },
   "PATCH /api/v1/plans/{plan_id}": {
     "operationId": "api_update_plan_api_v1_plans__plan_id__patch",
@@ -1879,7 +1879,7 @@
       "header:authorization"
     ],
     "request": "MailboxCreateRequest",
-    "response": "ActionResponse"
+    "response": "MailboxChanged"
   },
   "POST /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_create_app_password_api_v1_mail_mailboxes__username__app_passwords_post",

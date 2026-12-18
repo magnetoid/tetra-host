@@ -48,8 +48,9 @@ logger = logging.getLogger(__name__)
 _APP_PW_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # no ambiguous 0/o/1/l
 
 
-def _generate_app_password() -> str:
-    """5 groups of 4 unambiguous chars (e.g. xf29-kd81-…) — ~100 bits, readable."""
+def generate_password() -> str:
+    """A password the panel makes for a mailbox or an app: 5 groups of 4 unambiguous
+    characters (e.g. xf29-kd81-…), about 100 bits, easy to read out."""
     groups = ["".join(secrets.choice(_APP_PW_ALPHABET) for _ in range(4)) for _ in range(5)]
     return "-".join(groups)
 
@@ -411,7 +412,7 @@ class MailService:
         self._require_actions()
         await self._ensure_mailbox_access(session, tenant_id, username)
         name = app_name.strip() or "Tetra app password"
-        password = _generate_app_password()
+        password = generate_password()
         await self.client.create_app_password(username, app_name=name, password=password)
         return {"app_name": name, "password": password}
 
