@@ -183,7 +183,7 @@ Also `tests/test_plans.py` `test_plan_has_mail_limits` (create and update).
 
 ### 6. The Mail tab
 
-**Manifest:** `app/modules/mail/plugin.py` adds `domain_tabs=(Item("mail.mail", "Mail", 30),)`. The `mail.mailbox` "+ New" item gets `roles=TEAM_MANAGERS`. Then regenerate the manifests.
+**Manifest:** `app/modules/mail/plugin.py` adds `domain_tabs=(Item("mail.mail", "Mail", 30),)`. The `mail.mailbox` "+ New" item gets `roles=tuple(sorted(TEAM_MANAGERS))`, as Domains does. Then regenerate the manifests.
 
 **The tab:** `apps/console/src/plugins/mail/mail-tab.tsx` (`domain_tabs["mail.mail"]`), from `GET /mail/domains/{domain}` when the domain has mail:
 - **Usage:** "4 of 25 mailboxes, 12 of 25 GB given to mailboxes" from `usage`, with a bar.
