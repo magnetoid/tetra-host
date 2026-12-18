@@ -53,6 +53,19 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/services/{service_id}": {
+    "operationId": "api_console_remove_service_api_v1_console_projects__slug__services__service_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:service_id!",
+      "path:slug!",
+      "query:confirm",
+      "query:data",
+      "query:env"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
     "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
     "parameters": [

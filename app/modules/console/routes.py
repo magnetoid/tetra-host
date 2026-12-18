@@ -140,6 +140,17 @@ async def api_console_move_service(
         return JSONResponse({"detail": str(exc), "variables": exc.variables}, status_code=409)
 
 
+@router.delete("/{slug}/services/{service_id}", status_code=204, response_class=Response)
+async def api_console_remove_service(
+    slug: str, service_id: str, confirm: str = "", data: bool = False, env: str = ENV_PRODUCTION,
+    console: ConsoleService = Console,
+) -> Response:
+    """``confirm`` is the service's name. ``data`` also deletes an imported or template app's
+    volumes; a database's data and backups always go."""
+    await console.remove_service(slug, env, service_id, confirm=confirm, data=data)
+    return Response(status_code=204)
+
+
 @router.get("/{slug}/deployments", response_model=list[view.DeploymentOut])
 async def api_console_deployments(
     slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console

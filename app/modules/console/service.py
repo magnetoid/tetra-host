@@ -42,11 +42,12 @@ from app.modules.deploys.app_settings import (
     clean_setting,
     shown,
 )
-from app.modules.deploys.service import DeploysService
+from app.modules.deploys.service import DeploysService, stop_deployments
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services.app_origin import app_origin, origin_from
-from app.services.deployment_history import remove_app_data
+from app.services.audit import record
+from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngineError
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
@@ -101,6 +102,7 @@ class ConsoleService:
         self.session = session
         self.admin = admin
         self.team = admin.tenant_id or ""
+        self.request = request
         self.workspaces = WorkspaceService(session)
         self.deploys = DeploysService(request)
 
@@ -598,6 +600,62 @@ class ConsoleService:
                 self.team, service.id, environment_id=target.id, actor=self.admin.email
             )
         return (await self._view_services([service]))[0]
+
+    async def remove_service(
+        self, slug: str, env_slug: str, service_id: str, *, confirm: str, data: bool
+    ) -> None:
+        """Off the server and out of the project. ``confirm`` is its name, typed. A database's
+        backups go with it; an imported or template app's data only when ``data`` says so."""
+        from app.modules.apps.service import AppsService
+        from app.modules.databases.service import DatabasesService
+
+        WorkspaceService.ensure_can_write(self.admin)
+        env, service = await self._service(slug, env_slug, service_id)
+        db = None
+        if service.kind == KIND_DATABASE:
+            db = await self.session.scalar(
+                select(ManagedDatabase).where(
+                    ManagedDatabase.tenant_id == self.team, ManagedDatabase.project == service.external_id
+                )
+            )
+        name = db.name if db else service.external_id
+        if confirm.strip() != name:
+            raise WorkspaceError("Type the name of the service to remove it.", 422)
+        if db is not None:
+            await DatabasesService().delete_for_tenant(self.session, self.team, db.id)
+            record(self.session, self.admin, "database.delete", name)
+        elif service.kind == KIND_APP:
+            await self._remove_previews(service.external_id)
+            await AppsService(self.request).remove_for_tenant(
+                self.session, self.team, service.external_id, volumes=data
+            )
+            record(self.session, self.admin, "app.remove", name, "with its data" if data else "")
+        if env.main_app_id == service.id:
+            env.main_app_id = ""
+        await self.session.delete(service)
+        await self.session.flush()
+
+    async def _remove_previews(self, stack: str) -> None:
+        """The previews of an app go before it."""
+        previews = list(
+            await self.session.scalars(
+                select(PreviewEnv).where(PreviewEnv.tenant_id == self.team, PreviewEnv.project == stack)
+            )
+        )
+        for preview in previews:
+            await stop_deployments(self.team, preview.preview_project)
+            try:
+                await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
+            except DockerEngineError as exc:
+                logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
+            await forget_app(self.session, self.team, preview.preview_project)
+            for row in await self.session.scalars(
+                select(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
+                )
+            ):
+                await self.session.delete(row)
+            await self.session.delete(preview)
 
     async def delete(self, slug: str) -> None:
         await self._refresh_index()
