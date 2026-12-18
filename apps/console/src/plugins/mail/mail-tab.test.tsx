@@ -74,7 +74,7 @@ const open = async (domain = entry(), role: Role = "owner", silent: string[] = [
 const changes = () => api.mock.calls.filter(([, init]) => init?.method).map(([path, init]) => [init.method, path, init.body])
 const mailboxRow = (address: string) => screen.getByRole("listitem", { name: address })
 const actionsOf = async (address: string, action: string) => {
-  await userEvent.click(within(mailboxRow(address)).getByRole("button", { name: `Actions for ${address}` }))
+  await userEvent.click(within(mailboxRow(address)).getByRole("button", { name: `Change ${address}` }))
   await userEvent.click(await screen.findByRole("menuitem", { name: action }))
 }
 
@@ -151,7 +151,7 @@ it("shows each record's state, and adds missing ones only where the DNS is kept 
 it("lets members look without changing anything", async () => {
   await open(entry(), "member")
   expect(screen.getByRole("list", { name: "Mailboxes" })).toBeInTheDocument()
-  for (const name of ["Add mailbox", "Add alias", "Stop mail for this domain", "Release", "Actions for ann@acme.example"]) {
+  for (const name of ["Add mailbox", "Add alias", "Stop mail for this domain", "Release", "Change ann@acme.example"]) {
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
   }
   expect(screen.getByRole("link", { name: "Open webmail" })).toHaveAttribute("href", "https://webmail.platform.example")

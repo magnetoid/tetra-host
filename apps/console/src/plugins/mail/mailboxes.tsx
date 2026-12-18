@@ -62,7 +62,7 @@ export function Mailboxes({ detail, canChange, send }: { detail: MailDomainDetai
               {canChange && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button aria-label={`Actions for ${m.username}`}>Change</Button>
+                    <Button>Change{" "}<span className="sr-only">{m.username}</span></Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setOpen({ what: "size", mailbox: m })}>Change size</DropdownMenuItem>
