@@ -3,7 +3,6 @@
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { Meter } from "@/components/ui/meter"
 import type { HeldMessage, MailDomainDetail } from "@/contract/mail"
 import { api, reasonOf } from "@/lib/api-client"
 
@@ -12,8 +11,8 @@ import { ForPeople } from "./for-people"
 import { Held } from "./held"
 import { Mailboxes } from "./mailboxes"
 import { MailRecords } from "./mail-records"
-import { gb } from "./rules"
 import { StopMail } from "./stop-mail"
+import { UsageLine } from "./usage-line"
 
 export type Method = "POST" | "PATCH" | "DELETE"
 /** Sends a change, then reads the domain again. Resolves to the answer, or throws the refusal as text. */
@@ -61,20 +60,11 @@ export function MailDomain({
     }
   }
 
-  const { usage } = detail
   return (
     <div className="grid max-w-[1016px] gap-10">
       <section aria-labelledby="mail-usage">
         <h2 id="mail-usage" className="sr-only">What your plan allows</h2>
-        <p className="mb-2">
-          {usage.unlimited
-            ? `${usage.mailboxes_used} mailboxes, ${gb(usage.storage_mb_used)} given to mailboxes`
-            : `${usage.mailboxes_used} of ${usage.mailboxes_limit} mailboxes, ${gb(usage.storage_mb_used).replace(" GB", "")} of ${gb(usage.storage_mb_limit)} given to mailboxes`}
-        </p>
-        {!usage.unlimited && (
-          <Meter label="Mail storage given to mailboxes" used={usage.storage_mb_used} of={usage.storage_mb_limit} className="max-w-[420px]" />
-        )}
-        <p className="mt-1.5 text-[13px] text-muted-foreground">Counts all mailboxes of your team, on every domain.</p>
+        <UsageLine usage={detail.usage} />
       </section>
       <Mailboxes detail={detail} canChange={canChange} send={send} />
       <Aliases detail={detail} canChange={canChange} send={send} />

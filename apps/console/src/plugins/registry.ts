@@ -38,8 +38,11 @@ export type DomainScreenProps = {
 /** One service's page. `id` is the service's `ref`: a database's id, or an app's name. */
 export type ServicePageProps = ProjectScreenProps & { id: string }
 
-/** Where the new thing goes, when it was started from inside a project. */
-export type NewItemProps = { project?: string; env?: string }
+/**
+ * Where the new thing goes, when it was started from inside a project. `searchParams` holds the
+ * rest of the page's address, such as the domain a mailbox was started from.
+ */
+export type NewItemProps = { project?: string; env?: string; searchParams?: Record<string, string | undefined> }
 
 /** A plugin's screens, by place and item id. */
 export type Screens = {

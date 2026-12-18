@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState, type FormEvent } from "react"
+import { useId, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -12,8 +12,8 @@ import { formatSize } from "@/lib/format"
 
 import { AppPasswords } from "./app-passwords"
 import type { Send } from "./mail-domain"
+import { MailboxForm } from "./mailbox-form"
 import { PasswordChoice } from "./password-choice"
-import { firstSize } from "./rules"
 import { ShownOnce } from "./shown-once"
 
 type Open =
@@ -98,55 +98,16 @@ function AddMailbox({
   onClose: () => void
   onMade: (address: string, answer: MailboxChanged) => void
 }) {
-  const id = useId()
-  const [local, setLocal] = useState("")
-  const [name, setName] = useState("")
-  const [size, setSize] = useState(String(firstSize(detail.usage)))
-  const [password, setPassword] = useState({ make: true, typed: "" })
-  const [problem, setProblem] = useState("")
-  const [busy, setBusy] = useState(false)
-
-  async function add(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setProblem("")
-    const address = `${local.trim().toLowerCase()}@${detail.domain}`
-    try {
-      const answer = await send<MailboxChanged>("POST", "/mail/mailboxes", {
-        local_part: local.trim().toLowerCase(), domain: detail.domain, name: name.trim(),
-        quota_mb: Math.round(Number(size) * 1024), password: password.make ? "" : password.typed,
-      }, `${address} is added.`)
-      onMade(address, answer)
-    } catch (error) {
-      setProblem((error as Error).message)
-      setBusy(false)
-    }
-  }
-
   return (
-    <form aria-label="New mailbox" onSubmit={add} className="mb-5 grid max-w-[560px] gap-3.5 rounded-lg border border-border p-4">
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-local`} className="font-medium">Address</label>
-        <div className="flex items-center gap-2">
-          <Input id={`${id}-local`} required autoFocus autoComplete="off" value={local} className="w-48" onChange={(e) => setLocal(e.target.value)} />
-          <span className="text-muted-foreground wrap-anywhere">@{detail.domain}</span>
-        </div>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name <span className="font-normal text-muted-foreground">(optional)</span></label>
-        <Input id={`${id}-name`} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-size`} className="font-medium">Size in GB</label>
-        <Input id={`${id}-size`} type="number" min={0.1} step={0.1} required value={size} className="w-28" onChange={(e) => setSize(e.target.value)} />
-      </div>
-      <PasswordChoice value={password} onChange={setPassword} />
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" disabled={busy}>Add mailbox</Button>
-        <Button onClick={onClose}>Cancel</Button>
-      </div>
-    </form>
+    <div className="mb-5">
+      <MailboxForm
+        domains={[detail.domain]} domain={detail.domain} usage={detail.usage} onClose={onClose}
+        onAdd={async (body) => {
+          const address = `${body.local_part}@${body.domain}`
+          onMade(address, await send<MailboxChanged>("POST", "/mail/mailboxes", body, `${address} is added.`))
+        }}
+      />
+    </div>
   )
 }
 
