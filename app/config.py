@@ -150,6 +150,9 @@ class Settings(BaseSettings):
     mail_spf_record: str = "v=spf1 mx ~all"
     mail_dmarc_record: str = "v=DMARC1; p=quarantine"
     mail_default_relayhost_id: int = 0
+    # The webmail address people sign in to with their mailbox's password, shown on a
+    # domain's Mail tab. Empty hides the link.
+    mail_webmail_url: str = ""
 
     # ── OIDC Identity Provider (passwordless webmail, ADR pending) ───────────
     # Tetra acts as an OIDC IdP so Mailcow can drop an already-authenticated

@@ -33,6 +33,7 @@ WRITES = [
     ("DELETE", "/mail/aliases/3", None),
     ("POST", "/mail/quarantine/actions", {"ids": [1], "action": "release"}),
     ("POST", "/mail/quarantine/delete", {"ids": [1]}),
+    ("POST", "/mail/domains/acme.example/records", None),
 ]
 REFUSAL = "Only owners and admins can change this."
 

@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_api_admin, require_plugin
+from app.api.contracts import MailAliasSummary, MailboxSummary
+from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
 from app.db import get_db_session
 from app.models import AdminUser
 from app.modules.mail.service import MailService
+from app.services.audit import record
 from app.services.http import ProviderAPIError
 
 SILENT = "Mail can't be reached right now."
@@ -32,6 +34,92 @@ class MailUsageOut(BaseModel):
     storage_mb_used: int
     storage_mb_limit: int
     unlimited: bool = False
+
+
+class MailRecordCheck(BaseModel):
+    """One record the domain needs: what is wanted, what DNS has, and how they compare.
+    ``unknown`` is true when DNS couldn't be read."""
+
+    type: str
+    name: str
+    wanted: str
+    found: list[str] = []
+    state: str  # ok | missing | different
+    unknown: bool = False
+
+
+class MailClientSettings(BaseModel):
+    imap_host: str
+    imap_port: int
+    smtp_host: str
+    smtp_ports: list[int]
+
+
+class MailDomainDetail(BaseModel):
+    domain: str
+    active: bool
+    mailboxes: list[MailboxSummary]
+    aliases: list[MailAliasSummary]
+    records: list[MailRecordCheck]
+    usage: MailUsageOut
+    webmail_url: str = ""
+    client_settings: MailClientSettings | None = None
+
+
+class MailRecordsAdded(BaseModel):
+    dns_zone: str
+    dns_records: list[dict[str, str]]
+
+
+def _refusal(exc: ProviderAPIError) -> HTTPException:
+    """What the person is told: the service's own sentence for a refusal, and one plain
+    sentence when Mailcow or Cloudflare can't be reached."""
+    if exc.status_code in (403, 404, 409):
+        return HTTPException(status_code=exc.status_code, detail=str(exc))
+    return HTTPException(status_code=503, detail=SILENT)
+
+
+@router.get("/mail/domains/{domain}", response_model=MailDomainDetail)
+async def api_mail_domain(
+    domain: str,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    admin: AdminUser = Depends(get_current_api_admin),
+) -> MailDomainDetail:
+    try:
+        detail = await MailService(request).domain_detail(session, admin.tenant_id, domain)
+    except ProviderAPIError as exc:
+        raise _refusal(exc) from exc
+    return MailDomainDetail(
+        **{
+            **detail,
+            "mailboxes": [
+                MailboxSummary(**m.model_dump(), percent_used=m.percent_used)
+                for m in detail["mailboxes"]
+            ],
+            "aliases": [MailAliasSummary(**a.model_dump()) for a in detail["aliases"]],
+            "usage": MailUsageOut(**asdict(detail["usage"])),
+        },
+    )
+
+
+@router.post(
+    "/mail/domains/{domain}/records", response_model=MailRecordsAdded,
+    dependencies=[Depends(require_team_manager)],
+)
+async def api_mail_add_records(
+    domain: str,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    admin: AdminUser = Depends(get_current_api_admin),
+) -> MailRecordsAdded:
+    try:
+        zone, report = await MailService(request).add_missing_records(session, admin.tenant_id, domain)
+    except ProviderAPIError as exc:
+        raise _refusal(exc) from exc
+    added = sum(1 for r in report if r["status"] == "created")
+    record(session, admin, "mail.records", domain.strip().lower(), f"{added} added")
+    return MailRecordsAdded(dns_zone=zone, dns_records=report)
 
 
 @router.get("/mail/usage", response_model=MailUsageOut)

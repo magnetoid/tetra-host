@@ -26,6 +26,8 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_MAILBOX,
 )
 from app.modules.dns.service import DnsService
+from app.modules.domains import dns_lookup
+from app.modules.mail.records import compare
 from app.services.cloudflare import CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
@@ -54,6 +56,7 @@ def _generate_app_password() -> str:
 
 NOT_YOURS = "Add this domain under Domains first."
 TAKEN = "This domain already has mail set up."
+NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
 
@@ -570,6 +573,92 @@ class MailService:
             mailboxes_used=len(mailboxes), storage_mb_used=storage_mb
         )
 
+    async def _dkim(self, domain: str) -> tuple[str, str]:
+        dkim = await self.client.get_dkim(domain)
+        txt = str(dkim.get("dkim_txt") or "")
+        selector = str(dkim.get("dkim_selector") or "dkim")
+        return (f"{selector}._domainkey.{domain}" if txt else ""), txt
+
+    async def record_checks(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> list[dict[str, Any]]:
+        """What the domain needs in DNS against what it has: read from the team's own zone
+        when Cloudflare keeps it, else from public DNS."""
+        dkim_name, dkim_txt = await self._dkim(domain)
+        planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
+        in_zone: list[Any] | None = None
+        try:
+            zone = await self.teams_zone(session, tenant_id, domain)
+            if zone is not None:
+                in_zone = await DnsService(self.request).client.list_dns_records(zone.id)
+        except ProviderAPIError:
+            zone, in_zone = None, None
+        checks = []
+        for rtype, name, wanted, _priority in planned:
+            answers: list[str] | None
+            if in_zone is not None:
+                answers = [
+                    r.content for r in in_zone
+                    if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
+                ]
+            else:
+                try:
+                    answers = await dns_lookup.look_up(rtype, name)
+                except dns_lookup.DnsSilent:
+                    answers = None
+            checks.append(compare(rtype, name, wanted, answers))
+        return checks
+
+    async def domain_detail(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> dict[str, Any]:
+        """One mail domain of the team: its mailboxes, aliases, DNS and the plan's use."""
+        domain = domain.strip().lower()
+        await self._ensure_domain_access(session, tenant_id, domain)
+        domains, mailboxes = await self.load_for_tenant(session, tenant_id, refresh=True)
+        found = next((d for d in domains if d.domain_name.lower() == domain), None)
+        if found is None:
+            raise ProviderAPIError(service="Mailcow", message="Mail domain not found.", status_code=404)
+        aliases = await self.aliases_for_tenant(session, tenant_id, refresh=True)
+        settings = get_settings()
+        host = settings.mail_hostname
+        return {
+            "domain": domain,
+            "active": found.active,
+            "mailboxes": [m for m in mailboxes if m.domain.lower() == domain],
+            "aliases": [a for a in aliases if a.domain.lower() == domain],
+            "records": await self.record_checks(session, tenant_id, domain),
+            "usage": await self.usage_for_tenant(session, tenant_id),
+            "webmail_url": settings.mail_webmail_url,
+            "client_settings": (
+                {"imap_host": host, "imap_port": 993, "smtp_host": host, "smtp_ports": [465, 587]}
+                if host else None
+            ),
+        }
+
+    async def add_missing_records(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> tuple[str, list[dict[str, str]]]:
+        """Add the records the domain is missing to the team's own zone. A different record
+        already there is left as it is: a second SPF or DMARC would break both."""
+        domain = domain.strip().lower()
+        await self._ensure_domain_access(session, tenant_id, domain)
+        self._require_actions()
+        if await self.teams_zone(session, tenant_id, domain) is None:
+            raise ProviderAPIError(service="Cloudflare", message=NOT_KEPT_HERE, status_code=409)
+        checks = await self.record_checks(session, tenant_id, domain)
+        leave = {
+            (c["type"], c["name"]): (
+                "Already there." if c["state"] == "ok"
+                else "A different record is there. Change it where you keep this domain's DNS."
+            )
+            for c in checks if c["state"] != "missing"
+        }
+        dkim_name, dkim_txt = await self._dkim(domain)
+        return await self._provision_mail_dns(
+            session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt, leave=leave
+        )
+
     async def teams_zone(
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> CloudflareZone | None:
@@ -635,8 +724,11 @@ class MailService:
         *,
         dkim_name: str,
         dkim_txt: str,
+        leave: dict[tuple[str, str], str] | None = None,
     ) -> tuple[str, list[dict[str, str]]]:
         """Create MX/SPF/DKIM/DMARC in the tenant's matching Cloudflare zone.
+
+        ``leave`` names records not to create, by (type, name), with the reason reported.
 
         Entirely best-effort: every outcome is reported per record ("created" /
         "failed" / "skipped") and never fails the domain creation itself.
@@ -661,6 +753,12 @@ class MailService:
 
         report: list[dict[str, str]] = []
         for rtype, name, content, priority in planned:
+            if leave and (rtype, name) in leave:
+                report.append(
+                    {"name": name, "record_type": rtype, "status": "skipped",
+                     "detail": leave[(rtype, name)]}
+                )
+                continue
             try:
                 await dns.create_record_for_tenant(
                     session, tenant_id, zone.id,

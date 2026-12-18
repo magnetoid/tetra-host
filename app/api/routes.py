@@ -1256,12 +1256,16 @@ async def api_list_quarantine(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    domain: str | None = Query(None, description="Only messages held for this domain."),
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[MailQuarantineItem]:
     service = MailService(request)
     try:
         items = await service.list_quarantine_for_tenant(session, current_admin.tenant_id)
+        if domain:
+            suffix = f"@{domain.strip().lower()}"
+            items = [item for item in items if item.rcpt.lower().endswith(suffix)]
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
