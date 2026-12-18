@@ -1,13 +1,16 @@
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import type { TeamApp } from "@/contract/team-apps"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
+import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
+import { templates } from "./templates"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const TEAM = { slug: "northlight", name: "Northlight Studio" }
@@ -90,7 +93,10 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
   const services = project.services.filter((s) => s.env === envSlug)
   const all = inApp(project, envSlug, project.mainApp)
   const live = liveVersions(all, now)[0]
-  const strip = <T extends { address: string | null }>({ address, ...rest }: T) => rest
+  const strip = <T extends { slug: string; address: string | null }>({ address, ...rest }: T) => ({
+    ...rest,
+    id: `${project.slug}:${rest.slug}`,
+  })
   return ok({
     slug: project.slug,
     name: project.name,
@@ -99,7 +105,7 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
     address: environment.address,
     services: services
       .filter((s) => s.kind !== "database" || isPluginOn(store, "databases"))
-      .map(({ env, ...s }) => s),
+      .map(({ env, ...s }) => ({ ...s, ref: s.kind === "database" ? s.id : s.name })),
     mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
     live: live ? viewDeployment(live, all, now) : null,
   } satisfies ProjectDetail)
@@ -314,12 +320,22 @@ export function handle(store: Store, method: string, path: string, body: unknown
     } satisfies Capabilities)
   }
   if (at("GET plugins")) return ok(pluginStates(store, "team"))
+  if (at("GET teams/*/apps")) return parts[1] === TEAM.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
   if (parts[0] === "domains" || parts[0] === "dns") {
     if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return domains(store, method, parts, query, data, now, isPluginOn(store, "mail"))
+  }
+  if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2])
+  if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {
+    if (!isPluginOn(store, "templates")) return refuse(404, "plugin_disabled")
+    return templates(store, method, parts, data)
+  }
+  if (parts[0] === "databases") {
+    if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
+    return databases(store, method, parts, query, data, now)
   }
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 
@@ -349,6 +365,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
   }
+  if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
+  if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data)
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
   if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
@@ -362,3 +380,91 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
   return refuse(404, "Not found.")
 }
+
+/** Typed name first. A database takes its backups along; an app its previews. */
+function removeService(store: Store, project: StoredProject, id: string, query: (name: string) => string | null): Answer {
+  const env = query("env") ?? "production"
+  const service = project.services.find((s) => s.id === id && s.env === env)
+  if (!service) return refuse(404, "Service not found.")
+  if ((query("confirm") ?? "").trim() !== service.name) return refuse(422, "Type the name of the service to remove it.")
+  if (service.kind === "database") {
+    forgetDatabase(store, id)
+    return ok(null, 204)
+  }
+  project.services = project.services.filter((s) => !(s.kind === "app" && s.name === service.name && (s.env === env || isPreview(project, s.env))))
+  if (project.mainApp === service.name && env === "production") {
+    project.mainApp = project.services.find((s) => s.kind === "app" && s.env === "production")?.name ?? null
+  }
+  return ok(null, 204)
+}
+
+const isPreview = (project: StoredProject, env: string) => project.environments.find((e) => e.slug === env)?.kind === "preview"
+
+/** Only template and imported apps are started this way; a Git app starts by deploying. */
+function appAction(store: Store, name: string, action: string): Answer {
+  const service = store.projects.flatMap((p) => p.services).find((s) => s.kind === "app" && s.name === name)
+  if (!service) return refuse(404, "App not found.")
+  service.state = action === "stop" ? "stopped" : "running"
+  const past = { start: "started", stop: "stopped", restart: "restarted" }[action]
+  return ok({ ok: true, message: `App ${past}.`, project: name, domain: "" })
+}
+
+/** Refused while a variable refers to it with `${{…}}`: such a reference only works inside one environment. */
+function moveService(
+  store: Store, project: StoredProject, id: string, query: (name: string) => string | null, data: Record<string, unknown>,
+): Answer {
+  const env = query("env") ?? "production"
+  const service = project.services.find((s) => s.id === id && s.env === env)
+  if (!service || (service.kind === "database" && !isPluginOn(store, "databases"))) return refuse(404, "Service not found.")
+  const [slug, toEnv] = String(data.environment ?? "").split(":")
+  const target = store.projects.find((p) => p.slug === slug)
+  const environment = target?.environments.find((e) => e.slug === toEnv)
+  if (!target || !environment) return refuse(404, "Environment not found.")
+  if (environment.kind === "preview") return refuse(422, "A service can't be moved into a preview.")
+  const apps = project.services.filter((s) => s.kind === "app" && s.env === env).map((s) => s.name)
+  const blocking = apps.flatMap((app) =>
+    (project.variables[app] ?? [])
+      .filter((v) => (service.kind === "app" ? app === service.name && v.value.includes("${{") : v.value.includes(`\${{${service.name}.`)))
+      .map((v) => `${app} ${v.key}`),
+  )
+  if (blocking.length > 0) {
+    return refuse(409, "Change these variables first: they only work inside one environment.", { variables: blocking })
+  }
+  project.services = project.services.filter((s) => s !== service)
+  if (service.kind === "app") {
+    if (project.mainApp === service.name) project.mainApp = project.services.find((s) => s.kind === "app" && s.env === "production")?.name ?? null
+    if (target !== project) {
+      target.variables[service.name] = project.variables[service.name] ?? []
+      delete project.variables[service.name]
+    }
+    service.id = toEnv === "production" ? service.name : `${toEnv}-${service.name}`
+    target.mainApp ??= service.name
+  } else {
+    const db = store.databases.find((d) => d.id === service.id)
+    if (db) {
+      Object.assign(db, { project: target.slug, env: toEnv })
+      adoptSchedule(store, db)
+    }
+  }
+  service.env = toEnv
+  target.services.push(service)
+  return ok({ ...service, ref: service.kind === "database" ? service.id : service.name })
+}
+
+/** Every service of the team, with its project and environment. */
+function teamApps(store: Store): TeamApp[] {
+  return store.projects.flatMap((project) =>
+    project.services
+      .filter((s) => s.kind === "app" || isPluginOn(store, "databases"))
+      .map((s) => {
+        const environment = project.environments.find((e) => e.slug === s.env)!
+        return {
+          id: `${project.slug}:${s.id}`, name: s.name, kind: s.kind, external_id: s.kind === "database" ? `db-${s.name}` : s.name,
+          database_id: s.kind === "database" ? s.id : null,
+          project: { id: project.slug, slug: project.slug, name: project.name },
+          environment: { id: `${project.slug}:${environment.slug}`, slug: environment.slug, name: environment.name, kind: environment.kind },
+        }
+      }),
+  )
+}
+

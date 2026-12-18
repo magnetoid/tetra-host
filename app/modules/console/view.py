@@ -48,6 +48,8 @@ class DeploymentOut(Out):
 
 
 class EnvironmentOut(Out):
+    # What a new service is placed by.
+    id: str
     slug: str
     name: str
     kind: Literal["production", "staging", "preview"]
@@ -57,6 +59,8 @@ class ServiceOut(Out):
     id: str
     kind: Literal["app", "database"]
     name: str
+    # What its own page is found by: the database's id, or the app's stack name.
+    ref: str
     detail: str
     state: Literal["running", "stopped", "unknown"]
     origin: Origin | None

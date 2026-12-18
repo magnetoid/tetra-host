@@ -1,6 +1,7 @@
 import type { DnsRecord, DomainMail, ZoneSettings } from "@/contract/domains"
 import type { CronJob, Environment, Service } from "@/contract/projects"
 
+import { sampleDatabases, type StoredDatabase } from "./databases"
 import { sampleDomains } from "./domains"
 import { STARTS_OFF } from "./manifests"
 
@@ -26,8 +27,10 @@ export type StoredProject = {
   slug: string
   name: string
   address: string | null
-  environments: (Environment & { address: string | null })[]
-  services: (Service & { env: string })[]
+  /** Their `id` is made up when they are read. */
+  environments: (Omit<Environment, "id"> & { address: string | null })[]
+  /** So is their `ref`. */
+  services: (Omit<Service, "ref"> & { env: string })[]
   mainApp: string | null
   deployments: StoredDeployment[]
   /** What the next deployment of an app brings. */
@@ -69,6 +72,7 @@ export type Store = {
   zones: StoredZone[]
   addresses: StoredAddress[]
   mailDomains: DomainMail[]
+  databases: StoredDatabase[]
   counter: number
 }
 
@@ -77,14 +81,15 @@ export const SAMPLE_TIMING = { code: 2, build: 6, health: 2 }
 const PAST_TIMING = { code: 3, build: 41, health: 4 }
 const DAY = 24 * 60 * 60 * 1000
 
-const PRODUCTION: Environment = { slug: "production", name: "Production", kind: "production" }
+const PRODUCTION: Omit<Environment, "id"> = { slug: "production", name: "Production", kind: "production" }
 
 const app = (name: string, detail: string, origin: Service["origin"] = "git", env = "production") => ({
   id: env === "production" ? name : `${env}-${name}`,
   kind: "app" as const, name, detail, origin, env, state: "running" as const, everRan: true,
 })
-const database = (detail: string) => ({
-  id: "database", kind: "database" as const, name: "database", detail, origin: null, env: "production",
+/** Its `id` is that of its database in `sampleDatabases`. */
+const database = (id: string, name: string, detail: string) => ({
+  id, kind: "database" as const, name, detail, origin: null, env: "production",
   state: "running" as const, everRan: true,
 })
 
@@ -94,6 +99,7 @@ export function createStore(now: Date): Store {
     offEverywhere: new Set(),
     projects: [],
     ...sampleDomains(),
+    databases: sampleDatabases(now),
     counter: 0,
   }
   const past = (
@@ -130,7 +136,7 @@ export function createStore(now: Date): Store {
       ],
       services: [
         app("web", "Next.js app, 212 MB of memory"),
-        database("Postgres 17, 640 MB, backed up at 03:00"),
+        database("db-harbor", "database", "Postgres 17, 640 MB, backed up at 03:00"),
         app("web", "Next.js app, 198 MB of memory", "git", "new-menu"),
       ],
       mainApp: "web",
@@ -176,7 +182,9 @@ export function createStore(now: Date): Store {
       services: [
         app("web", "Astro site, 96 MB of memory"),
         app("api", "Python app, 180 MB of memory"),
-        database("Postgres 17, 2.1 GB, backed up at 03:00"),
+        database("db-atlas", "database", "Postgres 17, 2.1 GB, backed up at 03:00"),
+        database("db-comments", "comments", "MariaDB 11.4, 120 MB, backing up now"),
+        database("db-cache", "cache", "Redis 7, 18 MB"),
         app("web", "Astro site, 94 MB of memory", "git", "staging"),
         app("api", "Python app, 171 MB of memory", "git", "staging"),
       ],
@@ -237,7 +245,7 @@ export function createStore(now: Date): Store {
       name: "Old Journal",
       address: "old-journal.example",
       environments: [{ ...PRODUCTION, address: "old-journal.example" }],
-      services: [app("web", "Imported app, 310 MB of memory", "imported")],
+      services: [app("web", "Imported app, 310 MB of memory", "imported"), database("db-archive", "archive", "MySQL 8.4, 1.4 GB, backed up at 03:00")],
       mainApp: "web",
       deployments: [past(11, null, "", { outcome: "imported", branch: "" })],
       next: {},

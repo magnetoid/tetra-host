@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,9 +34,11 @@ from app.models.database import (
     ManagedDatabase,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import KIND_DATABASE
+from app.models.workspace import KIND_DATABASE, Environment
 from app.modules.workspaces.service import WorkspaceService
 from app.services import db_engines
+from app.services.app_origin import app_origin
+from app.services.backup_schedule import adopt_environment_schedule
 from app.services.cron import cron_matches, is_valid_cron
 from app.services.db_engines import ENGINES, EngineSpec, InvalidDatabaseSpec
 from app.services.docker_engine import DockerEngine, DockerEngineError
@@ -67,6 +70,38 @@ def _backup_root() -> Path:
 
 def _database_dir(db: ManagedDatabase) -> Path:
     return _backup_root() / (db.tenant_id or "platform") / db.id
+
+
+DEFAULT_TIME = "03:00"
+DEFAULT_DAYS = 7
+_DAILY = re.compile(r"^(\d{1,2}) (\d{1,2}) \* \* \*$")
+
+
+@dataclass(slots=True)
+class ScheduledDatabase:
+    id: str
+    name: str
+    supports_backup: bool
+    last_backup_at: datetime | None
+    last_status: str
+
+
+@dataclass(slots=True)
+class BackupSchedule:
+    """When the databases of one environment are backed up, and for how many days."""
+
+    time: str
+    days: int
+    databases: list[ScheduledDatabase]
+
+
+def _time_of(cron: str) -> str | None:
+    """"30 1 * * *" is "01:30". Anything else isn't once a day at one time."""
+    match = _DAILY.match(cron.strip())
+    if not match:
+        return None
+    minute, hour = int(match.group(1)), int(match.group(2))
+    return f"{hour:02d}:{minute:02d}" if hour < 24 and minute < 60 else None
 
 
 @dataclass(slots=True)
@@ -229,6 +264,7 @@ class DatabasesService:
         session.add(db)
         await session.flush()
         if env is not None:
+            await adopt_environment_schedule(session, db)
             await WorkspaceService(session).place(env, db.project, kind=KIND_DATABASE, name=name)
 
         allocation = await QuotaService(session, tenant).plan_allocation()
@@ -310,6 +346,14 @@ class DatabasesService:
         )
         if owned is None:
             raise DockerEngineError(message="App is not assigned to this tenant.", code=403)
+        # A template or imported app is never redeployed and its variables can't be changed,
+        # so the reference would do nothing except tie it to its environment.
+        origin = await app_origin(session, tenant_id, project)
+        if origin in ("template", "imported"):
+            came = "came from a template" if origin == "template" else "was imported"
+            raise DockerEngineError(
+                message=f"Only an app deployed from Git can be connected: {project} {came}.", code=422
+            )
         reference = f"${{{{{db.name}.url}}}}"
         try:
             await ServiceReferences(session).check(tenant_id, project, reference)
@@ -347,6 +391,81 @@ class DatabasesService:
                 raise DockerEngineError(message="Keep between 1 and 90 backups.", code=422)
             db.backup_keep = keep
         return db
+
+    # ── one schedule for an environment ─────────────────────────────
+
+    async def _environment(
+        self, session: AsyncSession, tenant_id: str | None, environment_id: str
+    ) -> Environment:
+        env = await session.scalar(
+            select(Environment).where(
+                Environment.id == environment_id, Environment.tenant_id == (tenant_id or "")
+            )
+        )
+        if env is None:
+            raise DockerEngineError(message="Environment not found.", code=404)
+        return env
+
+    async def _in_environment(
+        self, session: AsyncSession, tenant_id: str | None, environment_id: str
+    ) -> list[ManagedDatabase]:
+        return list(
+            await session.scalars(
+                select(ManagedDatabase)
+                .where(
+                    ManagedDatabase.tenant_id == tenant_id,
+                    ManagedDatabase.environment_id == environment_id,
+                )
+                .order_by(ManagedDatabase.name)
+            )
+        )
+
+    async def schedule_for_environment(
+        self, session: AsyncSession, tenant_id: str | None, environment_id: str
+    ) -> BackupSchedule:
+        await self._environment(session, tenant_id, environment_id)
+        dbs = await self._in_environment(session, tenant_id, environment_id)
+        backed_up = [d for d in dbs if self.spec_for(d).supports_backup]
+        first = next((d for d in backed_up if _time_of(d.backup_cron)), None)
+        listed = []
+        for db in dbs:
+            last = await session.scalar(
+                select(DatabaseBackup)
+                .where(DatabaseBackup.database_id == db.id)
+                .order_by(DatabaseBackup.created_at.desc())
+                .limit(1)
+            )
+            listed.append(
+                ScheduledDatabase(
+                    id=db.id, name=db.name, supports_backup=self.spec_for(db).supports_backup,
+                    last_backup_at=last.created_at if last else None,
+                    last_status=last.status if last else "",
+                )
+            )
+        return BackupSchedule(
+            time=_time_of(first.backup_cron) if first else DEFAULT_TIME,
+            days=first.backup_keep if first else DEFAULT_DAYS,
+            databases=listed,
+        )
+
+    async def set_schedule_for_environment(
+        self, session: AsyncSession, tenant_id: str | None, environment_id: str,
+        *, time: str | None = None, days: int | None = None,
+    ) -> tuple[Environment, BackupSchedule]:
+        """Every database there that can be backed up: once a day at ``time``, kept ``days``.
+        Either can be left out to keep what is set now."""
+        env = await self._environment(session, tenant_id, environment_id)
+        now = await self.schedule_for_environment(session, tenant_id, environment_id)
+        time, days = time or now.time, days if days is not None else now.days
+        if not 1 <= days <= 90:
+            raise DockerEngineError(message="Keep backups for 1 to 90 days.", code=422)
+        hour, _, minute = time.partition(":")
+        for db in await self._in_environment(session, tenant_id, environment_id):
+            if self.spec_for(db).supports_backup:
+                db.backup_cron = f"{int(minute)} {int(hour)} * * *"
+                db.backup_keep = days
+        await session.flush()
+        return env, await self.schedule_for_environment(session, tenant_id, environment_id)
 
     # ── backups ───────────────────────────────────────────────────────
 

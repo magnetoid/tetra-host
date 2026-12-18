@@ -65,6 +65,7 @@ export default defineConfig({
         // The backend also plays the apps that health checks ask, under their own names.
         ALLOWED_HOSTS_RAW: "127.0.0.1,localhost,*.apps.example",
         DOCKER_BIN: DOCKER,
+        DATABASE_BACKUP_DIR: path.join(FOLDER, "db-backups"),
         XDG_CONFIG_HOME: SETTINGS,
         PLUGINS_DISABLED: "",
         ADMIN_BOOTSTRAP_EMAIL: "platform@tetra.example",

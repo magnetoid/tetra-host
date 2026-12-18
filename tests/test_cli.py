@@ -1507,3 +1507,91 @@ def test_domains_check_by_hostname(domain_calls, capsys):
 def test_domains_rm_takes_the_short_id_that_the_list_shows(domain_calls):
     assert main(["domains", "rm", "aaaaaaaa"]) == 0
     assert domain_calls[-1] == ("DELETE", "/domains/aaaaaaaa-1")
+
+
+def _services_handler(seen: list[tuple[str, str, dict, dict]], *, refuse_move: bool = False):
+    """A team with project shop (a database "orders" and an app "web") and project blog."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        body = json.loads(request.content) if request.content else {}
+        seen.append((request.method, path, dict(request.url.params), body))
+        if path == "/api/v1/teams":
+            return httpx.Response(200, json=[{"id": "t1", "slug": "alpha", "name": "Alpha"}])
+        if path == "/api/v1/teams/alpha/apps":
+            return httpx.Response(200, json=[
+                {"id": "svc-db", "name": "alpha-orders", "kind": "database", "external_id": "alpha-orders",
+                 "database_id": "db-1"},
+                {"id": "svc-web", "name": "web", "kind": "app", "external_id": "web", "database_id": None},
+            ])
+        if path == "/api/v1/databases/db-1":
+            return httpx.Response(200, json={"id": "db-1", "name": "orders"})
+        if path.startswith("/api/v1/teams/alpha/projects/") and path.endswith("/environments"):
+            project = path.split("/")[-2]
+            return httpx.Response(200, json=[
+                {"id": f"env-{project}-prod", "slug": "production"},
+                {"id": f"env-{project}-stg", "slug": "staging"},
+            ])
+        if path.endswith("/move"):
+            if refuse_move:
+                return httpx.Response(409, json={
+                    "detail": "Change these variables first: they only work inside one environment.",
+                    "variables": ["web DATABASE_URL"],
+                })
+            return httpx.Response(200, json={"id": "svc-db", "name": "orders"})
+        if request.method == "DELETE" and path.startswith("/api/v1/console/projects/"):
+            return httpx.Response(204)
+        if path == "/api/v1/databases/schedule":
+            return httpx.Response(200, json={"time": body.get("time", "03:00"), "days": body.get("days", 7),
+                                             "databases": [{"name": "orders"}]})
+        raise AssertionError(f"unexpected {request.method} {path}")
+
+    return handler
+
+
+def test_main_project_move_finds_the_service_and_the_place(monkeypatch, capsys):
+    seen: list = []
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(_services_handler(seen)))
+    assert main(["project", "move", "shop", "orders", "--to", "blog/staging"]) == 0
+    method, path, params, body = seen[-1]
+    assert (method, path) == ("POST", "/api/v1/console/projects/shop/services/svc-db/move")
+    assert params == {"env": "production"} and body == {"environment": "env-blog-stg"}
+    assert "orders moved to blog/staging" in capsys.readouterr().out
+
+
+def test_main_project_move_names_the_variables_in_the_way(monkeypatch, capsys):
+    seen: list = []
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(_services_handler(seen, refuse_move=True)))
+    assert main(["project", "move", "shop", "web", "--to", "blog"]) != 0
+    assert seen[-1][3] == {"environment": "env-blog-prod"}
+    assert "web DATABASE_URL" in capsys.readouterr().err
+
+
+def test_main_project_rm_service_needs_yes_and_keeps_data_unless_asked(monkeypatch, capsys):
+    seen: list = []
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(_services_handler(seen)))
+    assert main(["project", "rm-service", "shop", "web"]) == 1
+    assert "--yes" in capsys.readouterr().out and seen == []
+    assert main(["project", "rm-service", "shop", "web", "--yes"]) == 0
+    assert seen[-1][:3] == ("DELETE", "/api/v1/console/projects/shop/services/svc-web",
+                            {"confirm": "web", "env": "production"})
+    assert main(["project", "rm-service", "shop", "orders", "--data", "--yes"]) == 0
+    assert seen[-1][2] == {"confirm": "orders", "env": "production", "data": "true"}
+
+
+def test_main_db_schedule_for_an_environment(monkeypatch, capsys):
+    seen: list = []
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(_services_handler(seen)))
+    assert main(["db", "schedule", "shop/staging", "--time", "04:30", "--days", "21"]) == 0
+    method, path, params, body = seen[-1]
+    assert (method, path, params, body) == (
+        "PATCH", "/api/v1/databases/schedule", {"environment_id": "env-shop-stg"}, {"time": "04:30", "days": 21},
+    )
+    assert "04:30" in capsys.readouterr().out
+    # One of the two is enough; the other stays as it is.
+    assert main(["db", "schedule", "shop/staging", "--days", "30"]) == 0
+    assert seen[-1][3] == {"days": 30}

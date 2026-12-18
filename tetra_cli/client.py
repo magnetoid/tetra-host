@@ -52,7 +52,11 @@ class TetraClient:
         if response.status_code >= 400:
             detail: Any = response.text
             try:
-                detail = response.json().get("detail", detail)
+                answer = response.json()
+                detail = answer.get("detail", detail)
+                # A refused move names the variables in the way.
+                if isinstance(answer.get("variables"), list) and answer["variables"]:
+                    detail = f"{detail} {', '.join(map(str, answer['variables']))}"
             except (ValueError, AttributeError):
                 pass
             raise TetraError(str(detail), response.status_code)
@@ -387,6 +391,16 @@ class TetraClient:
             body["environment_id"] = environment_id
         return self._request("POST", "/databases", json_body=body)
 
+    def db_schedule(
+        self, environment_id: str, *, time: str | None = None, days: int | None = None
+    ) -> Any:
+        """One backup schedule for the databases of an environment. Leaves out what isn't given."""
+        body = {k: v for k, v in (("time", time), ("days", days)) if v is not None}
+        params = {"environment_id": environment_id}
+        if not body:
+            return self._request("GET", "/databases/schedule", params=params)
+        return self._request("PATCH", "/databases/schedule", json_body=body, params=params)
+
     def db_get(self, database_id: str) -> Any:
         return self._request("GET", f"/databases/{database_id}")
 
@@ -700,6 +714,24 @@ class TetraClient:
     ) -> list[dict]:
         params = {k: v for k, v in (("project", project), ("environment", environment)) if v}
         return self._request("GET", f"/teams/{team}/apps", params=params or None)
+
+    def move_service(
+        self, project: str, service_id: str, environment_id: str, *, env: str = "production"
+    ) -> Any:
+        """Refused (409) while a ``${{…}}`` variable ties it to where it is."""
+        return self._request(
+            "POST", f"/console/projects/{project}/services/{service_id}/move",
+            json_body={"environment": environment_id}, params={"env": env},
+        )
+
+    def remove_service(
+        self, project: str, service_id: str, confirm: str, *, env: str = "production", data: bool = False
+    ) -> Any:
+        """``confirm`` is the service's name. ``data`` also deletes a template or imported app's volumes."""
+        params = {"confirm": confirm, "env": env}
+        if data:
+            params["data"] = "true"
+        return self._request("DELETE", f"/console/projects/{project}/services/{service_id}", params=params)
 
     def move_app(self, team: str, app_id: str, environment_id: str) -> Any:
         return self._request(

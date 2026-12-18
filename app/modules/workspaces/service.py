@@ -44,6 +44,7 @@ from app.models.workspace import (
     KIND_DATABASE,
     SERVICE_KINDS,
 )
+from app.services.backup_schedule import adopt_environment_schedule
 
 # Where sync puts a database that was not created into an environment.
 DATABASES_PROJECT = "databases"
@@ -325,6 +326,7 @@ class WorkspaceService:
             )
             if db is not None:
                 db.environment_id = env.id
+                await adopt_environment_schedule(self.session, db)
         self._audit(actor, "app.move", f"{tenant_id}/{app.name}", env.id)
         await self.session.flush()
         for preview in await self.session.scalars(
@@ -443,6 +445,8 @@ class WorkspaceService:
             if env is None or env.tenant_id != db.tenant_id:
                 project = await self._ensure_project(db.tenant_id, DATABASES_PROJECT, "Databases")
                 env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
+                # Filed here, it belongs here: its backup schedule is this environment's.
+                db.environment_id = env.id
             await self._upsert_app(
                 db.tenant_id, DRIVER_ENGINE, db.project, env=env, name=db.name, domain="",
                 kind=KIND_DATABASE,

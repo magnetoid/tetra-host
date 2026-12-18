@@ -124,6 +124,29 @@ describe("form", () => {
   })
 })
 
+describe("backups", () => {
+  it("are one schedule for every database of the environment", async () => {
+    await open("harbor-cafe", "backups")
+    expect(screen.getByText("database")).toBeInTheDocument()
+    const days = screen.getByLabelText("Keep backups for")
+    await userEvent.clear(days)
+    await userEvent.type(days, "21")
+    await userEvent.click(save())
+    expect(await screen.findByText("Changes saved")).toBeInTheDocument()
+    expect(api.mock.calls).toEqual([
+      ["/databases/schedule?environment_id=harbor-cafe%3Aproduction", { method: "PATCH", body: { days: "21" } }],
+    ])
+    expect(days).toHaveValue(21)
+    expect(save()).toBeDisabled()
+  })
+
+  it("say so when the environment has no database", async () => {
+    await open("spring-campaign", "backups")
+    expect(screen.getByText("No database in this environment yet.")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Keep backups for")).not.toBeInTheDocument()
+  })
+})
+
 it("lists cron jobs with their last result", async () => {
   await open("harbor-cafe", "cron-jobs")
   const jobs = within(screen.getByRole("list", { name: "Cron jobs" })).getAllByRole("listitem").map((l) => l.textContent)

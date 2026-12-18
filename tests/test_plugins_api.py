@@ -47,7 +47,7 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     ]
     assert body["items"]["new_items"][0] == {
         "id": "core.project", "label": "Project from Git", "order": 10,
-        "description": "Connect a repository and deploy it", "roles": [], "for_git_apps": False,
+        "description": "Connect a repository and deploy it", "roles": [], "for_git_apps": False, "kind": "",
     }
 
 
@@ -55,6 +55,11 @@ def test_every_place_reaches_the_console(client, people):
     """It asks for each by name, and no page opens when one is missing."""
     places = {field.name for field in fields(Contributes)}
     assert set(capabilities(client, people.owner)["items"]) == places
+
+
+def test_a_database_has_a_page(client, people):
+    pages = capabilities(client, people.owner)["items"]["service_pages"]
+    assert [(p["id"], p["kind"]) for p in pages] == [("databases.databases", "database")]
 
 
 def test_a_plugin_is_listed_as_it_is_declared(client, people):

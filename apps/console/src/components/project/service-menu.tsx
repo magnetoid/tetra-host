@@ -1,0 +1,109 @@
+"use client"
+
+import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { api, reasonOf } from "@/lib/api-client"
+
+const PAST = { start: "started", stop: "stopped", restart: "restarted" } as const
+
+/** What one row of Services can do. `actions` is where Start, Stop and Restart go, when the service has them. */
+export function ServiceMenu({
+  project, env, id, name, kind, actions, removable, dataBox,
+}: {
+  project: string
+  env: string
+  id: string
+  name: string
+  kind: "app" | "database"
+  actions: string | null
+  removable: boolean
+  /** Template and imported apps keep their volumes unless asked. */
+  dataBox: boolean
+}) {
+  const router = useRouter()
+  const sending = useRef(false)
+  const [asking, setAsking] = useState(false)
+  const [typed, setTyped] = useState("")
+  const [data, setData] = useState(false)
+
+  async function run(action: keyof typeof PAST) {
+    try {
+      await api(`${actions}/${action}`, { method: "POST" })
+      toast(`${name} is ${PAST[action]}.`)
+      router.refresh()
+    } catch (error) {
+      toast.error(reasonOf(error))
+    }
+  }
+
+  async function remove() {
+    if (typed !== name || sending.current) return
+    sending.current = true
+    const query = new URLSearchParams({ confirm: name, env })
+    if (data) query.set("data", "true")
+    try {
+      await api(`/console/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(id)}?${query}`, { method: "DELETE" })
+      toast(`${name} is removed.`)
+      setAsking(false)
+      router.refresh()
+    } catch (error) {
+      setAsking(false)
+      toast.error(reasonOf(error))
+    }
+    sending.current = false
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button aria-label={`Actions for ${name}`} className="h-8 border-transparent px-2 text-muted-foreground">
+            <span aria-hidden>•••</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {actions && (["start", "stop", "restart"] as const).map((action) => (
+            <DropdownMenuItem key={action} onSelect={() => void run(action)}>
+              {action[0].toUpperCase() + action.slice(1)}
+            </DropdownMenuItem>
+          ))}
+          {removable && (
+            <DropdownMenuItem onSelect={() => { setTyped(""); setData(false); setAsking(true) }}>Remove</DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={asking}
+        title={`Remove ${name}?`}
+        text={
+          kind === "database"
+            ? `${name}, its data and all of its backups are deleted. This can't be undone.`
+            : `${name} is stopped and removed from the project. This can't be undone.`
+        }
+        confirm="Remove"
+        danger
+        disabled={typed !== name}
+        onConfirm={remove}
+        onClose={() => setAsking(false)}
+      >
+        {dataBox && (
+          <label className="mt-4 flex items-center gap-2">
+            <input type="checkbox" checked={data} onChange={(event) => setData(event.target.checked)} />
+            Also delete its data
+          </label>
+        )}
+        <label className="mt-4 grid gap-1.5 wrap-anywhere">
+          Type {name} to confirm
+          <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => event.key === "Enter" && void remove()} />
+        </label>
+      </ConfirmDialog>
+    </>
+  )
+}

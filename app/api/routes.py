@@ -1719,7 +1719,7 @@ async def api_apps_install(
     payload: AppInstallRequest,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
     try:
@@ -1729,6 +1729,7 @@ async def api_apps_install(
         )
     except (ProviderAPIError, DockerEngineError) as exc:
         raise _engine_exc_to_http(exc) from exc
+    record(session, current_admin, "app.install", str(result.get("project", "")), payload.slug)
     return AppActionResponse(
         message="App installed.",
         project=str(result.get("project", "")),
@@ -1741,13 +1742,14 @@ async def api_apps_start(
     project: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
     try:
         await service.control_for_tenant(session, current_admin.tenant_id, project, "start")
     except (ProviderAPIError, DockerEngineError) as exc:
         raise _engine_exc_to_http(exc) from exc
+    record(session, current_admin, "app.start", project)
     return AppActionResponse(message="App started.", project=project)
 
 
@@ -1756,13 +1758,14 @@ async def api_apps_stop(
     project: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
     try:
         await service.control_for_tenant(session, current_admin.tenant_id, project, "stop")
     except (ProviderAPIError, DockerEngineError) as exc:
         raise _engine_exc_to_http(exc) from exc
+    record(session, current_admin, "app.stop", project)
     return AppActionResponse(message="App stopped.", project=project)
 
 
@@ -1771,13 +1774,14 @@ async def api_apps_restart(
     project: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
     try:
         await service.control_for_tenant(session, current_admin.tenant_id, project, "restart")
     except (ProviderAPIError, DockerEngineError) as exc:
         raise _engine_exc_to_http(exc) from exc
+    record(session, current_admin, "app.restart", project)
     return AppActionResponse(message="App restarted.", project=project)
 
 
@@ -1802,7 +1806,7 @@ async def api_apps_remove(
     project: str,
     request: Request,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
     volumes = request.query_params.get("volumes") in {"1", "true", "yes"}
@@ -1810,6 +1814,7 @@ async def api_apps_remove(
         await service.remove_for_tenant(session, current_admin.tenant_id, project, volumes=volumes)
     except (ProviderAPIError, DockerEngineError) as exc:
         raise _engine_exc_to_http(exc) from exc
+    record(session, current_admin, "app.remove", project, "with its data" if volumes else "")
     return AppActionResponse(message="App removed.", project=project)
 
 

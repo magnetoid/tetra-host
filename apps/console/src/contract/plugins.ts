@@ -13,6 +13,8 @@ export const PLACES = [
   "team_settings",
   "admin_sections",
   "new_items",
+  /** The page of one service, at /projects/{project}/{segment}/{service}. */
+  "service_pages",
 ] as const
 export type Place = (typeof PLACES)[number]
 
@@ -28,6 +30,8 @@ export type Item = {
   roles: Role[]
   /** Project settings that only make sense for an app deployed from Git. */
   for_git_apps: boolean
+  /** On a service's page: the kind of service it shows. Empty elsewhere. */
+  kind: "" | "app" | "database"
 }
 
 export type PluginManifest = {

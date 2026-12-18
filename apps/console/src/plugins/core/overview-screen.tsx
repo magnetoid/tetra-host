@@ -4,10 +4,11 @@ import type { ReactNode } from "react"
 import { AddApp } from "@/components/project/add-app"
 import { MakeLiveButton } from "@/components/project/make-live-button"
 import { OriginNote } from "@/components/project/origin-note"
+import { ServiceMenu } from "@/components/project/service-menu"
 import { StatusDot } from "@/components/project/status-dot"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { NewMenu } from "@/components/shell/new-menu"
-import type { Item } from "@/contract/plugins"
+import { segmentOf, type Capabilities, type Item } from "@/contract/plugins"
 import type { Deployment, ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
@@ -21,12 +22,14 @@ import { VersionHistory } from "./version-history"
 /** What is live, its last 30 days, what it runs on and what plugins say about it. Always about the main app. */
 export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
   const { slug, environment, services, mainApp } = project
-  const newItems = (await getCapabilities()).items.new_items
+  const capabilities = await getCapabilities()
+  const { new_items: newItems, service_pages: pages } = capabilities.items
+  const can = canChange(capabilities)
   if (!mainApp) {
     return (
       <div className="grid gap-10">
         <AddApp project={project} newItems={newItems} />
-        {services.length > 0 && <Services project={project} />}
+        {services.length > 0 && <Services project={project} pages={pages} can={can} />}
       </div>
     )
   }
@@ -75,7 +78,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
         />
       )}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-10 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] wide:gap-12">
-        <Services project={project} newItems={newItems} />
+        <Services project={project} newItems={newItems} pages={pages} can={can} />
         {environment.kind === "production" && cards}
       </div>
     </div>
@@ -150,7 +153,41 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 
 const STATES: Record<Service["state"], string> = { running: "Running", stopped: "Stopped", unknown: "Unknown" }
 
-function Services({ project, newItems }: { project: ProjectDetail; newItems?: Item[] }) {
+/** A service whose kind has a page, from a plugin that is on, leads to it. */
+function pageOf(project: ProjectDetail, service: Service, pages: Item[]): string | null {
+  const page = pages.find((item) => item.kind === service.kind)
+  return page
+    ? projectLink(project.slug, `${segmentOf(page)}/${encodeURIComponent(service.ref)}`, { env: project.environment.slug })
+    : null
+}
+
+type Can = { change: boolean; databases: boolean }
+
+/** Owners and admins change services. A database's actions are the Databases plugin's, so they go with it. */
+function canChange({ person, plugins }: Capabilities): Can {
+  return { change: person.role !== "member", databases: plugins.includes("databases") }
+}
+
+/** The menu of one service, or nothing when it has no action. Previews follow their branch, so they have none. */
+function menuOf(project: ProjectDetail, service: Service, can: Can) {
+  if (!can.change || project.environment.kind === "preview") return null
+  if (service.kind === "database" && !can.databases) return null
+  const kept = service.origin === "template" || service.origin === "imported"
+  const actions =
+    service.kind === "database" ? `/databases/${encodeURIComponent(service.ref)}`
+    : kept ? `/apps/${encodeURIComponent(service.ref)}`
+    : null
+  return (
+    <ServiceMenu
+      project={project.slug} env={project.environment.slug} id={service.id} name={service.name} kind={service.kind}
+      actions={actions} removable dataBox={kept}
+    />
+  )
+}
+
+function Services({
+  project, newItems, pages, can,
+}: { project: ProjectDetail; newItems?: Item[]; pages: Item[]; can: Can }) {
   const { slug, environment, services } = project
   return (
     <section aria-labelledby="services">
@@ -170,10 +207,17 @@ function Services({ project, newItems }: { project: ProjectDetail; newItems?: It
           <li key={s.id} className="flex items-center gap-3 border-b border-border py-3">
             <StatusDot tone={s.state === "running" ? "ok" : "off"} />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{s.name}</div>
+              <div className="truncate font-medium">
+                {pageOf(project, s, pages) ? (
+                  <Link href={pageOf(project, s, pages)!} className="hover:underline">{s.name}</Link>
+                ) : (
+                  s.name
+                )}
+              </div>
               <div className="text-[13px] text-muted-foreground">{s.detail}</div>
             </div>
             <span className="text-[13px] text-muted-foreground">{STATES[s.state]}</span>
+            {menuOf(project, s, can)}
           </li>
         ))}
       </ul>

@@ -17,7 +17,12 @@ from app.db import get_db_session
 from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION
 from app.modules.console import view
-from app.modules.console.service import ConsoleService, ProjectNotEmpty, Variable
+from app.modules.console.service import (
+    ConsoleService,
+    ProjectNotEmpty,
+    ReferencesInTheWay,
+    Variable,
+)
 from app.modules.workspaces.service import WorkspaceError
 from app.services.docker_engine import DockerEngineError
 from app.services.quota import QuotaExceeded
@@ -39,6 +44,11 @@ class DeployIn(In):
     env: str = ENV_PRODUCTION
     app: str | None = None
     commit: str = ""
+
+
+class MoveIn(In):
+    # The environment's id: of this project or of another one of the team.
+    environment: str
 
 
 class MakeLiveIn(In):
@@ -116,6 +126,29 @@ async def api_console_add_app(
     slug: str, payload: NewApp, env: str = ENV_PRODUCTION, console: ConsoleService = Console
 ) -> view.AppAddedOut:
     return await console.add_app(slug, env, payload.name, payload.repository, payload.branch)
+
+
+@router.post("/{slug}/services/{service_id}/move", response_model=view.ServiceOut)
+async def api_console_move_service(
+    slug: str, service_id: str, payload: MoveIn, env: str = ENV_PRODUCTION,
+    console: ConsoleService = Console,
+) -> view.ServiceOut | JSONResponse:
+    """409 with the ``variables`` to change first, which only work inside one environment."""
+    try:
+        return await console.move_service(slug, env, service_id, to_environment_id=payload.environment)
+    except ReferencesInTheWay as exc:
+        return JSONResponse({"detail": str(exc), "variables": exc.variables}, status_code=409)
+
+
+@router.delete("/{slug}/services/{service_id}", status_code=204, response_class=Response)
+async def api_console_remove_service(
+    slug: str, service_id: str, confirm: str = "", data: bool = False, env: str = ENV_PRODUCTION,
+    console: ConsoleService = Console,
+) -> Response:
+    """``confirm`` is the service's name. ``data`` also deletes an imported or template app's
+    volumes; a database's data and backups always go."""
+    await console.remove_service(slug, env, service_id, confirm=confirm, data=data)
+    return Response(status_code=204)
 
 
 @router.get("/{slug}/deployments", response_model=list[view.DeploymentOut])

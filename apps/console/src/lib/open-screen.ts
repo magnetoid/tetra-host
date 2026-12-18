@@ -1,18 +1,25 @@
 import { createElement, type ComponentType, type ReactElement } from "react"
 
 import type { Capabilities, Place } from "@/contract/plugins"
-import { screenFor, type DomainScreenProps, type NewItemProps, type ProjectScreenProps } from "@/plugins/registry"
+import {
+  screenFor,
+  type DomainScreenProps,
+  type NewItemProps,
+  type ProjectScreenProps,
+  type ServicePageProps,
+} from "@/plugins/registry"
 
 import { findItem } from "./capabilities"
 
 type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | "new_items" | "domain_tabs">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | "new_items" | "domain_tabs" | "service_pages">, segment: string): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "domain_tabs", segment: string, props: DomainScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: ProjectPlace, segment: string, props: ProjectScreenProps): ReactElement | null
-export function openScreen(capabilities: Capabilities, place: Place, segment: string, props?: ProjectScreenProps | NewItemProps | DomainScreenProps) {
+export function openScreen(capabilities: Capabilities, place: "service_pages", segment: string, props: ServicePageProps): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Place, segment: string, props?: ProjectScreenProps | NewItemProps | DomainScreenProps | ServicePageProps) {
   const item = findItem(capabilities, place, segment)
   const Screen = item && (screenFor(place, item.id) as ComponentType<object> | undefined)
   return Screen ? createElement(Screen, props) : null

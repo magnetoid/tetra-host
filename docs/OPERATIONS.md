@@ -105,6 +105,19 @@ systemctl restart tetra-host
   (rsync, restic or an R2 bucket) until off-host copies are built in.
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
+- In the new console a database is a service of a project: "+ New", Database adds one to an
+  environment, and its row on Overview opens its own page (connection details on request,
+  backups, restore, removal). The schedule is set once per environment, in the project's
+  settings under Backups; it writes the same `backup_cron` and `backup_keep` on each database
+  (`tetra db schedule <project>/<env> --time HH:MM --days N`).
+- Databases made before projects sit in the shared "Databases" project. Sort them with Move a
+  service in a project's General settings (`tetra project move`); a move is refused, with the
+  variables named, while a `${{service.field}}` reference ties the service to its environment.
+- Apps from a template are added with "+ New", App from a template. Removing one keeps its
+  volumes unless "Also delete its data" is ticked (`tetra project rm-service --data`).
+- The classic dashboard's `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` now lead
+  into the new console; `/databases/<id>` finds the database's page through
+  `/go/database/<id>`. An app's own classic pages (`/apps/<name>/…`) stay in classic for now.
 
 ## Deployments
 

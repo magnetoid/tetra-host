@@ -35,6 +35,9 @@ export type DomainScreenProps = {
   searchParams: Record<string, string | undefined>
 }
 
+/** One service's page. `id` is the service's `ref`: a database's id, or an app's name. */
+export type ServicePageProps = ProjectScreenProps & { id: string }
+
 /** Where the new thing goes, when it was started from inside a project. */
 export type NewItemProps = { project?: string; env?: string }
 
@@ -48,6 +51,7 @@ export type Screens = {
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
+  service_pages?: Record<string, ComponentType<ServicePageProps>>
 }
 
 /** The only file that knows which plugin folders exist. */

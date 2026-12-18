@@ -61,14 +61,15 @@ def test_a_project_from_git_goes_live(client, shop):
     detail = shop.call("GET").json()
     live = detail.pop("live")
     assert [s.pop("id") != "" for s in detail["services"]] == [True]
+    assert [e.pop("id") != "" for e in [*detail["environments"], detail["environment"]]] == [True, True]
     assert detail == {
         "slug": "shop", "name": "Shop",
         "environments": [{"slug": "production", "name": "Production", "kind": "production"}],
         "environment": {"slug": "production", "name": "Production", "kind": "production"},
         "address": "shop.apps.example", "mainApp": "shop",
         "services": [
-            {"kind": "app", "name": "shop", "detail": "App from Git", "state": "running", "origin": "git",
-             "everRan": True}
+            {"kind": "app", "name": "shop", "ref": "shop", "detail": "App from Git", "state": "running",
+             "origin": "git", "everRan": True}
         ],
     }
     assert {k: live[k] for k in ("id", "app", "kind", "status", "message", "author", "branch", "commit")} == {
@@ -130,7 +131,7 @@ def test_previews(client, shop):
 
     asyncio.run(preview())
     detail = shop.call("GET", env="preview-new-menu").json()
-    assert detail["environment"] == {"slug": "preview-new-menu", "name": "new-menu", "kind": "preview"}
+    assert {k: v for k, v in detail["environment"].items() if k != "id"} == {"slug": "preview-new-menu", "name": "new-menu", "kind": "preview"}
     assert (detail["mainApp"], detail["live"]["commit"]) == ("shop-git-new-menu", SECOND)
     assert [e["kind"] for e in detail["environments"]] == ["production", "preview"]
 
@@ -354,3 +355,34 @@ def test_cancel(client, shop):
             return await session.scalar(select(Deployment.status).where(Deployment.id == row))
 
     assert asyncio.run(status()) == "cancelled"
+
+
+def test_environment_has_its_id(client, shop):
+    """New services are placed by it."""
+    from app.models import Environment, WorkspaceProject
+
+    async def ids():
+        async with session_scope() as session:
+            project = await session.scalar(select(WorkspaceProject).where(WorkspaceProject.slug == "shop"))
+            return {e.slug: e.id for e in await session.scalars(select(Environment).where(Environment.project_id == project.id))}
+
+    production = asyncio.run(ids())["production"]
+    detail = shop.call("GET").json()
+    assert detail["environment"]["id"] == production
+    assert [e["id"] for e in detail["environments"]] == [production]
+
+
+def test_database_service_has_its_id(client, shop):
+    """A database's page is found by the database's own id, an app's by its name."""
+    async def seed():
+        async with session_scope() as session:
+            db = ManagedDatabase(tenant_id=await team_id("acme"), name="data", engine="postgres", version="16", project="db-data")
+            session.add(db)
+            await session.flush()
+            return db.id
+
+    database_id = asyncio.run(seed())
+    client.get(API, headers=shop.people.owner)  # files the database
+    data = client.get(f"{API}/databases", headers=shop.people.owner).json()
+    assert [(s["kind"], s["ref"]) for s in data["services"]] == [("database", database_id)]
+    assert [s["ref"] for s in shop.call("GET").json()["services"]] == ["shop"]

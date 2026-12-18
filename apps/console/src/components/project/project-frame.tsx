@@ -40,19 +40,22 @@ export async function ProjectFrame({
   slug,
   tab,
   section,
+  page,
   search,
   children,
 }: {
   slug: string
   tab: string
   section?: string
+  /** A service's own page, at `{tab}/{page}`. `tab` is then a service page's segment, not a tab. */
+  page?: string
   search: Search
   children: (props: ProjectScreenProps, capabilities: Capabilities) => ReactNode
 }) {
   const searchParams = Object.fromEntries(
     Object.entries(search).map(([name, value]) => [name, Array.isArray(value) ? value[0] : value]),
   )
-  const path = section ? `${tab}/${section}` : tab
+  const path = page ? "overview" : section ? `${tab}/${section}` : tab
   const [capabilities, project] = await Promise.all([getCapabilities(), find(slug, searchParams.env)])
   if ("missing" in project) {
     return (
@@ -70,20 +73,20 @@ export async function ProjectFrame({
   }
   const asked = project.services.find((s) => s.kind === "app" && s.name === searchParams.app)
   const app = asked?.name ?? project.mainApp
-  const picksApp = APP_TABS.has(tab)
+  const picksApp = !page && APP_TABS.has(tab)
   const needsApp = picksApp && tab !== "settings" && !app
   return (
     <>
       <ProjectHeader
         project={project}
         tabs={capabilities.items.project_tabs}
-        tab={tab}
+        tab={page ? "overview" : tab}
         path={path}
         app={app}
         picksApp={picksApp}
       />
       <Page>
-        {!findItem(capabilities, "project_tabs", tab) ? (
+        {!findItem(capabilities, page ? "service_pages" : "project_tabs", tab) ? (
           <SwitchedOff role={capabilities.person.role} />
         ) : needsApp ? (
           <AddApp project={project} newItems={capabilities.items.new_items} />

@@ -53,6 +53,19 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/services/{service_id}": {
+    "operationId": "api_console_remove_service_api_v1_console_projects__slug__services__service_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:service_id!",
+      "path:slug!",
+      "query:confirm",
+      "query:data",
+      "query:env"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
     "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
     "parameters": [
@@ -678,6 +691,15 @@
     "request": null,
     "response": "list[DatabaseEngineOut]"
   },
+  "GET /api/v1/databases/schedule": {
+    "operationId": "api_databases_schedule_api_v1_databases_schedule_get",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": null,
+    "response": "BackupScheduleOut"
+  },
   "GET /api/v1/databases/{database_id}": {
     "operationId": "api_databases_get_api_v1_databases__database_id__get",
     "parameters": [
@@ -1234,6 +1256,15 @@
     "request": "object",
     "response": "object"
   },
+  "PATCH /api/v1/databases/schedule": {
+    "operationId": "api_databases_schedule_set_api_v1_databases_schedule_patch",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": "BackupScheduleIn",
+    "response": "BackupScheduleOut"
+  },
   "PATCH /api/v1/databases/{database_id}": {
     "operationId": "api_databases_update_api_v1_databases__database_id__patch",
     "parameters": [
@@ -1602,6 +1633,17 @@
     ],
     "request": "MakeLiveIn",
     "response": "DeploymentOut"
+  },
+  "POST /api/v1/console/projects/{slug}/services/{service_id}/move": {
+    "operationId": "api_console_move_service_api_v1_console_projects__slug__services__service_id__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:service_id!",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "MoveIn",
+    "response": "ServiceOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",

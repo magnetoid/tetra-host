@@ -5,7 +5,7 @@ const API = process.env.TETRA_TEST_API!
 export const PASSWORD = process.env.TETRA_TEST_PASSWORD!
 export const PLATFORM_ADMIN = "platform@tetra.example"
 
-export type Team = { owner: string; member: string }
+export type Team = { slug: string; owner: string; member: string }
 
 async function call<T>(request: APIRequestContext, path: string, data: object, token = ""): Promise<T> {
   const answer = await request.post(API + path, { data, headers: token ? { Authorization: `Bearer ${token}` } : {} })
@@ -29,7 +29,7 @@ export const test = base.extend<{ team: Team }>({
     const ownerToken = await tokenOf(request, owner)
     const invite = await call<{ token: string }>(request, "/team/invites", { email: member, role: "member" }, ownerToken)
     await call(request, "/auth/accept-invite", { token: invite.token, full_name: "Max Member", password: PASSWORD })
-    await provide({ owner, member })
+    await provide({ slug, owner, member })
   },
 })
 

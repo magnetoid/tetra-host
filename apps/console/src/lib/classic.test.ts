@@ -34,3 +34,18 @@ it("sends old addresses to where they are now", () => {
 it("does nothing without a classic dashboard", () => {
   expect([classicRewrites(undefined), classicRedirects(undefined)]).toEqual([[], []])
 })
+
+it("databases_and_apps_are_no_longer_classic", () => {
+  const to = Object.fromEntries(classicRedirects(CLASSIC).map((r) => [r.source, r.destination]))
+  for (const gone of ["databases", "apps", "dashboard", "deploys", "logs"]) {
+    expect(to[`/${gone}/:path*`] ?? "", gone).not.toMatch(/^\/classic/)
+  }
+  expect(to["/databases"]).toBe("/projects")
+  expect(to["/databases/:id"]).toBe("/go/database/:id")
+  expect(to["/apps"]).toBe("/new/template")
+  // Its own pages, such as metrics and errors, have no place here yet.
+  expect(to["/apps/:project/:path*"]).toBe("/classic/apps/:project/:path*")
+  expect(to["/dashboard/:path*"]).toBe("/projects")
+  expect(to["/deploys/:path*"]).toBe("/projects")
+  expect(to["/logs/:path*"]).toBe("/projects")
+})

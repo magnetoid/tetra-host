@@ -17,6 +17,10 @@ it("has a screen for everything a plugin declares", () => {
   expect(missing).toEqual([])
 })
 
+it("finds a service's page by the segment of its address", () => {
+  expect(screenFor("service_pages", "databases.databases")).toBeDefined()
+})
+
 it.each(["demo.unknown", "core.unknown", "core.toString"])("leaves out %s and reports it", (id) => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {})
   expect(screenFor("menu", id)).toBeUndefined()

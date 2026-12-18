@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
@@ -80,9 +80,20 @@ it("lists services with their state", async () => {
   await open("harbor-cafe")
   const services = within(screen.getByRole("region", { name: "Services" }))
   expect(services.getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    "webNext.js app, 212 MB of memoryRunning",
-    "databasePostgres 17, 640 MB, backed up at 03:00Running",
+    "webNext.js app, 212 MB of memoryRunning•••",
+    "databasePostgres 17, 640 MB, backed up at 03:00Running•••",
   ])
+})
+
+it("leads to a database's page only while Databases is on", async () => {
+  const { unmount } = await open("harbor-cafe")
+  const services = () => within(screen.getByRole("region", { name: "Services" }))
+  expect(services().getByRole("link", { name: /database/ })).toHaveAttribute("href", "/projects/harbor-cafe/databases/db-harbor")
+  expect(services().queryByRole("link", { name: /web/ })).not.toBeInTheDocument()
+  unmount()
+  await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
+  await open("harbor-cafe")
+  expect(services().queryByRole("link")).not.toBeInTheDocument()
 })
 
 it("offers to roll back to a version that is still kept", async () => {
@@ -191,4 +202,80 @@ it("helps to add the first app", async () => {
   expect(screen.getByText("Add an app to put this project online.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "+ New" }))
   expect(screen.getByRole("menuitem", { name: /Project from Git/ })).toHaveAttribute("href", "/new/project?project=spring-campaign")
+})
+
+describe("a service's menu", () => {
+  const services = () => within(screen.getByRole("region", { name: "Services" }))
+  const menu = async (name: string) => userEvent.click(services().getByRole("button", { name: `Actions for ${name}` }))
+
+  it("remove_asks_for_the_name", async () => {
+    await open("harbor-cafe")
+    await menu("database")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }))
+    const dialog = within(screen.getByRole("alertdialog"))
+    expect(dialog.getByText(/its data and all of its backups/)).toBeInTheDocument()
+    const remove = dialog.getByRole("button", { name: "Remove" })
+    expect(remove).toBeDisabled()
+    await userEvent.type(dialog.getByLabelText("Type database to confirm"), "database")
+    await userEvent.click(remove)
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/services/db-harbor?confirm=database&env=production", {
+        method: "DELETE",
+      }),
+    )
+    expect(router.refresh).toHaveBeenCalled()
+  })
+
+  it("data_box_only_for_template_and_imported_apps", async () => {
+    const { unmount } = await open("old-journal")
+    await menu("web")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }))
+    const box = within(screen.getByRole("alertdialog")).getByRole("checkbox", { name: "Also delete its data" })
+    expect(box).not.toBeChecked()
+    await userEvent.click(box)
+    await userEvent.type(within(screen.getByRole("alertdialog")).getByLabelText("Type web to confirm"), "web")
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Remove" }))
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith("/console/projects/old-journal/services/web?confirm=web&env=production&data=true", {
+        method: "DELETE",
+      }),
+    )
+    unmount()
+    await open("harbor-cafe")
+    await menu("web")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }))
+    expect(within(screen.getByRole("alertdialog")).queryByRole("checkbox")).not.toBeInTheDocument()
+  })
+
+  it("restarts a database and an imported app where each one is restarted", async () => {
+    const { unmount } = await open("harbor-cafe")
+    await menu("database")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Restart" }))
+    expect(api).toHaveBeenCalledWith("/databases/db-harbor/restart", { method: "POST" })
+    unmount()
+    await open("old-journal")
+    await menu("web")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Restart" }))
+    expect(api).toHaveBeenCalledWith("/apps/web/restart", { method: "POST" })
+  })
+
+  it("offers a Git app only Remove: it is started by deploying", async () => {
+    await open("harbor-cafe")
+    await menu("web")
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Remove"])
+  })
+
+  it("leaves a database out while Databases is off, as the backend does", async () => {
+    await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
+    await open("harbor-cafe")
+    expect(services().queryByText("database")).not.toBeInTheDocument()
+    expect(services().getByRole("button", { name: "Actions for web" })).toBeInTheDocument()
+  })
+
+  it("keeps a template app's menu while Templates is off: starting and removing an app is the core's", async () => {
+    await backend("/plugins/templates", { method: "PUT", body: { enabled: false } })
+    await open("old-journal")
+    await menu("web")
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Start", "Stop", "Restart", "Remove"])
+  })
 })

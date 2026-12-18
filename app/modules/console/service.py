@@ -42,11 +42,12 @@ from app.modules.deploys.app_settings import (
     clean_setting,
     shown,
 )
-from app.modules.deploys.service import DeploysService
-from app.modules.workspaces.references import ServiceReferences
+from app.modules.deploys.service import DeploysService, stop_deployments
+from app.modules.workspaces.references import ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services.app_origin import app_origin, origin_from
-from app.services.deployment_history import remove_app_data
+from app.services.audit import record
+from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngineError
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
@@ -79,6 +80,14 @@ class ProjectNotEmpty(Exception):
         self.left = left
 
 
+class ReferencesInTheWay(Exception):
+    """Variables that would stop working if a service left its environment."""
+
+    def __init__(self, variables: list[str]) -> None:
+        super().__init__("Change these variables first: they only work inside one environment.")
+        self.variables = variables
+
+
 @dataclass(frozen=True, slots=True)
 class Variable:
     key: str
@@ -93,6 +102,7 @@ class ConsoleService:
         self.session = session
         self.admin = admin
         self.team = admin.tenant_id or ""
+        self.request = request
         self.workspaces = WorkspaceService(session)
         self.deploys = DeploysService(request)
 
@@ -410,7 +420,7 @@ class ConsoleService:
 
     @staticmethod
     def _view_environment(env: Environment) -> view.EnvironmentOut:
-        return view.EnvironmentOut(slug=env.slug, name=env.name, kind=env.kind)
+        return view.EnvironmentOut(id=env.id, slug=env.slug, name=env.name, kind=env.kind)
 
     async def _view_services(self, services: list[WorkspaceApp]) -> list[view.ServiceOut]:
         stacks = await self._stacks()
@@ -429,16 +439,17 @@ class ConsoleService:
                 db = databases.get(s.external_id)
                 if db is None:
                     continue
-                name, origin = db.name, None
+                name, origin, ref = db.name, None, db.id
                 detail = f"{_ENGINES.get(db.engine, db.engine)} {db.version}".strip()
             else:
                 origin = await app_origin(self.session, self.team, s.external_id)
                 name, detail = s.external_id, _APP_DETAIL[origin]
+                ref = s.external_id
             running = None if stacks is None else stacks.get(s.external_id, False)
             state = "unknown" if running is None else "running" if running else "stopped"
             out.append(
                 view.ServiceOut(
-                    id=s.id, kind=s.kind, name=name, detail=detail, state=state, origin=origin,
+                    id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
                     ever_ran=not await self._never_ran(s),
                 )
             )
@@ -522,6 +533,133 @@ class ConsoleService:
             if not taken:
                 return name
         raise WorkspaceError("This name is taken. Choose another one.", 409)
+
+    # ── One service ──────────────────────────────────────────────
+
+    async def _service(
+        self, slug: str, env_slug: str, service_id: str
+    ) -> tuple[Environment, WorkspaceApp]:
+        env = await self._environment(await self._project(slug), env_slug)
+        service = await self.session.scalar(
+            select(WorkspaceApp).where(
+                WorkspaceApp.id == service_id, WorkspaceApp.tenant_id == self.team,
+                WorkspaceApp.environment_id == env.id,
+            )
+        )
+        if service is None or (
+            service.kind == KIND_DATABASE
+            and not await PluginStateService(self.session, get_settings()).is_on("databases", self.team)
+        ):
+            raise WorkspaceError("Service not found.", 404)
+        return env, service
+
+    async def _references_across(self, env: Environment, service: WorkspaceApp) -> list[str]:
+        """Variables of the environment that refer to ``service``, or that it holds, as "app KEY"."""
+        services = await self._services([env.id])
+        name = None
+        if service.kind == KIND_DATABASE:
+            name = await self.session.scalar(
+                select(ManagedDatabase.name).where(
+                    ManagedDatabase.tenant_id == self.team, ManagedDatabase.project == service.external_id
+                )
+            )
+        apps = [s.external_id for s in services if s.kind == KIND_APP]
+        rows = await self.session.scalars(
+            select(AppEnvVar).where(AppEnvVar.tenant_id == self.team, AppEnvVar.project.in_(apps))
+        )
+        found = []
+        for row in rows:
+            references = find_references(decrypt(row.value) if row.value else "")
+            if references and (
+                row.project == service.external_id or any(r.service == name for r in references)
+            ):
+                found.append(f"{row.project} {row.key}")
+        return sorted(found)
+
+    async def move_service(
+        self, slug: str, env_slug: str, service_id: str, *, to_environment_id: str
+    ) -> view.ServiceOut:
+        """To another environment of this project or of another one of the team."""
+        WorkspaceService.ensure_can_write(self.admin)
+        env, service = await self._service(slug, env_slug, service_id)
+        target = await self.session.scalar(
+            select(Environment).where(
+                Environment.id == to_environment_id, Environment.tenant_id == self.team
+            )
+        )
+        if target is None:
+            raise WorkspaceError("Environment not found.", 404)
+        if target.kind == ENV_PREVIEW:
+            raise WorkspaceError("A service can't be moved into a preview.", 422)
+        if target.id != env.id:
+            if blocking := await self._references_across(env, service):
+                raise ReferencesInTheWay(blocking)
+            if env.main_app_id == service.id:
+                env.main_app_id = ""
+            await self.workspaces.move_app(
+                self.team, service.id, environment_id=target.id, actor=self.admin.email
+            )
+        return (await self._view_services([service]))[0]
+
+    async def remove_service(
+        self, slug: str, env_slug: str, service_id: str, *, confirm: str, data: bool
+    ) -> None:
+        """Off the server and out of the project. ``confirm`` is its name, typed. A database's
+        backups go with it; an imported or template app's data only when ``data`` says so."""
+        from app.modules.apps.service import AppsService
+        from app.modules.databases.service import DatabasesService
+
+        WorkspaceService.ensure_can_write(self.admin)
+        env, service = await self._service(slug, env_slug, service_id)
+        db = None
+        if service.kind == KIND_DATABASE:
+            db = await self.session.scalar(
+                select(ManagedDatabase).where(
+                    ManagedDatabase.tenant_id == self.team, ManagedDatabase.project == service.external_id
+                )
+            )
+        name = db.name if db else service.external_id
+        if confirm.strip() != name:
+            raise WorkspaceError("Type the name of the service to remove it.", 422)
+        if db is not None:
+            await DatabasesService().delete_for_tenant(self.session, self.team, db.id)
+            record(self.session, self.admin, "database.delete", name)
+        elif service.kind == KIND_APP and await self._never_ran(service):
+            # Its first deployment failed and took its reservation along: nothing is on the server.
+            await remove_app_data(self.session, self.team, service.external_id)
+            record(self.session, self.admin, "app.remove", name)
+        elif service.kind == KIND_APP:
+            await self._remove_previews(service.external_id)
+            await AppsService(self.request).remove_for_tenant(
+                self.session, self.team, service.external_id, volumes=data
+            )
+            record(self.session, self.admin, "app.remove", name, "with its data" if data else "")
+        if env.main_app_id == service.id:
+            env.main_app_id = ""
+        await self.session.delete(service)
+        await self.session.flush()
+
+    async def _remove_previews(self, stack: str) -> None:
+        """The previews of an app go before it."""
+        previews = list(
+            await self.session.scalars(
+                select(PreviewEnv).where(PreviewEnv.tenant_id == self.team, PreviewEnv.project == stack)
+            )
+        )
+        for preview in previews:
+            await stop_deployments(self.team, preview.preview_project)
+            try:
+                await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
+            except DockerEngineError as exc:
+                logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
+            await forget_app(self.session, self.team, preview.preview_project)
+            for row in await self.session.scalars(
+                select(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
+                )
+            ):
+                await self.session.delete(row)
+            await self.session.delete(preview)
 
     async def delete(self, slug: str) -> None:
         await self._refresh_index()
