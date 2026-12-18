@@ -151,7 +151,7 @@ def test_stack_names_are_unique_across_tenants(client, engine_fakes, monkeypatch
 
     r = client.post("/api/v1/apps/install", json={"slug": "ghost", "name": "shared"}, headers=h)
     assert r.status_code == 409, r.text
-    assert "taken" in r.json()["detail"] and "beta" not in r.json()["detail"]
+    assert r.json()["detail"] == "The name 'shared' is taken. Choose another name."
 
     r = client.post(
         "/api/v1/deploys/git",

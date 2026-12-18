@@ -9,6 +9,7 @@ import { domains, projectDomains } from "./domains"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
+import { templates } from "./templates"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const TEAM = { slug: "northlight", name: "Northlight Studio" }
@@ -324,6 +325,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "domains" || parts[0] === "dns") {
     if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return domains(store, method, parts, query, data, now, isPluginOn(store, "mail"))
+  }
+  if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {
+    if (!isPluginOn(store, "templates")) return refuse(404, "plugin_disabled")
+    return templates(store, method, parts, data)
   }
   if (parts[0] === "databases") {
     if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
