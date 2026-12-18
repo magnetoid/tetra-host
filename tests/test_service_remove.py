@@ -135,3 +135,26 @@ def test_another_team_gets_404(client, shop, removed):  # noqa: F811
     answer = shop.call("DELETE", f"/services/{place.wiki}", who=shop.people.other, confirm="wiki")
     assert answer.status_code == 404
     assert removed == []
+
+
+def test_an_app_whose_first_deployment_failed_can_be_removed(client, shop, removed):  # noqa: F811
+    """Its reservation went with the failed deployment, but the service is still the team's."""
+    asyncio.run(_place())
+
+    async def failed() -> str:
+        team = await team_id("acme")
+        async with session_scope() as session:
+            env = await session.scalar(
+                select(Environment).join(WorkspaceProject, WorkspaceProject.id == Environment.project_id)
+                .where(WorkspaceProject.slug == "shop", Environment.slug == "production")
+            )
+            row = WorkspaceApp(tenant_id=team, environment_id=env.id, kind=KIND_APP, name="broken", external_id="broken", driver="engine")
+            session.add_all([row, Deployment(tenant_id=team, project="broken", status="failed", git_url="https://example.test/broken.git")])
+            await session.flush()
+            return row.id
+
+    broken = asyncio.run(failed())
+    answer = shop.call("DELETE", f"/services/{broken}", confirm="broken")
+    assert answer.status_code == 204, answer.text
+    assert _count(WorkspaceApp, id=broken) == 0
+    assert _count(Deployment, project="broken", removed_at=None) == 0

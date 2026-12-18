@@ -624,6 +624,10 @@ class ConsoleService:
         if db is not None:
             await DatabasesService().delete_for_tenant(self.session, self.team, db.id)
             record(self.session, self.admin, "database.delete", name)
+        elif service.kind == KIND_APP and await self._never_ran(service):
+            # Its first deployment failed and took its reservation along: nothing is on the server.
+            await remove_app_data(self.session, self.team, service.external_id)
+            record(self.session, self.admin, "app.remove", name)
         elif service.kind == KIND_APP:
             await self._remove_previews(service.external_id)
             await AppsService(self.request).remove_for_tenant(

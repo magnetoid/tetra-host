@@ -445,6 +445,8 @@ class WorkspaceService:
             if env is None or env.tenant_id != db.tenant_id:
                 project = await self._ensure_project(db.tenant_id, DATABASES_PROJECT, "Databases")
                 env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
+                # Filed here, it belongs here: its backup schedule is this environment's.
+                db.environment_id = env.id
             await self._upsert_app(
                 db.tenant_id, DRIVER_ENGINE, db.project, env=env, name=db.name, domain="",
                 kind=KIND_DATABASE,

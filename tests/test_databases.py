@@ -461,3 +461,21 @@ def test_a_template_app_cant_be_connected(client, engine_fakes):
     assert r.json()["detail"] == (
         "Only an app deployed from Git can be connected: wordpress came from a template."
     )
+
+
+def test_a_database_made_outside_a_project_is_in_its_environments_schedule(client, engine_fakes):
+    """The index files it under Databases, Production: the schedule there must reach it."""
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    db = client.post("/api/v1/databases", json={"name": "old-db", "engine": "postgres"}, headers=h).json()
+    services = {a["name"]: a for a in client.get("/api/v1/teams/acme/apps", headers=h).json()}
+    env = services["old-db"]["environment"]["id"]
+
+    listed = client.get("/api/v1/databases/schedule", params={"environment_id": env}, headers=h).json()
+    assert [d["name"] for d in listed["databases"]] == ["old-db"]
+    saved = client.patch(
+        "/api/v1/databases/schedule", params={"environment_id": env}, headers=h,
+        json={"time": "02:15", "days": 10},
+    )
+    assert saved.status_code == 200, saved.text
+    assert client.get(f"/api/v1/databases/{db['id']}", headers=h).json()["backup_cron"] == "15 2 * * *"
