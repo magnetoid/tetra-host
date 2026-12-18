@@ -37,6 +37,8 @@ from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_DATABASE, Environment
 from app.modules.workspaces.service import WorkspaceService
 from app.services import db_engines
+from app.services.app_origin import app_origin
+from app.services.backup_schedule import adopt_environment_schedule
 from app.services.cron import cron_matches, is_valid_cron
 from app.services.db_engines import ENGINES, EngineSpec, InvalidDatabaseSpec
 from app.services.docker_engine import DockerEngine, DockerEngineError
@@ -262,6 +264,7 @@ class DatabasesService:
         session.add(db)
         await session.flush()
         if env is not None:
+            await adopt_environment_schedule(session, db)
             await WorkspaceService(session).place(env, db.project, kind=KIND_DATABASE, name=name)
 
         allocation = await QuotaService(session, tenant).plan_allocation()
@@ -343,6 +346,14 @@ class DatabasesService:
         )
         if owned is None:
             raise DockerEngineError(message="App is not assigned to this tenant.", code=403)
+        # A template or imported app is never redeployed and its variables can't be changed,
+        # so the reference would do nothing except tie it to its environment.
+        origin = await app_origin(session, tenant_id, project)
+        if origin in ("template", "imported"):
+            came = "came from a template" if origin == "template" else "was imported"
+            raise DockerEngineError(
+                message=f"Only an app deployed from Git can be connected: {project} {came}.", code=422
+            )
         reference = f"${{{{{db.name}.url}}}}"
         try:
             await ServiceReferences(session).check(tenant_id, project, reference)

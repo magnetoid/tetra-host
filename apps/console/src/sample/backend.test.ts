@@ -340,6 +340,16 @@ describe("databases and templates", () => {
     ])
   })
 
+  it("gives a database added or moved in the environment's schedule", () => {
+    call("PATCH", "/databases/schedule?environment_id=atlas-docs:production", { time: "01:30", days: 30 })
+    const made = call("POST", "/databases", { name: "orders", engine: "postgres", environment_id: "atlas-docs:production" })
+    expect(call("POST", "/console/projects/old-journal/services/db-archive/move", { environment: "atlas-docs:production" }).status).toBe(200)
+    for (const id of [(made.body as { id: string }).id, "db-archive"]) {
+      const db = call("GET", `/databases/${id}`).body as { backup_cron: string; backup_keep: number }
+      expect([db.backup_cron, db.backup_keep]).toEqual(["30 1 * * *", 30])
+    }
+  })
+
   it("puts a new database into the environment, and takes it out with its service", () => {
     const made = call("POST", "/databases", { name: "orders", engine: "postgres", environment_id: "atlas-docs:staging" })
     expect(made.status).toBe(201)

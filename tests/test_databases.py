@@ -22,6 +22,9 @@ from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.secrets import decrypt
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
 
+# Before any fixture swaps it for a fake.
+REAL_LIST_STACKS = DockerEngine.list_stacks
+
 DUMP = b"-- dump\nCREATE TABLE posts (id int);\n"
 
 
@@ -416,3 +419,45 @@ def test_second_backup_while_running_is_409(client, engine_fakes):
     assert again.json()["detail"] == "A backup or restore is already running for this database."
     restore = client.post(f"/api/v1/databases/{db['id']}/backups/{done[0]['id']}/restore", headers=h)
     assert restore.status_code == 409
+
+
+def test_pages_still_open_when_docker_hangs(client, engine_fakes, monkeypatch):
+    """A Docker that never answers is the same as one that is down: the state is unknown."""
+    import app.services.docker_engine as docker_engine
+
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    db = client.post("/api/v1/databases", json={"name": "blog-db", "engine": "postgres"}, headers=h).json()
+    real_docker = DockerEngine._docker
+
+    async def hangs(self, *args, **kwargs):
+        if args[:2] == ("compose", "ls"):
+            await asyncio.sleep(60)
+        return await real_docker(self, *args, **kwargs)
+
+    monkeypatch.setattr(DockerEngine, "_docker", hangs)
+    monkeypatch.setattr(DockerEngine, "list_stacks", REAL_LIST_STACKS)
+    monkeypatch.setattr(docker_engine, "LIST_STACKS_SECONDS", 0.1, raising=False)
+    started = time.monotonic()
+    assert client.get(f"/api/v1/databases/{db['id']}", headers=h).json()["status"] == "unknown"
+    assert time.monotonic() - started < 5
+
+
+def test_a_template_app_cant_be_connected(client, engine_fakes):
+    """Its variables can't be changed or used, so a reference would only stand in the way of moves."""
+    from app.models.deployment import BUILDER_TEMPLATE, Deployment
+
+    tenant_id = asyncio.run(_seed("acme", app="wordpress"))
+
+    async def installed() -> None:
+        async with session_scope() as session:
+            session.add(Deployment(tenant_id=tenant_id, project="wordpress", builder=BUILDER_TEMPLATE))
+
+    asyncio.run(installed())
+    h = _headers(client, "acme")
+    db = client.post("/api/v1/databases", json={"name": "wp-db", "engine": "mysql"}, headers=h).json()
+    r = client.post(f"/api/v1/databases/{db['id']}/link", json={"project": "wordpress"}, headers=h)
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == (
+        "Only an app deployed from Git can be connected: wordpress came from a template."
+    )

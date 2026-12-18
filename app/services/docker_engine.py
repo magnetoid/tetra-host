@@ -92,6 +92,11 @@ def sanitize_project_name(name: str) -> str:
     return slug or "app"
 
 
+# Listing stacks is how pages learn what runs. A Docker that doesn't answer in this time is
+# treated as one that is down, so the pages still open and say "unknown".
+LIST_STACKS_SECONDS = 5.0
+
+
 async def _default_runner(
     argv: list[str], stdin: str | None, env: dict[str, str] | None
 ) -> tuple[int, str, str]:
@@ -102,7 +107,13 @@ async def _default_runner(
         stderr=asyncio.subprocess.PIPE,
         env=child_env(env),
     )
-    out_b, err_b = await proc.communicate(stdin.encode() if stdin is not None else None)
+    try:
+        out_b, err_b = await proc.communicate(stdin.encode() if stdin is not None else None)
+    except asyncio.CancelledError:
+        # Given up on (a time limit): don't leave it running.
+        if proc.returncode is None:
+            proc.kill()
+        raise
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
 
@@ -246,7 +257,13 @@ class DockerEngine:
         return {"ok": True, "project": project}
 
     async def list_stacks(self) -> list[dict[str, Any]]:
-        out = await self._docker("compose", "ls", "--all", "--format", "json")
+        try:
+            out = await asyncio.wait_for(
+                self._docker("compose", "ls", "--all", "--format", "json"), LIST_STACKS_SECONDS
+            )
+        except TimeoutError as exc:
+            logger.warning("docker compose ls didn't answer within %ss", LIST_STACKS_SECONDS)
+            raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
         return _parse_json_objects(out)
 
     async def stack_ps(self, project: str) -> list[dict[str, Any]]:

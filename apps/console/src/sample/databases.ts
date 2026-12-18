@@ -161,8 +161,11 @@ function link(store: Store, db: StoredDatabase, data: Record<string, unknown>): 
   const project = store.projects.find((p) => p.slug === db.project)!
   const app = String(data.project ?? "")
   const key = String(data.key ?? "DATABASE_URL")
-  if (!project.services.some((s) => s.kind === "app" && s.env === db.env && s.name === app)) {
-    return refuse(404, "App not found in this environment.")
+  const target = project.services.find((s) => s.kind === "app" && s.env === db.env && s.name === app)
+  if (!target) return refuse(404, "App not found in this environment.")
+  if (target.origin !== "git") {
+    const came = target.origin === "template" ? "came from a template" : "was imported"
+    return refuse(422, `Only an app deployed from Git can be connected: ${app} ${came}.`)
   }
   const variables = (project.variables[app] ??= [])
   const value = `\${{${db.name}.url}}`
@@ -170,6 +173,15 @@ function link(store: Store, db: StoredDatabase, data: Record<string, unknown>): 
   if (found) found.value = value
   else variables.push({ key, value, secret: false })
   return ok({ message: `${key} on ${app} now points at this database. Redeploy the app to use it.` })
+}
+
+/** An environment has one schedule: a database added or moved in takes it from the others there. */
+export function adoptSchedule(store: Store, db: StoredDatabase): void {
+  if (!db.cron) return
+  const other = store.databases
+    .filter((d) => d !== db && d.project === db.project && d.env === db.env && d.cron)
+    .sort((a, b) => a.name.localeCompare(b.name))[0]
+  if (other) Object.assign(db, { cron: other.cron, keep: other.keep })
 }
 
 function create(store: Store, data: Record<string, unknown>, now: Date): Answer {
@@ -192,6 +204,7 @@ function create(store: Store, data: Record<string, unknown>, now: Date): Answer 
     id, project: slug, env, name, engine: engine.key, version, running: true, password: `sample-${name}-password`,
     cron: engine.supports_backup ? "0 3 * * *" : "", keep: 7, createdAt: now.toISOString(), backups: [],
   }
+  adoptSchedule(store, db)
   store.databases.push(db)
   project.services.push({
     id, kind: "database", name, detail: `${engine.label} ${version}`, origin: null, env, state: "running", everRan: true,

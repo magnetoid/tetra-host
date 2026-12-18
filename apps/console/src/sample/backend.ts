@@ -5,7 +5,7 @@ import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
-import { databases, forgetDatabase } from "./databases"
+import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
@@ -441,7 +441,10 @@ function moveService(
     target.mainApp ??= service.name
   } else {
     const db = store.databases.find((d) => d.id === service.id)
-    if (db) Object.assign(db, { project: target.slug, env: toEnv })
+    if (db) {
+      Object.assign(db, { project: target.slug, env: toEnv })
+      adoptSchedule(store, db)
+    }
   }
   service.env = toEnv
   target.services.push(service)

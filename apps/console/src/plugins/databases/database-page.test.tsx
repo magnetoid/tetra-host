@@ -136,3 +136,8 @@ it("says when the database isn't in this project", async () => {
   await open("spring-campaign", "db-harbor")
   expect(screen.getByText("Database not found.")).toBeInTheDocument()
 })
+
+it("offers only apps deployed from Git to connect: the others can't use a variable", async () => {
+  await open("old-journal", "db-archive")
+  expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument()
+})

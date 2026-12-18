@@ -34,7 +34,10 @@ export async function DatabasePage({ project, id }: ServicePageProps) {
     api<Database>(`/databases/${encodeURIComponent(id)}`),
     api<DatabaseBackup[]>(`/databases/${encodeURIComponent(id)}/backups`),
   ])
-  const apps = project.services.filter((s) => s.kind === "app").map((s) => ({ name: s.name, ref: s.ref }))
+  // A template or imported app is never redeployed, so a variable would do nothing for it.
+  const apps = project.services
+    .filter((s) => s.kind === "app" && s.origin === "git")
+    .map((s) => ({ name: s.name, ref: s.ref }))
   const running = backups.some((b) => b.status === "running" || b.restore_status === "running")
   return (
     <div className="grid max-w-[720px] gap-10">

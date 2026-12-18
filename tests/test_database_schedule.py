@@ -7,9 +7,11 @@ import pytest
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Environment, ManagedDatabase, WorkspaceProject
+from app.models import Environment, ManagedDatabase, WorkspaceApp, WorkspaceProject
 from app.models.audit import AuditEvent
+from app.models.workspace import KIND_DATABASE
 from tests.plugin_people import seed_people, team_id
+from tests.test_databases import engine_fakes  # noqa: F401
 
 URL = "/api/v1/databases/schedule"
 
@@ -136,3 +138,42 @@ def test_a_change_to_one_keeps_the_other(client, team):
     assert (answer.status_code, answer.json()["time"], answer.json()["days"]) == (200, "03:00", 21)
     answer = client.patch(URL, params={"environment_id": env.production}, headers=team.owner, json={"time": "05:15"})
     assert (answer.json()["time"], answer.json()["days"]) == ("05:15", 21)
+
+
+def test_a_database_added_or_moved_in_takes_the_environments_schedule(client, team, engine_fakes):  # noqa: F811
+    """Otherwise the section would show one schedule while a database keeps to another."""
+    env = asyncio.run(_seed(["postgres"]))
+    saved = client.patch(
+        URL, params={"environment_id": env.production}, headers=team.owner,
+        json={"time": "01:30", "days": 30},
+    )
+    assert saved.status_code == 200, saved.text
+
+    added = client.post(
+        "/api/v1/databases", headers=team.owner,
+        json={"name": "analytics", "engine": "postgres", "environment_id": env.production},
+    )
+    assert added.status_code == 201, added.text
+
+    async def index_other() -> str:
+        async with session_scope() as session:
+            row = WorkspaceApp(
+                tenant_id=await team_id("acme"), environment_id=env.staging, kind=KIND_DATABASE,
+                external_id="tdb-other", name="other-db", driver="engine",
+            )
+            session.add(row)
+            await session.flush()
+            return row.id
+
+    moved = client.post(
+        f"/api/v1/teams/acme/apps/{asyncio.run(index_other())}/move",
+        json={"environment_id": env.production}, headers=team.owner,
+    )
+    assert moved.status_code == 200, moved.text
+
+    dbs = _databases()
+    assert [(dbs[n].backup_cron, dbs[n].backup_keep) for n in ("analytics", "other-db")] == [
+        ("30 1 * * *", 30), ("30 1 * * *", 30)
+    ]
+    shown = client.get(URL, params={"environment_id": env.production}, headers=team.member).json()
+    assert (shown["time"], shown["days"]) == ("01:30", 30)
