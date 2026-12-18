@@ -16,6 +16,7 @@ from tests.test_databases import engine_fakes  # noqa: F401 (a fixture)
 WRITES = [
     ("POST", "/api/v1/databases", {"name": "shop-db", "engine": "postgres"}),
     ("PATCH", "/api/v1/databases/d1", {"backup_keep": 3}),
+    ("PATCH", "/api/v1/databases/schedule?environment_id=e1", {"time": "03:00", "days": 7}),
     ("DELETE", "/api/v1/databases/d1", None),
     ("POST", "/api/v1/databases/d1/link", {"project": "shop", "key": "DATABASE_URL"}),
     ("POST", "/api/v1/databases/d1/backups", None),
@@ -58,7 +59,7 @@ def test_no_write_was_forgotten(client):
         if method != "get" and re.match(r"/api/v1/(databases|apps)(/|$)", path)
     }
     tested = {
-        (m, re.sub(r"/(d1|b1|shop)(?=/|$)", "/x", a).replace("/databases/x/start", "/databases/x/x"))
+        (m, re.sub(r"/(d1|b1|shop)(?=/|$)", "/x", a.split("?")[0]).replace("/databases/x/start", "/databases/x/x"))
         for m, a, _ in WRITES
     }
     assert writes == tested

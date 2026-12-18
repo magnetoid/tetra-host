@@ -4,6 +4,7 @@ import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
+import { databases } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
@@ -323,6 +324,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "domains" || parts[0] === "dns") {
     if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return domains(store, method, parts, query, data, now, isPluginOn(store, "mail"))
+  }
+  if (parts[0] === "databases") {
+    if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
+    return databases(store, method, parts, query, data)
   }
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 

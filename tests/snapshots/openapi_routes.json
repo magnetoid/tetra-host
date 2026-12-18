@@ -678,6 +678,15 @@
     "request": null,
     "response": "list[DatabaseEngineOut]"
   },
+  "GET /api/v1/databases/schedule": {
+    "operationId": "api_databases_schedule_api_v1_databases_schedule_get",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": null,
+    "response": "BackupScheduleOut"
+  },
   "GET /api/v1/databases/{database_id}": {
     "operationId": "api_databases_get_api_v1_databases__database_id__get",
     "parameters": [
@@ -1233,6 +1242,15 @@
     ],
     "request": "object",
     "response": "object"
+  },
+  "PATCH /api/v1/databases/schedule": {
+    "operationId": "api_databases_schedule_set_api_v1_databases_schedule_patch",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": "BackupScheduleIn",
+    "response": "BackupScheduleOut"
   },
   "PATCH /api/v1/databases/{database_id}": {
     "operationId": "api_databases_update_api_v1_databases__database_id__patch",

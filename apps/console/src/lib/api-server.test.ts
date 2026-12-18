@@ -60,7 +60,7 @@ it("passes a 401 on from a route handler", async () => {
 it("doesn't ask the real backend for what isn't built there yet", async () => {
   const fetch = vi.fn()
   vi.stubGlobal("fetch", fetch)
-  for (const path of ["cards/visitors", "cron-jobs", "settings/backups", "settings/alerts?app=web"]) {
+  for (const path of ["cards/visitors", "cron-jobs", "settings/alerts?app=web"]) {
     await expect(api(`/console/projects/shop/${path}`)).rejects.toThrow(NotBuiltError)
   }
   expect(fetch).not.toHaveBeenCalled()

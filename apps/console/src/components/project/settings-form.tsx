@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { api, reasonOf } from "@/lib/api-client"
+import { asText } from "@/lib/format"
 
 export type Field = {
   name: string
@@ -45,7 +46,7 @@ export function SettingsForm({
     setBusy(true)
     setProblem(null)
     try {
-      const now = await api<Record<string, string>>(path, { method: "PATCH", body: changed })
+      const now = asText(await api<Record<string, unknown>>(path, { method: "PATCH", body: changed }))
       setSaved(now)
       // Keep anything typed while this was being saved.
       setTyped((current) => ({ ...now, ...Object.fromEntries(Object.entries(current).filter(([k, v]) => v !== typed[k])) }))

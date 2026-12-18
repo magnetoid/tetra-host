@@ -6,6 +6,7 @@ is tenant-scoped through ``DatabasesService``; another tenant's database answers
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -54,6 +55,25 @@ class DatabaseOut(BaseModel):
     backup_cron: str
     backup_keep: int
     created_at: datetime
+
+
+class ScheduledDatabaseOut(BaseModel):
+    id: str
+    name: str
+    supports_backup: bool
+    last_backup_at: datetime | None
+    last_status: str
+
+
+class BackupScheduleOut(BaseModel):
+    time: str
+    days: int
+    databases: list[ScheduledDatabaseOut]
+
+
+class BackupScheduleIn(BaseModel):
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: int = Field(ge=1, le=90)
 
 
 class DatabaseCreateRequest(BaseModel):
@@ -171,6 +191,51 @@ async def api_databases_create(
         raise _http(exc) from exc
     record(session, current_admin, "database.create", db.name, f"{db.engine} {db.version}")
     return _out(DatabaseView(db=db, status="starting", spec=service.spec_for(db)))
+
+
+def _schedule_out(schedule) -> BackupScheduleOut:
+    return BackupScheduleOut(
+        time=schedule.time, days=schedule.days,
+        databases=[ScheduledDatabaseOut(**asdict(d)) for d in schedule.databases],
+    )
+
+
+# Before /databases/{database_id}, or "schedule" would be read as an id.
+@router.get("/databases/schedule", response_model=BackupScheduleOut)
+async def api_databases_schedule(
+    environment_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> BackupScheduleOut:
+    """When the databases of one environment are backed up, and for how many days."""
+    try:
+        schedule = await DatabasesService().schedule_for_environment(
+            session, current_admin.tenant_id, environment_id
+        )
+    except DockerEngineError as exc:
+        raise _http(exc) from exc
+    return _schedule_out(schedule)
+
+
+@router.patch("/databases/schedule", response_model=BackupScheduleOut)
+async def api_databases_schedule_set(
+    environment_id: str,
+    payload: BackupScheduleIn,
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: AdminUser = Depends(require_team_manager),
+) -> BackupScheduleOut:
+    try:
+        env, schedule = await DatabasesService().set_schedule_for_environment(
+            session, current_admin.tenant_id, environment_id,
+            time=payload.time, days=payload.days,
+        )
+    except DockerEngineError as exc:
+        raise _http(exc) from exc
+    record(
+        session, current_admin, "database.schedule", env.name,
+        f"every day at {payload.time}, kept {payload.days} days",
+    )
+    return _schedule_out(schedule)
 
 
 @router.get("/databases/{database_id}", response_model=DatabaseOut)

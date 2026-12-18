@@ -37,3 +37,10 @@ export function stateOf(d: Deployment, live: boolean): string {
   }
   return `${d.kind === "rollback" ? "Rollback" : "From a preview"}, ${words ?? day}`
 }
+
+/** An answer's plain values, as the fields show them. Lists and the like aren't fields. */
+export function asText(answer: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(answer).flatMap(([k, v]) => (typeof v === "string" || typeof v === "number" ? [[k, String(v)]] : [])),
+  )
+}
