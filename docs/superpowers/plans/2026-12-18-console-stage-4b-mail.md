@@ -72,7 +72,7 @@ The new endpoints go in `app/modules/mail/api.py`, beside the old ones. The cons
 
 ## Tasks
 
-### 1. Owners and admins change, and it is recorded
+### Task 1: Owners and admins change, and it is recorded
 
 **Roles:**
 - Add `Depends(require_team_manager)` to every POST, PATCH and DELETE under `/mail`.
@@ -91,7 +91,7 @@ The new endpoints go in `app/modules/mail/api.py`, beside the old ones. The cons
 - a team's owner gets 403 on relay hosts;
 - `test_events_name_no_secret`: a mailbox made with a known password, then given a new one, leaves the password in no event (Review Focus 4).
 
-### 2. A mail domain only on the team's own domain
+### Task 2: A mail domain only on the team's own domain
 
 In `app/modules/mail/service.py`, add `async def domain_is_teams(session, tenant_id, domain) -> bool`. It answers true when:
 - the team is the platform's; or
@@ -107,7 +107,7 @@ Tests in `tests/test_mail_domains.py`:
 - `test_other_teams_domain_is_refused_without_naming_it` (Review Focus 2)
 - `test_platform_team_needs_nothing`
 
-### 3. The plan's mail limits
+### Task 3: The plan's mail limits
 
 **Schema:** Alembic `0013_plan_mail_limits.py` adds `plans.max_mailboxes` and `plans.mail_storage_mb` (int, not null, server default 0), and sets the defaults above for the keys `free`, `pro` and `business`. Also:
 - the seeded plans in `app/db/session.py` get the same values;
@@ -137,7 +137,7 @@ Tests in `tests/test_mail_domains.py`:
 
 Also `tests/test_plans.py` `test_plan_has_mail_limits` (create and update).
 
-### 4. One domain's mail in one answer
+### Task 4: One domain's mail in one answer
 
 **Endpoint:** in `app/modules/mail/api.py`, add `GET /mail/domains/{domain}` (members read), answering `MailDomainDetail`:
 - `domain`, `active`;
@@ -167,7 +167,7 @@ Also `tests/test_plans.py` `test_plan_has_mail_limits` (create and update).
 - `test_mailcow_silent_is_503_with_a_sentence` (Review Focus 1)
 - `test_held_messages_for_one_domain`
 
-### 5. Passwords shown once
+### Task 5: Passwords shown once
 
 **Mailbox passwords:** `MailboxCreateRequest.password` becomes optional. When it is empty, the panel generates one with `_generate_app_password()` and returns it as `password` in a new `MailboxCreated` answer. `PATCH /mail/mailboxes/{username}` with `{"password": ""}` generates one the same way and returns it. A typed password is never returned.
 
@@ -181,7 +181,7 @@ Also `tests/test_plans.py` `test_plan_has_mail_limits` (create and update).
 - `test_no_password_in_log_or_events` (Review Focus 4)
 - `test_app_password_only_in_its_create_answer`
 
-### 6. The Mail tab
+### Task 6: The Mail tab
 
 **Manifest:** `app/modules/mail/plugin.py` adds `domain_tabs=(Item("mail.mail", "Mail", 30),)`. The `mail.mailbox` "+ New" item gets `roles=tuple(sorted(TEAM_MANAGERS))`, as Domains does. Then regenerate the manifests.
 
@@ -213,7 +213,7 @@ Also `tests/test_plans.py` `test_plan_has_mail_limits` (create and update).
 - set up mail offered only on an own domain
 - Mailcow silent
 
-### 7. "+ New" Mailbox
+### Task 7: "+ New" Mailbox
 
 `apps/console/src/plugins/mail/new-mailbox.tsx` replaces the `later()` item:
 - Domain: one of the team's mail domains, preselected when opened from a domain's page through `?domain=`.
@@ -227,7 +227,7 @@ Tests in `new-mailbox.test.tsx`:
 - size above what is left is refused in the form before sending
 - generated password shown once
 
-### 8. Sample data, CLI and the classic leaves
+### Task 8: Sample data, CLI and the classic leaves
 
 **Sample data:** `src/sample/mail.ts` answers every mail endpoint above, kept in the store:
 - `northlight.example` with three mailboxes, one at 92%;
@@ -265,7 +265,7 @@ Tests in `new-mailbox.test.tsx`:
 - `classic.test.ts` `mail_is_no_longer_classic`;
 - `tests/test_cli.py` for each command, including "password printed once and not in the saved config".
 
-### 9. The whole way through
+### Task 9: The whole way through
 
 **Sample data,** `apps/console/e2e/mail.spec.ts`: open a domain's Mail tab, add a mailbox with a generated password, change its size past the plan and read the refusal, add an alias, add the missing records, release a held message, delete the mailbox by typing its address. It runs on desk and phone in dark, like the other specs.
 
