@@ -12,15 +12,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import require_team_manager
 from app.api.routes import get_current_api_admin
 from app.db.session import get_db_session
 from app.models import AdminUser
 from app.models.database import DatabaseBackup
 from app.modules.databases.service import DatabasesService, DatabaseView
+from app.services.audit import record
 from app.services.db_engines import ENGINES
 from app.services.docker_engine import DockerEngineError
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
+
+
+async def _name(session: AsyncSession, admin: AdminUser, database_id: str) -> str:
+    """What the activity log calls a database: its name, never its credentials."""
+    return (await DatabasesService().get_for_tenant(session, admin.tenant_id, database_id)).name
 
 
 # ── Contracts ─────────────────────────────────────────────────────
@@ -151,7 +158,7 @@ async def api_databases_list(
 async def api_databases_create(
     payload: DatabaseCreateRequest,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseOut:
     service = DatabasesService()
     try:
@@ -162,6 +169,7 @@ async def api_databases_create(
         )
     except DockerEngineError as exc:
         raise _http(exc) from exc
+    record(session, current_admin, "database.create", db.name, f"{db.engine} {db.version}")
     return _out(DatabaseView(db=db, status="starting", spec=service.spec_for(db)))
 
 
@@ -185,7 +193,7 @@ async def api_databases_update(
     database_id: str,
     payload: DatabaseUpdateRequest,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseOut:
     service = DatabasesService()
     try:
@@ -194,6 +202,7 @@ async def api_databases_update(
             cron=payload.backup_cron, keep=payload.backup_keep,
         )
         view = await service.view_for_tenant(session, current_admin.tenant_id, database_id)
+        record(session, current_admin, "database.update", view.db.name, "backup schedule")
     except DockerEngineError as exc:
         raise _http(exc) from exc
     return _out(view)
@@ -203,10 +212,12 @@ async def api_databases_update(
 async def api_databases_delete(
     database_id: str,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     try:
+        name = await _name(session, current_admin, database_id)
         await DatabasesService().delete_for_tenant(session, current_admin.tenant_id, database_id)
+        record(session, current_admin, "database.delete", name)
     except DockerEngineError as exc:
         raise _http(exc) from exc
     return DatabaseActionOut(message="Database, data and backups removed.")
@@ -232,13 +243,15 @@ async def api_databases_link(
     database_id: str,
     payload: DatabaseLinkRequest,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     try:
         await DatabasesService().link_for_tenant(
             session, current_admin.tenant_id, database_id,
             project=payload.project, key=payload.key,
         )
+        name = await _name(session, current_admin, database_id)
+        record(session, current_admin, "database.link", name, f"{payload.key} on {payload.project}")
     except DockerEngineError as exc:
         raise _http(exc) from exc
     return DatabaseActionOut(
@@ -269,10 +282,13 @@ async def api_database_backups(
 )
 async def api_database_backup_start(
     database_id: str,
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseBackupOut:
     try:
+        name = await _name(session, current_admin, database_id)
         backup = await DatabasesService().start_backup(current_admin.tenant_id, database_id)
+        record(session, current_admin, "database.backup", name)
     except DockerEngineError as exc:
         raise _http(exc) from exc
     return _backup_out(backup)
@@ -286,13 +302,16 @@ async def api_database_backup_start(
 async def api_database_backup_restore(
     database_id: str,
     backup_id: str,
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseBackupOut:
     """Replace the database's current contents with this backup."""
     try:
+        name = await _name(session, current_admin, database_id)
         backup = await DatabasesService().start_restore(
             current_admin.tenant_id, database_id, backup_id
         )
+        record(session, current_admin, "database.restore", name, backup_id)
     except DockerEngineError as exc:
         raise _http(exc) from exc
     return _backup_out(backup)
@@ -303,11 +322,15 @@ async def api_database_backup_delete(
     database_id: str,
     backup_id: str,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     try:
         await DatabasesService().delete_backup_for_tenant(
             session, current_admin.tenant_id, database_id, backup_id
+        )
+        record(
+            session, current_admin, "database.backup_delete",
+            await _name(session, current_admin, database_id), backup_id,
         )
     except DockerEngineError as exc:
         raise _http(exc) from exc
@@ -320,7 +343,7 @@ async def api_databases_control(
     database_id: str,
     action: str,
     session: AsyncSession = Depends(get_db_session),
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     if action not in {"start", "stop", "restart"}:
         raise HTTPException(status_code=404, detail="Not Found")
@@ -328,6 +351,7 @@ async def api_databases_control(
         await DatabasesService().control_for_tenant(
             session, current_admin.tenant_id, database_id, action
         )
+        record(session, current_admin, f"database.{action}", await _name(session, current_admin, database_id))
     except DockerEngineError as exc:
         raise _http(exc) from exc
     past = {"start": "started", "stop": "stopped", "restart": "restarted"}[action]
