@@ -47,7 +47,16 @@ def main(args: list[str]) -> int:
         name, path = args[2], stored("stack", args[2])
         if "up" in args:
             image = re.search(r"^\s*image:\s*(\S+)", sys.stdin.read(), re.M)[1].strip("'\"")
-            path.write_text(json.dumps({"name": name, **json.loads(stored("image", image).read_text())}))
+            built = stored("image", image)
+            # One pulled from a registry, such as a database's, was never built here.
+            made = json.loads(built.read_text()) if built.exists() else {"broken": False, "says": f"{image} is running"}
+            path.write_text(json.dumps({"name": name, **made}))
+        elif "exec" in args:
+            # A database dump: its output is the backup. A restore reads what it is given.
+            if "dump" in args[-1]:
+                print("-- a dump made in the browser tests")
+            else:
+                sys.stdin.read()
         elif "down" in args:
             path.unlink(missing_ok=True)
         elif "ps" in args and path.exists():
