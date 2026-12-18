@@ -44,3 +44,19 @@ export function asText(answer: Record<string, unknown>): Record<string, string> 
     Object.entries(answer).flatMap(([k, v]) => (typeof v === "string" || typeof v === "number" ? [[k, String(v)]] : [])),
   )
 }
+
+const dayAndTime = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC",
+})
+
+/** "14 Dec, 03:00", in UTC like `formatDay`. */
+export function formatDayTime(when: string | Date): string {
+  return dayAndTime.format(new Date(when))
+}
+
+/** "46 MB", "1.4 GB". */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} MB`
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+}

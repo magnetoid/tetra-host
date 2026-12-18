@@ -395,3 +395,24 @@ def test_service_status_survives_docker_outage(client, engine_fakes, monkeypatch
     listed = client.get("/api/v1/databases", headers=h).json()
     assert listed[0]["status"] == "unknown"
     assert DatabasesService  # imported for the module's public surface
+
+
+def test_second_backup_while_running_is_409(client, engine_fakes):
+    """While one backup runs, neither another backup nor a restore starts."""
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    db = client.post("/api/v1/databases", json={"name": "shop-db", "engine": "postgres"}, headers=h).json()
+    client.post(f"/api/v1/databases/{db['id']}/backups", headers=h)
+    done = _wait(client, f"/api/v1/databases/{db['id']}/backups", h, lambda b: b and b[0]["status"] == "ok")
+
+    async def still_running() -> None:
+        async with session_scope() as session:
+            owner = await session.get(ManagedDatabase, db["id"])
+            session.add(DatabaseBackup(database_id=db["id"], tenant_id=owner.tenant_id))
+
+    asyncio.run(still_running())
+    again = client.post(f"/api/v1/databases/{db['id']}/backups", headers=h)
+    assert again.status_code == 409
+    assert again.json()["detail"] == "A backup or restore is already running for this database."
+    restore = client.post(f"/api/v1/databases/{db['id']}/backups/{done[0]['id']}/restore", headers=h)
+    assert restore.status_code == 409

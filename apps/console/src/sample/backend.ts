@@ -4,7 +4,7 @@ import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
-import { databases } from "./databases"
+import { databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
@@ -327,7 +327,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (parts[0] === "databases") {
     if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
-    return databases(store, method, parts, query, data)
+    return databases(store, method, parts, query, data, now)
   }
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 
@@ -357,6 +357,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
   }
+  if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
   if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
@@ -370,3 +371,22 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
   return refuse(404, "Not found.")
 }
+
+/** Typed name first. A database takes its backups along; an app its previews. */
+function removeService(store: Store, project: StoredProject, id: string, query: (name: string) => string | null): Answer {
+  const env = query("env") ?? "production"
+  const service = project.services.find((s) => s.id === id && s.env === env)
+  if (!service) return refuse(404, "Service not found.")
+  if ((query("confirm") ?? "").trim() !== service.name) return refuse(422, "Type the name of the service to remove it.")
+  if (service.kind === "database") {
+    forgetDatabase(store, id)
+    return ok(null, 204)
+  }
+  project.services = project.services.filter((s) => !(s.kind === "app" && s.name === service.name && (s.env === env || isPreview(project, s.env))))
+  if (project.mainApp === service.name && env === "production") {
+    project.mainApp = project.services.find((s) => s.kind === "app" && s.env === "production")?.name ?? null
+  }
+  return ok(null, 204)
+}
+
+const isPreview = (project: StoredProject, env: string) => project.environments.find((e) => e.slug === env)?.kind === "preview"

@@ -1,0 +1,138 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import ServicePage from "@/app/(console)/projects/[project]/[tab]/[id]/page"
+import { Toaster } from "@/components/ui/toaster"
+import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { router } from "@/test/navigation"
+import { renderServer } from "@/test/render-server"
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+const api = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
+const silent = vi.hoisted(() => ({ docker: false }))
+vi.mock("@/lib/api-server", async (original) => {
+  const real = await original<typeof import("@/lib/api-server")>()
+  return {
+    ...real,
+    // Docker didn't answer: the panel still knows the database, not whether it runs.
+    api: async (path: string, init?: object) => {
+      const answer = await real.api(path, init)
+      return silent.docker && /^\/databases\/[^/]+$/.test(path) ? { ...(answer as object), status: "unknown" } : answer
+    },
+  }
+})
+
+beforeEach(() => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "1")
+  vi.clearAllMocks()
+  silent.docker = false
+  resetSampleStore()
+  api.mockImplementation(backend)
+})
+afterEach(() => vi.unstubAllEnvs())
+
+async function open(project: string, id: string) {
+  const page = await ServicePage({
+    params: Promise.resolve({ project, tab: "databases", id }),
+    searchParams: Promise.resolve({}),
+  })
+  return renderServer(<>{page}<Toaster /></>)
+}
+
+it("shows what it is and its backups, and no connection details until asked", async () => {
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.getByRole("heading", { name: "database", level: 2 })).toBeInTheDocument()
+  expect(screen.getByText("PostgreSQL 17")).toBeInTheDocument()
+  expect(screen.getByText("Running")).toBeInTheDocument()
+  expect(within(screen.getByRole("region", { name: "Backups" })).getAllByRole("listitem")).toHaveLength(3)
+  expect(screen.queryByText(/sample-harbor-password/)).not.toBeInTheDocument()
+  expect(api).not.toHaveBeenCalled()
+})
+
+it("shows connection details when asked, with the password hidden", async () => {
+  await open("harbor-cafe", "db-harbor")
+  await userEvent.click(screen.getByRole("button", { name: "Show connection details" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/connection")
+  const details = within(await screen.findByRole("region", { name: "Connection" }))
+  expect(details.getByText("database:5432")).toBeInTheDocument()
+  expect(details.queryByText(/sample-harbor-password/)).not.toBeInTheDocument()
+  await userEvent.click(details.getByRole("button", { name: "Show password" }))
+  expect(details.getByText("sample-harbor-password")).toBeInTheDocument()
+})
+
+it("asks for the name before restoring a backup", async () => {
+  await open("harbor-cafe", "db-harbor")
+  const backups = within(screen.getByRole("region", { name: "Backups" }))
+  await userEvent.click(backups.getAllByRole("button", { name: "Restore" })[0])
+  const dialog = within(screen.getByRole("alertdialog"))
+  expect(dialog.getByText(/What is in database now is replaced/)).toBeInTheDocument()
+  const confirm = dialog.getByRole("button", { name: "Restore" })
+  expect(confirm).toBeDisabled()
+  await userEvent.type(dialog.getByLabelText("Type database to confirm"), "database")
+  await userEvent.click(confirm)
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/databases/db-harbor/backups/b-harbor-3/restore", { method: "POST" }),
+  )
+  expect(await screen.findByText("Restoring database. It takes a few minutes.")).toBeInTheDocument()
+})
+
+it("turns its backup buttons off while a backup is running", async () => {
+  await open("atlas-docs", "db-comments")
+  expect(screen.getByRole("button", { name: "Back up now" })).toBeDisabled()
+  expect(screen.getByText("Backing up now")).toBeInTheDocument()
+})
+
+it("says why the last backup failed", async () => {
+  await open("atlas-docs", "db-atlas")
+  expect(screen.getByText("pg_dump: the connection to the server was lost.")).toBeInTheDocument()
+})
+
+it("says a database that can't be backed up can't be", async () => {
+  await open("atlas-docs", "db-cache")
+  expect(screen.getByText("Redis can't be backed up yet.")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Back up now" })).not.toBeInTheDocument()
+})
+
+it("backs up now", async () => {
+  await open("harbor-cafe", "db-harbor")
+  await userEvent.click(screen.getByRole("button", { name: "Back up now" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/backups", { method: "POST" })
+  expect(await screen.findByText("Backing up database.")).toBeInTheDocument()
+  expect(router.refresh).toHaveBeenCalled()
+})
+
+it("says Unknown when Docker doesn't answer", async () => {
+  silent.docker = true
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.getByText("Unknown")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Show connection details" })).toBeInTheDocument()
+})
+
+it("connects an app of the environment", async () => {
+  await open("harbor-cafe", "db-harbor")
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/link", { method: "POST", body: { project: "web", key: "DATABASE_URL" } })
+  expect(await screen.findByText("DATABASE_URL on web now points at this database. Redeploy the app to use it.")).toBeInTheDocument()
+})
+
+it("asks for the name before removing it, then goes to Overview", async () => {
+  await open("harbor-cafe", "db-harbor")
+  await userEvent.click(screen.getByRole("button", { name: "Remove database" }))
+  const dialog = within(screen.getByRole("alertdialog"))
+  expect(dialog.getByText(/its data and all of its backups/)).toBeInTheDocument()
+  await userEvent.type(dialog.getByLabelText("Type database to confirm"), "database")
+  await userEvent.click(dialog.getByRole("button", { name: "Remove database" }))
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/services/db-harbor?confirm=database&env=production", {
+      method: "DELETE",
+    }),
+  )
+  expect(router.push).toHaveBeenCalledWith("/projects/harbor-cafe/overview")
+})
+
+it("says when the database isn't in this project", async () => {
+  await open("spring-campaign", "db-harbor")
+  expect(screen.getByText("Database not found.")).toBeInTheDocument()
+})
