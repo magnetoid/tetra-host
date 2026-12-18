@@ -342,7 +342,7 @@ class MailService:
 
     async def delete_alias_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, alias_id: int
-    ) -> None:
+    ) -> str:
         self._require_actions()
         # list_aliases degrades to [] when unconfigured, which would masquerade as
         # a 404 here — surface the real 503 first (dormancy contract: writes 503).
@@ -357,6 +357,7 @@ class MailService:
                 service="Mailcow", message="Alias not found.", status_code=404
             )
         await self.client.delete_alias(alias_id)
+        return match.address
 
     # ── App passwords (per-mailbox IMAP/SMTP credentials) ────────────────────
 
@@ -444,7 +445,7 @@ class MailService:
 
     async def _authorize_quarantine_ids(
         self, session: AsyncSession, tenant_id: str | None, ids: list[int]
-    ) -> None:
+    ) -> list[str]:
         """Every targeted id must resolve to an in-scope recipient — otherwise a
         tenant could release/delete another tenant's held mail by guessing ids."""
         scope = await self._accessible_mail_scope(session, tenant_id)
@@ -455,28 +456,31 @@ class MailService:
                 raise ProviderAPIError(
                     service="Mailcow", message="Quarantine item not found.", status_code=404
                 )
+        return sorted({by_id[qid].rcpt.rsplit("@", 1)[-1].lower() for qid in ids})
 
     async def act_on_quarantine_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, *, ids: list[int], action: str
-    ) -> None:
+    ) -> list[str]:
         self._require_actions()
         if not ids:
             raise ProviderAPIError(
                 service="Mailcow", message="No quarantine items selected.", status_code=422
             )
-        await self._authorize_quarantine_ids(session, tenant_id, ids)
+        domains = await self._authorize_quarantine_ids(session, tenant_id, ids)
         await self.client.act_on_quarantine(list(ids), action)
+        return domains
 
     async def delete_quarantine_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, *, ids: list[int]
-    ) -> None:
+    ) -> list[str]:
         self._require_actions()
         if not ids:
             raise ProviderAPIError(
                 service="Mailcow", message="No quarantine items selected.", status_code=422
             )
-        await self._authorize_quarantine_ids(session, tenant_id, ids)
+        domains = await self._authorize_quarantine_ids(session, tenant_id, ids)
         await self.client.delete_quarantine(list(ids))
+        return domains
 
     # ── Relayhosts (platform-level ESP credentials) ─────────────────────────
 

@@ -236,6 +236,8 @@ router = APIRouter(prefix="/api/v1", tags=["api"])
 # neither listed there under a plugin nor under the core.
 _DOMAINS = [Depends(require_plugin("domains"))]
 _MAIL = [Depends(require_plugin("mail"))]
+# Changing mail is for a team's owners and admins; members look.
+_MAIL_WRITE = [*_MAIL, Depends(require_team_manager)]
 _ANALYTICS = [Depends(require_plugin("analytics"))]
 _ERRORS = [Depends(require_plugin("errors"))]
 _UPTIME = [Depends(require_plugin("uptime"))]
@@ -1012,6 +1014,20 @@ async def api_check_monitor(
 
 
 
+def _mailbox_change(payload: MailboxEditRequest) -> str:
+    """What changed on a mailbox, for the record: never the password itself."""
+    parts = []
+    if payload.quota_mb is not None:
+        parts.append(f"quota {payload.quota_mb}")
+    if payload.name is not None:
+        parts.append("name")
+    if payload.active is not None:
+        parts.append("active" if payload.active else "inactive")
+    if payload.password is not None:
+        parts.append("password")
+    return ", ".join(parts)
+
+
 @router.get("/mail", response_model=MailResponse, dependencies=_MAIL)
 async def api_mail(
     request: Request,
@@ -1045,7 +1061,7 @@ async def api_mail(
     )
 
 
-@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_MAIL)
+@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_MAIL_WRITE)
 async def api_create_mail_domain(
     payload: MailDomainCreateRequest,
     request: Request,
@@ -1058,6 +1074,7 @@ async def api_create_mail_domain(
             session, current_admin.tenant_id, payload.domain,
             description=payload.description, quota_mb=payload.quota_mb,
         )
+        record(session, current_admin, "mail.domain_add", payload.domain)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1072,7 +1089,7 @@ async def api_create_mail_domain(
     )
 
 
-@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_MAIL)
+@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_delete_mail_domain(
     domain: str,
     request: Request,
@@ -1082,6 +1099,7 @@ async def api_delete_mail_domain(
     service = MailService(request)
     try:
         await service.delete_domain_for_tenant(session, current_admin.tenant_id, domain)
+        record(session, current_admin, "mail.domain_delete", domain)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1092,7 +1110,7 @@ async def api_delete_mail_domain(
     )
 
 
-@router.post("/mail/mailboxes", response_model=ActionResponse, dependencies=_MAIL)
+@router.post("/mail/mailboxes", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_create_mailbox(
     payload: MailboxCreateRequest,
     request: Request,
@@ -1106,6 +1124,7 @@ async def api_create_mailbox(
             local_part=payload.local_part, domain=payload.domain,
             password=payload.password, name=payload.name, quota_mb=payload.quota_mb,
         )
+        record(session, current_admin, "mail.mailbox_add", username)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1113,7 +1132,7 @@ async def api_create_mailbox(
     return ActionResponse(message=f"Mailbox {username} created.")
 
 
-@router.patch("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL)
+@router.patch("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_edit_mailbox(
     username: str,
     payload: MailboxEditRequest,
@@ -1128,6 +1147,7 @@ async def api_edit_mailbox(
             quota_mb=payload.quota_mb, name=payload.name,
             active=payload.active, password=payload.password,
         )
+        record(session, current_admin, "mail.mailbox_update", username, _mailbox_change(payload))
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1135,7 +1155,7 @@ async def api_edit_mailbox(
     return ActionResponse(message=f"Mailbox {username} updated.")
 
 
-@router.delete("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL)
+@router.delete("/mail/mailboxes/{username}", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_delete_mailbox(
     username: str,
     request: Request,
@@ -1145,6 +1165,7 @@ async def api_delete_mailbox(
     service = MailService(request)
     try:
         await service.delete_mailbox_for_tenant(session, current_admin.tenant_id, username)
+        record(session, current_admin, "mail.mailbox_delete", username)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1180,7 +1201,7 @@ async def api_list_app_passwords(
 @router.post(
     "/mail/mailboxes/{username}/app-passwords",
     response_model=MailAppPasswordCreateResponse,
-    dependencies=_MAIL,
+    dependencies=_MAIL_WRITE,
 )
 async def api_create_app_password(
     username: str,
@@ -1194,6 +1215,7 @@ async def api_create_app_password(
         result = await service.create_app_password_for_tenant(
             session, current_admin.tenant_id, username, app_name=payload.app_name
         )
+        record(session, current_admin, "mail.app_password_add", username, payload.app_name)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1204,7 +1226,7 @@ async def api_create_app_password(
 @router.delete(
     "/mail/mailboxes/{username}/app-passwords/{app_passwd_id}",
     response_model=ActionResponse,
-    dependencies=_MAIL,
+    dependencies=_MAIL_WRITE,
 )
 async def api_delete_app_password(
     username: str,
@@ -1218,6 +1240,7 @@ async def api_delete_app_password(
         await service.delete_app_password_for_tenant(
             session, current_admin.tenant_id, username, app_passwd_id
         )
+        record(session, current_admin, "mail.app_password_delete", username)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1247,7 +1270,7 @@ async def api_list_quarantine(
     return _paginate(response, payload, limit, offset)
 
 
-@router.post("/mail/quarantine/actions", response_model=ActionResponse, dependencies=_MAIL)
+@router.post("/mail/quarantine/actions", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_quarantine_action(
     payload: MailQuarantineActionRequest,
     request: Request,
@@ -1256,9 +1279,11 @@ async def api_quarantine_action(
 ) -> ActionResponse:
     service = MailService(request)
     try:
-        await service.act_on_quarantine_for_tenant(
+        domains = await service.act_on_quarantine_for_tenant(
             session, current_admin.tenant_id, ids=payload.ids, action=payload.action
         )
+        action = "mail.held_release" if payload.action == "release" else f"mail.held_{payload.action}"
+        record(session, current_admin, action, ", ".join(domains), f"{len(payload.ids)} held")
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1266,7 +1291,7 @@ async def api_quarantine_action(
     return ActionResponse(message=f"Quarantine: {payload.action} applied to {len(payload.ids)} item(s).")
 
 
-@router.post("/mail/quarantine/delete", response_model=ActionResponse, dependencies=_MAIL)
+@router.post("/mail/quarantine/delete", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_quarantine_delete(
     payload: MailQuarantineDeleteRequest,
     request: Request,
@@ -1275,9 +1300,10 @@ async def api_quarantine_delete(
 ) -> ActionResponse:
     service = MailService(request)
     try:
-        await service.delete_quarantine_for_tenant(
+        domains = await service.delete_quarantine_for_tenant(
             session, current_admin.tenant_id, ids=payload.ids
         )
+        record(session, current_admin, "mail.held_delete", ", ".join(domains), f"{len(payload.ids)} held")
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1308,7 +1334,7 @@ async def api_mail_aliases(
     return _paginate(response, items, limit, offset)
 
 
-@router.post("/mail/aliases", response_model=ActionResponse, dependencies=_MAIL)
+@router.post("/mail/aliases", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_create_mail_alias(
     payload: MailAliasCreateRequest,
     request: Request,
@@ -1320,6 +1346,7 @@ async def api_create_mail_alias(
         await service.create_alias_for_tenant(
             session, current_admin.tenant_id, address=payload.address, goto=payload.goto
         )
+        record(session, current_admin, "mail.alias_add", payload.address)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
@@ -1327,7 +1354,7 @@ async def api_create_mail_alias(
     return ActionResponse(message=f"Alias {payload.address} → {payload.goto} created.")
 
 
-@router.delete("/mail/aliases/{alias_id}", response_model=ActionResponse, dependencies=_MAIL)
+@router.delete("/mail/aliases/{alias_id}", response_model=ActionResponse, dependencies=_MAIL_WRITE)
 async def api_delete_mail_alias(
     alias_id: int,
     request: Request,
@@ -1336,7 +1363,8 @@ async def api_delete_mail_alias(
 ) -> ActionResponse:
     service = MailService(request)
     try:
-        await service.delete_alias_for_tenant(session, current_admin.tenant_id, alias_id)
+        address = await service.delete_alias_for_tenant(session, current_admin.tenant_id, alias_id)
+        record(session, current_admin, "mail.alias_delete", address)
     except ProviderAPIError as exc:
         raise HTTPException(
             status_code=exc.status_code or status.HTTP_502_BAD_GATEWAY, detail=str(exc)
