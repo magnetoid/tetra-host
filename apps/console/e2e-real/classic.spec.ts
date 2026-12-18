@@ -45,8 +45,11 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
   // A database nobody knows: its page can't be found, so Projects.
   await page.goto("/databases/not-a-database")
   await expect(page).toHaveURL("/projects")
+  // A domain's mail is its Mail tab here now.
   await page.goto("/domains/acme.example/mail")
-  await expect(page).toHaveURL("/classic/domains/acme.example/mail")
+  await expect(page).toHaveURL("/domains/acme.example/mail")
+  await page.goto("/mail/mailboxes")
+  await expect(page).toHaveURL("/domains")
   await page.goto("/dns/records")
   await expect(page).toHaveURL("/domains")
   await page.goto("/auth/accept-invite?token=nothing")
