@@ -90,7 +90,10 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
   const services = project.services.filter((s) => s.env === envSlug)
   const all = inApp(project, envSlug, project.mainApp)
   const live = liveVersions(all, now)[0]
-  const strip = <T extends { address: string | null }>({ address, ...rest }: T) => rest
+  const strip = <T extends { slug: string; address: string | null }>({ address, ...rest }: T) => ({
+    ...rest,
+    id: `${project.slug}:${rest.slug}`,
+  })
   return ok({
     slug: project.slug,
     name: project.name,
@@ -99,7 +102,7 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
     address: environment.address,
     services: services
       .filter((s) => s.kind !== "database" || isPluginOn(store, "databases"))
-      .map(({ env, ...s }) => s),
+      .map(({ env, ...s }) => ({ ...s, ref: s.kind === "database" ? s.id : s.name })),
     mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
     live: live ? viewDeployment(live, all, now) : null,
   } satisfies ProjectDetail)

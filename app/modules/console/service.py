@@ -410,7 +410,7 @@ class ConsoleService:
 
     @staticmethod
     def _view_environment(env: Environment) -> view.EnvironmentOut:
-        return view.EnvironmentOut(slug=env.slug, name=env.name, kind=env.kind)
+        return view.EnvironmentOut(id=env.id, slug=env.slug, name=env.name, kind=env.kind)
 
     async def _view_services(self, services: list[WorkspaceApp]) -> list[view.ServiceOut]:
         stacks = await self._stacks()
@@ -429,16 +429,17 @@ class ConsoleService:
                 db = databases.get(s.external_id)
                 if db is None:
                     continue
-                name, origin = db.name, None
+                name, origin, ref = db.name, None, db.id
                 detail = f"{_ENGINES.get(db.engine, db.engine)} {db.version}".strip()
             else:
                 origin = await app_origin(self.session, self.team, s.external_id)
                 name, detail = s.external_id, _APP_DETAIL[origin]
+                ref = s.external_id
             running = None if stacks is None else stacks.get(s.external_id, False)
             state = "unknown" if running is None else "running" if running else "stopped"
             out.append(
                 view.ServiceOut(
-                    id=s.id, kind=s.kind, name=name, detail=detail, state=state, origin=origin,
+                    id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
                     ever_ran=not await self._never_ran(s),
                 )
             )

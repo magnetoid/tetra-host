@@ -26,8 +26,10 @@ export type StoredProject = {
   slug: string
   name: string
   address: string | null
-  environments: (Environment & { address: string | null })[]
-  services: (Service & { env: string })[]
+  /** Their `id` is made up when they are read. */
+  environments: (Omit<Environment, "id"> & { address: string | null })[]
+  /** So is their `ref`. */
+  services: (Omit<Service, "ref"> & { env: string })[]
   mainApp: string | null
   deployments: StoredDeployment[]
   /** What the next deployment of an app brings. */
@@ -77,7 +79,7 @@ export const SAMPLE_TIMING = { code: 2, build: 6, health: 2 }
 const PAST_TIMING = { code: 3, build: 41, health: 4 }
 const DAY = 24 * 60 * 60 * 1000
 
-const PRODUCTION: Environment = { slug: "production", name: "Production", kind: "production" }
+const PRODUCTION: Omit<Environment, "id"> = { slug: "production", name: "Production", kind: "production" }
 
 const app = (name: string, detail: string, origin: Service["origin"] = "git", env = "production") => ({
   id: env === "production" ? name : `${env}-${name}`,

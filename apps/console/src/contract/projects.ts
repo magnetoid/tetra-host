@@ -28,12 +28,15 @@ export type Deployment = {
   canRollBack: boolean
 }
 
-export type Environment = { slug: string; name: string; kind: "production" | "staging" | "preview" }
+/** `id` places a new service there. */
+export type Environment = { id: string; slug: string; name: string; kind: "production" | "staging" | "preview" }
 
 export type Service = {
   id: string
   kind: "app" | "database"
   name: string
+  /** What its own page is found by: the database's id, or the app's name. */
+  ref: string
   detail: string
   /** Unknown when the server couldn't be asked. */
   state: "running" | "stopped" | "unknown"
