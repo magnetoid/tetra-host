@@ -16,7 +16,8 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import TenantResource
+from app.models import Domain, TenantResource
+from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
     PROVIDER_MAILCOW,
@@ -25,6 +26,7 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_MAILBOX,
 )
 from app.modules.dns.service import DnsService
+from app.services.cloudflare import CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
     MailcowAlias,
@@ -47,6 +49,10 @@ def _generate_app_password() -> str:
     """5 groups of 4 unambiguous chars (e.g. xf29-kd81-…) — ~100 bits, readable."""
     groups = ["".join(secrets.choice(_APP_PW_ALPHABET) for _ in range(4)) for _ in range(5)]
     return "-".join(groups)
+
+
+NOT_YOURS = "Add this domain under Domains first."
+TAKEN = "This domain already has mail set up."
 
 
 class MailService:
@@ -164,6 +170,11 @@ class MailService:
         quota_mb: int = 10240,
     ) -> dict[str, Any]:
         self._require_actions()
+        domain = domain.strip().lower()
+        if refusal := await self.setup_refusal(session, tenant_id, domain):
+            raise ProviderAPIError(
+                service="Mailcow", message=refusal, status_code=403 if refusal == NOT_YOURS else 409
+            )
         logger.info("provisioning mail domain %s (tenant %s)", domain, tenant_id)
         await self.client.create_domain(
             domain,
@@ -528,6 +539,63 @@ class MailService:
         planned.append(("TXT", f"_dmarc.{domain}", self.dmarc_record, None))
         return planned
 
+    async def teams_zone(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> CloudflareZone | None:
+        """The team's Cloudflare zone that is the domain or holds it, the closest one.
+
+        Only zones the team can access are candidates: a foreign team's zone must be
+        indistinguishable from one that doesn't exist, so nothing can be learned of it.
+        Raises ``ProviderAPIError`` when Cloudflare can't be asked."""
+        dns = DnsService(self.request)
+        if not dns.client.is_configured():
+            return None
+        tenant_filter = TenantResourceFilter(session, tenant_id)
+        matches = []
+        for zone in await dns.client.list_zones():
+            if domain != zone.name and not domain.endswith(f".{zone.name}"):
+                continue
+            if await tenant_filter.is_resource_accessible(
+                provider=PROVIDER_CLOUDFLARE,
+                resource_type=RESOURCE_TYPE_DNS_ZONE,
+                external_id=zone.id,
+            ):
+                matches.append(zone)
+        return max(matches, key=lambda z: len(z.name)) if matches else None
+
+    async def domain_is_teams(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> bool:
+        """Mail goes only on a domain the team has in Domains: a zone that is it or holds
+        it, or a verified address with exactly that name. The platform's team needs none."""
+        tenant_filter = TenantResourceFilter(session, tenant_id)
+        if not tenant_id or await tenant_filter._is_platform_scope():
+            return True
+        verified = await session.scalar(
+            select(Domain.id).where(
+                Domain.tenant_id == tenant_id,
+                Domain.hostname == domain,
+                Domain.status == DOMAIN_VERIFIED,
+            )
+        )
+        if verified is not None:
+            return True
+        try:
+            return await self.teams_zone(session, tenant_id, domain) is not None
+        except ProviderAPIError:
+            return False
+
+    async def setup_refusal(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> str:
+        """Why mail can't be set up on this domain, or "" when it can. Never says who has it."""
+        domain = domain.strip().lower()
+        if not await self.domain_is_teams(session, tenant_id, domain):
+            return NOT_YOURS
+        if any(d.domain_name.lower() == domain for d in await self.client.list_domains(refresh=True)):
+            return TAKEN
+        return ""
+
     async def _provision_mail_dns(
         self,
         session: AsyncSession,
@@ -554,27 +622,11 @@ class MailService:
         if not dns.client.is_configured():
             return skipped("Cloudflare is not configured.")
         try:
-            zones = await dns.client.list_zones()
+            zone = await self.teams_zone(session, tenant_id, domain)
         except ProviderAPIError as exc:
             return skipped(f"Could not list zones: {exc}")
-        # Only zones the tenant can access are candidates. A foreign tenant's zone
-        # must be indistinguishable from a nonexistent one (same uniform "no match"
-        # path) — otherwise this endpoint becomes a cross-tenant zone-enumeration
-        # oracle via the dns_zone/detail fields.
-        tenant_filter = TenantResourceFilter(session, tenant_id)
-        matches = []
-        for zone in zones:
-            if domain != zone.name and not domain.endswith(f".{zone.name}"):
-                continue
-            if await tenant_filter.is_resource_accessible(
-                provider=PROVIDER_CLOUDFLARE,
-                resource_type=RESOURCE_TYPE_DNS_ZONE,
-                external_id=zone.id,
-            ):
-                matches.append(zone)
-        if not matches:
+        if zone is None:
             return skipped("No matching Cloudflare zone.")
-        zone = max(matches, key=lambda z: len(z.name))
 
         report: list[dict[str, str]] = []
         for rtype, name, content, priority in planned:

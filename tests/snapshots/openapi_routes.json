@@ -952,6 +952,15 @@
     "request": null,
     "response": "MailDkimResponse"
   },
+  "GET /api/v1/mail/domains/{domain}/setup": {
+    "operationId": "api_mail_setup_api_v1_mail_domains__domain__setup_get",
+    "parameters": [
+      "header:authorization",
+      "path:domain!"
+    ],
+    "request": null,
+    "response": "MailSetup"
+  },
   "GET /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_list_app_passwords_api_v1_mail_mailboxes__username__app_passwords_get",
     "parameters": [

@@ -11,8 +11,9 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Plan, Tenant, TenantResource
+from app.models import AdminUser, Domain, Plan, Tenant, TenantResource
 from app.models.admin import ROLE_PLATFORM_ADMIN
+from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
     PROVIDER_MAILCOW,
@@ -69,6 +70,12 @@ async def _seed(
                 )
             )
         return tenant.id
+
+
+async def _verified(tenant_id: str, hostname: str) -> None:
+    """The team has the domain in Domains, as a verified address: mail may go on it."""
+    async with session_scope() as session:
+        session.add(Domain(tenant_id=tenant_id, project="site", hostname=hostname, status=DOMAIN_VERIFIED, token="t"))
 
 
 def _login(client, email: str) -> dict[str, str]:
@@ -175,7 +182,7 @@ def test_create_mail_domain_without_matching_zone_reports_skipped(client, monkey
 
     monkeypatch.setattr(CloudflareClient, "list_zones", fake_list_zones)
 
-    asyncio.run(_seed(slug="md3", email="o@md3.test"))
+    asyncio.run(_verified(asyncio.run(_seed(slug="md3", email="o@md3.test")), "acme.test"))
     headers = _login(client, "o@md3.test")
     r = client.post("/api/v1/mail/domains", headers=headers, json={"domain": "acme.test"})
     assert r.status_code == 200
@@ -200,7 +207,7 @@ def test_create_mail_domain_assigns_default_relay(client, monkeypatch):
     monkeypatch.setattr(MailcowClient, "get_dkim", fake_get_dkim)
     monkeypatch.setattr(CloudflareClient, "is_configured", lambda self: False)
 
-    asyncio.run(_seed(slug="md4", email="o@md4.test"))
+    asyncio.run(_verified(asyncio.run(_seed(slug="md4", email="o@md4.test")), "acme.test"))
     headers = _login(client, "o@md4.test")
     r = client.post("/api/v1/mail/domains", headers=headers, json={"domain": "acme.test"})
     assert r.status_code == 200
@@ -423,11 +430,9 @@ def test_dns_automation_is_not_a_zone_enumeration_oracle(client, monkeypatch):
     r = client.post(
         "/api/v1/mail/domains", headers=headers, json={"domain": "probe.example.com"}
     )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["dns_zone"] == ""  # never the foreign zone's name
-    assert all(rec["status"] == "skipped" for rec in body["dns_records"])
-    assert all("not assigned" not in rec["detail"] for rec in body["dns_records"])
+    # Refused exactly as for a domain nobody has: nothing about the zone or its team.
+    assert (r.status_code, r.json()["detail"]) == (403, "Add this domain under Domains first.")
+    assert "zo1" not in r.text and "example.com" not in r.json()["detail"]
     assert created == []
 
 
@@ -447,6 +452,7 @@ def test_domain_create_survives_raw_transport_error_in_enrichment(client, monkey
     monkeypatch.setattr(CloudflareClient, "is_configured", lambda self: False)
 
     tenant_id = asyncio.run(_seed(slug="tx1", email="o@tx1.test"))
+    asyncio.run(_verified(tenant_id, "acme.test"))
     headers = _login(client, "o@tx1.test")
     r = client.post("/api/v1/mail/domains", headers=headers, json={"domain": "acme.test"})
     assert r.status_code == 200

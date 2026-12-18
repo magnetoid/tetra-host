@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from app.config import get_settings
+from app.services.cloudflare import CloudflareClient, CloudflareDNSRecord, CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
     MailcowAlias,
@@ -156,4 +157,39 @@ def mailcow(monkeypatch) -> FakeMailcow:
         "delete_quarantine": lambda ids: act_on_quarantine(ids, "delete"),
     }.items():
         wrap(name, fn)
+    return fake
+
+
+@dataclass
+class FakeCloudflare:
+    zones: dict[str, str] = field(default_factory=dict)  # id -> name
+    records: dict[str, list[CloudflareDNSRecord]] = field(default_factory=dict)  # zone id -> records
+
+    def add_zone(self, zone_id: str, name: str) -> None:
+        self.zones[zone_id] = name
+        self.records.setdefault(zone_id, [])
+
+    def add_record(self, zone_id: str, kind: str, name: str, content: str, priority: int | None = None) -> None:
+        records = self.records.setdefault(zone_id, [])
+        records.append(CloudflareDNSRecord(id=f"r{len(records) + 1}", type=kind, name=name, content=content, ttl=1, priority=priority))
+
+
+@pytest.fixture
+def cloudflare(monkeypatch) -> FakeCloudflare:
+    fake = FakeCloudflare()
+
+    async def list_zones(self, refresh=False):
+        return [CloudflareZone(id=i, name=n, status="active") for i, n in sorted(fake.zones.items())]
+
+    async def list_dns_records(self, zone_id, refresh=False):
+        return list(fake.records.get(zone_id, []))
+
+    async def create_dns_record(self, zone_id, record_type, name, content, ttl=1, proxied=False, priority=None):
+        fake.add_record(zone_id, record_type, name, content, priority)
+        return {"success": True}
+
+    monkeypatch.setattr(CloudflareClient, "is_configured", lambda self: True)
+    monkeypatch.setattr(CloudflareClient, "list_zones", list_zones)
+    monkeypatch.setattr(CloudflareClient, "list_dns_records", list_dns_records)
+    monkeypatch.setattr(CloudflareClient, "create_dns_record", create_dns_record)
     return fake
