@@ -24,11 +24,16 @@ ANSWER = "Hello from the model"
 class StandIn:
     """Hugging Face as far as the trial sees it. Records every request."""
 
-    def __init__(self, *, states=("initializing", "running"), refuse_type=()):
+    def __init__(self, *, states=("initializing", "running"), refuse_type=(), on_create=None,
+                 answers=None):
         self.requests: list[httpx.Request] = []
         self.states = list(states)
         self.refuse_type = set(refuse_type)
         self.created: str | None = None
+        # Called after the endpoint exists, e.g. to lose the answer to the create request.
+        self.on_create = on_create
+        # Status codes for the chat requests, in order: (with token, without token) pairs.
+        self.answers = list(answers) if answers else None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -51,6 +56,8 @@ class StandIn:
             if body["config"]["type"] in self.refuse_type:
                 return httpx.Response(400, json={"error": "type not allowed"})
             self.created = body["config"]["name"]
+            if self.on_create:
+                self.on_create(request)
             return httpx.Response(200, json={"endpoint": _endpoint(self.created, "pending")})
         if self.created and path == f"/v2/endpoint/example-org/{self.created}":
             if request.method == "DELETE":
@@ -58,6 +65,8 @@ class StandIn:
             state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
             return httpx.Response(200, json=_endpoint(self.created, state))
         if request.url.host == "model.example" and path == "/v1/chat/completions":
+            if self.answers is not None:
+                return httpx.Response(self.answers.pop(0), json={"error": "stand-in"})
             if request.headers.get("authorization") != f"Bearer {TOKEN}":
                 return httpx.Response(401, json={"error": "unauthorized"})
             return httpx.Response(200, json={"choices": [{"message": {"content": ANSWER}}]})
@@ -177,3 +186,61 @@ def test_missing_settings_spend_nothing(tmp_path):
     assert code == 2
     assert "HUGGINGFACE_TOKEN" in out.getvalue()
     assert stand_in.requests == []
+
+
+def test_endpoint_is_deleted_when_the_start_answer_is_lost(tmp_path):
+    def lose_answer(request):
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    stand_in = StandIn(on_create=lose_answer)
+    code, out, _ = run(stand_in, tmp_path, "--yes")
+    assert code == 1
+    deleted = stand_in.calls("DELETE")
+    assert len(deleted) == 1 and deleted[0].url.path == f"/v2/endpoint/example-org/{stand_in.created}"
+
+
+def test_endpoint_is_deleted_on_interrupt_while_starting(tmp_path):
+    def interrupt(_request):
+        raise KeyboardInterrupt
+
+    stand_in = StandIn(on_create=interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run(stand_in, tmp_path, "--yes")
+    assert len(stand_in.calls("DELETE")) == 1
+
+
+def test_nothing_left_when_every_mode_is_refused(tmp_path):
+    stand_in = StandIn(refuse_type={"private", "authenticated"})
+    code, out, result = run(stand_in, tmp_path, "--yes")
+    assert code == 1
+    assert "Couldn't delete" not in out
+    assert json.loads(result.read_text())["deleted"] is True
+
+
+def test_errors_without_a_token_are_not_proof(tmp_path):
+    stand_in = StandIn(answers=[200, 503])
+    code, out, result = run(stand_in, tmp_path, "--yes")
+    assert code == 1
+    assert "Only your account" not in out
+    assert json.loads(result.read_text())["access_check"] == "inconclusive"
+    assert len(stand_in.calls("DELETE")) == 1
+
+
+def test_a_model_that_answers_without_a_token_fails_the_trial(tmp_path):
+    code, out, result = run(StandIn(answers=[200, 200]), tmp_path, "--yes")
+    assert code == 1
+    assert json.loads(result.read_text())["access_check"] == "open"
+
+
+def test_the_model_must_answer_with_the_token(tmp_path):
+    code, out, result = run(StandIn(answers=[503] * 8 + [401]), tmp_path, "--yes")
+    assert code == 1
+    found = json.loads(result.read_text())
+    assert found["with_token"] == 503 and found["access_check"] == "inconclusive"
+
+
+def test_waits_while_the_model_wakes(tmp_path):
+    code, out, result = run(StandIn(answers=[503, 503, 200, 401]), tmp_path, "--yes")
+    assert code == 0
+    found = json.loads(result.read_text())
+    assert found["with_token"] == 200 and found["access_check"] == "restricted"

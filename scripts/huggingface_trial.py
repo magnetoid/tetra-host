@@ -34,6 +34,9 @@ WAIT_SECONDS = 20 * 60
 POLL_SECONDS = 15
 STARTING = {"pending", "initializing", "updating"}
 FAILED = {"failed", "updateFailed"}
+WAKING = {502, 503}
+WAKE_TRIES = 8
+REFUSED = {401, 403}
 
 
 class TrialError(Exception):
@@ -135,15 +138,24 @@ class Trial:
         found["states_seen"] = states
         url = self._wait_until_running(states)
         found["url_form"] = _url_form(url)
-        found["with_token"] = self._ask(url, choice["repo"], with_token=True)
-        found["without_token"] = self._ask(url, choice["repo"], with_token=False)
-        if found["without_token"] < 400:
-            self.say("Warning: the model answered a request without a token. Anybody could call it.")
+        found["with_token"] = with_token = self._ask(url, choice["repo"], with_token=True)
+        found["without_token"] = without = self._ask(url, choice["repo"], with_token=False)
+        if with_token < 300 and without in REFUSED:
+            found["access_check"] = "restricted"
+            self.say(f"Only your account can call it: without a token it answered {without}.")
+        elif without < 300:
+            found["access_check"] = "open"
+            raise TrialError("the model answered a request without a token. Anybody could call it")
         else:
-            self.say(f"Only your account can call it: without a token it answered {found['without_token']}.")
+            found["access_check"] = "inconclusive"
+            raise TrialError(f"nothing was proven: with the token the model answered {with_token}, "
+                             f"without it {without}. Both must be clear: an answer, then a refusal")
 
     def _create(self, recipe: str, found: dict[str, Any]) -> dict[str, Any]:
         name = "tetra-trial-" + "".join(secrets.choice(string.ascii_lowercase) for _ in range(6))
+        # Known before asking: if the answer is lost or Ctrl-C comes, it may exist all the same,
+        # and delete() must still try.
+        self.name = name
         refused = []
         for mode in ("private", "authenticated"):
             for with_scaling in (True, False):
@@ -153,6 +165,9 @@ class Trial:
                 body = {"namespace": self.namespace, "config": config}
                 response = self.http.post(f"{CATALOG}/recipe/{recipe}/deploy",
                                           headers=self._headers(), json=body)
+                if response.status_code >= 500:
+                    raise TrialError(f"Hugging Face answered {response.status_code} while starting "
+                                     "the model, so it may exist")
                 if response.status_code < 400:
                     endpoint = response.json()["endpoint"]
                     self.name = endpoint.get("name", name)
@@ -188,10 +203,16 @@ class Trial:
                 return status["url"]
 
     def _ask(self, url: str, model: str, *, with_token: bool) -> int:
+        """The status of one chat request. With the token, waits while the model wakes."""
         body = {"model": model, "max_tokens": 5,
                 "messages": [{"role": "user", "content": "Say hello."}]}
-        response = self.http.post(f"{url.rstrip('/')}/v1/chat/completions", json=body,
-                                  headers=self._headers() if with_token else {}, timeout=120.0)
+        for attempt in range(WAKE_TRIES if with_token else 1):
+            if attempt:
+                self.sleep(POLL_SECONDS)
+            response = self.http.post(f"{url.rstrip('/')}/v1/chat/completions", json=body,
+                                      headers=self._headers() if with_token else {}, timeout=120.0)
+            if response.status_code not in WAKING:
+                break
         return response.status_code
 
     def delete(self, found: dict[str, Any]) -> None:
@@ -200,10 +221,13 @@ class Trial:
         try:
             response = self.http.delete(f"{ENDPOINTS}/endpoint/{self.namespace}/{self.name}",
                                         headers=self._headers())
-            found["deleted"] = response.status_code < 400
+            # 404: it was never made, because Hugging Face refused to start it.
+            found["deleted"] = response.status_code < 400 or response.status_code == 404
         except httpx.HTTPError:
             found["deleted"] = False
-        if found["deleted"]:
+        if found["deleted"] and response.status_code == 404:
+            self.say("Nothing was left at Hugging Face.")
+        elif found["deleted"]:
             self.say("Deleted. Check https://endpoints.huggingface.co that nothing is left.")
         else:
             self.say(f"Couldn't delete {self.name}. Delete it at https://endpoints.huggingface.co "
