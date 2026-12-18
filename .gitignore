@@ -19,3 +19,6 @@ node_modules/
 /.local/
 /.cache/
 /logs/
+
+# The Hugging Face trial's findings (scripts/huggingface_trial.py)
+trial-result.json
