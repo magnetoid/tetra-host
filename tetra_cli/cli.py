@@ -942,6 +942,17 @@ def cmd_db_backup_rm(args: argparse.Namespace) -> int:
 
 def cmd_db_schedule(args: argparse.Namespace) -> int:
     client = client_from_config()
+    if "/" in args.database:
+        # A database name has no slash: this is <project>/<environment>.
+        if args.cron or args.keep is not None or args.off:
+            return die("For an environment, use --time and --days.")
+        env_id = _environment_id(client, args.database, getattr(args, "team", None))
+        s = client.db_schedule(env_id, time=args.time, days=args.days)
+        names = ", ".join(d["name"] for d in s.get("databases", [])) or "no databases yet"
+        print(c("✓", "32") + f" backups at {s['time']} UTC, kept {s['days']} days ({names})")
+        return 0
+    if args.time or args.days is not None:
+        return die("--time and --days are for <project>/<environment>; a database takes --cron and --keep.")
     cron = "" if args.off else args.cron
     d = client.db_update(_db_id(client, args.database), cron=cron, keep=args.keep)
     print(c("✓", "32") + f" backups: {d['backup_cron'] or 'off'} (keep {d['backup_keep']})")
@@ -1231,6 +1242,48 @@ def _placement(client: TetraClient, args: argparse.Namespace) -> str | None:
         if wanted in (e["slug"], e["id"]):
             return e["id"]
     raise TetraError(f"Project {project} has no environment '{wanted}'.")
+
+
+def _environment_id(client: TetraClient, where: str, team: str | None) -> str:
+    """The id of ``project/environment``, or of ``project`` alone (its production)."""
+    project, _, env = where.partition("/")
+    wanted = env or "production"
+    for e in client.environments(_default_team(client, team), project):
+        if wanted in (e["slug"], e["id"]):
+            return e["id"]
+    raise TetraError(f"Project {project} has no environment '{wanted}'.")
+
+
+def _service(client: TetraClient, project: str, env: str, name: str, team: str | None) -> tuple[str, str]:
+    """A service of the environment by the name the console shows: ``(id, name)``."""
+    for row in client.team_apps(_default_team(client, team), project, env):
+        if row.get("kind") == "database" and row.get("database_id"):
+            db_name = client.db_get(row["database_id"])["name"]
+            if name in (db_name, row["database_id"]):
+                return row["id"], db_name
+        elif name in (row.get("external_id"), row.get("name")):
+            return row["id"], row.get("external_id") or row["name"]
+    raise TetraError(f"No service '{name}' in {project}/{env}.")
+
+
+def cmd_project_move(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    service_id, name = _service(client, args.project, args.env, args.service, args.team)
+    client.move_service(args.project, service_id, _environment_id(client, args.to, args.team), env=args.env)
+    print(c("✓", "32") + f" {name} moved to {args.to}")
+    return 0
+
+
+def cmd_project_rm_service(args: argparse.Namespace) -> int:
+    if not args.yes:
+        what = "it, its data and its backups" if not args.data else "it and its data"
+        print(f"Refusing to remove {args.service} without --yes. This removes {what}.")
+        return 1
+    client = client_from_config()
+    service_id, name = _service(client, args.project, args.env, args.service, args.team)
+    client.remove_service(args.project, service_id, name, env=args.env, data=args.data)
+    print(c("✓", "32") + f" {name} removed")
+    return 0
 
 
 def _add_placement_args(sp: argparse.ArgumentParser) -> None:
@@ -2428,11 +2481,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("database")
     sp.add_argument("backup")
     sp.set_defaults(func=cmd_db_backup_rm)
-    sp = db.add_parser("schedule", help="set the backup schedule (UTC cron) and retention")
-    sp.add_argument("database")
+    sp = db.add_parser(
+        "schedule",
+        help="backup schedule: of <project>/<env> (--time, --days), or of one database (--cron, --keep)",
+    )
+    sp.add_argument("database", help="a database, or <project>/<environment> for all of its databases")
     sp.add_argument("--cron")
     sp.add_argument("--keep", type=int)
     sp.add_argument("--off", action="store_true", help="turn scheduled backups off")
+    sp.add_argument("--time", help="HH:MM, UTC, for every database of the environment")
+    sp.add_argument("--days", type=int, help="keep backups this many days (1 to 90)")
+    sp.add_argument("--team")
     sp.set_defaults(func=cmd_db_schedule)
 
     deploys = sub.add_parser("deploys", help="build & deploy git repos").add_subparsers(
@@ -2837,6 +2896,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--team")
     sp.add_argument("--yes", action="store_true")
     sp.set_defaults(func=cmd_projects_delete)
+    sp = projects.add_parser(
+        "move", help="move a service to another environment or project (refused while a ${{…}} variable ties it)"
+    )
+    sp.add_argument("project")
+    sp.add_argument("service", help="its name, as the console shows it")
+    sp.add_argument("--to", required=True, help="<project>/<environment>, or <project> for its production")
+    sp.add_argument("--env", default="production", help="the environment it is in now")
+    sp.add_argument("--team")
+    sp.set_defaults(func=cmd_project_move)
+    sp = projects.add_parser("rm-service", help="remove one service of a project")
+    sp.add_argument("project")
+    sp.add_argument("service", help="its name, as the console shows it")
+    sp.add_argument("--env", default="production")
+    sp.add_argument("--data", action="store_true", help="also delete a template or imported app's data")
+    sp.add_argument("--team")
+    sp.add_argument("--yes", action="store_true")
+    sp.set_defaults(func=cmd_project_rm_service)
 
     envs = sub.add_parser(
         "environment", help="project environments (`tetra deploys env` manages env vars)"

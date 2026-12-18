@@ -1,5 +1,6 @@
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import type { TeamApp } from "@/contract/team-apps"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
@@ -319,6 +320,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     } satisfies Capabilities)
   }
   if (at("GET plugins")) return ok(pluginStates(store, "team"))
+  if (at("GET teams/*/apps")) return parts[1] === TEAM.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
@@ -444,5 +446,22 @@ function moveService(
   service.env = toEnv
   target.services.push(service)
   return ok({ ...service, ref: service.kind === "database" ? service.id : service.name })
+}
+
+/** Every service of the team, with its project and environment. */
+function teamApps(store: Store): TeamApp[] {
+  return store.projects.flatMap((project) =>
+    project.services
+      .filter((s) => s.kind === "app" || isPluginOn(store, "databases"))
+      .map((s) => {
+        const environment = project.environments.find((e) => e.slug === s.env)!
+        return {
+          id: `${project.slug}:${s.id}`, name: s.name, kind: s.kind, external_id: s.kind === "database" ? `db-${s.name}` : s.name,
+          database_id: s.kind === "database" ? s.id : null,
+          project: { id: project.slug, slug: project.slug, name: project.name },
+          environment: { id: `${project.slug}:${environment.slug}`, slug: environment.slug, name: environment.name, kind: environment.kind },
+        }
+      }),
+  )
 }
 

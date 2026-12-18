@@ -25,12 +25,12 @@ const cards = () => screen.getAllByRole("button", { name: /^Use / }).map((b) => 
 
 it("finds a template by its name or what it does, and by category", async () => {
   await open({ project: "harbor-cafe" })
-  expect(cards()).toHaveLength(5)
+  expect(cards()).toHaveLength(12)
   await userEvent.type(screen.getByLabelText("Search templates"), "blog")
   expect(cards()).toEqual(["Use Ghost", "Use WordPress"])
   await userEvent.clear(screen.getByLabelText("Search templates"))
   await userEvent.click(screen.getByRole("button", { name: "Monitoring" }))
-  expect(cards()).toEqual(["Use Uptime Kuma"])
+  expect(cards()).toEqual(["Use Gatus", "Use Grafana", "Use Uptime Kuma"])
 })
 
 it("installs into the environment it was opened from, then opens Overview", async () => {

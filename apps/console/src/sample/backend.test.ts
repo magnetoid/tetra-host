@@ -304,3 +304,84 @@ describe("domains", () => {
     expect(overview.domains.every((d) => d.mail.length === 0)).toBe(true)
   })
 })
+
+describe("databases and templates", () => {
+  it("offers the four engines", () => {
+    const engines = call("GET", "/databases/engines").body as { key: string }[]
+    expect(engines.map((e) => e.key)).toEqual(["postgres", "mysql", "mariadb", "redis"])
+  })
+
+  it("has one database of each engine, a failed backup and a running one", () => {
+    const all = call("GET", "/databases").body as { id: string; engine: string }[]
+    expect(new Set(all.map((d) => d.engine))).toEqual(new Set(["postgres", "mysql", "mariadb", "redis"]))
+    const last = (id: string) => (call("GET", `/databases/${id}/backups`).body as { status: string }[])[0].status
+    expect([last("db-atlas"), last("db-comments")]).toEqual(["error", "running"])
+  })
+
+  it("refuses a second backup or a restore while one runs", () => {
+    expect(call("POST", "/databases/db-comments/backups").status).toBe(409)
+    call("POST", "/databases/db-harbor/backups")
+    expect(call("POST", "/databases/db-harbor/backups/b-harbor-3/restore").status).toBe(202)
+  })
+
+  it("keeps the connection details out of the database's own answer", () => {
+    expect(JSON.stringify(call("GET", "/databases/db-harbor").body)).not.toContain("sample-harbor-password")
+    expect((call("GET", "/databases/db-harbor/connection").body as { password: string }).password).toBe("sample-harbor-password")
+  })
+
+  it("sets one schedule for an environment's databases that can be backed up", () => {
+    call("PATCH", "/databases/schedule?environment_id=atlas-docs:production", { time: "04:30" })
+    const schedule = call("GET", "/databases/schedule?environment_id=atlas-docs:production").body as {
+      time: string; days: number; databases: { name: string; supports_backup: boolean }[]
+    }
+    expect([schedule.time, schedule.days]).toEqual(["04:30", 14])
+    expect(schedule.databases.map((d) => [d.name, d.supports_backup])).toEqual([
+      ["cache", false], ["comments", true], ["database", true],
+    ])
+  })
+
+  it("puts a new database into the environment, and takes it out with its service", () => {
+    const made = call("POST", "/databases", { name: "orders", engine: "postgres", environment_id: "atlas-docs:staging" })
+    expect(made.status).toBe(201)
+    const id = (made.body as { id: string }).id
+    expect(project("atlas-docs", start, "?env=staging").services.map((s) => s.name)).toContain("orders")
+    expect(call("POST", "/databases", { name: "orders", engine: "postgres", environment_id: "atlas-docs:staging" }).status).toBe(409)
+    expect(call("POST", "/databases", { name: "x", engine: "postgres", environment_id: "atlas-docs:staging" }).status).toBe(422)
+    expect(call("DELETE", `/console/projects/atlas-docs/services/${id}?confirm=orders&env=staging`).status).toBe(204)
+    expect(call("GET", `/databases/${id}`).status).toBe(404)
+  })
+
+  it("asks for the name before removing a service", () => {
+    expect(call("DELETE", "/console/projects/harbor-cafe/services/db-harbor?confirm=data").status).toBe(422)
+    expect(call("DELETE", "/console/projects/harbor-cafe/services/db-harbor?confirm=database").status).toBe(204)
+  })
+
+  it("refuses to move a service a variable ties to its environment, and names the variable", () => {
+    const refused = call("POST", "/console/projects/harbor-cafe/services/db-harbor/move", { environment: "atlas-docs:production" })
+    expect(refused.status).toBe(409)
+    expect((refused.body as { variables: string[] }).variables).toEqual(["web DATABASE_URL"])
+    expect(call("POST", "/console/projects/atlas-docs/services/db-cache/move", { environment: "atlas-docs:new-menu" }).status).toBe(404)
+    expect(call("POST", "/console/projects/harbor-cafe/services/db-harbor/move", { environment: "harbor-cafe:new-menu" }).status).toBe(422)
+  })
+
+  it("lists twelve templates in four categories and installs one", () => {
+    const catalog = call("GET", "/apps/catalog").body as { category: string }[]
+    expect([catalog.length, new Set(catalog.map((t) => t.category)).size]).toEqual([12, 4])
+    const installed = call("POST", "/apps/install", { slug: "ghost", name: "Docs Blog", environment_id: "atlas-docs:production" })
+    expect(installed.body).toMatchObject({ project: "docs-blog" })
+    expect(project("atlas-docs").services.find((s) => s.name === "docs-blog")?.origin).toBe("template")
+    expect(call("POST", "/apps/install", { slug: "ghost", name: "shared", environment_id: "atlas-docs:production" }).body)
+      .toEqual({ detail: "The name 'shared' is taken. Choose another name." })
+  })
+
+  it("answers neither while its plugin is off", () => {
+    call("PUT", "/plugins/templates", { enabled: false })
+    call("PUT", "/plugins/databases", { enabled: false })
+    expect([call("GET", "/apps/catalog").status, call("GET", "/databases").status]).toEqual([404, 404])
+  })
+
+  it("says where each service of the team is", () => {
+    const apps = call("GET", "/teams/northlight/apps").body as { name: string; database_id: string | null; environment: { slug: string } }[]
+    expect(apps.find((a) => a.database_id === "db-cache")).toMatchObject({ name: "cache", environment: { slug: "production" } })
+  })
+})

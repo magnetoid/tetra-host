@@ -10,12 +10,23 @@ type Rule = { source: string; destination: string }
 
 /** Its screens that this console has no address of its own for. */
 const SCREENS = [
-  "account", "ai", "apps", "audit", "credits", "dashboard", "databases", "deploys", "docs", "jobs", "logs", "mail",
-  "marketplace", "monitors", "plans", "status", "storage", "super-admin", "team", "tenants",
+  "account", "ai", "audit", "credits", "docs", "jobs", "mail", "marketplace", "monitors", "plans", "status", "storage",
+  "super-admin", "team", "tenants",
 ]
 
-/** Screens that moved here under another address. */
-const MOVED: Record<string, string> = { "/dns/:path*": "/domains" }
+/** Screens that moved here under another address. The first match wins. */
+const MOVED: Record<string, string> = {
+  "/dns/:path*": "/domains",
+  "/databases": "/projects",
+  // Looks up which project and environment the database is in.
+  "/databases/:id": "/go/database/:id",
+  "/apps": "/new/template",
+  // An app's own pages, such as metrics and errors, have no place here yet.
+  "/apps/:project/:path*": `${PATH}/apps/:project/:path*`,
+  "/dashboard/:path*": "/projects",
+  "/deploys/:path*": "/projects",
+  "/logs/:path*": "/projects",
+}
 
 export function classicRewrites(url: string | undefined): Rule[] {
   if (!url) return []

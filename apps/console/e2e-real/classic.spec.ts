@@ -25,7 +25,7 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
 })
 
 test("old addresses still lead somewhere", async ({ page, team }) => {
-  await page.goto("/databases")
+  await page.goto("/account")
   await expect(page).toHaveURL(/\/classic\/auth\/login/)
   // The address an identity provider has on file.
   await page.goto("/auth/sso/callback?error=denied")
@@ -33,10 +33,18 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
   await page.goto("/projects")
   await signIn(page, team.owner)
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  for (const address of ["databases", "account", "dashboard"]) {
+  await page.goto("/account")
+  await expect(page).toHaveURL("/classic/account")
+  // Screens this console has now.
+  for (const address of ["databases", "dashboard", "deploys", "logs"]) {
     await page.goto(`/${address}`)
-    await expect(page).toHaveURL(`/classic/${address}`)
+    await expect(page, address).toHaveURL("/projects")
   }
+  await page.goto("/apps")
+  await expect(page).toHaveURL("/new/template")
+  // A database nobody knows: its page can't be found, so Projects.
+  await page.goto("/databases/not-a-database")
+  await expect(page).toHaveURL("/projects")
   await page.goto("/domains/acme.example/mail")
   await expect(page).toHaveURL("/classic/domains/acme.example/mail")
   await page.goto("/dns/records")
