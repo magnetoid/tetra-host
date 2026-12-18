@@ -42,7 +42,7 @@ export function classicRedirects(url: string | undefined): (Rule & { permanent: 
   if (!url) return []
   const there = [
     ...SCREENS.map((screen) => `/${screen}/:path*`),
-    "/domains/:name/mail", "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
+    "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
   ]
   // Not for good: each screen moves back here once it is built.
   return [

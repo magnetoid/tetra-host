@@ -25,6 +25,7 @@ it("shows the tabs that plugins add", async () => {
   const tabs = within(screen.getByRole("navigation", { name: "Domain" })).getAllByRole("link")
   expect(tabs.map((t) => [t.textContent, t.getAttribute("href"), t.getAttribute("aria-current")])).toEqual([
     ["DNS", "/domains/harborcafe.example/dns", "page"], ["Web", "/domains/harborcafe.example/web", null],
+    ["Mail", "/domains/harborcafe.example/mail", null],
   ])
 })
 
@@ -38,7 +39,7 @@ it("says so when there is no such domain or tab", async () => {
   expect(screen.getByRole("heading", { name: "Domain not found." })).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Go to Domains" })).toHaveAttribute("href", "/domains")
   unmount()
-  await open("harborcafe.example", "mail")
+  await open("harborcafe.example", "nothing")
   expect(screen.getByRole("heading", { name: /This page isn't available/ })).toBeInTheDocument()
 })
 

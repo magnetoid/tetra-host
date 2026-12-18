@@ -1,6 +1,6 @@
+import { CopyButton } from "@/components/ui/copy-button"
 import type { Address } from "@/contract/domains"
 
-import { CopyButton } from "./copy-button"
 import { isTop } from "./rules"
 
 /** The records an address needs at whoever keeps its DNS. */
