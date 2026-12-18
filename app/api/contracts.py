@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
@@ -144,7 +144,8 @@ class MailboxCreateRequest(BaseModel):
     name: str = ""
     # Empty: the panel makes one and shows it once, in the answer.
     password: str = ""
-    quota_mb: int = 3072
+    # At least 1: on Mailcow a size of 0 means no limit at all.
+    quota_mb: int = Field(default=3072, ge=1, le=1048576)
 
 
 class MailboxEditRequest(BaseModel):
@@ -155,14 +156,9 @@ class MailboxEditRequest(BaseModel):
     quota_mb: int | None = Field(default=None, ge=1, le=1048576)
     name: str | None = None
     active: bool | None = None
+    # A typed one is checked in the handler (SHORT_PASSWORD): a validator's refusal would
+    # send the typed password back in the answer.
     password: str | None = None
-
-    @field_validator("password")
-    @classmethod
-    def _long_enough(cls, value: str | None) -> str | None:
-        if value and len(value) < 8:
-            raise ValueError("Use at least 8 characters.")
-        return value
 
 
 class MailboxChanged(BaseModel):

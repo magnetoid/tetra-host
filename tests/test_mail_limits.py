@@ -118,3 +118,31 @@ def test_a_new_mail_domain_has_room_for_the_plan(client, mailcow):  # noqa: F811
     assert client.post(f"{API}/mail/domains", headers=people.owner, json={"domain": "acme.example"}).status_code == 200
     (_, _, kwargs), = [c for c in mailcow.calls if c[0] == "create_domain"]
     assert (kwargs["quota_mb"], kwargs["max_mailboxes"]) == (25600, 25)
+
+
+def test_size_zero_or_less_is_refused(client, mailcow):  # noqa: F811
+    """On Mailcow a mailbox of size 0 has no limit, which would get around the plan."""
+    people = _team_with(client, mailcow, mailboxes={"a@acme.example": 2048}, limit=10, storage_mb=2048)
+    for size in (0, -500):
+        assert _add(client, people, "c", size).status_code == 422
+    assert "c@acme.example" not in mailcow.mailboxes
+
+
+def test_mailcow_caps_follow_the_plan(client, mailcow):  # noqa: F811
+    """A domain made on a smaller plan still had that plan's caps in Mailcow."""
+    people = _team_with(client, mailcow, mailboxes={"a@acme.example": 1024}, limit=200, storage_mb=204800)
+    assert _add(client, people, "c", 1024).status_code == 200
+    assert mailcow.caps["acme.example"] == {"mailboxes": 200, "quota_mb": 204800}
+    names = [name for name, _, _ in mailcow.calls]
+    assert names.index("set_domain_caps") < names.index("create_mailbox")
+
+
+def test_two_at_once_cant_both_pass(client, mailcow):  # noqa: F811
+    from concurrent.futures import ThreadPoolExecutor
+
+    people = _team_with(client, mailcow, mailboxes={"a@acme.example": 100}, limit=2, storage_mb=10240)
+    mailcow.delay = 0.05
+    with ThreadPoolExecutor(2) as pool:
+        answers = list(pool.map(lambda local: _add(client, people, local, 100), ["b", "c"]))
+    assert sorted(a.status_code for a in answers) == [200, 402]
+    assert len(mailcow.mailboxes) == 2

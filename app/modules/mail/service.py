@@ -7,8 +7,11 @@ DKIM generation → optional ESP relayhost assignment → best-effort DNS automa
 report instead of failing the whole operation on a DNS hiccup.
 """
 
+import asyncio
 import logging
 import secrets
+from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
@@ -60,6 +63,18 @@ TAKEN = "This domain already has mail set up."
 NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
+
+
+# One mail write at a time per team, so two at once can't both pass the plan's check.
+# The panel runs one process (systemd/tetra-host.service), so a lock in it is enough.
+# A lock belongs to its event loop, so the key has the loop too (tests start a loop each).
+_team_locks: defaultdict[tuple[int, str], asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+@asynccontextmanager
+async def _one_at_a_time(tenant_id: str | None):
+    async with _team_locks[(id(asyncio.get_running_loop()), tenant_id or "")]:
+        yield
 
 class MailService:
     def __init__(self, request: Request) -> None:
@@ -291,6 +306,20 @@ class MailService:
 
     # ── Mailboxes ───────────────────────────────────────────────────────────
 
+    async def _make_room(self, domain: str, usage: MailUsage, *, add_storage_mb: int) -> None:
+        """Mailcow's caps on a domain were set when it was made. Bring them up to what the
+        plan allows now, so the plan is the only limit, after a change of plan too.
+        Best effort: if Mailcow won't, the write itself says why."""
+        if usage.unlimited:
+            mailboxes = max(10, usage.mailboxes_used + 1)
+            quota_mb = max(10240, usage.storage_mb_used + add_storage_mb)
+        else:
+            mailboxes, quota_mb = usage.mailboxes_limit, usage.storage_mb_limit
+        try:
+            await self.client.set_domain_caps(domain, max_mailboxes=mailboxes, quota_mb=quota_mb)
+        except ProviderAPIError:
+            logger.warning("couldn't raise mailcow caps on domain %s", domain)
+
     async def create_mailbox_for_tenant(
         self,
         session: AsyncSession,
@@ -304,13 +333,14 @@ class MailService:
     ) -> str:
         self._require_actions()
         await self._ensure_domain_access(session, tenant_id, domain)
-        QuotaService.check_mail(
-            await self.usage_for_tenant(session, tenant_id), add_mailboxes=1, add_storage_mb=quota_mb
-        )
-        logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
-        await self.client.create_mailbox(
-            local_part, domain, password=password, name=name, quota_mb=quota_mb
-        )
+        async with _one_at_a_time(tenant_id):
+            usage = await self.usage_for_tenant(session, tenant_id)
+            QuotaService.check_mail(usage, add_mailboxes=1, add_storage_mb=quota_mb)
+            await self._make_room(domain, usage, add_storage_mb=quota_mb)
+            logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
+            await self.client.create_mailbox(
+                local_part, domain, password=password, name=name, quota_mb=quota_mb
+            )
         username = f"{local_part}@{domain}"
         if tenant_id:
             session.add(
@@ -336,16 +366,21 @@ class MailService:
     ) -> None:
         self._require_actions()
         await self._ensure_mailbox_access(session, tenant_id, username)
-        if quota_mb is not None:
-            usage = await self.usage_for_tenant(session, tenant_id)
-            current = next(
-                (m for m in await self.client.list_mailboxes() if m.username == username), None
+        async with _one_at_a_time(tenant_id):
+            if quota_mb is not None:
+                usage = await self.usage_for_tenant(session, tenant_id)
+                current = next(
+                    (m for m in await self.client.list_mailboxes() if m.username == username), None
+                )
+                now_mb = current.quota_bytes // (1024 * 1024) if current else 0
+                QuotaService.check_mail(usage, add_storage_mb=quota_mb - now_mb)
+                if quota_mb > now_mb:
+                    await self._make_room(
+                        username.split("@", 1)[-1], usage, add_storage_mb=quota_mb - now_mb
+                    )
+            await self.client.edit_mailbox(
+                username, quota_mb=quota_mb, name=name, active=active, password=password
             )
-            now_mb = current.quota_bytes // (1024 * 1024) if current else 0
-            QuotaService.check_mail(usage, add_storage_mb=quota_mb - now_mb)
-        await self.client.edit_mailbox(
-            username, quota_mb=quota_mb, name=name, active=active, password=password
-        )
 
     async def delete_mailbox_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, username: str

@@ -1,7 +1,7 @@
 import Link from "next/link"
 
 import type { MailUsage } from "@/contract/mail"
-import type { Provider } from "@/contract/domains"
+import type { DomainsOverview, Provider } from "@/contract/domains"
 import { api } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 
@@ -26,7 +26,28 @@ export async function NewMailbox({ searchParams = {} }: NewItemProps) {
     )
   }
   const wanted = searchParams.domain?.toLowerCase()
-  return <NewMailboxForm domains={domains} domain={domains.find((d) => d === wanted) ?? domains[0]} usage={read.usage} />
+  return (
+    <NewMailboxForm
+      domains={domains} domain={domains.find((d) => d === wanted) ?? domains[0]} usage={read.usage} pages={await pagesOf(domains)}
+    />
+  )
+}
+
+/** The Domains page that shows each mail domain: mail on a subdomain is on its zone's page. */
+async function pagesOf(domains: string[]): Promise<Record<string, string>> {
+  const pages = Object.fromEntries(domains.map((d) => [d, `/domains/${encodeURIComponent(d)}/mail`]))
+  try {
+    for (const entry of (await api<DomainsOverview>("/domains/overview")).domains) {
+      for (const { domain_name } of entry.mail) {
+        if (domain_name !== entry.name && domain_name in pages) {
+          pages[domain_name] = `/domains/${encodeURIComponent(entry.name)}/mail?${new URLSearchParams({ mail: domain_name })}`
+        }
+      }
+    }
+  } catch {
+    // Without the overview, each opens its own page, which is right unless it is a subdomain.
+  }
+  return pages
 }
 
 async function readMail(): Promise<(MailAnswer & { usage: MailUsage }) | null> {

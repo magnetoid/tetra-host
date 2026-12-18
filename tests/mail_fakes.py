@@ -1,5 +1,6 @@
 """An in-memory Mailcow for the mail tests: what the panel asked of it, and what it holds."""
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,6 +31,10 @@ class FakeMailcow:
     calls: list[tuple[str, tuple, dict]] = field(default_factory=list)
     silent: bool = False
     counter: int = 100
+    # Mailcow's own limits on each domain, as the panel last set them.
+    caps: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Seconds each call takes, so that requests at the same time overlap.
+    delay: float = 0
 
     def add_domain(self, name: str, quota_mb: int = 10240) -> None:
         self.domains[name] = {"quota_mb": quota_mb}
@@ -61,6 +66,8 @@ def mailcow(monkeypatch) -> FakeMailcow:
         async def method(self, *args, **kwargs):
             fake._check()
             fake.calls.append((name, args, kwargs))
+            if fake.delay:
+                await asyncio.sleep(fake.delay)
             return fn(*args, **kwargs)
 
         monkeypatch.setattr(MailcowClient, name, method)
@@ -87,6 +94,10 @@ def mailcow(monkeypatch) -> FakeMailcow:
 
     def create_domain(domain, **kwargs):
         fake.add_domain(domain, kwargs.get("quota_mb", 10240))
+        return OK
+
+    def set_domain_caps(domain, *, max_mailboxes, quota_mb):
+        fake.caps[domain] = {"mailboxes": max_mailboxes, "quota_mb": quota_mb}
         return OK
 
     def delete_domain(domain):
@@ -147,6 +158,7 @@ def mailcow(monkeypatch) -> FakeMailcow:
         "get_dkim": lambda domain: {"dkim_selector": "dkim", "dkim_txt": f"v=DKIM1;k=rsa;p=KEY-{domain}"},
         "generate_dkim": lambda *a, **k: OK,
         "assign_relayhost": lambda *a, **k: OK,
+        "set_domain_caps": set_domain_caps,
         "list_relayhosts": lambda: [],
         "create_relayhost": lambda *a, **k: OK,
         "list_app_passwords": lambda mailbox: [p for m, p in fake.app_passwords.values() if m == mailbox],

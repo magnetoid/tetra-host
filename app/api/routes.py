@@ -1143,6 +1143,9 @@ async def api_edit_mailbox(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailboxChanged:
     service = MailService(request)
+    if payload.password and len(payload.password) < 8:
+        # Said here, not in the request model, whose refusal would echo the password back.
+        raise HTTPException(status_code=422, detail="Use at least 8 characters.")
     made = generate_password() if payload.password == "" else ""
     try:
         await service.edit_mailbox_for_tenant(

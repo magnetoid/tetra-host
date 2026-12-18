@@ -393,6 +393,18 @@ class MailcowClient:
         )
         return [item for item in payload if isinstance(item, dict)] if isinstance(payload, list) else []
 
+    async def set_domain_caps(self, domain: str, *, max_mailboxes: int, quota_mb: int) -> Any:
+        """Mailcow's own limits on a domain: how many mailboxes, its total and largest mailbox."""
+        return await self._write(
+            "edit/domain",
+            {
+                "items": [domain],
+                "attr": {
+                    "mailboxes": str(max_mailboxes), "quota": str(quota_mb), "maxquota": str(quota_mb),
+                },
+            },
+        )
+
     async def assign_relayhost(self, domain: str, relayhost_id: int | str) -> Any:
         return await self._write(
             "edit/domain",

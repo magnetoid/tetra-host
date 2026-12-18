@@ -31,6 +31,12 @@ beforeEach(() => {
       }
     }
     if (path === "/mail/usage") return usage
+    if (path === "/domains/overview") {
+      // Mail on a subdomain is filed under the zone that holds it.
+      const page = (name: string) => (name.endsWith(".acme.example") ? "acme.example" : name)
+      const names = [...new Set(domains.map(page))]
+      return { providers: [], domains: names.map((name) => ({ name, zone: null, hostnames: [], mail: domains.filter((d) => page(d) === name).map((domain_name) => ({ domain_name, mailboxes: 1, aliases: 0, active: true })) })) }
+    }
     if (init.method === "POST") return { message: "Done.", username: "bob@acme.example", password: "abcd-efgh-jkmn-pqrs-tuvw" }
     throw new Error(`Not expected: ${path}`)
   })
@@ -78,4 +84,16 @@ it("shows the password it made once, then opens the domain's mail", async () => 
   await userEvent.click(within(shown).getByRole("button", { name: "Done" }))
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/domains/acme.example/mail"))
   expect(screen.queryByText("abcd-efgh-jkmn-pqrs-tuvw")).not.toBeInTheDocument()
+})
+
+it("opens the page that holds the mail domain after adding to a subdomain", async () => {
+  domains = ["shop.acme.example"]
+  await open()
+  const form = screen.getByRole("form", { name: "New mailbox" })
+  await userEvent.type(within(form).getByRole("textbox", { name: "Address" }), "bob")
+  await userEvent.clear(within(form).getByRole("spinbutton", { name: "Size in GB" }))
+  await userEvent.type(within(form).getByRole("spinbutton", { name: "Size in GB" }), "1")
+  await userEvent.click(within(form).getByRole("button", { name: "Add mailbox" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Done" }))
+  expect(router.push).toHaveBeenCalledWith("/domains/acme.example/mail?mail=shop.acme.example")
 })

@@ -12,10 +12,18 @@ import { UsageLine } from "./usage-line"
 import { ShownOnce } from "./shown-once"
 
 /** Adds the mailbox, shows a password the panel made once, then opens the domain's mail. */
-export function NewMailboxForm({ domains, domain, usage }: { domains: string[]; domain: string; usage: MailUsage }) {
+export function NewMailboxForm({
+  domains, domain, usage, pages,
+}: {
+  domains: string[]
+  domain: string
+  usage: MailUsage
+  /** Where each domain's mail is shown. */
+  pages: Record<string, string>
+}) {
   const router = useRouter()
   const [made, setMade] = useState<{ address: string; domain: string; password: string } | null>(null)
-  const open = (to: string) => router.push(`/domains/${encodeURIComponent(to)}/mail`)
+  const open = (to: string) => router.push(pages[to] ?? `/domains/${encodeURIComponent(to)}/mail`)
 
   return (
     <div className="grid max-w-[760px] gap-6">

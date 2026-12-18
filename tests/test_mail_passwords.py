@@ -74,3 +74,13 @@ def test_app_password_only_in_its_create_answer(client, mailcow):  # noqa: F811
     listed = client.get(f"{API}/mailboxes/hi@acme.example/app-passwords", headers=people.owner).json()
     assert [a["name"] for a in listed] == ["phone"]
     assert secret not in _everything_readable(client, people)
+
+
+def test_short_typed_password_is_refused_without_echo(client, mailcow):  # noqa: F811
+    people = _acme(client, mailcow)
+    mailcow.add_mailbox("ann@acme.example")
+    asyncio.run(_own("acme", mailboxes=("ann@acme.example",)))
+    answer = client.patch(f"{API}/mailboxes/ann@acme.example", headers=people.owner, json={"password": "s3cr3t"})
+    assert answer.status_code == 422
+    assert answer.json() == {"detail": "Use at least 8 characters."}
+    assert "s3cr3t" not in answer.text

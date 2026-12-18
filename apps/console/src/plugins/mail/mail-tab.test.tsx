@@ -186,3 +186,19 @@ it("says so when Mailcow doesn't answer", async () => {
   await open(entry({ mail: [] }), "owner", ["Mailcow"])
   expect(screen.getByText(SILENT, { exact: false })).toBeInTheDocument()
 })
+
+it("shows the mail of a subdomain on its zone's page, and offers the zone's own", async () => {
+  const shop = { ...detail, domain: "shop.acme.example", mailboxes: [{ ...detail.mailboxes[0], username: "ann@shop.acme.example", domain: "shop.acme.example" }] }
+  instead["GET /mail/domains/shop.acme.example"] = shop
+  const page = entry({ mail: [{ domain_name: "shop.acme.example", mailboxes: 1, aliases: 0, active: true }] })
+  const { unmount } = await renderServer(<>{await MailTab({ domain: page, silent: [], role: "owner", searchParams: {} })}</>)
+  expect(screen.getByRole("listitem", { name: "ann@shop.acme.example" })).toBeInTheDocument()
+  const choice = screen.getByRole("navigation", { name: "Mail domains" })
+  expect(within(choice).getByRole("link", { name: "shop.acme.example" })).toHaveAttribute("aria-current", "page")
+  expect(within(choice).getByRole("link", { name: "acme.example" })).toHaveAttribute("href", "/domains/acme.example/mail?mail=acme.example")
+  unmount()
+
+  await renderServer(<>{await MailTab({ domain: page, silent: [], role: "owner", searchParams: { mail: "acme.example" } })}</>)
+  expect(screen.getByRole("button", { name: "Set up mail" })).toBeInTheDocument()
+  expect(api.mock.calls.map(([path]) => path)).toContain("/mail/domains/acme.example/setup")
+})
