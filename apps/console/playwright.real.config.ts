@@ -14,9 +14,11 @@ const CLASSIC = "http://127.0.0.1:3102"
 process.env.TETRA_TEST_PASSWORD ??= randomUUID()
 process.env.TETRA_TEST_FOLDER ??= mkdtempSync(path.join(tmpdir(), "tetra-console-"))
 process.env.TETRA_TEST_API ??= `${BACKEND}/api/v1`
+process.env.TETRA_FAKE_MAILCOW_KEY ??= randomUUID()
 
 const FOLDER = process.env.TETRA_TEST_FOLDER
 const PYTHON = process.env.TETRA_PYTHON || path.join(ROOT, ".venv/bin/python")
+const MAILCOW = "http://127.0.0.1:8098"
 
 // The real Git, and a stand-in for Docker. Their settings are in files, because the panel doesn't
 // pass its variables on to them.
@@ -52,6 +54,12 @@ export default defineConfig({
   },
   webServer: [
     {
+      command: `"${PYTHON}" -I "${path.join(__dirname, "e2e-real/fake-mailcow.py")}" 8098`,
+      env: { TETRA_FAKE_MAILCOW_KEY: process.env.TETRA_FAKE_MAILCOW_KEY },
+      url: `${MAILCOW}/health`,
+      reuseExistingServer: false,
+    },
+    {
       command: `"${PYTHON}" -m uvicorn app.main:app --port 8099 --log-level warning`,
       cwd: ROOT,
       env: {
@@ -71,6 +79,11 @@ export default defineConfig({
         ADMIN_BOOTSTRAP_EMAIL: "platform@tetra.example",
         ADMIN_BOOTSTRAP_PASSWORD: process.env.TETRA_TEST_PASSWORD,
         ADMIN_BOOTSTRAP_NAME: "Platform Admin",
+        // One shared mail server for every team, played by a stand-in.
+        MAILCOW_URL: MAILCOW,
+        MAILCOW_API_KEY: process.env.TETRA_FAKE_MAILCOW_KEY,
+        MAIL_WEBMAIL_URL: "https://webmail.mail.example",
+        MAIL_HOSTNAME: "mx.mail.example",
       },
       url: `${BACKEND}/health`,
       reuseExistingServer: false,
