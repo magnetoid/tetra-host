@@ -72,8 +72,10 @@ class BackupScheduleOut(BaseModel):
 
 
 class BackupScheduleIn(BaseModel):
-    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    days: int = Field(ge=1, le=90)
+    """What changes. What is left out stays as it is."""
+
+    time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: int | None = Field(default=None, ge=1, le=90)
 
 
 class DatabaseCreateRequest(BaseModel):
@@ -233,7 +235,7 @@ async def api_databases_schedule_set(
         raise _http(exc) from exc
     record(
         session, current_admin, "database.schedule", env.name,
-        f"every day at {payload.time}, kept {payload.days} days",
+        f"every day at {schedule.time}, kept {schedule.days} days",
     )
     return _schedule_out(schedule)
 

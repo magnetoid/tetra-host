@@ -127,3 +127,12 @@ def test_members_cannot_change_it(client, team):
         json={"time": "01:00", "days": 2},
     )
     assert refused.status_code == 403
+
+
+def test_a_change_to_one_keeps_the_other(client, team):
+    """The form sends only what changed."""
+    env = asyncio.run(_seed(["postgres"]))
+    answer = client.patch(URL, params={"environment_id": env.production}, headers=team.owner, json={"days": 21})
+    assert (answer.status_code, answer.json()["time"], answer.json()["days"]) == (200, "03:00", 21)
+    answer = client.patch(URL, params={"environment_id": env.production}, headers=team.owner, json={"time": "05:15"})
+    assert (answer.json()["time"], answer.json()["days"]) == ("05:15", 21)

@@ -439,10 +439,13 @@ class DatabasesService:
 
     async def set_schedule_for_environment(
         self, session: AsyncSession, tenant_id: str | None, environment_id: str,
-        *, time: str, days: int,
+        *, time: str | None = None, days: int | None = None,
     ) -> tuple[Environment, BackupSchedule]:
-        """Every database there that can be backed up: once a day at ``time``, kept ``days``."""
+        """Every database there that can be backed up: once a day at ``time``, kept ``days``.
+        Either can be left out to keep what is set now."""
         env = await self._environment(session, tenant_id, environment_id)
+        now = await self.schedule_for_environment(session, tenant_id, environment_id)
+        time, days = time or now.time, days if days is not None else now.days
         if not 1 <= days <= 90:
             raise DockerEngineError(message="Keep backups for 1 to 90 days.", code=422)
         hour, _, minute = time.partition(":")
