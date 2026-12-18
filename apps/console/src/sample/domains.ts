@@ -3,6 +3,7 @@ import type {
 } from "@/contract/domains"
 
 import { ok, refuse, type Answer } from "./answer"
+import { mailSummaries } from "./mail"
 import type { Store, StoredAddress, StoredProject, StoredZone } from "./store"
 
 const TARGET = "edge.tetra.example"
@@ -18,7 +19,7 @@ const SETTINGS: ZoneSettings = {
   ssl: "full", always_use_https: "on", development_mode: "off", security_level: "medium", dnssec: "disabled",
 }
 
-export const sampleDomains = (): Pick<Store, "zones" | "addresses" | "mailDomains"> => ({
+export const sampleDomains = (): Pick<Store, "zones" | "addresses"> => ({
   zones: [
     {
       id: "z-harborcafe", name: "harborcafe.example", status: "active", broken: false, settings: { ...SETTINGS },
@@ -38,6 +39,9 @@ export const sampleDomains = (): Pick<Store, "zones" | "addresses" | "mailDomain
       records: [
         record(9, "A", "mail.northlight.example", "192.0.2.20"),
         record(10, "MX", "northlight.example", "mail.northlight.example", { priority: 10 }),
+        record(11, "TXT", "northlight.example", "v=spf1 include:northlight.example -all"),
+        record(12, "TXT", "dkim._domainkey.northlight.example", "v=DKIM1;k=rsa;p=SAMPLE-northlight.example"),
+        record(13, "TXT", "_dmarc.northlight.example", "v=DMARC1; p=quarantine"),
       ],
     },
   ],
@@ -45,7 +49,6 @@ export const sampleDomains = (): Pick<Store, "zones" | "addresses" | "mailDomain
     { id: "a1", hostname: "www.harborcafe.example", project: "harbor-cafe", env: "production", app: "web", step: "live", tries: 0 },
     { id: "a2", hostname: "oldshop.example", project: "field-notes", env: "production", app: "web", step: "waiting", tries: 0 },
   ],
-  mailDomains: [{ domain_name: "northlight.example", mailboxes: 3, aliases: 2, active: true }],
 })
 
 function viewAddress(a: StoredAddress): Address {
@@ -125,7 +128,7 @@ function overview(store: Store, withMail: boolean): DomainsOverview {
     return entries.get(known)!
   }
   for (const { id, name, status } of store.zones) entry(name).zone = { id, status, paused: false }
-  if (withMail) for (const mail of store.mailDomains) entry(mail.domain_name).mail.push(mail)
+  if (withMail) for (const mail of mailSummaries(store.mail)) entry(mail.domain_name).mail.push(mail)
   for (const a of store.addresses) {
     const project = store.projects.find((p) => p.slug === a.project)
     entry(a.hostname).hostnames.push({

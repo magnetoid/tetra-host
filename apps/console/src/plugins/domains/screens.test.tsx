@@ -75,7 +75,7 @@ const ROUTING = "GET /domains/routing"
 it("says of each domain where its DNS is, what it opens and how much mail it has", async () => {
   await openMenu()
   expect(list("Domains").map((li) => [...li.children].map((c) => c.textContent))).toEqual([
-    ["harborcafe.example", "DNS kept here", "Harbor Cafe", ""],
+    ["harborcafe.example", "DNS kept here", "Harbor Cafe", "1 mailbox"],
     ["northlight.example", "DNS kept here", "No project yet", "3 mailboxes"],
     ["oldshop.example", "DNS kept elsewhere", "Field Notes", ""],
   ])

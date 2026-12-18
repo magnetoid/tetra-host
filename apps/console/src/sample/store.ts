@@ -1,8 +1,9 @@
-import type { DnsRecord, DomainMail, ZoneSettings } from "@/contract/domains"
+import type { DnsRecord, ZoneSettings } from "@/contract/domains"
 import type { CronJob, Environment, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
 import { sampleDomains } from "./domains"
+import { sampleMail, type SampleMail } from "./mail"
 import { STARTS_OFF } from "./manifests"
 
 /** In-memory data for trying the console. Everything here is invented. */
@@ -71,7 +72,7 @@ export type Store = {
   projects: StoredProject[]
   zones: StoredZone[]
   addresses: StoredAddress[]
-  mailDomains: DomainMail[]
+  mail: SampleMail
   databases: StoredDatabase[]
   counter: number
 }
@@ -99,6 +100,7 @@ export function createStore(now: Date): Store {
     offEverywhere: new Set(),
     projects: [],
     ...sampleDomains(),
+    mail: sampleMail(now),
     databases: sampleDatabases(now),
     counter: 0,
   }

@@ -10,13 +10,16 @@ type Rule = { source: string; destination: string }
 
 /** Its screens that this console has no address of its own for. */
 const SCREENS = [
-  "account", "ai", "audit", "credits", "docs", "jobs", "mail", "marketplace", "monitors", "plans", "status", "storage",
+  "account", "ai", "audit", "credits", "docs", "jobs", "marketplace", "monitors", "plans", "status", "storage",
   "super-admin", "team", "tenants",
 ]
 
 /** Screens that moved here under another address. The first match wins. */
 const MOVED: Record<string, string> = {
   "/dns/:path*": "/domains",
+  // A domain's mail is its Mail tab.
+  "/mail": "/domains",
+  "/mail/:path*": "/domains",
   "/databases": "/projects",
   // Looks up which project and environment the database is in.
   "/databases/:id": "/go/database/:id",
