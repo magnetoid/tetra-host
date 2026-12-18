@@ -197,6 +197,28 @@ systemctl restart tetra-host
 - What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
 - Migration `0009_plugin_state` adds the table. It starts empty, and no row means on.
 
+## Trying Hugging Face
+
+Before the Hugging Face plugin is built, its owner runs one paid try (expected cost under $1) to
+answer what Hugging Face's documentation leaves open. First:
+
+1. Add a way to pay at huggingface.co.
+2. Create a token there that may only manage and call Inference Endpoints.
+3. If a machine is shown as not available to the account, ask Hugging Face for quota.
+
+Then, on any computer with this repository and its `.venv`:
+
+```bash
+HUGGINGFACE_TOKEN=… HUGGINGFACE_NAMESPACE=… .venv/bin/python scripts/huggingface_trial.py
+```
+
+Without `--yes` it only names the cheapest text model in the US and its price, and starts nothing.
+With `--yes` it starts that model on one machine, waits until it runs (up to 20 minutes), sends one
+request with the token and one without, and deletes the model again, also after an error or
+Ctrl-C. `--gpu` does the same with a model on a graphics card (about $1). The findings go to
+`trial-result.json`, without the token and without the model's answers. Check
+https://endpoints.huggingface.co afterwards that nothing is left.
+
 ## Runtime hardening
 
 - Keep the app behind `nginx` or another TLS-terminating proxy.
