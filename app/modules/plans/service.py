@@ -71,6 +71,8 @@ class PlanService:
         mem_mb: int,
         disk_mb: int,
         sort_order: int = 0,
+        max_mailboxes: int = 0,
+        mail_storage_mb: int = 0,
     ) -> Plan:
         self._validate_coherence(max_apps, cpu_millicores, mem_mb)
         plan = Plan(
@@ -81,6 +83,8 @@ class PlanService:
             currency=currency.strip().lower(),
             max_apps=max_apps,
             max_domains=max_domains,
+            max_mailboxes=max_mailboxes,
+            mail_storage_mb=mail_storage_mb,
             cpu_millicores=cpu_millicores,
             mem_mb=mem_mb,
             disk_mb=disk_mb,

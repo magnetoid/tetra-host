@@ -1016,6 +1016,9 @@ def cmd_plans_create(args: argparse.Namespace) -> int:
         fields["disk_mb"] = args.disk_mb
     if args.sort_order is not None:
         fields["sort_order"] = args.sort_order
+    for attr in ("max_mailboxes", "mail_storage_mb"):
+        if getattr(args, attr) is not None:
+            fields[attr] = getattr(args, attr)
     plan = client_from_config().plan_create(**fields)
     print(c("✓", "32") + f" plan created: {plan.get('key')} (id={plan.get('id')})")
     return 0
@@ -1024,7 +1027,8 @@ def cmd_plans_create(args: argparse.Namespace) -> int:
 def cmd_plans_edit(args: argparse.Namespace) -> int:
     fields: dict = {}
     for attr in ("name", "description", "price_cents", "currency", "max_apps", "max_domains",
-                 "cpu_millicores", "mem_mb", "disk_mb", "sort_order"):
+                 "cpu_millicores", "mem_mb", "disk_mb", "sort_order", "max_mailboxes",
+                 "mail_storage_mb"):
         val = getattr(args, attr, None)
         if val is not None:
             fields[attr] = val
@@ -1422,6 +1426,9 @@ def cmd_usage(args: argparse.Namespace) -> int:
         ["mem", f"{data.get('mem_mb_used', 0)}/{data.get('mem_mb_limit', 0)} MB", "advisory"],
         ["disk", f"{data.get('disk_mb_used', 0)}/{data.get('disk_mb_limit', 0)} MB", "advisory"],
         ["domains", f"{data.get('domains_used', 0)}/{data.get('domains_limit', 0)}", "advisory"],
+        ["mailboxes", f"{data.get('mailboxes_used', 0)}/{data.get('mailboxes_limit', 0)}", "enforced"],
+        ["mail storage",
+         f"{data.get('mail_storage_mb_used', 0)}/{data.get('mail_storage_mb_limit', 0)} MB", "enforced"],
     ]
     print_table(["RESOURCE", "USED/LIMIT", "STATUS"], rows)
     return 0
@@ -2832,6 +2839,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mem-mb", dest="mem_mb", type=int, default=None)
     sp.add_argument("--disk-mb", dest="disk_mb", type=int, default=None)
     sp.add_argument("--sort-order", dest="sort_order", type=int, default=None)
+    sp.add_argument("--max-mailboxes", dest="max_mailboxes", type=int, default=None)
+    sp.add_argument("--mail-storage-mb", dest="mail_storage_mb", type=int, default=None)
     sp.set_defaults(func=cmd_plans_create)
     sp = plans.add_parser("edit", help="update a plan (only flags provided are sent)")
     sp.add_argument("plan_id", help="plan ID")
@@ -2845,6 +2854,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mem-mb", dest="mem_mb", type=int, default=None)
     sp.add_argument("--disk-mb", dest="disk_mb", type=int, default=None)
     sp.add_argument("--sort-order", dest="sort_order", type=int, default=None)
+    sp.add_argument("--max-mailboxes", dest="max_mailboxes", type=int, default=None)
+    sp.add_argument("--mail-storage-mb", dest="mail_storage_mb", type=int, default=None)
     sp.set_defaults(func=cmd_plans_edit)
     sp = plans.add_parser("archive", help="archive a plan")
     sp.add_argument("plan_id", help="plan ID")

@@ -799,6 +799,8 @@ class PlanSummary(BaseModel):
     currency: str
     max_apps: int
     max_domains: int
+    max_mailboxes: int = 0
+    mail_storage_mb: int = 0
     cpu_millicores: int
     mem_mb: int
     disk_mb: int
@@ -814,6 +816,8 @@ class PlanCreateRequest(BaseModel):
     currency: str = "usd"
     max_apps: int
     max_domains: int
+    max_mailboxes: int = Field(default=0, ge=0)
+    mail_storage_mb: int = Field(default=0, ge=0)
     cpu_millicores: int
     mem_mb: int
     disk_mb: int
@@ -827,6 +831,8 @@ class PlanUpdateRequest(BaseModel):
     currency: str | None = None
     max_apps: int | None = None
     max_domains: int | None = None
+    max_mailboxes: int | None = Field(default=None, ge=0)
+    mail_storage_mb: int | None = Field(default=None, ge=0)
     cpu_millicores: int | None = None
     mem_mb: int | None = None
     disk_mb: int | None = None
@@ -851,6 +857,10 @@ class UsageResponse(BaseModel):
     disk_mb_limit: int
     domains_used: int
     domains_limit: int
+    mailboxes_used: int = 0
+    mailboxes_limit: int = 0
+    mail_storage_mb_used: int = 0
+    mail_storage_mb_limit: int = 0
     # Dimensions that are actively enforced (block the action when exceeded).
     enforced: list[str] = ["apps"]
 

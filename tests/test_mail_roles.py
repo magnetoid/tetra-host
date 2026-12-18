@@ -104,7 +104,7 @@ def test_each_change_is_recorded_and_names_no_secret(client, mailcow):  # noqa: 
     secret, again = "first-secret-Password-1", "second-secret-Password-2"
     h = people.owner
 
-    made = client.post(f"{API}/mail/mailboxes", headers=h, json={"local_part": "hi", "domain": "acme.example", "password": secret})
+    made = client.post(f"{API}/mail/mailboxes", headers=h, json={"local_part": "hi", "domain": "acme.example", "password": secret, "quota_mb": 256})
     assert made.status_code == 200, made.text
     assert client.patch(f"{API}/mail/mailboxes/hi@acme.example", headers=h, json={"quota_mb": 512}).status_code == 200
     assert client.patch(f"{API}/mail/mailboxes/hi@acme.example", headers=h, json={"password": again}).status_code == 200

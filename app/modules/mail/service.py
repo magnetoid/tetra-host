@@ -36,6 +36,7 @@ from app.services.mailcow import (
     MailcowMailbox,
     MailcowQuarantineItem,
 )
+from app.services.quota import MailUsage, QuotaExceeded, QuotaService
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ def _generate_app_password() -> str:
 
 NOT_YOURS = "Add this domain under Domains first."
 TAKEN = "This domain already has mail set up."
+NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
 
 class MailService:
@@ -175,6 +177,14 @@ class MailService:
             raise ProviderAPIError(
                 service="Mailcow", message=refusal, status_code=403 if refusal == NOT_YOURS else 409
             )
+        # The team's plan is the real limit, checked by the panel across all its domains.
+        # Mailcow's own caps on the domain only back it up, so they leave the plan room.
+        usage = await self.usage_for_tenant(session, tenant_id)
+        max_mailboxes = 10
+        if not usage.unlimited:
+            if usage.mailboxes_limit <= 0 or usage.storage_mb_limit <= 0:
+                raise QuotaExceeded(reason=NO_MAIL, limit=0, used=0)
+            quota_mb, max_mailboxes = usage.storage_mb_limit, usage.mailboxes_limit
         logger.info("provisioning mail domain %s (tenant %s)", domain, tenant_id)
         await self.client.create_domain(
             domain,
@@ -183,6 +193,7 @@ class MailService:
             max_quota_mb=quota_mb,
             # The per-mailbox default must never exceed the domain cap.
             def_quota_mb=min(3072, max(1, quota_mb)),
+            max_mailboxes=max_mailboxes,
         )
 
         # Register ownership immediately so scoping applies from the first read.
@@ -289,6 +300,9 @@ class MailService:
     ) -> str:
         self._require_actions()
         await self._ensure_domain_access(session, tenant_id, domain)
+        QuotaService.check_mail(
+            await self.usage_for_tenant(session, tenant_id), add_mailboxes=1, add_storage_mb=quota_mb
+        )
         logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
         await self.client.create_mailbox(
             local_part, domain, password=password, name=name, quota_mb=quota_mb
@@ -318,6 +332,13 @@ class MailService:
     ) -> None:
         self._require_actions()
         await self._ensure_mailbox_access(session, tenant_id, username)
+        if quota_mb is not None:
+            usage = await self.usage_for_tenant(session, tenant_id)
+            current = next(
+                (m for m in await self.client.list_mailboxes() if m.username == username), None
+            )
+            now_mb = current.quota_bytes // (1024 * 1024) if current else 0
+            QuotaService.check_mail(usage, add_storage_mb=quota_mb - now_mb)
         await self.client.edit_mailbox(
             username, quota_mb=quota_mb, name=name, active=active, password=password
         )
@@ -538,6 +559,16 @@ class MailService:
             planned.append(("TXT", dkim_name, dkim_txt, None))
         planned.append(("TXT", f"_dmarc.{domain}", self.dmarc_record, None))
         return planned
+
+    async def usage_for_tenant(self, session: AsyncSession, tenant_id: str | None) -> MailUsage:
+        """The team's mail against its plan: its mailboxes, and the storage given to them."""
+        _, mailboxes = await self.load_for_tenant(session, tenant_id, refresh=True)
+        storage_mb = sum(m.quota_bytes for m in mailboxes) // (1024 * 1024)
+        if not tenant_id:
+            return MailUsage(len(mailboxes), 0, storage_mb, 0, unlimited=True)
+        return await QuotaService(session, tenant_id).mail_usage(
+            mailboxes_used=len(mailboxes), storage_mb_used=storage_mb
+        )
 
     async def teams_zone(
         self, session: AsyncSession, tenant_id: str | None, domain: str

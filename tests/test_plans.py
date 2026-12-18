@@ -212,3 +212,21 @@ def test_platform_admin_can_archive_plan(client):
     list_all_resp = client.get("/api/v1/plans?include_archived=true", headers=headers)
     ids_all = [p["id"] for p in list_all_resp.json()]
     assert plan_id in ids_all
+
+
+def test_plan_has_mail_limits(client):
+    """A plan says how many mailboxes a team may have and how much mail storage in all."""
+    headers = _login_as(client, "admin@example.com", "supersecurepassword")
+    plans = {p["key"]: p for p in client.get("/api/v1/plans", headers=headers).json()}
+    assert [(plans[k]["max_mailboxes"], plans[k]["mail_storage_mb"]) for k in ("free", "pro", "business")] == [
+        (1, 1024), (25, 25600), (200, 204800),
+    ]
+    made = client.post(
+        "/api/v1/plans", headers=headers,
+        json={"key": "mailer", "name": "Mailer", "max_apps": 1, "max_domains": 1, "cpu_millicores": 500,
+              "mem_mb": 512, "disk_mb": 1024, "max_mailboxes": 5, "mail_storage_mb": 5120},
+    )
+    assert made.status_code in (200, 201), made.text
+    assert (made.json()["max_mailboxes"], made.json()["mail_storage_mb"]) == (5, 5120)
+    changed = client.patch(f"/api/v1/plans/{made.json()['id']}", headers=headers, json={"max_mailboxes": 7})
+    assert (changed.json()["max_mailboxes"], changed.json()["mail_storage_mb"]) == (7, 5120)

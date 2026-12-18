@@ -497,6 +497,36 @@ def test_main_usage_renders_table(monkeypatch, capsys):
     assert "advisory" in out
 
 
+def test_main_usage_shows_mail(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "plan_key": "pro", "apps_used": 0, "apps_limit": 10,
+            "mailboxes_used": 3, "mailboxes_limit": 25,
+            "mail_storage_mb_used": 1536, "mail_storage_mb_limit": 25600,
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["usage"]) == 0
+    out = capsys.readouterr().out
+    assert "mailboxes" in out and "3/25" in out
+    assert "1536/25600 MB" in out
+
+
+def test_main_plans_take_mail_limits(monkeypatch, capsys):
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"id": "p1", "key": "mailer", "name": "Mailer"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["plans", "create", "mailer", "Mailer", "--price-cents", "0", "--max-apps", "1",
+                 "--max-domains", "1", "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
+    assert main(["plans", "edit", "p1", "--max-mailboxes", "7"]) == 0
+    assert (sent[0]["max_mailboxes"], sent[0]["mail_storage_mb"]) == (5, 5120)
+    assert sent[1] == {"max_mailboxes": 7}
+
+
 # ── Databases client ──────────────────────────────────────────────────────
 
 

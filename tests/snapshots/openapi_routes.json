@@ -990,6 +990,14 @@
     "request": null,
     "response": "list[MailRelayhostSummary]"
   },
+  "GET /api/v1/mail/usage": {
+    "operationId": "api_mail_usage_api_v1_mail_usage_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "MailUsageOut"
+  },
   "GET /api/v1/meta/capabilities": {
     "operationId": "api_capabilities_api_v1_meta_capabilities_get",
     "parameters": [

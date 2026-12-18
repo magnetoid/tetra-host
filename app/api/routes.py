@@ -225,7 +225,7 @@ from app.services.hetzner import (
 )
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
-from app.services.plugin_state import PluginStateService
+from app.services.plugin_state import PLATFORM, PluginStateService
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt
 from app.services.uptime import UptimeService
@@ -3521,6 +3521,8 @@ def _plan_summary(plan) -> PlanSummary:
         currency=plan.currency,
         max_apps=plan.max_apps,
         max_domains=plan.max_domains,
+        max_mailboxes=plan.max_mailboxes,
+        mail_storage_mb=plan.mail_storage_mb,
         cpu_millicores=plan.cpu_millicores,
         mem_mb=plan.mem_mb,
         disk_mb=plan.disk_mb,
@@ -3563,6 +3565,8 @@ async def api_create_plan(
             mem_mb=payload.mem_mb,
             disk_mb=payload.disk_mb,
             sort_order=payload.sort_order,
+            max_mailboxes=payload.max_mailboxes,
+            mail_storage_mb=payload.mail_storage_mb,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -3617,6 +3621,7 @@ async def _resolve_plan_for_tenant(session: AsyncSession, tenant_id: str) -> Pla
 
 @router.get("/usage", response_model=UsageResponse, dependencies=_USAGE)
 async def api_usage(
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UsageResponse:
@@ -3660,8 +3665,21 @@ async def api_usage(
         )
     ) or 0
 
+    # --- mail: counted in Mailcow, when the team has mail and Mailcow answers ---
+    mailboxes_used = mail_storage_used = 0
+    if await PluginStateService(session, get_settings()).is_on("mail", tenant_id or PLATFORM):
+        try:
+            mail = await MailService(request).usage_for_tenant(session, tenant_id)
+            mailboxes_used, mail_storage_used = mail.mailboxes_used, mail.storage_mb_used
+        except ProviderAPIError:
+            pass  # Mailcow silent: mail shows as unused rather than failing the page
+
     return UsageResponse(
         plan_key=plan_key,
+        mailboxes_used=mailboxes_used,
+        mailboxes_limit=plan.max_mailboxes if plan is not None else 0,
+        mail_storage_mb_used=mail_storage_used,
+        mail_storage_mb_limit=plan.mail_storage_mb if plan is not None else 0,
         apps_used=used["apps"],
         apps_limit=apps_limit,
         cpu_millicores_used=used["cpu_millicores"],

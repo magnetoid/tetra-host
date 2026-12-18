@@ -262,6 +262,8 @@ export interface Plan {
   cpu_millicores: number
   mem_mb: number
   disk_mb: number
+  max_mailboxes: number
+  mail_storage_mb: number
   is_archived: boolean
   sort_order: number
 }

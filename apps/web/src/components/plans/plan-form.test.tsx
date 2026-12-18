@@ -18,6 +18,8 @@ const samplePlan: Plan = {
   cpu_millicores: 500,
   mem_mb: 512,
   disk_mb: 5120,
+  max_mailboxes: 25,
+  mail_storage_mb: 25600,
   is_archived: false,
   sort_order: 1,
 }
@@ -51,6 +53,8 @@ describe("PlanForm (edit mode)", () => {
     expect(screen.getByLabelText("Price cents")).toHaveValue(999)
     expect(screen.getByLabelText("Max apps")).toHaveValue(3)
     expect(screen.getByLabelText("Max domains")).toHaveValue(5)
+    expect(screen.getByLabelText("Max mailboxes")).toHaveValue(25)
+    expect(screen.getByLabelText("Mail storage MB")).toHaveValue(25600)
     expect(screen.getByRole("button", { name: /Save changes/i })).toBeInTheDocument()
   })
 

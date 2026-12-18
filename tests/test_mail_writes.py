@@ -33,7 +33,7 @@ async def _seed(
 ) -> str:
     async with session_scope() as session:
         auth = AuthService(session)
-        plan = Plan(key=f"plan_{slug}", name="P", max_apps=10)
+        plan = Plan(key=f"plan_{slug}", name="P", max_apps=10, max_mailboxes=25, mail_storage_mb=25600)
         session.add(plan)
         await session.flush()
         tenant = Tenant(name=slug, slug=slug, status="active", plan_id=plan.id)

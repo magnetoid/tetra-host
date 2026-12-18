@@ -66,6 +66,22 @@ class QuotaExceeded(Exception):
         super().__init__(f"Quota exceeded: {reason} (used={used}, limit={limit})")
 
 
+@dataclass(frozen=True)
+class MailUsage:
+    """A team's mail against its plan. Storage counts what is given to each mailbox."""
+
+    mailboxes_used: int
+    mailboxes_limit: int
+    storage_mb_used: int
+    storage_mb_limit: int
+    unlimited: bool = False
+
+
+def _gb(mb: int) -> str:
+    """1024 → "1 GB", 1536 → "1.5 GB"."""
+    return f"{mb / 1024:.1f}".removesuffix(".0") + " GB"
+
+
 class QuotaService:
     """Per-tenant usage accounting and atomic reservation."""
 
@@ -122,6 +138,44 @@ class QuotaService:
         if plan is None:
             plan = await self._session.scalar(select(Plan).where(Plan.key == "free"))
         return plan
+
+    async def mail_usage(self, *, mailboxes_used: int, storage_mb_used: int) -> MailUsage:
+        """The team's mail against its plan. The counts come from the caller (Mailcow)."""
+        if await self._is_platform_scope():
+            return MailUsage(mailboxes_used, 0, storage_mb_used, 0, unlimited=True)
+        plan = await self._resolve_plan()
+        return MailUsage(
+            mailboxes_used,
+            plan.max_mailboxes if plan else 0,
+            storage_mb_used,
+            plan.mail_storage_mb if plan else 0,
+        )
+
+    @staticmethod
+    def check_mail(usage: MailUsage, *, add_mailboxes: int = 0, add_storage_mb: int = 0) -> None:
+        """Refuse what would go past the plan. Lowering or keeping is always allowed, so a team
+        over a new limit keeps what it has."""
+        if usage.unlimited:
+            return
+        if add_mailboxes > 0 and usage.mailboxes_used + add_mailboxes > usage.mailboxes_limit:
+            raise QuotaExceeded(
+                reason=(
+                    f"Your plan allows {usage.mailboxes_limit} mailboxes and you have "
+                    f"{usage.mailboxes_used}. Remove one, or ask for a larger plan."
+                ),
+                limit=usage.mailboxes_limit,
+                used=usage.mailboxes_used,
+            )
+        if add_storage_mb > 0 and usage.storage_mb_used + add_storage_mb > usage.storage_mb_limit:
+            raise QuotaExceeded(
+                reason=(
+                    f"Your plan allows {_gb(usage.storage_mb_limit)} of mail and "
+                    f"{_gb(usage.storage_mb_used)} is given to mailboxes. Choose a smaller size, "
+                    "or ask for a larger plan."
+                ),
+                limit=usage.storage_mb_limit,
+                used=usage.storage_mb_used,
+            )
 
     async def _resolve_max_apps(self) -> int:
         """Resolve max_apps from the tenant's plan, falling back to the free plan."""
