@@ -33,6 +33,8 @@ class Item:
     roles: tuple[str, ...] = ()
     # Project settings that only make sense for an app deployed from Git.
     for_git_apps: bool = False
+    # On a service's page: the kind of service it shows, "app" or "database".
+    kind: str = ""
 
     @property
     def segment(self) -> str:
@@ -52,9 +54,12 @@ class Contributes:
     team_settings: tuple[Item, ...] = ()
     admin_sections: tuple[Item, ...] = ()
     new_items: tuple[Item, ...] = ()
+    # The page of one service, at /projects/{project}/{segment}/{service}.
+    service_pages: tuple[Item, ...] = ()
 
 
 PLACES: tuple[str, ...] = tuple(f.name for f in fields(Contributes))
+SERVICE_KINDS = frozenset({"app", "database"})
 
 
 @dataclass(frozen=True)
@@ -118,6 +123,13 @@ def problems(metas: Sequence[PluginMeta]) -> list[str]:
                     for role in item.roles
                     if role not in ROLES
                 ]
+    tabs = set(segments["project_tabs"])
+    for meta in by_key.values():
+        for item in meta.contributes.service_pages:
+            if item.segment in tabs:
+                found.append(f"{item.id} is at the address of a project tab")
+            if item.kind not in SERVICE_KINDS:
+                found.append(f"{item.id} must say which kind of service it shows: app or database")
     for place, used in segments.items():
         found += [
             f"{place} has two items at {segment}"

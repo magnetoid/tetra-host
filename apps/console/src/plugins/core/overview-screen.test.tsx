@@ -85,6 +85,17 @@ it("lists services with their state", async () => {
   ])
 })
 
+it("leads to a database's page only while Databases is on", async () => {
+  const { unmount } = await open("harbor-cafe")
+  const services = () => within(screen.getByRole("region", { name: "Services" }))
+  expect(services().getByRole("link", { name: /database/ })).toHaveAttribute("href", "/projects/harbor-cafe/databases/database")
+  expect(services().queryByRole("link", { name: /web/ })).not.toBeInTheDocument()
+  unmount()
+  await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
+  await open("harbor-cafe")
+  expect(services().queryByRole("link")).not.toBeInTheDocument()
+})
+
 it("offers to roll back to a version that is still kept", async () => {
   await open("harbor-cafe")
   await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu/ }))

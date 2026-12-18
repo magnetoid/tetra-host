@@ -35,6 +35,7 @@ class PluginItemOut(BaseModel):
     description: str
     roles: list[str]
     for_git_apps: bool
+    kind: str
 
 
 class PluginItemsOut(BaseModel):
@@ -50,6 +51,7 @@ class PluginItemsOut(BaseModel):
     team_settings: list[PluginItemOut]
     admin_sections: list[PluginItemOut]
     new_items: list[PluginItemOut]
+    service_pages: list[PluginItemOut]
 
 
 class PluginOut(BaseModel):

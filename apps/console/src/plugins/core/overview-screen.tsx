@@ -7,7 +7,7 @@ import { OriginNote } from "@/components/project/origin-note"
 import { StatusDot } from "@/components/project/status-dot"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { NewMenu } from "@/components/shell/new-menu"
-import type { Item } from "@/contract/plugins"
+import { segmentOf, type Item } from "@/contract/plugins"
 import type { Deployment, ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
@@ -21,12 +21,12 @@ import { VersionHistory } from "./version-history"
 /** What is live, its last 30 days, what it runs on and what plugins say about it. Always about the main app. */
 export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
   const { slug, environment, services, mainApp } = project
-  const newItems = (await getCapabilities()).items.new_items
+  const { new_items: newItems, service_pages: pages } = (await getCapabilities()).items
   if (!mainApp) {
     return (
       <div className="grid gap-10">
         <AddApp project={project} newItems={newItems} />
-        {services.length > 0 && <Services project={project} />}
+        {services.length > 0 && <Services project={project} pages={pages} />}
       </div>
     )
   }
@@ -75,7 +75,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
         />
       )}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-10 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] wide:gap-12">
-        <Services project={project} newItems={newItems} />
+        <Services project={project} newItems={newItems} pages={pages} />
         {environment.kind === "production" && cards}
       </div>
     </div>
@@ -150,7 +150,15 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 
 const STATES: Record<Service["state"], string> = { running: "Running", stopped: "Stopped", unknown: "Unknown" }
 
-function Services({ project, newItems }: { project: ProjectDetail; newItems?: Item[] }) {
+/** A service whose kind has a page, from a plugin that is on, leads to it. */
+function pageOf(project: ProjectDetail, service: Service, pages: Item[]): string | null {
+  const page = pages.find((item) => item.kind === service.kind)
+  return page
+    ? projectLink(project.slug, `${segmentOf(page)}/${encodeURIComponent(service.ref)}`, { env: project.environment.slug })
+    : null
+}
+
+function Services({ project, newItems, pages }: { project: ProjectDetail; newItems?: Item[]; pages: Item[] }) {
   const { slug, environment, services } = project
   return (
     <section aria-labelledby="services">
@@ -170,7 +178,13 @@ function Services({ project, newItems }: { project: ProjectDetail; newItems?: It
           <li key={s.id} className="flex items-center gap-3 border-b border-border py-3">
             <StatusDot tone={s.state === "running" ? "ok" : "off"} />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{s.name}</div>
+              <div className="truncate font-medium">
+                {pageOf(project, s, pages) ? (
+                  <Link href={pageOf(project, s, pages)!} className="hover:underline">{s.name}</Link>
+                ) : (
+                  s.name
+                )}
+              </div>
               <div className="text-[13px] text-muted-foreground">{s.detail}</div>
             </div>
             <span className="text-[13px] text-muted-foreground">{STATES[s.state]}</span>

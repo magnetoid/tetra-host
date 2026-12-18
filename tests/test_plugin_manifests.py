@@ -51,6 +51,27 @@ def test_two_items_cannot_share_an_address():
     assert problems(metas) == ["new_items has two items at x"]
 
 
+def test_service_page_segment_is_not_a_tab():
+    """A service's page lives at /projects/{project}/{segment}/{id}, beside the project's tabs."""
+    metas = [
+        PluginMeta("core", "Core", "", contributes=Contributes(project_tabs=(Item("core.logs", "Logs", 1),))),
+        shop(contributes=Contributes(service_pages=(Item("shop.logs", "Shop", 1, kind="app"),))),
+    ]
+    assert problems(metas) == ["shop.logs is at the address of a project tab"]
+
+
+def test_service_page_names_its_kind():
+    page = Item("shop.shops", "Shop", 1)
+    assert problems([shop(contributes=Contributes(service_pages=(page,)))]) == [
+        "shop.shops must say which kind of service it shows: app or database"
+    ]
+
+
+def test_databases_have_a_page():
+    databases = next(p.meta for p in registry.plugins() if p.meta.key == "databases")
+    assert [(i.id, i.kind) for i in databases.contributes.service_pages] == [("databases.databases", "database")]
+
+
 def test_two_plugins_cannot_share_a_key():
     assert problems([shop(), shop()]) == ["two plugins are called shop"]
 

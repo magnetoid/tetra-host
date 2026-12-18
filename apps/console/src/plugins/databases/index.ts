@@ -2,8 +2,12 @@ import { later } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
 import { BackupsSection } from "./backups-section"
+import { DatabasePage } from "./database-page"
 
 export const screens: Screens = {
+  service_pages: {
+    "databases.databases": DatabasePage,
+  },
   project_settings: {
     "databases.backups": BackupsSection,
   },
