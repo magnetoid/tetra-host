@@ -25,6 +25,7 @@ export function TemplatePicker({
   env?: string
   catalog: AppTemplate[]
 }) {
+  const id = useId()
   const [search, setSearch] = useState("")
   const [category, setCategory] = useState<string | null>(null)
   const [chosen, setChosen] = useState<AppTemplate | null>(null)
@@ -58,19 +59,23 @@ export function TemplatePicker({
       {shown.length === 0 ? (
         <p className="text-muted-foreground">No template matches. Try other words.</p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
+        <ul aria-label="Templates" className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
           {shown.map((template) => (
-            <li key={template.slug}>
-              <button
-                type="button" aria-label={`Use ${template.name}`} onClick={() => setChosen(template)}
-                className="flex h-full w-full items-start gap-3 rounded-xl border border-border p-3.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <Logo template={template} />
-                <span className="min-w-0">
-                  <span className="block font-medium">{template.name}</span>
-                  <span className="block text-[13px] text-muted-foreground">{template.description}</span>
-                </span>
-              </button>
+            <li
+              key={template.slug}
+              className="relative flex items-start gap-3 rounded-xl border border-border p-3.5 has-[button:hover]:bg-muted has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-ring"
+            >
+              <Logo template={template} />
+              <span className="min-w-0">
+                {/* The whole card answers a click; its name is what is read out. */}
+                <button
+                  type="button" aria-describedby={`${id}-${template.slug}`} onClick={() => setChosen(template)}
+                  className="block text-left font-medium outline-none after:absolute after:inset-0 after:content-['']"
+                >
+                  {template.name}
+                </button>
+                <span id={`${id}-${template.slug}`} className="block text-[13px] text-muted-foreground">{template.description}</span>
+              </span>
             </li>
           ))}
         </ul>

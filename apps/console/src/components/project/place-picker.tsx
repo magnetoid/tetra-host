@@ -74,15 +74,3 @@ export function PlacePicker({
 const lasting = (environments: Environment[]) => environments.filter((e) => e.kind !== "preview")
 const pick = (environments: Environment[], slug?: string) =>
   environments.find((e) => e.slug === slug) ?? environments.find((e) => e.kind === "production") ?? environments[0]
-
-/** The projects to offer, and the environments of the one "+ New" was opened from. */
-export async function placesFor(
-  load: <T>(path: string) => Promise<T>,
-  project?: string,
-): Promise<{ projects: { slug: string; name: string }[]; project?: string; environments?: Environment[] }> {
-  const projects = (await load<{ slug: string; name: string }[]>("/console/projects")).map(({ slug, name }) => ({ slug, name }))
-  const into = projects.find((p) => p.slug === project)?.slug
-  if (!into) return { projects }
-  const detail = await load<ProjectDetail>(`/console/projects/${encodeURIComponent(into)}`)
-  return { projects, project: into, environments: detail.environments }
-}

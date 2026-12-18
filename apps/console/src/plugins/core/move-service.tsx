@@ -21,7 +21,9 @@ export function MoveService({ project, projects }: { project: ProjectDetail; pro
   const id = useId()
   const sending = useRef(false)
   const { slug, environment, services, mainApp } = project
-  const [service, setService] = useState(services[0]?.id ?? "")
+  const [picked, setService] = useState(services[0]?.id ?? "")
+  // After a move the one moved is gone from the list.
+  const service = services.some((s) => s.id === picked) ? picked : (services[0]?.id ?? "")
   const [place, setPlace] = useState<Place | null>(null)
   const [blocked, setBlocked] = useState<Blocked | null>(null)
   const [busy, setBusy] = useState(false)

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
@@ -21,21 +21,23 @@ afterEach(() => vi.unstubAllEnvs())
 
 const open = async (search: Record<string, string> = {}) =>
   renderServer(await NewPage({ params: Promise.resolve({ item: "template" }), searchParams: Promise.resolve(search) }))
-const cards = () => screen.getAllByRole("button", { name: /^Use / }).map((b) => b.getAttribute("aria-label"))
+const cards = () => within(screen.getByRole("list", { name: "Templates" })).getAllByRole("button").map((b) => b.textContent)
 
 it("finds a template by its name or what it does, and by category", async () => {
+  // What it does is read out with its name.
   await open({ project: "harbor-cafe" })
   expect(cards()).toHaveLength(12)
+  expect(screen.getByRole("button", { name: "Ghost" })).toHaveAccessibleDescription("A publishing platform for a blog or a newsletter.")
   await userEvent.type(screen.getByLabelText("Search templates"), "blog")
-  expect(cards()).toEqual(["Use Ghost", "Use WordPress"])
+  expect(cards()).toEqual(["Ghost", "WordPress"])
   await userEvent.clear(screen.getByLabelText("Search templates"))
   await userEvent.click(screen.getByRole("button", { name: "Monitoring" }))
-  expect(cards()).toEqual(["Use Gatus", "Use Grafana", "Use Uptime Kuma"])
+  expect(cards()).toEqual(["Gatus", "Grafana", "Uptime Kuma"])
 })
 
 it("installs into the environment it was opened from, then opens Overview", async () => {
   await open({ project: "atlas-docs", env: "staging" })
-  await userEvent.click(screen.getByRole("button", { name: "Use Ghost" }))
+  await userEvent.click(screen.getByRole("button", { name: "Ghost" }))
   expect(screen.getByLabelText("Name")).toHaveValue("ghost")
   await userEvent.clear(screen.getByLabelText("Name"))
   await userEvent.type(screen.getByLabelText("Name"), "docs-blog")
@@ -48,7 +50,7 @@ it("installs into the environment it was opened from, then opens Overview", asyn
 
 it("shows a taken name as the backend says it", async () => {
   await open({ project: "harbor-cafe" })
-  await userEvent.click(screen.getByRole("button", { name: "Use Ghost" }))
+  await userEvent.click(screen.getByRole("button", { name: "Ghost" }))
   await userEvent.clear(screen.getByLabelText("Name"))
   await userEvent.type(screen.getByLabelText("Name"), "shared")
   await userEvent.click(screen.getByRole("button", { name: "Install" }))
@@ -57,7 +59,7 @@ it("shows a taken name as the backend says it", async () => {
 
 it("asks for a project when opened from outside one", async () => {
   await open()
-  await userEvent.click(screen.getByRole("button", { name: "Use Ghost" }))
+  await userEvent.click(screen.getByRole("button", { name: "Ghost" }))
   expect(screen.getByRole("button", { name: "Install" })).toBeDisabled()
   await userEvent.selectOptions(screen.getByLabelText("Project"), "harbor-cafe")
   await waitFor(() => expect(screen.getByLabelText("Environment")).toHaveValue("harbor-cafe:production"))
