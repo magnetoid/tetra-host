@@ -95,7 +95,8 @@ function records(store: Store, domain: string): MailRecordCheck[] {
     const found = (zone?.records ?? [])
       .filter((r) => r.type === type && r.name === name && (type === "MX" || r.content.toLowerCase().startsWith(tag)))
       .map((r) => r.content)
-    const state = found.length === 0 ? "missing" : found.includes(value) ? "ok" : "different"
+    // A second TXT record of its kind breaks both, as two SPF records do.
+    const state = found.length === 0 ? "missing" : found.includes(value) && (type === "MX" || found.length === 1) ? "ok" : "different"
     return { type, name, wanted: value, found, state, unknown: false }
   })
 }

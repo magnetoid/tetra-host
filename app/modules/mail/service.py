@@ -60,6 +60,10 @@ def generate_password() -> str:
 
 NOT_YOURS = "Add this domain under Domains first."
 TAKEN = "This domain already has mail set up."
+UNREADABLE = (
+    "The DNS records of this domain couldn't be read, so nothing was added. "
+    "Try again in a few minutes."
+)
 NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
@@ -616,10 +620,11 @@ class MailService:
         return (f"{selector}._domainkey.{domain}" if txt else ""), txt
 
     async def record_checks(
-        self, session: AsyncSession, tenant_id: str | None, domain: str
+        self, session: AsyncSession, tenant_id: str | None, domain: str, *, zone_only: bool = False
     ) -> list[dict[str, Any]]:
         """What the domain needs in DNS against what it has: read from the team's own zone
-        when Cloudflare keeps it, else from public DNS."""
+        when Cloudflare keeps it, else from public DNS. With ``zone_only`` the zone must be
+        read, or it raises 409 UNREADABLE: public DNS can't say what is in the zone."""
         dkim_name, dkim_txt = await self._dkim(domain)
         planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
         in_zone: list[Any] | None = None
@@ -629,6 +634,8 @@ class MailService:
                 in_zone = await DnsService(self.request).client.list_dns_records(zone.id)
         except ProviderAPIError:
             zone, in_zone = None, None
+        if zone_only and in_zone is None:
+            raise ProviderAPIError(service="Cloudflare", message=UNREADABLE, status_code=409)
         checks = []
         for rtype, name, wanted, _priority in planned:
             answers: list[str] | None
@@ -682,7 +689,7 @@ class MailService:
         self._require_actions()
         if await self.teams_zone(session, tenant_id, domain) is None:
             raise ProviderAPIError(service="Cloudflare", message=NOT_KEPT_HERE, status_code=409)
-        checks = await self.record_checks(session, tenant_id, domain)
+        checks = await self.record_checks(session, tenant_id, domain, zone_only=True)
         leave = {
             (c["type"], c["name"]): (
                 "Already there." if c["state"] == "ok"

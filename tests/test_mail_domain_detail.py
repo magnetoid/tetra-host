@@ -152,3 +152,26 @@ def test_held_messages_for_one_domain(client, mailcow, cloudflare):  # noqa: F81
     held = client.get("/api/v1/mail/quarantine?domain=acme.example", headers=people.member).json()
     assert [h["subject"] for h in held] == ["One"]
     assert len(client.get("/api/v1/mail/quarantine", headers=people.member).json()) == 2
+
+
+def test_nothing_is_added_when_the_zone_cant_be_read(client, mailcow, cloudflare, mail_settings, public_dns):  # noqa: F811
+    """Public DNS can't say what the zone has: adding on its word could make a second SPF."""
+    people = _acme(client, mailcow)
+    cloudflare.add_zone("z1", "acme.example")
+    asyncio.run(_own("acme", zone="z1"))
+    cloudflare.records_unreadable = True
+    answer = client.post(f"{URL}/records", headers=people.owner)
+    assert (answer.status_code, answer.json()["detail"]) == (
+        409, "The DNS records of this domain couldn't be read, so nothing was added. Try again in a few minutes.",
+    )
+    assert cloudflare.records["z1"] == []
+
+
+def test_a_second_record_of_the_same_kind_is_not_ok():
+    """Two SPF records break both (RFC 7208, 4.5), even when one of them is the right one."""
+    from app.modules.mail.records import compare
+
+    spf = "v=spf1 mx -all"
+    assert compare("TXT", "acme.example", spf, [spf, "v=spf1 include:old.example -all"])["state"] == "different"
+    assert compare("TXT", "acme.example", spf, [spf, "google-site-verification=abc"])["state"] == "ok"
+    assert compare("MX", "acme.example", "mail.example", ["10 mail.example.", "20 backup.example."])["state"] == "ok"

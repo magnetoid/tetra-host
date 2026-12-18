@@ -176,6 +176,8 @@ def mailcow(monkeypatch) -> FakeMailcow:
 class FakeCloudflare:
     zones: dict[str, str] = field(default_factory=dict)  # id -> name
     records: dict[str, list[CloudflareDNSRecord]] = field(default_factory=dict)  # zone id -> records
+    # Cloudflare lists zones but can't list their records.
+    records_unreadable: bool = False
 
     def add_zone(self, zone_id: str, name: str) -> None:
         self.zones[zone_id] = name
@@ -194,6 +196,8 @@ def cloudflare(monkeypatch) -> FakeCloudflare:
         return [CloudflareZone(id=i, name=n, status="active") for i, n in sorted(fake.zones.items())]
 
     async def list_dns_records(self, zone_id, refresh=False):
+        if fake.records_unreadable:
+            raise ProviderAPIError(service="Cloudflare", message="Cloudflare is silent.", status_code=503)
         return list(fake.records.get(zone_id, []))
 
     async def create_dns_record(self, zone_id, record_type, name, content, ttl=1, proxied=False, priority=None):

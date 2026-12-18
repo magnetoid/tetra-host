@@ -1,7 +1,8 @@
 """What a mail domain needs in DNS against what DNS has.
 
 A record is "ok" when what is wanted is there, "different" when something else answers for
-it (another SPF, another mail server), and "missing" when nothing does. Unrelated records at
+it (another SPF, another mail server) or a second TXT record of its kind is beside it (two
+SPF records break both, RFC 7208 4.5), and "missing" when nothing does. Unrelated records at
 the same name, such as a site verification TXT next to SPF, are left out of what is found.
 """
 
@@ -44,5 +45,6 @@ def compare(
     if found:
         want = _clean(wanted).replace(" ", "")
         same = any(_clean(a).replace(" ", "") == want for a in found)
-        check["state"] = "ok" if same else "different"
+        alone = record_type == "MX" or len(found) == 1
+        check["state"] = "ok" if same and alone else "different"
     return check
