@@ -1621,6 +1621,17 @@
     "request": "MakeLiveIn",
     "response": "DeploymentOut"
   },
+  "POST /api/v1/console/projects/{slug}/services/{service_id}/move": {
+    "operationId": "api_console_move_service_api_v1_console_projects__slug__services__service_id__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:service_id!",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "MoveIn",
+    "response": "ServiceOut"
+  },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",
     "parameters": [

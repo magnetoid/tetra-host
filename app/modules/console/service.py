@@ -43,7 +43,7 @@ from app.modules.deploys.app_settings import (
     shown,
 )
 from app.modules.deploys.service import DeploysService
-from app.modules.workspaces.references import ServiceReferences
+from app.modules.workspaces.references import ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services.app_origin import app_origin, origin_from
 from app.services.deployment_history import remove_app_data
@@ -77,6 +77,14 @@ class ProjectNotEmpty(Exception):
     def __init__(self, left: list[str]) -> None:
         super().__init__("Remove everything in this project first.")
         self.left = left
+
+
+class ReferencesInTheWay(Exception):
+    """Variables that would stop working if a service left its environment."""
+
+    def __init__(self, variables: list[str]) -> None:
+        super().__init__("Change these variables first: they only work inside one environment.")
+        self.variables = variables
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,6 +531,73 @@ class ConsoleService:
             if not taken:
                 return name
         raise WorkspaceError("This name is taken. Choose another one.", 409)
+
+    # ── One service ──────────────────────────────────────────────
+
+    async def _service(
+        self, slug: str, env_slug: str, service_id: str
+    ) -> tuple[Environment, WorkspaceApp]:
+        env = await self._environment(await self._project(slug), env_slug)
+        service = await self.session.scalar(
+            select(WorkspaceApp).where(
+                WorkspaceApp.id == service_id, WorkspaceApp.tenant_id == self.team,
+                WorkspaceApp.environment_id == env.id,
+            )
+        )
+        if service is None or (
+            service.kind == KIND_DATABASE
+            and not await PluginStateService(self.session, get_settings()).is_on("databases", self.team)
+        ):
+            raise WorkspaceError("Service not found.", 404)
+        return env, service
+
+    async def _references_across(self, env: Environment, service: WorkspaceApp) -> list[str]:
+        """Variables of the environment that refer to ``service``, or that it holds, as "app KEY"."""
+        services = await self._services([env.id])
+        name = None
+        if service.kind == KIND_DATABASE:
+            name = await self.session.scalar(
+                select(ManagedDatabase.name).where(
+                    ManagedDatabase.tenant_id == self.team, ManagedDatabase.project == service.external_id
+                )
+            )
+        apps = [s.external_id for s in services if s.kind == KIND_APP]
+        rows = await self.session.scalars(
+            select(AppEnvVar).where(AppEnvVar.tenant_id == self.team, AppEnvVar.project.in_(apps))
+        )
+        found = []
+        for row in rows:
+            references = find_references(decrypt(row.value) if row.value else "")
+            if references and (
+                row.project == service.external_id or any(r.service == name for r in references)
+            ):
+                found.append(f"{row.project} {row.key}")
+        return sorted(found)
+
+    async def move_service(
+        self, slug: str, env_slug: str, service_id: str, *, to_environment_id: str
+    ) -> view.ServiceOut:
+        """To another environment of this project or of another one of the team."""
+        WorkspaceService.ensure_can_write(self.admin)
+        env, service = await self._service(slug, env_slug, service_id)
+        target = await self.session.scalar(
+            select(Environment).where(
+                Environment.id == to_environment_id, Environment.tenant_id == self.team
+            )
+        )
+        if target is None:
+            raise WorkspaceError("Environment not found.", 404)
+        if target.kind == ENV_PREVIEW:
+            raise WorkspaceError("A service can't be moved into a preview.", 422)
+        if target.id != env.id:
+            if blocking := await self._references_across(env, service):
+                raise ReferencesInTheWay(blocking)
+            if env.main_app_id == service.id:
+                env.main_app_id = ""
+            await self.workspaces.move_app(
+                self.team, service.id, environment_id=target.id, actor=self.admin.email
+            )
+        return (await self._view_services([service]))[0]
 
     async def delete(self, slug: str) -> None:
         await self._refresh_index()
