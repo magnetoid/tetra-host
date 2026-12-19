@@ -7,8 +7,11 @@ DKIM generation → optional ESP relayhost assignment → best-effort DNS automa
 report instead of failing the whole operation on a DNS hiccup.
 """
 
+import asyncio
 import logging
 import secrets
+from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
@@ -16,7 +19,8 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import TenantResource
+from app.models import Domain, TenantResource
+from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
     PROVIDER_MAILCOW,
@@ -25,6 +29,9 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_MAILBOX,
 )
 from app.modules.dns.service import DnsService
+from app.modules.domains import dns_lookup
+from app.modules.mail.records import compare
+from app.services.cloudflare import CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
     MailcowAlias,
@@ -34,6 +41,7 @@ from app.services.mailcow import (
     MailcowMailbox,
     MailcowQuarantineItem,
 )
+from app.services.quota import MailUsage, QuotaExceeded, QuotaService
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -43,11 +51,34 @@ logger = logging.getLogger(__name__)
 _APP_PW_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # no ambiguous 0/o/1/l
 
 
-def _generate_app_password() -> str:
-    """5 groups of 4 unambiguous chars (e.g. xf29-kd81-…) — ~100 bits, readable."""
+def generate_password() -> str:
+    """A password the panel makes for a mailbox or an app: 5 groups of 4 unambiguous
+    characters (e.g. xf29-kd81-…), about 100 bits, easy to read out."""
     groups = ["".join(secrets.choice(_APP_PW_ALPHABET) for _ in range(4)) for _ in range(5)]
     return "-".join(groups)
 
+
+NOT_YOURS = "Add this domain under Domains first."
+TAKEN = "This domain already has mail set up."
+UNREADABLE = (
+    "The DNS records of this domain couldn't be read, so nothing was added. "
+    "Try again in a few minutes."
+)
+NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
+NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
+
+
+
+# One mail write at a time per team, so two at once can't both pass the plan's check.
+# The panel runs one process (systemd/tetra-host.service), so a lock in it is enough.
+# A lock belongs to its event loop, so the key has the loop too (tests start a loop each).
+_team_locks: defaultdict[tuple[int, str], asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+@asynccontextmanager
+async def _one_at_a_time(tenant_id: str | None):
+    async with _team_locks[(id(asyncio.get_running_loop()), tenant_id or "")]:
+        yield
 
 class MailService:
     def __init__(self, request: Request) -> None:
@@ -164,6 +195,19 @@ class MailService:
         quota_mb: int = 10240,
     ) -> dict[str, Any]:
         self._require_actions()
+        domain = domain.strip().lower()
+        if refusal := await self.setup_refusal(session, tenant_id, domain):
+            raise ProviderAPIError(
+                service="Mailcow", message=refusal, status_code=403 if refusal == NOT_YOURS else 409
+            )
+        # The team's plan is the real limit, checked by the panel across all its domains.
+        # Mailcow's own caps on the domain only back it up, so they leave the plan room.
+        usage = await self.usage_for_tenant(session, tenant_id)
+        max_mailboxes = 10
+        if not usage.unlimited:
+            if usage.mailboxes_limit <= 0 or usage.storage_mb_limit <= 0:
+                raise QuotaExceeded(reason=NO_MAIL, limit=0, used=0)
+            quota_mb, max_mailboxes = usage.storage_mb_limit, usage.mailboxes_limit
         logger.info("provisioning mail domain %s (tenant %s)", domain, tenant_id)
         await self.client.create_domain(
             domain,
@@ -172,6 +216,7 @@ class MailService:
             max_quota_mb=quota_mb,
             # The per-mailbox default must never exceed the domain cap.
             def_quota_mb=min(3072, max(1, quota_mb)),
+            max_mailboxes=max_mailboxes,
         )
 
         # Register ownership immediately so scoping applies from the first read.
@@ -265,6 +310,20 @@ class MailService:
 
     # ── Mailboxes ───────────────────────────────────────────────────────────
 
+    async def _make_room(self, domain: str, usage: MailUsage, *, add_storage_mb: int) -> None:
+        """Mailcow's caps on a domain were set when it was made. Bring them up to what the
+        plan allows now, so the plan is the only limit, after a change of plan too.
+        Best effort: if Mailcow won't, the write itself says why."""
+        if usage.unlimited:
+            mailboxes = max(10, usage.mailboxes_used + 1)
+            quota_mb = max(10240, usage.storage_mb_used + add_storage_mb)
+        else:
+            mailboxes, quota_mb = usage.mailboxes_limit, usage.storage_mb_limit
+        try:
+            await self.client.set_domain_caps(domain, max_mailboxes=mailboxes, quota_mb=quota_mb)
+        except ProviderAPIError:
+            logger.warning("couldn't raise mailcow caps on domain %s", domain)
+
     async def create_mailbox_for_tenant(
         self,
         session: AsyncSession,
@@ -278,10 +337,14 @@ class MailService:
     ) -> str:
         self._require_actions()
         await self._ensure_domain_access(session, tenant_id, domain)
-        logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
-        await self.client.create_mailbox(
-            local_part, domain, password=password, name=name, quota_mb=quota_mb
-        )
+        async with _one_at_a_time(tenant_id):
+            usage = await self.usage_for_tenant(session, tenant_id)
+            QuotaService.check_mail(usage, add_mailboxes=1, add_storage_mb=quota_mb)
+            await self._make_room(domain, usage, add_storage_mb=quota_mb)
+            logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
+            await self.client.create_mailbox(
+                local_part, domain, password=password, name=name, quota_mb=quota_mb
+            )
         username = f"{local_part}@{domain}"
         if tenant_id:
             session.add(
@@ -307,9 +370,21 @@ class MailService:
     ) -> None:
         self._require_actions()
         await self._ensure_mailbox_access(session, tenant_id, username)
-        await self.client.edit_mailbox(
-            username, quota_mb=quota_mb, name=name, active=active, password=password
-        )
+        async with _one_at_a_time(tenant_id):
+            if quota_mb is not None:
+                usage = await self.usage_for_tenant(session, tenant_id)
+                current = next(
+                    (m for m in await self.client.list_mailboxes() if m.username == username), None
+                )
+                now_mb = current.quota_bytes // (1024 * 1024) if current else 0
+                QuotaService.check_mail(usage, add_storage_mb=quota_mb - now_mb)
+                if quota_mb > now_mb:
+                    await self._make_room(
+                        username.split("@", 1)[-1], usage, add_storage_mb=quota_mb - now_mb
+                    )
+            await self.client.edit_mailbox(
+                username, quota_mb=quota_mb, name=name, active=active, password=password
+            )
 
     async def delete_mailbox_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, username: str
@@ -342,7 +417,7 @@ class MailService:
 
     async def delete_alias_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, alias_id: int
-    ) -> None:
+    ) -> str:
         self._require_actions()
         # list_aliases degrades to [] when unconfigured, which would masquerade as
         # a 404 here — surface the real 503 first (dormancy contract: writes 503).
@@ -357,6 +432,7 @@ class MailService:
                 service="Mailcow", message="Alias not found.", status_code=404
             )
         await self.client.delete_alias(alias_id)
+        return match.address
 
     # ── App passwords (per-mailbox IMAP/SMTP credentials) ────────────────────
 
@@ -375,7 +451,7 @@ class MailService:
         self._require_actions()
         await self._ensure_mailbox_access(session, tenant_id, username)
         name = app_name.strip() or "Tetra app password"
-        password = _generate_app_password()
+        password = generate_password()
         await self.client.create_app_password(username, app_name=name, password=password)
         return {"app_name": name, "password": password}
 
@@ -444,7 +520,7 @@ class MailService:
 
     async def _authorize_quarantine_ids(
         self, session: AsyncSession, tenant_id: str | None, ids: list[int]
-    ) -> None:
+    ) -> list[str]:
         """Every targeted id must resolve to an in-scope recipient — otherwise a
         tenant could release/delete another tenant's held mail by guessing ids."""
         scope = await self._accessible_mail_scope(session, tenant_id)
@@ -455,28 +531,31 @@ class MailService:
                 raise ProviderAPIError(
                     service="Mailcow", message="Quarantine item not found.", status_code=404
                 )
+        return sorted({by_id[qid].rcpt.rsplit("@", 1)[-1].lower() for qid in ids})
 
     async def act_on_quarantine_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, *, ids: list[int], action: str
-    ) -> None:
+    ) -> list[str]:
         self._require_actions()
         if not ids:
             raise ProviderAPIError(
                 service="Mailcow", message="No quarantine items selected.", status_code=422
             )
-        await self._authorize_quarantine_ids(session, tenant_id, ids)
+        domains = await self._authorize_quarantine_ids(session, tenant_id, ids)
         await self.client.act_on_quarantine(list(ids), action)
+        return domains
 
     async def delete_quarantine_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, *, ids: list[int]
-    ) -> None:
+    ) -> list[str]:
         self._require_actions()
         if not ids:
             raise ProviderAPIError(
                 service="Mailcow", message="No quarantine items selected.", status_code=422
             )
-        await self._authorize_quarantine_ids(session, tenant_id, ids)
+        domains = await self._authorize_quarantine_ids(session, tenant_id, ids)
         await self.client.delete_quarantine(list(ids))
+        return domains
 
     # ── Relayhosts (platform-level ESP credentials) ─────────────────────────
 
@@ -524,6 +603,162 @@ class MailService:
         planned.append(("TXT", f"_dmarc.{domain}", self.dmarc_record, None))
         return planned
 
+    async def usage_for_tenant(self, session: AsyncSession, tenant_id: str | None) -> MailUsage:
+        """The team's mail against its plan: its mailboxes, and the storage given to them."""
+        _, mailboxes = await self.load_for_tenant(session, tenant_id, refresh=True)
+        storage_mb = sum(m.quota_bytes for m in mailboxes) // (1024 * 1024)
+        if not tenant_id:
+            return MailUsage(len(mailboxes), 0, storage_mb, 0, unlimited=True)
+        return await QuotaService(session, tenant_id).mail_usage(
+            mailboxes_used=len(mailboxes), storage_mb_used=storage_mb
+        )
+
+    async def _dkim(self, domain: str) -> tuple[str, str]:
+        dkim = await self.client.get_dkim(domain)
+        txt = str(dkim.get("dkim_txt") or "")
+        selector = str(dkim.get("dkim_selector") or "dkim")
+        return (f"{selector}._domainkey.{domain}" if txt else ""), txt
+
+    async def record_checks(
+        self, session: AsyncSession, tenant_id: str | None, domain: str, *, zone_only: bool = False
+    ) -> list[dict[str, Any]]:
+        """What the domain needs in DNS against what it has: read from the team's own zone
+        when Cloudflare keeps it, else from public DNS. With ``zone_only`` the zone must be
+        read, or it raises 409 UNREADABLE: public DNS can't say what is in the zone."""
+        dkim_name, dkim_txt = await self._dkim(domain)
+        planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
+        in_zone: list[Any] | None = None
+        try:
+            zone = await self.teams_zone(session, tenant_id, domain)
+            if zone is not None:
+                in_zone = await DnsService(self.request).client.list_dns_records(zone.id)
+        except ProviderAPIError:
+            zone, in_zone = None, None
+        if zone_only and in_zone is None:
+            raise ProviderAPIError(service="Cloudflare", message=UNREADABLE, status_code=409)
+        checks = []
+        for rtype, name, wanted, _priority in planned:
+            answers: list[str] | None
+            if in_zone is not None:
+                answers = [
+                    r.content for r in in_zone
+                    if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
+                ]
+            else:
+                try:
+                    answers = await dns_lookup.look_up(rtype, name)
+                except dns_lookup.DnsSilent:
+                    answers = None
+            checks.append(compare(rtype, name, wanted, answers))
+        return checks
+
+    async def domain_detail(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> dict[str, Any]:
+        """One mail domain of the team: its mailboxes, aliases, DNS and the plan's use."""
+        domain = domain.strip().lower()
+        await self._ensure_domain_access(session, tenant_id, domain)
+        domains, mailboxes = await self.load_for_tenant(session, tenant_id, refresh=True)
+        found = next((d for d in domains if d.domain_name.lower() == domain), None)
+        if found is None:
+            raise ProviderAPIError(service="Mailcow", message="Mail domain not found.", status_code=404)
+        aliases = await self.aliases_for_tenant(session, tenant_id, refresh=True)
+        settings = get_settings()
+        host = settings.mail_hostname
+        return {
+            "domain": domain,
+            "active": found.active,
+            "mailboxes": [m for m in mailboxes if m.domain.lower() == domain],
+            "aliases": [a for a in aliases if a.domain.lower() == domain],
+            "records": await self.record_checks(session, tenant_id, domain),
+            "usage": await self.usage_for_tenant(session, tenant_id),
+            "webmail_url": settings.mail_webmail_url,
+            "client_settings": (
+                {"imap_host": host, "imap_port": 993, "smtp_host": host, "smtp_ports": [465, 587]}
+                if host else None
+            ),
+        }
+
+    async def add_missing_records(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> tuple[str, list[dict[str, str]]]:
+        """Add the records the domain is missing to the team's own zone. A different record
+        already there is left as it is: a second SPF or DMARC would break both."""
+        domain = domain.strip().lower()
+        await self._ensure_domain_access(session, tenant_id, domain)
+        self._require_actions()
+        if await self.teams_zone(session, tenant_id, domain) is None:
+            raise ProviderAPIError(service="Cloudflare", message=NOT_KEPT_HERE, status_code=409)
+        checks = await self.record_checks(session, tenant_id, domain, zone_only=True)
+        leave = {
+            (c["type"], c["name"]): (
+                "Already there." if c["state"] == "ok"
+                else "A different record is there. Change it where you keep this domain's DNS."
+            )
+            for c in checks if c["state"] != "missing"
+        }
+        dkim_name, dkim_txt = await self._dkim(domain)
+        return await self._provision_mail_dns(
+            session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt, leave=leave
+        )
+
+    async def teams_zone(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> CloudflareZone | None:
+        """The team's Cloudflare zone that is the domain or holds it, the closest one.
+
+        Only zones the team can access are candidates: a foreign team's zone must be
+        indistinguishable from one that doesn't exist, so nothing can be learned of it.
+        Raises ``ProviderAPIError`` when Cloudflare can't be asked."""
+        dns = DnsService(self.request)
+        if not dns.client.is_configured():
+            return None
+        tenant_filter = TenantResourceFilter(session, tenant_id)
+        matches = []
+        for zone in await dns.client.list_zones():
+            if domain != zone.name and not domain.endswith(f".{zone.name}"):
+                continue
+            if await tenant_filter.is_resource_accessible(
+                provider=PROVIDER_CLOUDFLARE,
+                resource_type=RESOURCE_TYPE_DNS_ZONE,
+                external_id=zone.id,
+            ):
+                matches.append(zone)
+        return max(matches, key=lambda z: len(z.name)) if matches else None
+
+    async def domain_is_teams(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> bool:
+        """Mail goes only on a domain the team has in Domains: a zone that is it or holds
+        it, or a verified address with exactly that name. The platform's team needs none."""
+        tenant_filter = TenantResourceFilter(session, tenant_id)
+        if not tenant_id or await tenant_filter._is_platform_scope():
+            return True
+        verified = await session.scalar(
+            select(Domain.id).where(
+                Domain.tenant_id == tenant_id,
+                Domain.hostname == domain,
+                Domain.status == DOMAIN_VERIFIED,
+            )
+        )
+        if verified is not None:
+            return True
+        try:
+            return await self.teams_zone(session, tenant_id, domain) is not None
+        except ProviderAPIError:
+            return False
+
+    async def setup_refusal(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> str:
+        """Why mail can't be set up on this domain, or "" when it can. Never says who has it."""
+        domain = domain.strip().lower()
+        if not await self.domain_is_teams(session, tenant_id, domain):
+            return NOT_YOURS
+        if any(d.domain_name.lower() == domain for d in await self.client.list_domains(refresh=True)):
+            return TAKEN
+        return ""
+
     async def _provision_mail_dns(
         self,
         session: AsyncSession,
@@ -532,8 +767,11 @@ class MailService:
         *,
         dkim_name: str,
         dkim_txt: str,
+        leave: dict[tuple[str, str], str] | None = None,
     ) -> tuple[str, list[dict[str, str]]]:
         """Create MX/SPF/DKIM/DMARC in the tenant's matching Cloudflare zone.
+
+        ``leave`` names records not to create, by (type, name), with the reason reported.
 
         Entirely best-effort: every outcome is reported per record ("created" /
         "failed" / "skipped") and never fails the domain creation itself.
@@ -550,30 +788,20 @@ class MailService:
         if not dns.client.is_configured():
             return skipped("Cloudflare is not configured.")
         try:
-            zones = await dns.client.list_zones()
+            zone = await self.teams_zone(session, tenant_id, domain)
         except ProviderAPIError as exc:
             return skipped(f"Could not list zones: {exc}")
-        # Only zones the tenant can access are candidates. A foreign tenant's zone
-        # must be indistinguishable from a nonexistent one (same uniform "no match"
-        # path) — otherwise this endpoint becomes a cross-tenant zone-enumeration
-        # oracle via the dns_zone/detail fields.
-        tenant_filter = TenantResourceFilter(session, tenant_id)
-        matches = []
-        for zone in zones:
-            if domain != zone.name and not domain.endswith(f".{zone.name}"):
-                continue
-            if await tenant_filter.is_resource_accessible(
-                provider=PROVIDER_CLOUDFLARE,
-                resource_type=RESOURCE_TYPE_DNS_ZONE,
-                external_id=zone.id,
-            ):
-                matches.append(zone)
-        if not matches:
+        if zone is None:
             return skipped("No matching Cloudflare zone.")
-        zone = max(matches, key=lambda z: len(z.name))
 
         report: list[dict[str, str]] = []
         for rtype, name, content, priority in planned:
+            if leave and (rtype, name) in leave:
+                report.append(
+                    {"name": name, "record_type": rtype, "status": "skipped",
+                     "detail": leave[(rtype, name)]}
+                )
+                continue
             try:
                 await dns.create_record_for_tenant(
                     session, tenant_id, zone.id,

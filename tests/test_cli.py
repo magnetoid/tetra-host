@@ -497,6 +497,36 @@ def test_main_usage_renders_table(monkeypatch, capsys):
     assert "advisory" in out
 
 
+def test_main_usage_shows_mail(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "plan_key": "pro", "apps_used": 0, "apps_limit": 10,
+            "mailboxes_used": 3, "mailboxes_limit": 25,
+            "mail_storage_mb_used": 1536, "mail_storage_mb_limit": 25600,
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["usage"]) == 0
+    out = capsys.readouterr().out
+    assert "mailboxes" in out and "3/25" in out
+    assert "1536/25600 MB" in out
+
+
+def test_main_plans_take_mail_limits(monkeypatch, capsys):
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"id": "p1", "key": "mailer", "name": "Mailer"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["plans", "create", "mailer", "Mailer", "--price-cents", "0", "--max-apps", "1",
+                 "--max-domains", "1", "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
+    assert main(["plans", "edit", "p1", "--max-mailboxes", "7"]) == 0
+    assert (sent[0]["max_mailboxes"], sent[0]["mail_storage_mb"]) == (5, 5120)
+    assert sent[1] == {"max_mailboxes": 7}
+
+
 # ── Databases client ──────────────────────────────────────────────────────
 
 
@@ -1595,3 +1625,89 @@ def test_main_db_schedule_for_an_environment(monkeypatch, capsys):
     # One of the two is enough; the other stays as it is.
     assert main(["db", "schedule", "shop/staging", "--days", "30"]) == 0
     assert seen[-1][3] == {"days": 30}
+
+
+# ── Mail in the new console's terms (stage 4b) ────────────────────────────
+
+
+MAIL_DETAIL = {
+    "domain": "acme.example", "active": True,
+    "mailboxes": [{"username": "ann@acme.example", "name": "Ann", "domain": "acme.example", "quota_bytes": 1073741824,
+                   "quota_used_bytes": 1020054732, "percent_used": 95, "messages": 3, "active": True}],
+    "aliases": [{"id": 3, "address": "sales@acme.example", "goto": "ann@acme.example", "domain": "acme.example", "active": True}],
+    "records": [
+        {"type": "MX", "name": "acme.example", "wanted": "mail.platform.example", "found": ["mail.platform.example"], "state": "ok", "unknown": False},
+        {"type": "TXT", "name": "_dmarc.acme.example", "wanted": "v=DMARC1; p=quarantine", "found": [], "state": "missing", "unknown": False},
+    ],
+    "usage": {"mailboxes_used": 1, "mailboxes_limit": 25, "storage_mb_used": 1024, "storage_mb_limit": 25600, "unlimited": False},
+    "webmail_url": "https://webmail.platform.example",
+    "client_settings": {"imap_host": "mail.platform.example", "imap_port": 993, "smtp_host": "mail.platform.example", "smtp_ports": [465, 587]},
+}
+
+
+def _mail_cli(monkeypatch, answers: dict):
+    """Runs the CLI against answers by "METHOD /path"; returns the requests it made."""
+    sent: list[tuple[str, str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        key = f"{request.method} {request.url.path}"
+        sent.append((key, str(request.url.query, "utf-8") if isinstance(request.url.query, bytes) else str(request.url.query), body))
+        return httpx.Response(200, json=answers.get(key, {"ok": True, "message": "Done."}))
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return sent
+
+
+def test_main_mail_show_prints_mailboxes_records_and_usage(monkeypatch, capsys):
+    _mail_cli(monkeypatch, {"GET /api/v1/mail/domains/acme.example": MAIL_DETAIL})
+    assert main(["mail", "show", "acme.example"]) == 0
+    out = capsys.readouterr().out
+    assert "ann@acme.example" in out and "95%" in out
+    assert "sales@acme.example → ann@acme.example" in out
+    assert "MX acme.example" in out and "ok" in out
+    assert "TXT _dmarc.acme.example" in out and "missing" in out
+    assert "1 of 25 mailboxes" in out and "https://webmail.platform.example" in out
+    assert "mail.platform.example:993" in out
+
+
+def test_main_mail_records_and_fix(monkeypatch, capsys):
+    sent = _mail_cli(monkeypatch, {
+        "GET /api/v1/mail/domains/acme.example": MAIL_DETAIL,
+        "POST /api/v1/mail/domains/acme.example/records": {"dns_zone": "acme.example", "dns_records": [
+            {"name": "_dmarc.acme.example", "record_type": "TXT", "status": "created", "detail": ""}]},
+    })
+    assert main(["mail", "records", "acme.example"]) == 0
+    assert "v=DMARC1; p=quarantine" in capsys.readouterr().out
+    assert main(["mail", "records", "acme.example", "--fix"]) == 0
+    assert ("POST /api/v1/mail/domains/acme.example/records", "", None) in sent
+    assert "created" in capsys.readouterr().out
+
+
+def test_main_mail_usage(monkeypatch, capsys):
+    _mail_cli(monkeypatch, {"GET /api/v1/mail/usage": MAIL_DETAIL["usage"]})
+    assert main(["mail", "usage"]) == 0
+    assert "1 of 25 mailboxes, 1 of 25 GB given to mailboxes" in capsys.readouterr().out
+
+
+def test_main_mailbox_made_password_printed_once_and_not_saved(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
+    made = "abcd-efgh-jkmn-pqrs-tuvw"
+    sent = _mail_cli(monkeypatch, {
+        "POST /api/v1/mail/mailboxes": {"message": "Done.", "username": "bob@acme.example", "password": made},
+        "PATCH /api/v1/mail/mailboxes/bob@acme.example": {"message": "Done.", "username": "bob@acme.example", "password": made + "2"},
+    })
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": (_ for _ in ()).throw(AssertionError("no prompt")))
+    assert main(["mail", "mailbox", "add", "bob", "acme.example", "--make-password"]) == 0
+    assert main(["mail", "mailbox", "edit", "bob@acme.example", "--new-password"]) == 0
+    out = capsys.readouterr().out
+    assert out.count(made) == 2 and out.count(made + "2") == 1  # each printed once
+    assert "isn't shown again" in out
+    assert sent[0][2]["password"] == "" and sent[1][2] == {"password": ""}
+    assert all(made not in p.read_text() for p in tmp_path.rglob("*") if p.is_file())
+
+
+def test_main_held_for_one_domain(monkeypatch, capsys):
+    sent = _mail_cli(monkeypatch, {"GET /api/v1/mail/quarantine": []})
+    assert main(["mail", "quarantine", "--domain", "acme.example"]) == 0
+    assert sent[0][:2] == ("GET /api/v1/mail/quarantine", "domain=acme.example")

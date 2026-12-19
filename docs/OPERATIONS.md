@@ -199,6 +199,32 @@ systemctl restart tetra-host
   Own domains don't open until each app was deployed again with the older version. Addresses from the
   panel (`*.APPS_BASE_DOMAIN`) keep working.
 
+## Mail
+
+- One Mailcow serves every team (`MAILCOW_URL`, `MAILCOW_API_KEY`); each team sees and changes
+  only its own mail domains. Its credentials never reach a team.
+- In the new console a domain's mail is its Mail tab (Domains, a domain, Mail): set up, DNS for
+  mail, mailboxes, aliases, held messages and what people need to read their mail. "+ New",
+  Mailbox adds one on any of the team's mail domains. The classic `/mail` pages lead to Domains.
+- Mail goes only on a domain the team has under Domains: a Cloudflare zone that is it or holds
+  it, or a verified address with exactly that name. The refusal never says which team has it.
+  Mail domains that teams set up before this check aren't checked again.
+- Each plan sets the most mailboxes a team may have and the mail storage it may give them
+  (`max_mailboxes`, `mail_storage_mb`, under Platform admin, Plans, or
+  `tetra plans edit <key> --max-mailboxes N --mail-storage-mb MB`). Migration
+  `0013_plan_mail_limits` adds them with these defaults: free 1 mailbox and 1 GB, pro 25 and
+  25 GB, business 200 and 200 GB. A plan with 0 of either has no mail. Lowering a limit takes
+  nothing away; the team can't add more until it is under it.
+- `MAIL_WEBMAIL_URL` is the webmail address shown on the Mail tab. Empty hides the link.
+  `MAIL_HOSTNAME` is the MX target, and IMAP and SMTP settings are shown only when it is set.
+- "Add missing records" adds only records that are missing, and only in a zone kept here. A
+  different record is left as it is, with a note to change it where the domain's DNS is kept.
+- A password the panel makes is shown once and never stored or logged.
+- Relay hosts (`/mail/relayhosts`) are for platform admins only.
+- CLI: `tetra mail show <domain>`, `tetra mail records <domain> [--fix]`, `tetra mail usage`,
+  `tetra mail mailbox add … --make-password`, `tetra mail mailbox edit … --new-password`,
+  `tetra mail quarantine --domain <domain>`. MCP reads it with `mail_domain` and `mail_records`.
+
 ## Plugins
 
 - Switch a plugin off for everyone under Platform admin, Plugins in the new console, or with

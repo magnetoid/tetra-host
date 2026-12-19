@@ -943,6 +943,15 @@
     "request": null,
     "response": "list[MailAliasSummary]"
   },
+  "GET /api/v1/mail/domains/{domain}": {
+    "operationId": "api_mail_domain_api_v1_mail_domains__domain__get",
+    "parameters": [
+      "header:authorization",
+      "path:domain!"
+    ],
+    "request": null,
+    "response": "MailDomainDetail"
+  },
   "GET /api/v1/mail/domains/{domain}/dkim": {
     "operationId": "api_mail_dkim_api_v1_mail_domains__domain__dkim_get",
     "parameters": [
@@ -951,6 +960,15 @@
     ],
     "request": null,
     "response": "MailDkimResponse"
+  },
+  "GET /api/v1/mail/domains/{domain}/setup": {
+    "operationId": "api_mail_setup_api_v1_mail_domains__domain__setup_get",
+    "parameters": [
+      "header:authorization",
+      "path:domain!"
+    ],
+    "request": null,
+    "response": "MailSetup"
   },
   "GET /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_list_app_passwords_api_v1_mail_mailboxes__username__app_passwords_get",
@@ -965,6 +983,7 @@
     "operationId": "api_list_quarantine_api_v1_mail_quarantine_get",
     "parameters": [
       "header:authorization",
+      "query:domain",
       "query:limit",
       "query:offset"
     ],
@@ -980,6 +999,14 @@
     ],
     "request": null,
     "response": "list[MailRelayhostSummary]"
+  },
+  "GET /api/v1/mail/usage": {
+    "operationId": "api_mail_usage_api_v1_mail_usage_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "MailUsageOut"
   },
   "GET /api/v1/meta/capabilities": {
     "operationId": "api_capabilities_api_v1_meta_capabilities_get",
@@ -1317,7 +1344,7 @@
       "path:username!"
     ],
     "request": "MailboxEditRequest",
-    "response": "ActionResponse"
+    "response": "MailboxChanged"
   },
   "PATCH /api/v1/plans/{plan_id}": {
     "operationId": "api_update_plan_api_v1_plans__plan_id__patch",
@@ -1837,13 +1864,22 @@
     "request": "MailDomainCreateRequest",
     "response": "MailDomainCreateResponse"
   },
+  "POST /api/v1/mail/domains/{domain}/records": {
+    "operationId": "api_mail_add_records_api_v1_mail_domains__domain__records_post",
+    "parameters": [
+      "header:authorization",
+      "path:domain!"
+    ],
+    "request": null,
+    "response": "MailRecordsAdded"
+  },
   "POST /api/v1/mail/mailboxes": {
     "operationId": "api_create_mailbox_api_v1_mail_mailboxes_post",
     "parameters": [
       "header:authorization"
     ],
     "request": "MailboxCreateRequest",
-    "response": "ActionResponse"
+    "response": "MailboxChanged"
   },
   "POST /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_create_app_password_api_v1_mail_mailboxes__username__app_passwords_post",

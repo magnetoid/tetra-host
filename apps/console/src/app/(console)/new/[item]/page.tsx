@@ -13,9 +13,12 @@ export default async function NewPage({
   params: Promise<{ item: string }>
   searchParams: Promise<Search>
 }) {
-  const [{ item }, { project, env }] = await Promise.all([params, searchParams])
+  const [{ item }, search] = await Promise.all([params, searchParams])
   const capabilities = await getCapabilities()
-  const screen = openScreen(capabilities, "new_items", item, { project: first(project), env: first(env) })
+  const rest = Object.fromEntries(Object.entries(search).map(([key, value]) => [key, first(value)]))
+  const screen = openScreen(capabilities, "new_items", item, {
+    project: first(search.project), env: first(search.env), searchParams: rest,
+  })
   return (
     <Page>
       {screen ? (

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/contract/domains"
+import type { MailboxChanged, MailDomainDetail, MailSetup } from "@/contract/mail"
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
 
@@ -231,7 +232,7 @@ describe("domains", () => {
   it("joins zones, mail and addresses under one domain", () => {
     const { domains } = call("GET", "/domains/overview").body as DomainsOverview
     expect(domains.map((d) => [d.name, d.zone?.id ?? null, d.mail[0]?.mailboxes ?? 0, d.hostnames[0]?.service?.project_slug ?? null])).toEqual([
-      ["harborcafe.example", "z-harborcafe", 0, "harbor-cafe"],
+      ["harborcafe.example", "z-harborcafe", 1, "harbor-cafe"],
       ["northlight.example", "z-northlight", 3, null],
       ["oldshop.example", null, 0, "field-notes"],
     ])
@@ -393,5 +394,63 @@ describe("databases and templates", () => {
   it("says where each service of the team is", () => {
     const apps = call("GET", "/teams/northlight/apps").body as { name: string; database_id: string | null; environment: { slug: string } }[]
     expect(apps.find((a) => a.database_id === "db-cache")).toMatchObject({ name: "cache", environment: { slug: "production" } })
+  })
+})
+
+describe("mail", () => {
+  const detail = (domain: string) => call("GET", `/mail/domains/${domain}`).body as MailDomainDetail
+  const states = (domain: string) => detail(domain).records.map((r) => `${r.name} ${r.type} ${r.state}`)
+
+  it("has mailboxes on two domains, one nearly full, within a Pro plan", () => {
+    expect(detail("northlight.example").mailboxes.map((m) => [m.username, m.percent_used])).toEqual([
+      ["ops@northlight.example", 41], ["press@northlight.example", 92], ["sam@northlight.example", 23],
+    ])
+    expect(detail("harborcafe.example").aliases.map((a) => a.address)).toEqual(["orders@harborcafe.example"])
+    expect(call("GET", "/mail/usage").body).toEqual({
+      mailboxes_used: 4, mailboxes_limit: 25, storage_mb_used: 12288, storage_mb_limit: 25600, unlimited: false,
+    })
+    expect(detail("northlight.example").webmail_url).toBe("https://webmail.example")
+  })
+
+  it("checks the records, and adds the missing ones to the zone", () => {
+    expect(states("northlight.example").every((s) => s.endsWith(" ok"))).toBe(true)
+    expect(states("harborcafe.example").filter((s) => !s.endsWith(" ok"))).toEqual(["dkim._domainkey.harborcafe.example TXT missing"])
+    const added = call("POST", "/mail/domains/harborcafe.example/records").body as { dns_records: { status: string }[] }
+    expect(added.dns_records.map((r) => r.status)).toEqual(["skipped", "skipped", "created", "skipped"])
+    expect(states("harborcafe.example").every((s) => s.endsWith(" ok"))).toBe(true)
+  })
+
+  it("sets up mail only on the team's own domain", () => {
+    expect(call("GET", "/mail/domains/oldshop.example/setup").body).toEqual({ allowed: false, reason: "Add this domain under Domains first." } satisfies MailSetup)
+    expect(call("GET", "/mail/domains/harborcafe.example/setup").body).toEqual({ allowed: false, reason: "This domain already has mail set up." })
+    expect(call("POST", "/mail/domains", { domain: "oldshop.example" }).status).toBe(403)
+    expect(call("DELETE", "/mail/domains/harborcafe.example").status).toBe(200)
+    expect(call("POST", "/mail/domains", { domain: "harborcafe.example" }).status).toBe(200)
+    expect(detail("harborcafe.example").mailboxes).toEqual([])
+  })
+
+  it("shows a password it made once, and refuses what the plan doesn't allow", () => {
+    const made = call("POST", "/mail/mailboxes", { local_part: "bob", domain: "northlight.example", quota_mb: 1024, password: "" }).body as MailboxChanged
+    expect(made.password).toMatch(/^smpl-/)
+    expect(JSON.stringify(detail("northlight.example"))).not.toContain(made.password)
+    const typed = call("POST", "/mail/mailboxes", { local_part: "eve", domain: "northlight.example", quota_mb: 1024, password: "typed-password" })
+    expect((typed.body as MailboxChanged).password).toBe("")
+    const big = call("POST", "/mail/mailboxes", { local_part: "big", domain: "northlight.example", quota_mb: 20480, password: "" })
+    expect(big.status).toBe(402)
+    expect((big.body as { detail: string }).detail).toBe(
+      "Your plan allows 25 GB of mail and 14 GB is given to mailboxes. Choose a smaller size, or ask for a larger plan.",
+    )
+  })
+
+  it("holds messages per domain, and lets them go", () => {
+    expect((call("GET", "/mail/quarantine?domain=northlight.example").body as unknown[]).length).toBe(2)
+    expect((call("GET", "/mail/quarantine?domain=harborcafe.example").body as unknown[]).length).toBe(0)
+    call("POST", "/mail/quarantine/actions", { ids: [1], action: "release" })
+    expect((call("GET", "/mail/quarantine").body as unknown[]).length).toBe(1)
+  })
+
+  it("is not there when Mail is off", () => {
+    call("PUT", "/plugins/mail", { enabled: false })
+    expect(call("GET", "/mail/usage").status).toBe(404)
   })
 })

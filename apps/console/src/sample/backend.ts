@@ -7,6 +7,7 @@ import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
+import { mail } from "./mail"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
@@ -327,6 +328,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "domains" || parts[0] === "dns") {
     if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return domains(store, method, parts, query, data, now, isPluginOn(store, "mail"))
+  }
+  if (parts[0] === "mail") {
+    if (!isPluginOn(store, "mail")) return refuse(404, "plugin_disabled")
+    return mail(store, method, parts, query, data)
   }
   if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2])
   if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {

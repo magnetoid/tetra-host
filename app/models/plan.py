@@ -23,6 +23,9 @@ class Plan(Base):
     stripe_price_id: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     max_apps: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     max_domains: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Mail on the shared Mailcow: how many mailboxes, and how much storage given to them in all.
+    max_mailboxes: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    mail_storage_mb: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     cpu_millicores: Mapped[int] = mapped_column(Integer, default=500, nullable=False)
     mem_mb: Mapped[int] = mapped_column(Integer, default=512, nullable=False)
     disk_mb: Mapped[int] = mapped_column(Integer, default=2048, nullable=False)

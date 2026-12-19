@@ -10,13 +10,16 @@ type Rule = { source: string; destination: string }
 
 /** Its screens that this console has no address of its own for. */
 const SCREENS = [
-  "account", "ai", "audit", "credits", "docs", "jobs", "mail", "marketplace", "monitors", "plans", "status", "storage",
+  "account", "ai", "audit", "credits", "docs", "jobs", "marketplace", "monitors", "plans", "status", "storage",
   "super-admin", "team", "tenants",
 ]
 
 /** Screens that moved here under another address. The first match wins. */
 const MOVED: Record<string, string> = {
   "/dns/:path*": "/domains",
+  // A domain's mail is its Mail tab.
+  "/mail": "/domains",
+  "/mail/:path*": "/domains",
   "/databases": "/projects",
   // Looks up which project and environment the database is in.
   "/databases/:id": "/go/database/:id",
@@ -42,7 +45,7 @@ export function classicRedirects(url: string | undefined): (Rule & { permanent: 
   if (!url) return []
   const there = [
     ...SCREENS.map((screen) => `/${screen}/:path*`),
-    "/domains/:name/mail", "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
+    "/auth/register", "/auth/accept-invite", "/auth/sso/:path*",
   ]
   // Not for good: each screen moves back here once it is built.
   return [

@@ -1016,6 +1016,9 @@ def cmd_plans_create(args: argparse.Namespace) -> int:
         fields["disk_mb"] = args.disk_mb
     if args.sort_order is not None:
         fields["sort_order"] = args.sort_order
+    for attr in ("max_mailboxes", "mail_storage_mb"):
+        if getattr(args, attr) is not None:
+            fields[attr] = getattr(args, attr)
     plan = client_from_config().plan_create(**fields)
     print(c("✓", "32") + f" plan created: {plan.get('key')} (id={plan.get('id')})")
     return 0
@@ -1024,7 +1027,8 @@ def cmd_plans_create(args: argparse.Namespace) -> int:
 def cmd_plans_edit(args: argparse.Namespace) -> int:
     fields: dict = {}
     for attr in ("name", "description", "price_cents", "currency", "max_apps", "max_domains",
-                 "cpu_millicores", "mem_mb", "disk_mb", "sort_order"):
+                 "cpu_millicores", "mem_mb", "disk_mb", "sort_order", "max_mailboxes",
+                 "mail_storage_mb"):
         val = getattr(args, attr, None)
         if val is not None:
             fields[attr] = val
@@ -1422,6 +1426,9 @@ def cmd_usage(args: argparse.Namespace) -> int:
         ["mem", f"{data.get('mem_mb_used', 0)}/{data.get('mem_mb_limit', 0)} MB", "advisory"],
         ["disk", f"{data.get('disk_mb_used', 0)}/{data.get('disk_mb_limit', 0)} MB", "advisory"],
         ["domains", f"{data.get('domains_used', 0)}/{data.get('domains_limit', 0)}", "advisory"],
+        ["mailboxes", f"{data.get('mailboxes_used', 0)}/{data.get('mailboxes_limit', 0)}", "enforced"],
+        ["mail storage",
+         f"{data.get('mail_storage_mb_used', 0)}/{data.get('mail_storage_mb_limit', 0)} MB", "enforced"],
     ]
     print_table(["RESOURCE", "USED/LIMIT", "STATUS"], rows)
     return 0
@@ -2000,12 +2007,22 @@ def cmd_mail_domain_rm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_made_password(address: str, answer: Any) -> None:
+    """Prints a password the panel made, the one time it is given. It is never saved."""
+    password = (answer or {}).get("password") if isinstance(answer, dict) else ""
+    if password:
+        print(f"  password of {address}: {c(password, '1')}")
+        print(c("  It isn't shown again. Keep it somewhere safe now.", "90"))
+
+
 def cmd_mail_mailbox_add(args: argparse.Namespace) -> int:
-    password = getpass.getpass("Mailbox password: ")
-    client_from_config().create_mailbox(
+    password = "" if args.make_password else getpass.getpass("Mailbox password: ")
+    answer = client_from_config().create_mailbox(
         args.local_part, args.domain, password=password, name=args.name, quota_mb=args.quota_mb
     )
-    print(c("✓", "32") + f" mailbox {args.local_part}@{args.domain} created")
+    address = f"{args.local_part}@{args.domain}"
+    print(c("✓", "32") + f" mailbox {address} created")
+    _print_made_password(address, answer)
     return 0
 
 
@@ -2025,12 +2042,78 @@ def cmd_mail_mailbox_edit(args: argparse.Namespace) -> int:
     elif args.deactivate:
         active = False
     password = None
-    if args.reset_password:
+    if args.new_password:
+        password = ""
+    elif args.reset_password:
         password = getpass.getpass("New mailbox password: ")
     result = client_from_config().edit_mailbox(
         args.username, quota_mb=args.quota_mb, name=args.name, active=active, password=password
     )
     print(c("✓", "32") + f" {result.get('message', 'mailbox updated')}")
+    _print_made_password(args.username, result)
+    return 0
+
+
+def _usage_line(u: dict) -> str:
+    if u.get("unlimited"):
+        return "No limit on mailboxes or mail storage."
+    gb = lambda mb: f"{round((mb or 0) / 1024, 1):g}"  # noqa: E731
+    return (
+        f"{u.get('mailboxes_used', 0)} of {u.get('mailboxes_limit', 0)} mailboxes, "
+        f"{gb(u.get('storage_mb_used'))} of {gb(u.get('storage_mb_limit'))} GB given to mailboxes"
+    )
+
+
+def _print_records(records: list[dict]) -> None:
+    colours = {"ok": "32", "missing": "31", "different": "33", "unknown": "90"}
+    for r in records:
+        state = r.get("state", "")
+        print(f"  {r.get('type')} {r.get('name')}  {c(state, colours.get(state, '90'))}")
+        if state != "ok":
+            print(c(f"    wanted: {r.get('wanted')}", "90"))
+            if r.get("found"):
+                print(c(f"    found:  {', '.join(r['found'])}", "90"))
+
+
+def cmd_mail_show(args: argparse.Namespace) -> int:
+    d = client_from_config().mail_domain(args.domain)
+    print(c(d.get("domain", args.domain), "1") + ("" if d.get("active") else c(" (inactive)", "90")))
+    print(_usage_line(d.get("usage") or {}))
+    print(c("\nMailboxes", "1"))
+    for m in d.get("mailboxes", []):
+        pct = int(m.get("percent_used") or 0)
+        colour = "31" if pct >= 90 else "33" if pct >= 75 else "90"
+        print(f"  {m.get('username')}  {m.get('name', '')}  "
+              + c(f"{_fmt_bytes(m.get('quota_used_bytes'))}/{_fmt_bytes(m.get('quota_bytes'))} ({pct}%)", colour))
+    if d.get("aliases"):
+        print(c("\nAliases", "1"))
+        for a in d["aliases"]:
+            print(f"  [{a.get('id')}] {a.get('address')} → {a.get('goto')}")
+    print(c("\nDNS records", "1"))
+    _print_records(d.get("records", []))
+    settings = d.get("client_settings")
+    if d.get("webmail_url") or settings:
+        print(c("\nFor people", "1"))
+        if d.get("webmail_url"):
+            print(f"  webmail  {d['webmail_url']}")
+        if settings:
+            print(f"  IMAP     {settings.get('imap_host')}:{settings.get('imap_port')}")
+            ports = "/".join(str(p) for p in settings.get("smtp_ports", []))
+            print(f"  SMTP     {settings.get('smtp_host')}:{ports}")
+    return 0
+
+
+def cmd_mail_records(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    if args.fix:
+        _print_mail_dns_report(client.add_mail_records(args.domain))
+        return 0
+    _print_records(client.mail_domain(args.domain).get("records", []))
+    return 0
+
+
+def cmd_mail_usage(args: argparse.Namespace) -> int:
+    print(_usage_line(client_from_config().mail_usage()))
     return 0
 
 
@@ -2063,7 +2146,7 @@ def cmd_mail_apppw_rm(args: argparse.Namespace) -> int:
 
 
 def cmd_mail_quarantine(args: argparse.Namespace) -> int:
-    items = client_from_config().mail_quarantine()
+    items = client_from_config().mail_quarantine(getattr(args, "domain", None))
     if not items:
         print("Quarantine is empty.")
         return 0
@@ -2291,6 +2374,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("domain")
     sp.add_argument("--name", default="")
     sp.add_argument("--quota-mb", type=int, default=3072)
+    sp.add_argument("--make-password", action="store_true", dest="make_password",
+                    help="let the panel make the password; it is printed once")
     sp.set_defaults(func=cmd_mail_mailbox_add)
     sp = mailbox.add_parser("edit", help="edit a mailbox (quota, name, active, reset password)")
     sp.add_argument("username")
@@ -2300,6 +2385,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--deactivate", action="store_true")
     sp.add_argument("--reset-password", action="store_true", dest="reset_password",
                     help="prompt for a new password (never echoed)")
+    sp.add_argument("--new-password", action="store_true", dest="new_password",
+                    help="let the panel make a new password; it is printed once")
     sp.set_defaults(func=cmd_mail_mailbox_edit)
     sp = mailbox.add_parser("rm", help="delete a mailbox")
     sp.add_argument("username")
@@ -2320,7 +2407,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("app_passwd_id", type=int)
     sp.add_argument("--yes", action="store_true")
     sp.set_defaults(func=cmd_mail_apppw_rm)
+    sp = mail.add_parser("show", help="one domain's mailboxes, aliases, DNS records and webmail")
+    sp.add_argument("domain")
+    sp.set_defaults(func=cmd_mail_show)
+    sp = mail.add_parser("records", help="check a domain's mail DNS records")
+    sp.add_argument("domain")
+    sp.add_argument("--fix", action="store_true", help="add the missing ones where DNS is kept here")
+    sp.set_defaults(func=cmd_mail_records)
+    mail.add_parser("usage", help="mailboxes and mail storage your plan allows").set_defaults(
+        func=cmd_mail_usage
+    )
     quarantine = mail.add_parser("quarantine", help="held spam / rejected mail")
+    quarantine.add_argument("--domain", default=None, help="only mail held for this domain")
     quarantine.set_defaults(func=cmd_mail_quarantine)
     qsub = quarantine.add_subparsers(dest="mail_quarantine_cmd", required=False)
     sp = qsub.add_parser("release", help="release held item(s) to the inbox")
@@ -2832,6 +2930,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mem-mb", dest="mem_mb", type=int, default=None)
     sp.add_argument("--disk-mb", dest="disk_mb", type=int, default=None)
     sp.add_argument("--sort-order", dest="sort_order", type=int, default=None)
+    sp.add_argument("--max-mailboxes", dest="max_mailboxes", type=int, default=None)
+    sp.add_argument("--mail-storage-mb", dest="mail_storage_mb", type=int, default=None)
     sp.set_defaults(func=cmd_plans_create)
     sp = plans.add_parser("edit", help="update a plan (only flags provided are sent)")
     sp.add_argument("plan_id", help="plan ID")
@@ -2845,6 +2945,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mem-mb", dest="mem_mb", type=int, default=None)
     sp.add_argument("--disk-mb", dest="disk_mb", type=int, default=None)
     sp.add_argument("--sort-order", dest="sort_order", type=int, default=None)
+    sp.add_argument("--max-mailboxes", dest="max_mailboxes", type=int, default=None)
+    sp.add_argument("--mail-storage-mb", dest="mail_storage_mb", type=int, default=None)
     sp.set_defaults(func=cmd_plans_edit)
     sp = plans.add_parser("archive", help="archive a plan")
     sp.add_argument("plan_id", help="plan ID")

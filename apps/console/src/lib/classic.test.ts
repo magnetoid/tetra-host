@@ -17,12 +17,11 @@ it("passes everything under /classic on to the classic dashboard", () => {
 
 it("sends old addresses to where they are now", () => {
   const to = Object.fromEntries(classicRedirects(CLASSIC).map((r) => [r.source, r]))
-  expect(to["/mail/:path*"]).toMatchObject({ destination: "/classic/mail/:path*", permanent: false })
   // In e-mails and at identity providers.
   expect(to["/auth/accept-invite"].destination).toBe("/classic/auth/accept-invite")
   expect(to["/auth/sso/:path*"].destination).toBe("/classic/auth/sso/:path*")
-  // Until Mail has a tab here.
-  expect(to["/domains/:name/mail"].destination).toBe("/classic/domains/:name/mail")
+  // A domain's mail has its own tab here.
+  expect(to["/domains/:name/mail"]).toBeUndefined()
   expect(to["/domains/:name/:path*"]).toBeUndefined()
   expect(to["/dns/:path*"]).toEqual({ source: "/dns/:path*", destination: "/domains", permanent: false })
   // This console has these itself.
@@ -48,4 +47,11 @@ it("databases_and_apps_are_no_longer_classic", () => {
   expect(to["/dashboard/:path*"]).toBe("/projects")
   expect(to["/deploys/:path*"]).toBe("/projects")
   expect(to["/logs/:path*"]).toBe("/projects")
+})
+
+it("mail_is_no_longer_classic", () => {
+  const to = Object.fromEntries(classicRedirects(CLASSIC).map((r) => [r.source, r]))
+  expect(to["/mail"]).toEqual({ source: "/mail", destination: "/domains", permanent: false })
+  expect(to["/mail/:path*"]).toEqual({ source: "/mail/:path*", destination: "/domains", permanent: false })
+  expect(to["/domains/:name/mail"]).toBeUndefined()
 })

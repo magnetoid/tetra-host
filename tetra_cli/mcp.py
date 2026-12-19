@@ -444,6 +444,30 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.mail_dkim(a["domain"]),
     },
     {
+        "name": "mail_domain",
+        "description": (
+            "One mail domain: its mailboxes and aliases, its DNS records checked against what mail "
+            "needs, what the plan allows, and the webmail and IMAP/SMTP settings for people."
+        ),
+        "inputSchema": _schema(
+            {"domain": {"type": "string", "description": "Mail domain"}}, ["domain"]
+        ),
+        "write": False,
+        "handler": lambda c, a: c.mail_domain(a["domain"]),
+    },
+    {
+        "name": "mail_records",
+        "description": (
+            "Check a mail domain's MX, SPF, DKIM and DMARC records: each is ok, missing, "
+            "different or unknown, with the value wanted and the values found."
+        ),
+        "inputSchema": _schema(
+            {"domain": {"type": "string", "description": "Mail domain"}}, ["domain"]
+        ),
+        "write": False,
+        "handler": lambda c, a: {"domain": a["domain"], "records": c.mail_domain(a["domain"]).get("records", [])},
+    },
+    {
         "name": "create_mail_domain",
         "description": "Create a mail domain — provisions DKIM and MX/SPF/DMARC DNS automatically.",
         "inputSchema": _schema(

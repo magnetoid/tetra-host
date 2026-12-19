@@ -1,0 +1,67 @@
+/** What the backend answers about mail. Field names as it sends them. */
+
+/** A team's mail against its plan. Storage counts what is given to each mailbox, in MB. */
+export type MailUsage = {
+  mailboxes_used: number
+  mailboxes_limit: number
+  storage_mb_used: number
+  storage_mb_limit: number
+  /** The platform's own team has no limits. */
+  unlimited: boolean
+}
+
+export type Mailbox = {
+  username: string
+  name: string
+  domain: string
+  quota_bytes: number
+  quota_used_bytes: number
+  percent_used: number
+  messages: number
+  active: boolean
+}
+
+export type MailAlias = { id: number; address: string; goto: string; domain: string; active: boolean }
+
+/** One record a mail domain needs. `unknown` when DNS couldn't be read. */
+export type MailRecordCheck = {
+  type: string
+  name: string
+  wanted: string
+  found: string[]
+  state: "ok" | "missing" | "different"
+  unknown: boolean
+}
+
+export type MailClientSettings = { imap_host: string; imap_port: number; smtp_host: string; smtp_ports: number[] }
+
+/** Answer of `GET /mail/domains/{domain}`. */
+export type MailDomainDetail = {
+  domain: string
+  active: boolean
+  mailboxes: Mailbox[]
+  aliases: MailAlias[]
+  records: MailRecordCheck[]
+  usage: MailUsage
+  /** Empty when there is no webmail to link to. */
+  webmail_url: string
+  /** Null when the platform has no mail host set. */
+  client_settings: MailClientSettings | null
+}
+
+/** Answer of `GET /mail/domains/{domain}/setup`. `reason` never says who has a domain. */
+export type MailSetup = { allowed: boolean; reason: string }
+
+/** One message held back as spam. `created` is in seconds. */
+export type HeldMessage = { id: number; subject: string; sender: string; rcpt: string; score: number; created: number }
+
+/** Answer of creating or changing a mailbox. `password` is set only when the panel made it: shown this once. */
+export type MailboxChanged = { message: string; username: string; password: string }
+
+export type AppPassword = { id: number; name: string; active: boolean }
+
+/** Answer of adding an app password. Its `password` is shown this once. */
+export type AppPasswordMade = { app_name: string; password: string }
+
+/** How each record fared when records were added. */
+export type RecordsAdded = { dns_zone: string; dns_records: { name: string; record_type: string; status: string; detail: string }[] }

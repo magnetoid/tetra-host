@@ -838,8 +838,19 @@ class TetraClient:
             "DELETE", f"/mail/mailboxes/{username}/app-passwords/{app_passwd_id}"
         )
 
-    def mail_quarantine(self) -> Any:
-        return self._request("GET", "/mail/quarantine")
+    def mail_quarantine(self, domain: str | None = None) -> Any:
+        return self._request("GET", "/mail/quarantine", params={"domain": domain} if domain else None)
+
+    def mail_domain(self, domain: str) -> Any:
+        """One domain's mail: mailboxes, aliases, its DNS records checked, and the plan's usage."""
+        return self._request("GET", f"/mail/domains/{domain}")
+
+    def add_mail_records(self, domain: str) -> Any:
+        """Adds the domain's missing mail records where its DNS is kept here."""
+        return self._request("POST", f"/mail/domains/{domain}/records")
+
+    def mail_usage(self) -> Any:
+        return self._request("GET", "/mail/usage")
 
     def quarantine_action(self, ids: list[int], action: str = "release") -> Any:
         return self._request(

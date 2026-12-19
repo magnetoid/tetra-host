@@ -142,18 +142,32 @@ class MailboxCreateRequest(BaseModel):
     local_part: str
     domain: str
     name: str = ""
-    password: str
-    quota_mb: int = 3072
+    # Empty: the panel makes one and shows it once, in the answer.
+    password: str = ""
+    # At least 1: on Mailcow a size of 0 means no limit at all.
+    quota_mb: int = Field(default=3072, ge=1, le=1048576)
 
 
 class MailboxEditRequest(BaseModel):
     """Partial mailbox update — only supplied fields change. `password` resets the
-    mailbox password when present; omit it to leave the password untouched."""
+    mailbox password when present; omit it to leave the password untouched. An empty
+    `password` has the panel make a new one, shown once in the answer."""
 
     quota_mb: int | None = Field(default=None, ge=1, le=1048576)
     name: str | None = None
     active: bool | None = None
-    password: str | None = Field(default=None, min_length=8)
+    # A typed one is checked in the handler (SHORT_PASSWORD): a validator's refusal would
+    # send the typed password back in the answer.
+    password: str | None = None
+
+
+class MailboxChanged(BaseModel):
+    """`password` is set only when the panel made it: shown this once, never again.
+    A password someone typed is never sent back."""
+
+    message: str
+    username: str
+    password: str = ""
 
 
 class MailAppPasswordSummary(BaseModel):
@@ -799,6 +813,8 @@ class PlanSummary(BaseModel):
     currency: str
     max_apps: int
     max_domains: int
+    max_mailboxes: int = 0
+    mail_storage_mb: int = 0
     cpu_millicores: int
     mem_mb: int
     disk_mb: int
@@ -814,6 +830,8 @@ class PlanCreateRequest(BaseModel):
     currency: str = "usd"
     max_apps: int
     max_domains: int
+    max_mailboxes: int = Field(default=0, ge=0)
+    mail_storage_mb: int = Field(default=0, ge=0)
     cpu_millicores: int
     mem_mb: int
     disk_mb: int
@@ -827,6 +845,8 @@ class PlanUpdateRequest(BaseModel):
     currency: str | None = None
     max_apps: int | None = None
     max_domains: int | None = None
+    max_mailboxes: int | None = Field(default=None, ge=0)
+    mail_storage_mb: int | None = Field(default=None, ge=0)
     cpu_millicores: int | None = None
     mem_mb: int | None = None
     disk_mb: int | None = None
@@ -851,6 +871,10 @@ class UsageResponse(BaseModel):
     disk_mb_limit: int
     domains_used: int
     domains_limit: int
+    mailboxes_used: int = 0
+    mailboxes_limit: int = 0
+    mail_storage_mb_used: int = 0
+    mail_storage_mb_limit: int = 0
     # Dimensions that are actively enforced (block the action when exceeded).
     enforced: list[str] = ["apps"]
 

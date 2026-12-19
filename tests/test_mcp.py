@@ -491,3 +491,21 @@ def test_mcp_lists_plugins_but_cannot_switch_them():
     assert "dashboard or the CLI" in about_plugins[0]["description"]
     answer = server.handle_message(_rpc("tools/call", {"name": "list_plugins", "arguments": {}}))
     assert '"mail"' in answer["result"]["content"][0]["text"]
+
+
+def test_mail_domain_and_records_are_read_tools():
+    paths = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append((request.method, request.url.path))
+        return httpx.Response(200, json={"domain": "acme.test", "records": [{"type": "MX", "state": "ok"}]})
+
+    server = MCPServer(make_client(handler))  # read-only
+    tools = {t["name"]: t for t in server.handle_message(_rpc("tools/list"))["result"]["tools"]}
+    assert {"mail_domain", "mail_records"} <= set(tools)
+    for name in ("mail_domain", "mail_records"):
+        response = server.handle_message(_rpc("tools/call", {"name": name, "arguments": {"domain": "acme.test"}}))
+        assert response["result"].get("isError") is not True
+    assert paths == [("GET", "/api/v1/mail/domains/acme.test")] * 2
+    # Adding the missing records is a DNS write, and DNS writes are not on MCP (ADR 0012).
+    assert not any("records" in n and n != "mail_records" for n in tools)

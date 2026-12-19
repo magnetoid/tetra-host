@@ -195,7 +195,17 @@
       "project_tabs": [],
       "overview_cards": [],
       "project_settings": [],
-      "domain_tabs": [],
+      "domain_tabs": [
+        {
+          "id": "mail.mail",
+          "label": "Mail",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "team_settings": [],
       "admin_sections": [],
       "new_items": [
@@ -204,7 +214,11 @@
           "label": "Mailbox",
           "order": 30,
           "description": "Create an address on your domain",
-          "roles": [],
+          "roles": [
+            "admin",
+            "owner",
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": ""
         }

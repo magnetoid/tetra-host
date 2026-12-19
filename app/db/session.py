@@ -240,6 +240,8 @@ def _seed_default_plans(connection) -> None:
             "name": "Free",
             "max_apps": 1,
             "max_domains": 0,
+            "max_mailboxes": 1,
+            "mail_storage_mb": 1024,
             "cpu_millicores": 500,
             "mem_mb": 512,
             "disk_mb": 2048,
@@ -250,6 +252,8 @@ def _seed_default_plans(connection) -> None:
             "name": "Pro",
             "max_apps": 10,
             "max_domains": 5,
+            "max_mailboxes": 25,
+            "mail_storage_mb": 25600,
             "cpu_millicores": 8000,
             "mem_mb": 8192,
             "disk_mb": 40960,
@@ -260,6 +264,8 @@ def _seed_default_plans(connection) -> None:
             "name": "Business",
             "max_apps": 50,
             "max_domains": 25,
+            "max_mailboxes": 200,
+            "mail_storage_mb": 204800,
             "cpu_millicores": 40000,
             "mem_mb": 65536,
             "disk_mb": 409600,
@@ -277,11 +283,13 @@ def _seed_default_plans(connection) -> None:
                     """
                     INSERT INTO plans (
                         id, key, name, description, price_cents, currency, stripe_price_id,
-                        max_apps, max_domains, cpu_millicores, mem_mb, disk_mb,
+                        max_apps, max_domains, max_mailboxes, mail_storage_mb,
+                        cpu_millicores, mem_mb, disk_mb,
                         is_archived, sort_order, created_at, updated_at
                     ) VALUES (
                         :id, :key, :name, '', 0, 'usd', '',
-                        :max_apps, :max_domains, :cpu_millicores, :mem_mb, :disk_mb,
+                        :max_apps, :max_domains, :max_mailboxes, :mail_storage_mb,
+                        :cpu_millicores, :mem_mb, :disk_mb,
                         0, :sort_order, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                     )
                     """

@@ -27,6 +27,8 @@ type FormState = {
   cpu_millicores: string
   mem_mb: string
   disk_mb: string
+  max_mailboxes: string
+  mail_storage_mb: string
   sort_order: string
 }
 
@@ -42,6 +44,8 @@ function initState(plan?: Plan): FormState {
     cpu_millicores: String(plan?.cpu_millicores ?? 500),
     mem_mb: String(plan?.mem_mb ?? 512),
     disk_mb: String(plan?.disk_mb ?? 5120),
+    max_mailboxes: String(plan?.max_mailboxes ?? 0),
+    mail_storage_mb: String(plan?.mail_storage_mb ?? 0),
     sort_order: String(plan?.sort_order ?? 0),
   }
 }
@@ -87,6 +91,8 @@ export function PlanForm({ plan, onDone }: PlanFormProps) {
             cpu_millicores: Number(fields.cpu_millicores),
             mem_mb: Number(fields.mem_mb),
             disk_mb: Number(fields.disk_mb),
+            max_mailboxes: Number(fields.max_mailboxes),
+            mail_storage_mb: Number(fields.mail_storage_mb),
             sort_order: Number(fields.sort_order),
           }
         : {
@@ -100,6 +106,10 @@ export function PlanForm({ plan, onDone }: PlanFormProps) {
               fields.cpu_millicores !== "" ? Number(fields.cpu_millicores) : undefined,
             mem_mb: fields.mem_mb !== "" ? Number(fields.mem_mb) : undefined,
             disk_mb: fields.disk_mb !== "" ? Number(fields.disk_mb) : undefined,
+            max_mailboxes:
+              fields.max_mailboxes !== "" ? Number(fields.max_mailboxes) : undefined,
+            mail_storage_mb:
+              fields.mail_storage_mb !== "" ? Number(fields.mail_storage_mb) : undefined,
             sort_order: fields.sort_order !== "" ? Number(fields.sort_order) : undefined,
           }
 
@@ -245,6 +255,30 @@ export function PlanForm({ plan, onDone }: PlanFormProps) {
             min={0}
             value={fields.disk_mb}
             onChange={(e) => set("disk_mb", e.target.value)}
+            className={fieldClass()}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>Max mailboxes</Label>
+          <input
+            aria-label="Max mailboxes"
+            type="number"
+            min={0}
+            value={fields.max_mailboxes}
+            onChange={(e) => set("max_mailboxes", e.target.value)}
+            className={fieldClass()}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>Mail storage (MB)</Label>
+          <input
+            aria-label="Mail storage MB"
+            type="number"
+            min={0}
+            value={fields.mail_storage_mb}
+            onChange={(e) => set("mail_storage_mb", e.target.value)}
             className={fieldClass()}
           />
         </div>
