@@ -60,13 +60,14 @@ it("leaves out the cards that a real backend doesn't fill yet", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url).pathname
     if (path.endsWith("cards/visitors")) return Response.json({ total: 12, days: [5, 7], note: "" })
+    if (path.endsWith("cards/errors")) return Response.json({ count: 0, note: "", app: "web", dsn: "", issues: [] })
     return Response.json(path.endsWith("capabilities") ? capabilities : path.endsWith("deployments") ? [] : project)
   }))
   await open("harbor-cafe", "overview")
   expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Visitors" })).toBeInTheDocument()
   expect(screen.queryByRole("heading", { name: "Uptime" })).not.toBeInTheDocument()
-  expect(screen.queryByRole("heading", { name: "Errors" })).not.toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Errors" })).toBeInTheDocument()
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument()
 })
 

@@ -603,6 +603,16 @@
     "request": null,
     "response": "AnalyticsOut"
   },
+  "GET /api/v1/console/projects/{slug}/cards/errors": {
+    "operationId": "api_console_errors_card_api_v1_console_projects__slug__cards_errors_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "ErrorsCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/cards/visitors": {
     "operationId": "api_console_visitors_card_api_v1_console_projects__slug__cards_visitors_get",
     "parameters": [
@@ -644,6 +654,18 @@
     ],
     "request": null,
     "response": "ProjectAddresses"
+  },
+  "GET /api/v1/console/projects/{slug}/errors/{issue_id}/explain": {
+    "operationId": "api_console_explain_error_api_v1_console_projects__slug__errors__issue_id__explain_get",
+    "parameters": [
+      "header:authorization",
+      "path:issue_id!",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "ExplanationOut"
   },
   "GET /api/v1/console/projects/{slug}/logs": {
     "operationId": "api_console_logs_api_v1_console_projects__slug__logs_get",

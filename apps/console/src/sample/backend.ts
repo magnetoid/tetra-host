@@ -1,5 +1,6 @@
 import type { Analytics } from "@/contract/analytics"
 import { PERIODS, periodOf } from "@/contract/analytics"
+import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import type { TeamApp } from "@/contract/team-apps"
@@ -223,11 +224,41 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
     }
     case "uptime":
       return ok({ up: true, outages: size % 2, since: new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000).toISOString() })
-    case "errors":
-      return ok({ count: project.slug === "harbor-cafe" ? 2 : 0 })
+    case "errors": {
+      if (!project.mainApp) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
+      const issues = crashesOf(project, now)
+      return ok({ count: issues.length, note: "", app: project.mainApp, dsn: `https://key@errors.example/${project.slug}`, issues })
+    }
     default:
       return ok({ files: 0 })
   }
+}
+
+/** Harbor Cafe has two recent crashes; the other projects none. */
+function crashesOf(project: StoredProject, now: Date): ErrorIssue[] {
+  if (project.slug !== "harbor-cafe") return []
+  const ago = (hours: number) => new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString()
+  return [
+    { id: "e1", title: "TypeError: Cannot read properties of undefined (reading 'price')", culprit: "app/menu/page.tsx", count: 14, lastSeen: ago(2) },
+    { id: "e2", title: "ECONNREFUSED 127.0.0.1:5432", culprit: "lib/db.ts", count: 3, lastSeen: ago(20) },
+  ]
+}
+
+const EXPLAINED: Record<string, ErrorExplanation> = {
+  e1: {
+    title: "TypeError: Cannot read properties of undefined (reading 'price')", culprit: "app/menu/page.tsx",
+    summary: "The code reads price from something that isn't there, most likely a menu item that was removed or not loaded yet.",
+    likelyCauses: ["A menu item without a price", "The data was used before it loaded"],
+    suggestedFixes: ["Check that the item exists before reading its price", "Give items a default price"],
+    confidence: "medium", source: "heuristic",
+  },
+  e2: {
+    title: "ECONNREFUSED 127.0.0.1:5432", culprit: "lib/db.ts",
+    summary: "The app can't reach its database: it asks 127.0.0.1, which inside a container is the app itself.",
+    likelyCauses: ["DATABASE_URL points to localhost", "The database was stopped"],
+    suggestedFixes: ["Set DATABASE_URL to ${{database.url}} in Variables", "Start the database in Services"],
+    confidence: "high", source: "heuristic",
+  },
 }
 
 /** Made-up but steady visitor counts: the same project and period always show the same. */
@@ -414,6 +445,11 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
+  if (at("GET console/projects/*/errors/*/explain")) {
+    if (!isPluginOn(store, "errors")) return refuse(404, "plugin_disabled")
+    const issue = crashesOf(project, now).find((i) => i.id === parts[4])
+    return issue ? ok(EXPLAINED[issue.id]) : refuse(404, "That crash isn't among the recent ones.")
+  }
   if (at("GET console/projects/*/analytics")) {
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
     return ok(visitorsOf(project, query("env") ?? "production", query("app"), query("period"), now))
