@@ -34,7 +34,7 @@ function fromSample(path: string, init: ApiInit) {
 }
 
 /** What plugins show inside a project comes with stage 4. */
-const NOT_BUILT = /^\/console\/projects\/[^/]+\/(cards\/|cron-jobs|settings\/(alerts|ai-access))/
+const NOT_BUILT = /^\/console\/projects\/[^/]+\/(cards\/(?!visitors\b)|cron-jobs|settings\/(alerts|ai-access))/
 
 async function fromBackend(path: string, init: ApiInit) {
   if (NOT_BUILT.test(path)) throw new NotBuiltError()

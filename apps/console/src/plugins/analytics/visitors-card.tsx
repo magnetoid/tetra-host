@@ -8,7 +8,8 @@ const number = new Intl.NumberFormat("en-GB")
 export async function VisitorsCard({ project }: ProjectScreenProps) {
   return (
     <Card<Visitors> title="Visitors" project={project} segment="visitors">
-      {({ total, days }) => {
+      {({ total, days, note }) => {
+        if (note) return <p className="text-muted-foreground">{note}</p>
         const highest = Math.max(1, ...days)
         const points = days.map((d, i) => `${(i / Math.max(1, days.length - 1)) * 300},${50 - (d / highest) * 46}`)
         return (
@@ -19,7 +20,7 @@ export async function VisitorsCard({ project }: ProjectScreenProps) {
               viewBox="0 0 300 54"
               preserveAspectRatio="none"
               role="img"
-              aria-label={`Visitors per day: ${days.map((d) => number.format(d)).join(", ")}`}
+              aria-label={`Visits per day: ${days.map((d) => number.format(d)).join(", ")}`}
               className="mt-2.5 h-[54px] w-full text-primary"
             >
               <polyline points={points.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />

@@ -1,3 +1,5 @@
+import type { Analytics } from "@/contract/analytics"
+import { PERIODS, periodOf } from "@/contract/analytics"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import type { TeamApp } from "@/contract/team-apps"
@@ -216,8 +218,8 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
   const size = project.slug.length
   switch (segment) {
     case "visitors": {
-      const days = [0.8, 0.9, 0.85, 1.1, 1.05, 1.4, 1.25].map((f) => Math.round(f * size * 23))
-      return ok({ total: days.reduce((a, b) => a + b, 0), days })
+      const seen = visitorsOf(project, "production", null, "7d", now)
+      return ok({ total: seen.visitors, days: seen.days.map((d) => d.visits), note: seen.note })
     }
     case "uptime":
       return ok({ up: true, outages: size % 2, since: new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000).toISOString() })
@@ -225,6 +227,35 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
       return ok({ count: project.slug === "harbor-cafe" ? 2 : 0 })
     default:
       return ok({ files: 0 })
+  }
+}
+
+/** Made-up but steady visitor counts: the same project and period always show the same. */
+function visitorsOf(project: StoredProject, env: string, app: string | null, period: string | null, now: Date): Analytics {
+  const chosen = periodOf(period)
+  const name = app ?? (env === "production" ? project.mainApp : null) ?? project.services.find((s) => s.env === env && s.kind === "app")?.name ?? null
+  const empty = {
+    period: chosen, app: name, visitors: 0, pageviews: 0, visits: 0, bounceRate: 0, averageSeconds: 0,
+    days: [], topPages: [], topReferrers: [], snippet: "",
+  }
+  if (!name) return { ...empty, note: "Add an app first. Visitors are counted per app." }
+  const { points } = PERIODS.find((p) => p.value === chosen)!
+  const hourly = chosen === "24h"
+  const step = hourly ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  const base = project.slug.length * (hourly ? 3 : 40)
+  const days = Array.from({ length: points }, (_, i) => {
+    const pageviews = Math.round(base * (0.7 + ((i * 7) % 6) / 10))
+    const at = new Date(now.getTime() - (points - 1 - i) * step).toISOString()
+    return { date: hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10), pageviews, visits: Math.round(pageviews / 2.8) }
+  })
+  const pageviews = days.reduce((sum, d) => sum + d.pageviews, 0)
+  const visits = days.reduce((sum, d) => sum + d.visits, 0)
+  const share = (total: number, parts: [string, number][]) => parts.map(([label, f]) => ({ label, count: Math.round(total * f) }))
+  return {
+    ...empty, note: "", pageviews, visits, visitors: Math.round(visits * 0.85), bounceRate: 38, averageSeconds: 96, days,
+    topPages: share(pageviews, [["/menu", 0.33], ["/", 0.27], ["/opening-hours", 0.2], ["/contact", 0.1]]),
+    topReferrers: share(visits, [["(direct)", 0.45], ["google.com", 0.3], ["instagram.com", 0.15]]),
+    snippet: '<script async src="https://analytics.example/script.js" data-website-id="sample"></script>',
   }
 }
 
@@ -383,6 +414,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
+  if (at("GET console/projects/*/analytics")) {
+    if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
+    return ok(visitorsOf(project, query("env") ?? "production", query("app"), query("period"), now))
+  }
   return refuse(404, "Not found.")
 }
 

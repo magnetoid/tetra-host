@@ -591,6 +591,28 @@
     "request": null,
     "response": "ProjectDetailOut"
   },
+  "GET /api/v1/console/projects/{slug}/analytics": {
+    "operationId": "api_console_analytics_api_v1_console_projects__slug__analytics_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AnalyticsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cards/visitors": {
+    "operationId": "api_console_visitors_card_api_v1_console_projects__slug__cards_visitors_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "VisitorsCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/deployments": {
     "operationId": "api_console_deployments_api_v1_console_projects__slug__deployments_get",
     "parameters": [
