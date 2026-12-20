@@ -8,6 +8,13 @@ const cpus = (millicores: number) => String(Math.round((millicores / 1000) * 10)
 
 type Row = { what: string; key: string; used: number; limit: number; amount: (used: number, limit: number) => string }
 
+/** A limit of 0 is "none" for what the backend counts against the plan, and "no limit" for the rest. */
+const NONE_AT_ZERO: Record<string, string> = {
+  apps: "Your plan has no apps",
+  mailboxes: "Your plan has no mailboxes",
+  mail_storage: "Your plan has no mail storage",
+}
+
 function rowsOf(u: Usage): Row[] {
   const count = (used: number, limit: number) => `${used} of ${limit}`
   return [
@@ -36,13 +43,14 @@ export async function UsagePage() {
       <ul aria-label="What you use" className="grid max-w-[720px] border-t border-border">
         {rowsOf(usage).map((row) => {
           const limited = row.limit > 0
+          const none = !limited && NONE_AT_ZERO[row.key]
           const enforced = usage.enforced.includes(row.key)
           return (
             <li key={row.key} className="grid gap-2 border-b border-border py-4">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <span data-what className="font-medium">{row.what}</span>
                 <span className="text-muted-foreground tabular-nums">
-                  {limited ? row.amount(row.used, row.limit) : `${row.key.includes("storage") || row.key === "mem" || row.key === "disk" ? gb(row.used) : row.used}, no limit`}
+                  {limited ? row.amount(row.used, row.limit) : none || `${row.key.includes("storage") || row.key === "mem" || row.key === "disk" ? gb(row.used) : row.used}, no limit`}
                 </span>
               </div>
               {limited && <Meter label={row.what} used={row.used} of={row.limit} />}

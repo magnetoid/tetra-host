@@ -45,3 +45,17 @@ def test_members_and_other_teams_cannot(shop):  # noqa: F811
     assert shop.call("POST", PATH, {"previews": True}, who=shop.people.member).status_code == 403
     assert shop.call("DELETE", PATH, who=shop.people.member).status_code == 403
     assert shop.call("POST", PATH, {"previews": True}, who=shop.people.other).status_code == 404
+
+
+def test_the_branch_a_hook_set_stays(client, shop):  # noqa: F811
+    from tests.deploy_fakes import GIT
+
+    hook = {"project": "shop", "git_url": GIT, "ref": "live"}
+    assert client.post("/api/v1/deploy-hooks", headers=shop.people.owner, json=hook).status_code == 200
+    assert shop.call("GET", "/settings/git").json()["branch"] == "live"
+    shop.call("POST", PATH, {"previews": False})
+    assert shop.call("GET", "/settings/git").json()["branch"] == "live"
+    listed = client.get("/api/v1/deploy-hooks", headers=shop.people.owner).json()
+    assert [h["ref"] for h in listed] == ["live"]
+    shop.call("DELETE", PATH)
+    assert shop.call("GET", "/settings/git").json()["branch"] == "live"

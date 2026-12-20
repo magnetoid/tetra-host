@@ -1,4 +1,4 @@
-/** What `/usage` answers: the team's use against its plan. A limit of 0 means none. */
+/** What `/usage` answers: the team's use against its plan. A limit of 0 is no limit, except for apps and mail, where it allows none. */
 export type Usage = {
   plan_key: string
   plan_name: string

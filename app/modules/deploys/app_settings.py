@@ -130,6 +130,19 @@ class AppSettingsService:
             await self._move_hooks(tenant_id, project, config)
         return config
 
+    async def keep_source(self, tenant_id: str | None, project: str) -> AppConfig:
+        """Save the repository and branch the app deploys from now, before the hooks or versions
+        they are read from change. What is saved already stays."""
+        config = await self.get(tenant_id, project)
+        row = await self._row(tenant_id, project)
+        if row is None:
+            row = AppSettings(tenant_id=tenant_id or "", project=project)
+            self.session.add(row)
+        row.repository = row.repository or config.repository
+        row.branch = row.branch or config.branch
+        await self.session.flush()
+        return config
+
     async def port(self, tenant_id: str | None, project: str) -> int:
         """The port of the newest version that says one."""
         port = await self.session.scalar(

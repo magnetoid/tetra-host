@@ -36,3 +36,18 @@ it("says when there is no limit", async () => {
   expect(rows[4]).toHaveTextContent("3, no limit")
   expect(within(rows[4]).queryByRole("meter")).not.toBeInTheDocument()
 })
+
+it("says a plan without mail allows none, rather than no limit", async () => {
+  const server = await import("@/lib/api-server")
+  const real = server.api
+  vi.spyOn(server, "api").mockImplementation(async (path: string, ...rest: unknown[]) => {
+    const answer = await (real as (...args: unknown[]) => Promise<unknown>)(path, ...rest)
+    if (path !== "/usage") return answer
+    return { ...(answer as object), mailboxes_limit: 0, mail_storage_mb_limit: 0, mailboxes_used: 0, mail_storage_mb_used: 0 }
+  })
+  await open()
+  const rows = within(screen.getByRole("list", { name: "What you use" })).getAllByRole("listitem")
+  expect(rows[5]).toHaveTextContent("Your plan has no mailboxes")
+  expect(rows[6]).toHaveTextContent("Your plan has no mail storage")
+  expect(within(rows[5]).queryByRole("meter")).not.toBeInTheDocument()
+})

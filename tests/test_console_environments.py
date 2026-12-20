@@ -59,3 +59,23 @@ def test_members_and_other_teams_cannot(shop):  # noqa: F811
     shop.call("POST", "/environments", {"name": "QA"})
     assert shop.call("DELETE", "/environments/qa", who=shop.people.member).status_code == 403
     assert shop.call("DELETE", "/environments/qa", who=shop.people.other).status_code == 404
+
+
+def test_a_preview_stays_while_actions_are_off(shop, monkeypatch):  # noqa: F811
+    from app.config import get_settings
+    from app.modules.deploys.service import DeploysService
+    from tests.deploy_fakes import GIT, settled
+    from tests.plugin_people import team_id
+
+    async def preview():
+        await DeploysService(None).deploy_preview_for_tenant(
+            await team_id("acme"), git_url=GIT, branch="new", project="shop", port=3000
+        )
+        await settled()
+
+    asyncio.run(preview())
+    slug = next(s for s in _slugs(shop) if s.startswith("preview"))
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", False)
+    kept = shop.call("DELETE", f"/environments/{slug}")
+    assert kept.status_code == 403, kept.text
+    assert slug in _slugs(shop) and "shop-git-new" in shop.host.images

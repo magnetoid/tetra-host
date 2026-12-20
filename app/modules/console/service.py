@@ -706,6 +706,8 @@ class ConsoleService:
         if env.kind == ENV_PRODUCTION:
             raise WorkspaceError("Production stays. Delete the project instead.", 409)
         if env.kind == ENV_PREVIEW:
+            # Stopping and removing the preview's app is an action on the server.
+            self.deploys._require_actions()
             for service in await self._services([env.id]):
                 if preview := await self._is_preview(service.external_id):
                     await self._remove_preview(preview)
@@ -845,18 +847,14 @@ class ConsoleService:
     ) -> tuple[dict[str, str], str]:
         """A new webhook for the app's branch, in place of any it had. The secret is shown once."""
         stack = await self._git_app(slug, env, name)
+        settings = AppSettingsService(self.session)
+        # Before the old hooks go: an app nobody set up reads its branch from them.
+        config = await settings.keep_source(self.team, stack)
         for hook in await self._hooks(stack):
             await self.session.delete(hook)
-        config = await AppSettingsService(self.session).get(self.team, stack)
-        port = await self.session.scalar(
-            select(Deployment.port)
-            .where(Deployment.tenant_id == self.team, Deployment.project == stack)
-            .order_by(Deployment.created_at.desc())
-            .limit(1)
-        )
         hook, secret = await self.deploys.create_hook_for_tenant(
             self.session, self.team, stack, git_url=config.repository, ref=config.branch,
-            port=port or 3000, previews=previews,
+            port=await settings.port(self.team, stack), previews=previews,
         )
         self._audit("app.pushes.on", stack, "previews" if previews else "branch only")
         await self.session.commit()
@@ -864,6 +862,7 @@ class ConsoleService:
 
     async def turn_off_pushes(self, slug: str, env: str, name: str | None) -> dict[str, str]:
         stack = await self._git_app(slug, env, name)
+        await AppSettingsService(self.session).keep_source(self.team, stack)
         for hook in await self._hooks(stack):
             await self.session.delete(hook)
         self._audit("app.pushes.off", stack, "")
