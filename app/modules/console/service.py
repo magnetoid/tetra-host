@@ -33,7 +33,7 @@ from app.models import (
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, STATUS_READY
 from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, KIND_APP, KIND_DATABASE
+from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, ENV_STAGING, KIND_APP, KIND_DATABASE
 from app.modules.console import view
 from app.modules.deploys.app_settings import (
     DEFAULT_PORT,
@@ -93,6 +93,11 @@ class Variable:
     key: str
     value: str
     secret: bool
+
+
+def _hook_url(hook_id: str) -> str:
+    """Where GitHub sends a push: the panel's public address, not the one this request came in on."""
+    return f"{get_settings().base_url.rstrip('/')}/api/v1/webhooks/github/{hook_id}"
 
 
 class ConsoleService:
@@ -174,6 +179,20 @@ class ConsoleService:
         if name is None:
             return env, self._main_app(env, await self._services([env.id]))
         return env, await self._app(slug, env_slug, name)
+
+    async def volumes(self, slug: str, env: str, name: str | None) -> view.VolumesOut:
+        """The app's volumes and bind mounts, read from Docker. Members may look."""
+        _, app = await self.find_app(slug, env, name)
+        if app is None:
+            return view.VolumesOut(app=None, note="Add an app first.", mounts=[])
+        try:
+            mounts = await self.deploys.engine.stack_mounts(app.external_id)
+        except DockerEngineError as exc:
+            logger.info("console: volumes of '%s' not read: %s", app.external_id, exc)
+            raise DockerEngineError(message="The app's volumes couldn't be read just now.", code=502) from exc
+        return view.VolumesOut(
+            app=app.name, note="", mounts=[view.MountOut.model_validate(m) for m in mounts]
+        )
 
     async def _stacks(self) -> dict[str, bool] | None:
         """Every stack on the server and whether it runs. ``None`` when Docker can't be asked."""
@@ -647,19 +666,54 @@ class ConsoleService:
             )
         )
         for preview in previews:
-            await stop_deployments(self.team, preview.preview_project)
-            try:
-                await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
-            except DockerEngineError as exc:
-                logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
-            await forget_app(self.session, self.team, preview.preview_project)
-            for row in await self.session.scalars(
-                select(WorkspaceApp).where(
-                    WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
-                )
-            ):
-                await self.session.delete(row)
-            await self.session.delete(preview)
+            await self._remove_preview(preview)
+
+    async def _remove_preview(self, preview: PreviewEnv) -> None:
+        await stop_deployments(self.team, preview.preview_project)
+        try:
+            await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
+        except DockerEngineError as exc:
+            logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
+        await forget_app(self.session, self.team, preview.preview_project)
+        for row in await self.session.scalars(
+            select(WorkspaceApp).where(
+                WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
+            )
+        ):
+            await self.session.delete(row)
+        await self.session.delete(preview)
+
+    # ── Environments ──────────────────────────────────────────────
+
+    async def add_environment(self, slug: str, name: str) -> view.EnvironmentOut:
+        """A staging environment, empty until an app is added or moved there."""
+        WorkspaceService.ensure_can_write(self.admin)
+        project = await self._project(slug)
+        name = name.strip()
+        if not name or len(name) > 120:
+            raise WorkspaceError("Enter a name of at most 120 characters.", 422)
+        env = await self.workspaces.create_environment(
+            project, name=name, kind=ENV_STAGING, slug=None, actor=self.admin.email
+        )
+        await self.session.commit()
+        return self._view_environment(env)
+
+    async def delete_environment(self, slug: str, env_slug: str) -> None:
+        """An empty one, or a preview together with its app. Production stays."""
+        WorkspaceService.ensure_can_write(self.admin)
+        await self._refresh_index()
+        env = await self._environment(await self._project(slug), env_slug)
+        if env.kind == ENV_PRODUCTION:
+            raise WorkspaceError("Production stays. Delete the project instead.", 409)
+        if env.kind == ENV_PREVIEW:
+            # Stopping and removing the preview's app is an action on the server.
+            self.deploys._require_actions()
+            for service in await self._services([env.id]):
+                if preview := await self._is_preview(service.external_id):
+                    await self._remove_preview(preview)
+            await self.session.flush()
+        await self.workspaces.delete_environment(env, actor=self.admin.email)
+        await self.session.commit()
 
     async def delete(self, slug: str) -> None:
         await self._refresh_index()
@@ -758,17 +812,62 @@ class ConsoleService:
         values = shown(config)
         out = {key: str(values[field]) for key, field in fields.items()}
         if section == "git":
-            hooks = list(
-                await self.session.scalars(
-                    select(DeployHook.previews).where(
-                        DeployHook.tenant_id == self.team, DeployHook.project == stack,
-                        DeployHook.enabled.is_(True),
-                    )
-                )
-            )
-            # What a push does: nothing, deploy, or also make previews of other branches.
-            out["pushes"] = "previews" if any(hooks) else "yes" if hooks else "no"
+            out.update(await self._pushes(stack))
         return out
+
+    async def _hooks(self, stack: str) -> list[DeployHook]:
+        return list(
+            await self.session.scalars(
+                select(DeployHook)
+                .where(DeployHook.tenant_id == self.team, DeployHook.project == stack)
+                .order_by(DeployHook.created_at)
+            )
+        )
+
+    async def _pushes(self, stack: str) -> dict[str, str]:
+        """What a push does (nothing, deploy, or also preview other branches), and where GitHub sends it."""
+        hooks = [h for h in await self._hooks(stack) if h.enabled]
+        return {
+            "pushes": "previews" if any(h.previews for h in hooks) else "yes" if hooks else "no",
+            "pushUrl": _hook_url(hooks[-1].id) if hooks else "",
+        }
+
+    async def _git_app(self, slug: str, env: str, name: str | None) -> str:
+        """The stack of an app from Git that may take pushes: not a preview."""
+        WorkspaceService.ensure_can_write(self.admin)
+        stack = (await self._app(slug, env, name)).external_id
+        if await app_origin(self.session, self.team, stack) != "git":
+            raise WorkspaceError("Only an app from Git can be deployed on a push.", 404)
+        if await self._is_preview(stack):
+            raise WorkspaceError("A preview follows its app. Change this in the app it was made from.", 409)
+        return stack
+
+    async def turn_on_pushes(
+        self, slug: str, env: str, name: str | None, previews: bool
+    ) -> tuple[dict[str, str], str]:
+        """A new webhook for the app's branch, in place of any it had. The secret is shown once."""
+        stack = await self._git_app(slug, env, name)
+        settings = AppSettingsService(self.session)
+        # Before the old hooks go: an app nobody set up reads its branch from them.
+        config = await settings.keep_source(self.team, stack)
+        for hook in await self._hooks(stack):
+            await self.session.delete(hook)
+        hook, secret = await self.deploys.create_hook_for_tenant(
+            self.session, self.team, stack, git_url=config.repository, ref=config.branch,
+            port=await settings.port(self.team, stack), previews=previews,
+        )
+        self._audit("app.pushes.on", stack, "previews" if previews else "branch only")
+        await self.session.commit()
+        return await self._pushes(stack), secret
+
+    async def turn_off_pushes(self, slug: str, env: str, name: str | None) -> dict[str, str]:
+        stack = await self._git_app(slug, env, name)
+        await AppSettingsService(self.session).keep_source(self.team, stack)
+        for hook in await self._hooks(stack):
+            await self.session.delete(hook)
+        self._audit("app.pushes.off", stack, "")
+        await self.session.commit()
+        return await self.app_settings(slug, env, name, "git", {})
 
     # ── Logs and variables ────────────────────────────────────────
 

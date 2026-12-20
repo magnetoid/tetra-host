@@ -21,7 +21,9 @@ export async function Card<T>({
 }) {
   let body: ReactNode
   try {
-    body = children(await api<T>(`/console/projects/${encodeURIComponent(project.slug)}/cards/${segment}`))
+    const env = project.environment?.slug
+    const query = env && env !== "production" ? `?${new URLSearchParams({ env })}` : ""
+    body = children(await api<T>(`/console/projects/${encodeURIComponent(project.slug)}/cards/${segment}${query}`))
   } catch (error) {
     unstable_rethrow(error)
     if (error instanceof NotBuiltError) return null

@@ -1,6 +1,10 @@
+import type { Analytics } from "@/contract/analytics"
+import { PERIODS, periodOf } from "@/contract/analytics"
+import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import type { TeamApp } from "@/contract/team-apps"
+import type { Usage } from "@/contract/usage"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
@@ -201,6 +205,9 @@ function settings(project: StoredProject, section: string, app: string, change: 
   const key = PER_APP.has(section) ? `${section}:${app}` : section
   const current = project.settings[key]
   if (!current) return refuse(404, "These settings don't exist for this project.")
+  if (section === "git") {
+    current.pushUrl ??= current.pushes === "no" ? "" : `https://panel.example/api/v1/webhooks/github/${project.slug}-${app}`
+  }
   if (change) {
     const problem = problemWith(section, change)
     if (problem) return refuse(422, problem)
@@ -216,16 +223,114 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
   const size = project.slug.length
   switch (segment) {
     case "visitors": {
-      const days = [0.8, 0.9, 0.85, 1.1, 1.05, 1.4, 1.25].map((f) => Math.round(f * size * 23))
-      return ok({ total: days.reduce((a, b) => a + b, 0), days })
+      const seen = visitorsOf(project, "production", null, "7d", now)
+      return ok({ total: seen.visitors, days: seen.days.map((d) => d.visits), note: seen.note })
     }
     case "uptime":
       return ok({ up: true, outages: size % 2, since: new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000).toISOString() })
-    case "errors":
-      return ok({ count: project.slug === "harbor-cafe" ? 2 : 0 })
+    case "errors": {
+      if (!project.mainApp) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
+      const issues = crashesOf(project, now)
+      return ok({ count: issues.length, note: "", app: project.mainApp, dsn: `https://key@errors.example/${project.slug}`, issues })
+    }
     default:
       return ok({ files: 0 })
   }
+}
+
+/** Harbor Cafe has two recent crashes; the other projects none. */
+function crashesOf(project: StoredProject, now: Date): ErrorIssue[] {
+  if (project.slug !== "harbor-cafe") return []
+  const ago = (hours: number) => new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString()
+  return [
+    { id: "e1", title: "TypeError: Cannot read properties of undefined (reading 'price')", culprit: "app/menu/page.tsx", count: 14, lastSeen: ago(2) },
+    { id: "e2", title: "ECONNREFUSED 127.0.0.1:5432", culprit: "lib/db.ts", count: 3, lastSeen: ago(20) },
+  ]
+}
+
+const EXPLAINED: Record<string, ErrorExplanation> = {
+  e1: {
+    title: "TypeError: Cannot read properties of undefined (reading 'price')", culprit: "app/menu/page.tsx",
+    summary: "The code reads price from something that isn't there, most likely a menu item that was removed or not loaded yet.",
+    likelyCauses: ["A menu item without a price", "The data was used before it loaded"],
+    suggestedFixes: ["Check that the item exists before reading its price", "Give items a default price"],
+    confidence: "medium", source: "heuristic",
+  },
+  e2: {
+    title: "ECONNREFUSED 127.0.0.1:5432", culprit: "lib/db.ts",
+    summary: "The app can't reach its database: it asks 127.0.0.1, which inside a container is the app itself.",
+    likelyCauses: ["DATABASE_URL points to localhost", "The database was stopped"],
+    suggestedFixes: ["Set DATABASE_URL to ${{database.url}} in Variables", "Start the database in Services"],
+    confidence: "high", source: "heuristic",
+  },
+}
+
+/** Made-up but steady visitor counts: the same project and period always show the same. */
+function visitorsOf(project: StoredProject, env: string, app: string | null, period: string | null, now: Date): Analytics {
+  const chosen = periodOf(period)
+  const name = app ?? (env === "production" ? project.mainApp : null) ?? project.services.find((s) => s.env === env && s.kind === "app")?.name ?? null
+  const empty = {
+    period: chosen, app: name, visitors: 0, pageviews: 0, visits: 0, bounceRate: 0, averageSeconds: 0,
+    days: [], topPages: [], topReferrers: [], snippet: "",
+  }
+  if (!name) return { ...empty, note: "Add an app first. Visitors are counted per app." }
+  const { points } = PERIODS.find((p) => p.value === chosen)!
+  const hourly = chosen === "24h"
+  const step = hourly ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  const base = project.slug.length * (hourly ? 3 : 40)
+  const days = Array.from({ length: points }, (_, i) => {
+    const pageviews = Math.round(base * (0.7 + ((i * 7) % 6) / 10))
+    const at = new Date(now.getTime() - (points - 1 - i) * step).toISOString()
+    return { date: hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10), pageviews, visits: Math.round(pageviews / 2.8) }
+  })
+  const pageviews = days.reduce((sum, d) => sum + d.pageviews, 0)
+  const visits = days.reduce((sum, d) => sum + d.visits, 0)
+  const share = (total: number, parts: [string, number][]) => parts.map(([label, f]) => ({ label, count: Math.round(total * f) }))
+  return {
+    ...empty, note: "", pageviews, visits, visitors: Math.round(visits * 0.85), bounceRate: 38, averageSeconds: 96, days,
+    topPages: share(pageviews, [["/menu", 0.33], ["/", 0.27], ["/opening-hours", 0.2], ["/contact", 0.1]]),
+    topReferrers: share(visits, [["(direct)", 0.45], ["google.com", 0.3], ["instagram.com", 0.15]]),
+    snippet: '<script async src="https://analytics.example/script.js" data-website-id="sample"></script>',
+  }
+}
+
+/** Made up, the same each time: only Field Notes keeps files of its own. */
+function volumes(project: StoredProject, env: string, name: string | null): Answer {
+  const apps = project.services.filter((s) => s.kind === "app" && s.env === env)
+  const app = name ? apps.find((s) => s.name === name) : apps.find((s) => s.name === project.mainApp) ?? apps[0]
+  if (name && !app) return refuse(404, "This app isn't in this environment.")
+  if (!app) return ok({ app: null, note: "Add an app first.", mounts: [] })
+  const mounts = project.slug === "field-notes"
+    ? [
+        { service: "app", type: "volume", name: `${project.slug}_uploads`, destination: "/app/uploads", readOnly: false },
+        { service: "app", type: "bind", name: "", destination: "/app/config.json", readOnly: true },
+      ]
+    : []
+  return ok({ app: app.name, note: "", mounts })
+}
+
+/** Like the real one: a staging environment, empty until an app goes there. */
+function addEnvironment(project: StoredProject, typed: string): Answer {
+  const name = typed.trim()
+  if (!name || name.length > 120) return refuse(422, "Enter a name of at most 120 characters.")
+  const slug = slugOf(name) || "staging"
+  if (project.environments.some((e) => e.slug === slug)) return refuse(409, `An environment named '${slug}' already exists.`)
+  const env = { slug, name, kind: "staging" as const, address: null }
+  project.environments.push(env)
+  return ok({ id: `${project.slug}:${slug}`, slug, name, kind: env.kind }, 201)
+}
+
+/** An empty one, or a preview with its app. Production stays. */
+function deleteEnvironment(project: StoredProject, slug: string): Answer {
+  const env = project.environments.find((e) => e.slug === slug)
+  if (!env) return refuse(404, "This environment no longer exists.")
+  if (env.kind === "production") return refuse(409, "Production stays. Delete the project instead.")
+  const inside = project.services.filter((s) => s.env === slug)
+  if (env.kind !== "preview" && inside.length > 0) return refuse(409, "Move the environment's apps before deleting it.")
+  project.services = project.services.filter((s) => s.env !== slug)
+  project.deployments = project.deployments.filter((d) => d.env !== slug)
+  project.environments = project.environments.filter((e) => e.slug !== slug)
+  return { status: 204, body: null }
 }
 
 const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
@@ -321,6 +426,17 @@ export function handle(store: Store, method: string, path: string, body: unknown
     } satisfies Capabilities)
   }
   if (at("GET plugins")) return ok(pluginStates(store, "team"))
+  if (at("GET usage")) {
+    if (!isPluginOn(store, "usage")) return refuse(404, "plugin_disabled")
+    const apps = store.projects.reduce((n, p) => n + p.services.filter((s) => s.kind === "app" && s.env === "production").length, 0)
+    return ok({
+      plan_key: "pro", plan_name: "Pro", apps_used: apps, apps_limit: 10,
+      cpu_millicores_used: apps * 375, cpu_millicores_limit: 4000, mem_mb_used: apps * 307, mem_mb_limit: 4096,
+      disk_mb_used: apps * 2560, disk_mb_limit: 25600, domains_used: 3, domains_limit: 0,
+      mailboxes_used: 4, mailboxes_limit: 25, mail_storage_mb_used: 3200, mail_storage_mb_limit: 25600,
+      enforced: ["apps"],
+    } satisfies Usage)
+  }
   if (at("GET teams/*/apps")) return parts[1] === TEAM.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
@@ -367,11 +483,29 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/deployments/*/*")) return deploymentAction(store, project, parts[4], parts[5], now)
   if (at("POST console/projects/*/deploy")) return deploy(store, project, data, now)
   if (at("POST console/projects/*/make-live")) return makeLive(store, project, String(data.env ?? ""), now)
+  if (at("POST console/projects/*/settings/git/pushes") || at("DELETE console/projects/*/settings/git/pushes")) {
+    const app = query("app") ?? project.mainApp ?? ""
+    const git = project.settings[`git:${app}`]
+    if (!git) return refuse(404, "Only an app from Git can be deployed on a push.")
+    if ((query("env") ?? "production") !== "production" && project.environments.find((e) => e.slug === query("env"))?.kind === "preview") {
+      return refuse(409, "A preview follows its app. Change this in the app it was made from.")
+    }
+    if (method === "DELETE") {
+      Object.assign(git, { pushes: "no", pushUrl: "" })
+      return settings(project, "git", app, null)
+    }
+    const id = crypto.randomUUID()
+    Object.assign(git, { pushes: data.previews === false ? "yes" : "previews", pushUrl: `https://panel.example/api/v1/webhooks/github/${id}` })
+    return ok({ url: git.pushUrl, secret: (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "").slice(0, 40), pushes: git.pushes }, 201)
+  }
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
   }
   if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
   if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data)
+  if (at("GET console/projects/*/volumes")) return volumes(project, query("env") ?? "production", query("app"))
+  if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
+  if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
   if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
@@ -383,6 +517,15 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
+  if (at("GET console/projects/*/errors/*/explain")) {
+    if (!isPluginOn(store, "errors")) return refuse(404, "plugin_disabled")
+    const issue = crashesOf(project, now).find((i) => i.id === parts[4])
+    return issue ? ok(EXPLAINED[issue.id]) : refuse(404, "That crash isn't among the recent ones.")
+  }
+  if (at("GET console/projects/*/analytics")) {
+    if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
+    return ok(visitorsOf(project, query("env") ?? "production", query("app"), query("period"), now))
+  }
   return refuse(404, "Not found.")
 }
 

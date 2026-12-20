@@ -174,7 +174,7 @@ it("shows a card for each plugin that is on, in order", async () => {
   const cards = within(screen.getByRole("region", { name: "From plugins" }))
   expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Errors"])
   expect(cards.getByText("Up, 1 outage since counting began on 3 Dec")).toBeInTheDocument()
-  expect(cards.getByText("2 new since the last deployment")).toBeInTheDocument()
+  expect(cards.getByText("2 seen since the last deployment")).toBeInTheDocument()
 })
 
 it("still shows the other cards when one fails", async () => {
@@ -182,7 +182,7 @@ it("still shows the other cards when one fails", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   await open("harbor-cafe")
   expect(screen.getByText("Visitors couldn't be loaded.")).toBeInTheDocument()
-  expect(screen.getByText("2 new since the last deployment")).toBeInTheDocument()
+  expect(screen.getByText("2 seen since the last deployment")).toBeInTheDocument()
 })
 
 it("makes a preview live", async () => {

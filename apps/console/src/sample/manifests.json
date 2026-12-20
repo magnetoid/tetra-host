@@ -122,6 +122,15 @@
           "roles": [],
           "for_git_apps": true,
           "kind": ""
+        },
+        {
+          "id": "core.volumes",
+          "label": "Volumes",
+          "order": 45,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
         }
       ],
       "domain_tabs": [],

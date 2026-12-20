@@ -60,6 +60,20 @@ class GeneralIn(In):
     main_app: str | None = None
 
 
+class EnvironmentIn(In):
+    name: str = Field(max_length=200)
+
+
+class PushesIn(In):
+    previews: bool = True
+
+
+class PushHookOut(BaseModel):
+    url: str
+    secret: str
+    pushes: str
+
+
 class VariableIn(In):
     key: str
     value: str = Field(max_length=65_536)
@@ -151,6 +165,21 @@ async def api_console_remove_service(
     return Response(status_code=204)
 
 
+@router.post("/{slug}/environments", response_model=view.EnvironmentOut, status_code=201)
+async def api_console_add_environment(
+    slug: str, payload: EnvironmentIn, console: ConsoleService = Console
+) -> view.EnvironmentOut:
+    """A staging environment. Add an app there, or move one, to use it."""
+    return await console.add_environment(slug, payload.name)
+
+
+@router.delete("/{slug}/environments/{env}", status_code=204, response_class=Response)
+async def api_console_delete_environment(slug: str, env: str, console: ConsoleService = Console) -> Response:
+    """An empty environment, or a preview with its app."""
+    await console.delete_environment(slug, env)
+    return Response(status_code=204)
+
+
 @router.get("/{slug}/deployments", response_model=list[view.DeploymentOut])
 async def api_console_deployments(
     slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
@@ -203,6 +232,14 @@ async def api_console_logs(
     return await console.logs(slug, env, app)
 
 
+@router.get("/{slug}/volumes", response_model=view.VolumesOut)
+async def api_console_volumes(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> view.VolumesOut:
+    """Where the app keeps data that outlives a restart."""
+    return await console.volumes(slug, env, app)
+
+
 @router.get("/{slug}/variables", response_model=view.VariablesOut)
 async def api_console_variables(
     slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
@@ -241,6 +278,23 @@ async def api_console_change_general(
     slug: str, payload: GeneralIn, env: str = ENV_PRODUCTION, console: ConsoleService = Console
 ) -> dict[str, str]:
     return await console.change_general(slug, env, payload.name, payload.main_app)
+
+
+@router.post("/{slug}/settings/git/pushes", response_model=PushHookOut, status_code=201)
+async def api_console_turn_on_pushes(
+    slug: str, payload: PushesIn, env: str = ENV_PRODUCTION, app: str | None = None,
+    console: ConsoleService = Console,
+) -> PushHookOut:
+    """Deploy each push to the app's branch. The secret for GitHub is shown only in this answer."""
+    pushes, secret = await console.turn_on_pushes(slug, env, app, payload.previews)
+    return PushHookOut(url=pushes["pushUrl"], secret=secret, pushes=pushes["pushes"])
+
+
+@router.delete("/{slug}/settings/git/pushes", response_model=dict[str, str])
+async def api_console_turn_off_pushes(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> dict[str, str]:
+    return await console.turn_off_pushes(slug, env, app)
 
 
 @router.get("/{slug}/settings/{section}", response_model=dict[str, str])

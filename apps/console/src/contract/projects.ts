@@ -83,7 +83,7 @@ export type Variables = {
 
 export type CronJob = { name: string; schedule: string; lastRun: string | null; ok: boolean }
 
-export type VisitorsCard = { total: number; days: number[] }
+/** `note` says why there is nothing to count, such as no app yet. */
+export type VisitorsCard = { total: number; days: number[]; note: string }
 export type UptimeCard = { up: boolean; outages: number; since: string }
-export type ErrorsCard = { count: number }
 export type StorageCard = { files: number }

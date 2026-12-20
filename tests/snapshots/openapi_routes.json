@@ -53,6 +53,16 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/environments/{env}": {
+    "operationId": "api_console_delete_environment_api_v1_console_projects__slug__environments__env__delete",
+    "parameters": [
+      "header:authorization",
+      "path:env!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/services/{service_id}": {
     "operationId": "api_console_remove_service_api_v1_console_projects__slug__services__service_id__delete",
     "parameters": [
@@ -65,6 +75,17 @@
     ],
     "request": null,
     "response": null
+  },
+  "DELETE /api/v1/console/projects/{slug}/settings/git/pushes": {
+    "operationId": "api_console_turn_off_pushes_api_v1_console_projects__slug__settings_git_pushes_delete",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "object"
   },
   "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
     "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
@@ -591,6 +612,38 @@
     "request": null,
     "response": "ProjectDetailOut"
   },
+  "GET /api/v1/console/projects/{slug}/analytics": {
+    "operationId": "api_console_analytics_api_v1_console_projects__slug__analytics_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AnalyticsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cards/errors": {
+    "operationId": "api_console_errors_card_api_v1_console_projects__slug__cards_errors_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "ErrorsCardOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cards/visitors": {
+    "operationId": "api_console_visitors_card_api_v1_console_projects__slug__cards_visitors_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "VisitorsCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/deployments": {
     "operationId": "api_console_deployments_api_v1_console_projects__slug__deployments_get",
     "parameters": [
@@ -622,6 +675,18 @@
     ],
     "request": null,
     "response": "ProjectAddresses"
+  },
+  "GET /api/v1/console/projects/{slug}/errors/{issue_id}/explain": {
+    "operationId": "api_console_explain_error_api_v1_console_projects__slug__errors__issue_id__explain_get",
+    "parameters": [
+      "header:authorization",
+      "path:issue_id!",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "ExplanationOut"
   },
   "GET /api/v1/console/projects/{slug}/logs": {
     "operationId": "api_console_logs_api_v1_console_projects__slug__logs_get",
@@ -666,6 +731,17 @@
     ],
     "request": null,
     "response": "VariablesOut"
+  },
+  "GET /api/v1/console/projects/{slug}/volumes": {
+    "operationId": "api_console_volumes_api_v1_console_projects__slug__volumes_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "VolumesOut"
   },
   "GET /api/v1/dashboard": {
     "operationId": "api_dashboard_api_v1_dashboard_get",
@@ -1652,6 +1728,15 @@
     "request": "NewAddress",
     "response": "DomainSummary"
   },
+  "POST /api/v1/console/projects/{slug}/environments": {
+    "operationId": "api_console_add_environment_api_v1_console_projects__slug__environments_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "EnvironmentIn",
+    "response": "app__modules__console__view__EnvironmentOut"
+  },
   "POST /api/v1/console/projects/{slug}/make-live": {
     "operationId": "api_console_make_live_api_v1_console_projects__slug__make_live_post",
     "parameters": [
@@ -1671,6 +1756,17 @@
     ],
     "request": "MoveIn",
     "response": "ServiceOut"
+  },
+  "POST /api/v1/console/projects/{slug}/settings/git/pushes": {
+    "operationId": "api_console_turn_on_pushes_api_v1_console_projects__slug__settings_git_pushes_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": "PushesIn",
+    "response": "PushHookOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",

@@ -28,6 +28,7 @@ class CorePlugin:
                 Item("core.git", "Git", 20, for_git_apps=True),
                 Item("core.build", "Build", 30, for_git_apps=True),
                 Item("core.health-check", "Health check", 40, for_git_apps=True),
+                Item("core.volumes", "Volumes", 45),
             ),
             team_settings=(
                 Item("core.general", "General", 10),

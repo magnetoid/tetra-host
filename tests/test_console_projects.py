@@ -153,7 +153,7 @@ def test_previews(client, shop):
 def test_settings(client, shop):
     expected = {
         "general": {"name": "Shop", "mainApp": "shop"},
-        "git": {"repository": GIT, "branch": "main", "pushes": "no"},
+        "git": {"repository": GIT, "branch": "main", "pushes": "no", "pushUrl": ""},
         "build": {"folder": "", "build": "", "start": ""},
         "health-check": {"path": "", "seconds": "60"},
     }

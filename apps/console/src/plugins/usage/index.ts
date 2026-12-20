@@ -1,9 +1,8 @@
-import { laterPage } from "@/components/shell/later"
-
 import type { Screens } from "../registry"
+import { UsagePage } from "./usage-page"
 
 export const screens: Screens = {
   menu: {
-    "usage.usage": laterPage("Usage", "What you use", "Traffic, build time and storage against your plan.", "/usage"),
+    "usage.usage": UsagePage,
   },
 }
