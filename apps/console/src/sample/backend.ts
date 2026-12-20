@@ -4,6 +4,7 @@ import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import type { TeamApp } from "@/contract/team-apps"
+import type { Usage } from "@/contract/usage"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
@@ -383,6 +384,17 @@ export function handle(store: Store, method: string, path: string, body: unknown
     } satisfies Capabilities)
   }
   if (at("GET plugins")) return ok(pluginStates(store, "team"))
+  if (at("GET usage")) {
+    if (!isPluginOn(store, "usage")) return refuse(404, "plugin_disabled")
+    const apps = store.projects.reduce((n, p) => n + p.services.filter((s) => s.kind === "app" && s.env === "production").length, 0)
+    return ok({
+      plan_key: "pro", plan_name: "Pro", apps_used: apps, apps_limit: 10,
+      cpu_millicores_used: apps * 375, cpu_millicores_limit: 4000, mem_mb_used: apps * 307, mem_mb_limit: 4096,
+      disk_mb_used: apps * 2560, disk_mb_limit: 25600, domains_used: 3, domains_limit: 0,
+      mailboxes_used: 4, mailboxes_limit: 25, mail_storage_mb_used: 3200, mail_storage_mb_limit: 25600,
+      enforced: ["apps"],
+    } satisfies Usage)
+  }
   if (at("GET teams/*/apps")) return parts[1] === TEAM.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))

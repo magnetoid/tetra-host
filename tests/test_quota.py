@@ -452,6 +452,7 @@ class TestUsageEndpoint:
         assert body["apps_limit"] == 3
         assert body["enforced"] == ["apps"]
         assert body["plan_key"] == "usage_test_plan_3"
+        assert body["plan_name"] == "Usage Test Plan (max=3)"
         # Advisory dims are present.
         assert "cpu_millicores_used" in body
         assert "mem_mb_used" in body

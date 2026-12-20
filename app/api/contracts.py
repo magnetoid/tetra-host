@@ -861,6 +861,7 @@ class UsageResponse(BaseModel):
     """
 
     plan_key: str = ""
+    plan_name: str = ""
     apps_used: int
     apps_limit: int
     cpu_millicores_used: int

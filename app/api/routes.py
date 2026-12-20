@@ -3686,6 +3686,7 @@ async def api_usage(
 
     return UsageResponse(
         plan_key=plan_key,
+        plan_name=plan.name if plan is not None else "",
         mailboxes_used=mailboxes_used,
         mailboxes_limit=plan.max_mailboxes if plan is not None else 0,
         mail_storage_mb_used=mail_storage_used,
