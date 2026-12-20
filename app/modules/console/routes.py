@@ -60,6 +60,10 @@ class GeneralIn(In):
     main_app: str | None = None
 
 
+class EnvironmentIn(In):
+    name: str = Field(max_length=200)
+
+
 class PushesIn(In):
     previews: bool = True
 
@@ -158,6 +162,21 @@ async def api_console_remove_service(
     """``confirm`` is the service's name. ``data`` also deletes an imported or template app's
     volumes; a database's data and backups always go."""
     await console.remove_service(slug, env, service_id, confirm=confirm, data=data)
+    return Response(status_code=204)
+
+
+@router.post("/{slug}/environments", response_model=view.EnvironmentOut, status_code=201)
+async def api_console_add_environment(
+    slug: str, payload: EnvironmentIn, console: ConsoleService = Console
+) -> view.EnvironmentOut:
+    """A staging environment. Add an app there, or move one, to use it."""
+    return await console.add_environment(slug, payload.name)
+
+
+@router.delete("/{slug}/environments/{env}", status_code=204, response_class=Response)
+async def api_console_delete_environment(slug: str, env: str, console: ConsoleService = Console) -> Response:
+    """An empty environment, or a preview with its app."""
+    await console.delete_environment(slug, env)
     return Response(status_code=204)
 
 

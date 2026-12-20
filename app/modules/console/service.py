@@ -33,7 +33,7 @@ from app.models import (
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, STATUS_READY
 from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, KIND_APP, KIND_DATABASE
+from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, ENV_STAGING, KIND_APP, KIND_DATABASE
 from app.modules.console import view
 from app.modules.deploys.app_settings import (
     DEFAULT_PORT,
@@ -652,19 +652,52 @@ class ConsoleService:
             )
         )
         for preview in previews:
-            await stop_deployments(self.team, preview.preview_project)
-            try:
-                await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
-            except DockerEngineError as exc:
-                logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
-            await forget_app(self.session, self.team, preview.preview_project)
-            for row in await self.session.scalars(
-                select(WorkspaceApp).where(
-                    WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
-                )
-            ):
-                await self.session.delete(row)
-            await self.session.delete(preview)
+            await self._remove_preview(preview)
+
+    async def _remove_preview(self, preview: PreviewEnv) -> None:
+        await stop_deployments(self.team, preview.preview_project)
+        try:
+            await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
+        except DockerEngineError as exc:
+            logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
+        await forget_app(self.session, self.team, preview.preview_project)
+        for row in await self.session.scalars(
+            select(WorkspaceApp).where(
+                WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
+            )
+        ):
+            await self.session.delete(row)
+        await self.session.delete(preview)
+
+    # ── Environments ──────────────────────────────────────────────
+
+    async def add_environment(self, slug: str, name: str) -> view.EnvironmentOut:
+        """A staging environment, empty until an app is added or moved there."""
+        WorkspaceService.ensure_can_write(self.admin)
+        project = await self._project(slug)
+        name = name.strip()
+        if not name or len(name) > 120:
+            raise WorkspaceError("Enter a name of at most 120 characters.", 422)
+        env = await self.workspaces.create_environment(
+            project, name=name, kind=ENV_STAGING, slug=None, actor=self.admin.email
+        )
+        await self.session.commit()
+        return self._view_environment(env)
+
+    async def delete_environment(self, slug: str, env_slug: str) -> None:
+        """An empty one, or a preview together with its app. Production stays."""
+        WorkspaceService.ensure_can_write(self.admin)
+        await self._refresh_index()
+        env = await self._environment(await self._project(slug), env_slug)
+        if env.kind == ENV_PRODUCTION:
+            raise WorkspaceError("Production stays. Delete the project instead.", 409)
+        if env.kind == ENV_PREVIEW:
+            for service in await self._services([env.id]):
+                if preview := await self._is_preview(service.external_id):
+                    await self._remove_preview(preview)
+            await self.session.flush()
+        await self.workspaces.delete_environment(env, actor=self.admin.email)
+        await self.session.commit()
 
     async def delete(self, slug: str) -> None:
         await self._refresh_index()

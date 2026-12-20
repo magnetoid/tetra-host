@@ -294,6 +294,30 @@ function visitorsOf(project: StoredProject, env: string, app: string | null, per
   }
 }
 
+/** Like the real one: a staging environment, empty until an app goes there. */
+function addEnvironment(project: StoredProject, typed: string): Answer {
+  const name = typed.trim()
+  if (!name || name.length > 120) return refuse(422, "Enter a name of at most 120 characters.")
+  const slug = slugOf(name) || "staging"
+  if (project.environments.some((e) => e.slug === slug)) return refuse(409, `An environment named '${slug}' already exists.`)
+  const env = { slug, name, kind: "staging" as const, address: null }
+  project.environments.push(env)
+  return ok({ id: `${project.slug}:${slug}`, slug, name, kind: env.kind }, 201)
+}
+
+/** An empty one, or a preview with its app. Production stays. */
+function deleteEnvironment(project: StoredProject, slug: string): Answer {
+  const env = project.environments.find((e) => e.slug === slug)
+  if (!env) return refuse(404, "This environment no longer exists.")
+  if (env.kind === "production") return refuse(409, "Production stays. Delete the project instead.")
+  const inside = project.services.filter((s) => s.env === slug)
+  if (env.kind !== "preview" && inside.length > 0) return refuse(409, "Move the environment's apps before deleting it.")
+  project.services = project.services.filter((s) => s.env !== slug)
+  project.deployments = project.deployments.filter((d) => d.env !== slug)
+  project.environments = project.environments.filter((e) => e.slug !== slug)
+  return { status: 204, body: null }
+}
+
 const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
 
 /** A new app from Git, in a project that is there or in one of its own. */
@@ -464,6 +488,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
   if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data)
+  if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
+  if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
   if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
