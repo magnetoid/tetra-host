@@ -732,6 +732,17 @@
     "request": null,
     "response": "VariablesOut"
   },
+  "GET /api/v1/console/projects/{slug}/volumes": {
+    "operationId": "api_console_volumes_api_v1_console_projects__slug__volumes_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "VolumesOut"
+  },
   "GET /api/v1/dashboard": {
     "operationId": "api_dashboard_api_v1_dashboard_get",
     "parameters": [

@@ -31,7 +31,7 @@ const save = () => screen.getByRole("button", { name: "Save changes" })
 describe("sections", () => {
   it("follow the plugins that are on", async () => {
     const { unmount } = await open("harbor-cafe", "general")
-    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Backups", "Alerts", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Volumes", "Backups", "Alerts", "Cron jobs"])
     unmount()
     await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
     await open("harbor-cafe", "general")
@@ -40,10 +40,10 @@ describe("sections", () => {
 
   it("leave out what needs Git for an imported app and for a project without one", async () => {
     const { unmount } = await open("old-journal", "general")
-    expect(sections()).toEqual(["General", "Backups", "Alerts", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Volumes", "Backups", "Alerts", "Cron jobs"])
     unmount()
     await open("spring-campaign", "general")
-    expect(sections()).toEqual(["General", "Backups", "Alerts", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Volumes", "Backups", "Alerts", "Cron jobs"])
   })
 
   it("explain why when one is opened by its address", async () => {

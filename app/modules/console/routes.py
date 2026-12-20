@@ -232,6 +232,14 @@ async def api_console_logs(
     return await console.logs(slug, env, app)
 
 
+@router.get("/{slug}/volumes", response_model=view.VolumesOut)
+async def api_console_volumes(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> view.VolumesOut:
+    """Where the app keeps data that outlives a restart."""
+    return await console.volumes(slug, env, app)
+
+
 @router.get("/{slug}/variables", response_model=view.VariablesOut)
 async def api_console_variables(
     slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console

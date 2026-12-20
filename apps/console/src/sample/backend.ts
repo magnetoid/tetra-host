@@ -294,6 +294,21 @@ function visitorsOf(project: StoredProject, env: string, app: string | null, per
   }
 }
 
+/** Made up, the same each time: only Field Notes keeps files of its own. */
+function volumes(project: StoredProject, env: string, name: string | null): Answer {
+  const apps = project.services.filter((s) => s.kind === "app" && s.env === env)
+  const app = name ? apps.find((s) => s.name === name) : apps.find((s) => s.name === project.mainApp) ?? apps[0]
+  if (name && !app) return refuse(404, "This app isn't in this environment.")
+  if (!app) return ok({ app: null, note: "Add an app first.", mounts: [] })
+  const mounts = project.slug === "field-notes"
+    ? [
+        { service: "app", type: "volume", name: `${project.slug}_uploads`, destination: "/app/uploads", readOnly: false },
+        { service: "app", type: "bind", name: "", destination: "/app/config.json", readOnly: true },
+      ]
+    : []
+  return ok({ app: app.name, note: "", mounts })
+}
+
 /** Like the real one: a staging environment, empty until an app goes there. */
 function addEnvironment(project: StoredProject, typed: string): Answer {
   const name = typed.trim()
@@ -488,6 +503,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
   if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data)
+  if (at("GET console/projects/*/volumes")) return volumes(project, query("env") ?? "production", query("app"))
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
   if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)

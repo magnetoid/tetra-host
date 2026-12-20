@@ -180,6 +180,20 @@ class ConsoleService:
             return env, self._main_app(env, await self._services([env.id]))
         return env, await self._app(slug, env_slug, name)
 
+    async def volumes(self, slug: str, env: str, name: str | None) -> view.VolumesOut:
+        """The app's volumes and bind mounts, read from Docker. Members may look."""
+        _, app = await self.find_app(slug, env, name)
+        if app is None:
+            return view.VolumesOut(app=None, note="Add an app first.", mounts=[])
+        try:
+            mounts = await self.deploys.engine.stack_mounts(app.external_id)
+        except DockerEngineError as exc:
+            logger.info("console: volumes of '%s' not read: %s", app.external_id, exc)
+            raise DockerEngineError(message="The app's volumes couldn't be read just now.", code=502) from exc
+        return view.VolumesOut(
+            app=app.name, note="", mounts=[view.MountOut.model_validate(m) for m in mounts]
+        )
+
     async def _stacks(self) -> dict[str, bool] | None:
         """Every stack on the server and whether it runs. ``None`` when Docker can't be asked."""
         try:

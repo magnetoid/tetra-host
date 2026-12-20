@@ -179,3 +179,19 @@ def view_deployment(d: Deployment, *, can_roll_back: bool, whole: bool = False) 
         failure=failure_of(d) if whole else None,
         can_roll_back=can_roll_back,
     )
+
+
+class MountOut(Out):
+    service: str
+    type: str
+    name: str
+    destination: str
+    read_only: bool
+
+
+class VolumesOut(Out):
+    """Where an app keeps data that outlives a restart. Host paths are never shown."""
+
+    app: str | None
+    note: str
+    mounts: list[MountOut]

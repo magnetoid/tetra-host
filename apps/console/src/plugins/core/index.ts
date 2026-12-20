@@ -14,6 +14,7 @@ import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
 import { ProjectSettingsHome, SettingsHome } from "./settings-home"
 import { VariablesScreen } from "./variables-screen"
+import { VolumesSection } from "./volumes-section"
 
 export const screens: Screens = {
   menu: {
@@ -33,6 +34,7 @@ export const screens: Screens = {
     "core.git": GitSection,
     "core.build": BuildSection,
     "core.health-check": HealthCheckSection,
+    "core.volumes": VolumesSection,
   },
   team_settings: {
     "core.general": later("General", "Your team's name and defaults.", "/account"),
