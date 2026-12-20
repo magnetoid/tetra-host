@@ -95,6 +95,11 @@ class Variable:
     secret: bool
 
 
+def _hook_url(hook_id: str) -> str:
+    """Where GitHub sends a push: the panel's public address, not the one this request came in on."""
+    return f"{get_settings().base_url.rstrip('/')}/api/v1/webhooks/github/{hook_id}"
+
+
 class ConsoleService:
     """Everything is asked for the team of the person signed in."""
 
@@ -758,17 +763,65 @@ class ConsoleService:
         values = shown(config)
         out = {key: str(values[field]) for key, field in fields.items()}
         if section == "git":
-            hooks = list(
-                await self.session.scalars(
-                    select(DeployHook.previews).where(
-                        DeployHook.tenant_id == self.team, DeployHook.project == stack,
-                        DeployHook.enabled.is_(True),
-                    )
-                )
-            )
-            # What a push does: nothing, deploy, or also make previews of other branches.
-            out["pushes"] = "previews" if any(hooks) else "yes" if hooks else "no"
+            out.update(await self._pushes(stack))
         return out
+
+    async def _hooks(self, stack: str) -> list[DeployHook]:
+        return list(
+            await self.session.scalars(
+                select(DeployHook)
+                .where(DeployHook.tenant_id == self.team, DeployHook.project == stack)
+                .order_by(DeployHook.created_at)
+            )
+        )
+
+    async def _pushes(self, stack: str) -> dict[str, str]:
+        """What a push does (nothing, deploy, or also preview other branches), and where GitHub sends it."""
+        hooks = [h for h in await self._hooks(stack) if h.enabled]
+        return {
+            "pushes": "previews" if any(h.previews for h in hooks) else "yes" if hooks else "no",
+            "pushUrl": _hook_url(hooks[-1].id) if hooks else "",
+        }
+
+    async def _git_app(self, slug: str, env: str, name: str | None) -> str:
+        """The stack of an app from Git that may take pushes: not a preview."""
+        WorkspaceService.ensure_can_write(self.admin)
+        stack = (await self._app(slug, env, name)).external_id
+        if await app_origin(self.session, self.team, stack) != "git":
+            raise WorkspaceError("Only an app from Git can be deployed on a push.", 404)
+        if await self._is_preview(stack):
+            raise WorkspaceError("A preview follows its app. Change this in the app it was made from.", 409)
+        return stack
+
+    async def turn_on_pushes(
+        self, slug: str, env: str, name: str | None, previews: bool
+    ) -> tuple[dict[str, str], str]:
+        """A new webhook for the app's branch, in place of any it had. The secret is shown once."""
+        stack = await self._git_app(slug, env, name)
+        for hook in await self._hooks(stack):
+            await self.session.delete(hook)
+        config = await AppSettingsService(self.session).get(self.team, stack)
+        port = await self.session.scalar(
+            select(Deployment.port)
+            .where(Deployment.tenant_id == self.team, Deployment.project == stack)
+            .order_by(Deployment.created_at.desc())
+            .limit(1)
+        )
+        hook, secret = await self.deploys.create_hook_for_tenant(
+            self.session, self.team, stack, git_url=config.repository, ref=config.branch,
+            port=port or 3000, previews=previews,
+        )
+        self._audit("app.pushes.on", stack, "previews" if previews else "branch only")
+        await self.session.commit()
+        return await self._pushes(stack), secret
+
+    async def turn_off_pushes(self, slug: str, env: str, name: str | None) -> dict[str, str]:
+        stack = await self._git_app(slug, env, name)
+        for hook in await self._hooks(stack):
+            await self.session.delete(hook)
+        self._audit("app.pushes.off", stack, "")
+        await self.session.commit()
+        return await self.app_settings(slug, env, name, "git", {})
 
     # ── Logs and variables ────────────────────────────────────────
 

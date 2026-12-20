@@ -205,6 +205,9 @@ function settings(project: StoredProject, section: string, app: string, change: 
   const key = PER_APP.has(section) ? `${section}:${app}` : section
   const current = project.settings[key]
   if (!current) return refuse(404, "These settings don't exist for this project.")
+  if (section === "git") {
+    current.pushUrl ??= current.pushes === "no" ? "" : `https://panel.example/api/v1/webhooks/github/${project.slug}-${app}`
+  }
   if (change) {
     const problem = problemWith(section, change)
     if (problem) return refuse(422, problem)
@@ -441,6 +444,21 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/deployments/*/*")) return deploymentAction(store, project, parts[4], parts[5], now)
   if (at("POST console/projects/*/deploy")) return deploy(store, project, data, now)
   if (at("POST console/projects/*/make-live")) return makeLive(store, project, String(data.env ?? ""), now)
+  if (at("POST console/projects/*/settings/git/pushes") || at("DELETE console/projects/*/settings/git/pushes")) {
+    const app = query("app") ?? project.mainApp ?? ""
+    const git = project.settings[`git:${app}`]
+    if (!git) return refuse(404, "Only an app from Git can be deployed on a push.")
+    if ((query("env") ?? "production") !== "production" && project.environments.find((e) => e.slug === query("env"))?.kind === "preview") {
+      return refuse(409, "A preview follows its app. Change this in the app it was made from.")
+    }
+    if (method === "DELETE") {
+      Object.assign(git, { pushes: "no", pushUrl: "" })
+      return settings(project, "git", app, null)
+    }
+    const id = crypto.randomUUID()
+    Object.assign(git, { pushes: data.previews === false ? "yes" : "previews", pushUrl: `https://panel.example/api/v1/webhooks/github/${id}` })
+    return ok({ url: git.pushUrl, secret: (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "").slice(0, 40), pushes: git.pushes }, 201)
+  }
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
   }

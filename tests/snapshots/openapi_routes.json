@@ -66,6 +66,17 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/settings/git/pushes": {
+    "operationId": "api_console_turn_off_pushes_api_v1_console_projects__slug__settings_git_pushes_delete",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "object"
+  },
   "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
     "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
     "parameters": [
@@ -1715,6 +1726,17 @@
     ],
     "request": "MoveIn",
     "response": "ServiceOut"
+  },
+  "POST /api/v1/console/projects/{slug}/settings/git/pushes": {
+    "operationId": "api_console_turn_on_pushes_api_v1_console_projects__slug__settings_git_pushes_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": "PushesIn",
+    "response": "PushHookOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",

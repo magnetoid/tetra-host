@@ -60,6 +60,16 @@ class GeneralIn(In):
     main_app: str | None = None
 
 
+class PushesIn(In):
+    previews: bool = True
+
+
+class PushHookOut(BaseModel):
+    url: str
+    secret: str
+    pushes: str
+
+
 class VariableIn(In):
     key: str
     value: str = Field(max_length=65_536)
@@ -241,6 +251,23 @@ async def api_console_change_general(
     slug: str, payload: GeneralIn, env: str = ENV_PRODUCTION, console: ConsoleService = Console
 ) -> dict[str, str]:
     return await console.change_general(slug, env, payload.name, payload.main_app)
+
+
+@router.post("/{slug}/settings/git/pushes", response_model=PushHookOut, status_code=201)
+async def api_console_turn_on_pushes(
+    slug: str, payload: PushesIn, env: str = ENV_PRODUCTION, app: str | None = None,
+    console: ConsoleService = Console,
+) -> PushHookOut:
+    """Deploy each push to the app's branch. The secret for GitHub is shown only in this answer."""
+    pushes, secret = await console.turn_on_pushes(slug, env, app, payload.previews)
+    return PushHookOut(url=pushes["pushUrl"], secret=secret, pushes=pushes["pushes"])
+
+
+@router.delete("/{slug}/settings/git/pushes", response_model=dict[str, str])
+async def api_console_turn_off_pushes(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+) -> dict[str, str]:
+    return await console.turn_off_pushes(slug, env, app)
 
 
 @router.get("/{slug}/settings/{section}", response_model=dict[str, str])

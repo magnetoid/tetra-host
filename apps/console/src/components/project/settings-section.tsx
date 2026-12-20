@@ -17,6 +17,7 @@ export async function SettingsSection({
   app,
   classic,
   children,
+  after,
 }: {
   title: string
   project: ProjectDetail
@@ -27,6 +28,8 @@ export async function SettingsSection({
   /** See `Later`. */
   classic?: string
   children?: ReactNode
+  /** What comes under the form, from what is saved now. */
+  after?: (values: Record<string, string>) => ReactNode
 }) {
   const path = `/console/projects/${encodeURIComponent(project.slug)}/settings/${section}?${new URLSearchParams({
     env: project.environment.slug, ...(app && { app }),
@@ -47,6 +50,7 @@ export async function SettingsSection({
         fields={typeof fields === "function" ? fields(values) : fields}
         values={values}
       />
+      {after?.(values)}
       {children}
     </section>
   )
