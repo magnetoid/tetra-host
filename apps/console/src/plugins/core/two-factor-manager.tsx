@@ -109,7 +109,7 @@ export function TwoFactorManager({ status }: { status: TwoFactor }) {
             </div>
           </li>
           <li>
-            <label htmlFor={`${id}-code`}>Type the 6 digits the app shows.</label>
+            <label htmlFor={`${id}-code`} className="block">Type the 6 digits the app shows.</label>
             <Input id={`${id}-code`} inputMode="numeric" autoComplete="one-time-code" className="mt-2 max-w-[200px]"
               value={code} onChange={(event) => setCode(event.target.value)} />
           </li>
