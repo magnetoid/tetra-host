@@ -194,6 +194,15 @@ class TetraClient:
     def team_remove(self, member_id: str) -> Any:
         return self._request("DELETE", f"/team/members/{member_id}")
 
+    def team_activity(self, *, limit: int = 50, before: str = "") -> Any:
+        params: dict[str, Any] = {"limit": limit}
+        if before:
+            params["before"] = before
+        return self._request("GET", "/console/activity", params=params)
+
+    def team_rename(self, name: str) -> Any:
+        return self._request("PATCH", "/console/team", json_body={"name": name})
+
     # ── Single sign-on (OIDC) ──────────────────────────────────────────────
     def sso_get(self) -> Any:
         return self._request("GET", "/sso")

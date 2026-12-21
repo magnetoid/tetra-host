@@ -15,10 +15,10 @@ import { mail } from "./mail"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
+import { team } from "./team"
 import { templates } from "./templates"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
-const TEAM = { slug: "northlight", name: "Northlight Studio" }
 const WINDOW_DAYS = 30
 
 /** Settings that belong to one app. They exist only for apps that come from Git. */
@@ -414,9 +414,11 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return wanted.length === given.length && given.every((g, i) => g === "*" || g === wanted[i])
   }
 
+  const teams = team(store.team, method, parts, query, data)
+  if (teams) return teams
   if (at("GET meta/capabilities")) {
     return ok({
-      team: TEAM,
+      team: { slug: store.team.slug, name: store.team.name },
       person: PERSON,
       plugins: [
         ...pluginStates(store, "team"),
@@ -437,7 +439,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
       enforced: ["apps"],
     } satisfies Usage)
   }
-  if (at("GET teams/*/apps")) return parts[1] === TEAM.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
+  if (at("GET teams/*/apps")) return parts[1] === store.team.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)

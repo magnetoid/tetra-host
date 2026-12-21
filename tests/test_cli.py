@@ -1711,3 +1711,33 @@ def test_main_held_for_one_domain(monkeypatch, capsys):
     sent = _mail_cli(monkeypatch, {"GET /api/v1/mail/quarantine": []})
     assert main(["mail", "quarantine", "--domain", "acme.example"]) == 0
     assert sent[0][:2] == ("GET /api/v1/mail/quarantine", "domain=acme.example")
+
+
+def _team_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v1/console/activity":
+        before = request.url.params.get("before", "")
+        return httpx.Response(200, json={"more": not before, "events": [{
+            "id": "e1", "actor": "ada@alpha.test", "action": "domain.add", "target": "shop.test",
+            "details": "", "at": "2026-12-20T10:00:00Z",
+        }]})
+    if request.url.path == "/api/v1/console/team" and request.method == "PATCH":
+        return httpx.Response(200, json={"name": json.loads(request.content)["name"], "slug": "alpha"})
+    raise AssertionError(f"unexpected {request.method} {request.url}")
+
+
+def test_main_team_activity_lists_events_and_says_how_to_page(monkeypatch, capsys):
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(_team_handler))
+    assert main(["team", "activity", "--limit", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "ada@alpha.test" in out and "domain.add" in out and "shop.test" in out
+    assert "--before 2026-12-20T10:00:00Z" in out
+    assert main(["team", "activity", "--before", "2026-12-20T10:00:00Z"]) == 0
+    assert "--before" not in capsys.readouterr().out
+
+
+def test_main_team_rename(monkeypatch, capsys):
+    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+                        lambda require_auth=True: make_client(_team_handler))
+    assert main(["team", "rename", "Alpha Studio"]) == 0
+    assert "Alpha Studio" in capsys.readouterr().out

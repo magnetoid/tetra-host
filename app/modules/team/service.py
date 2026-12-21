@@ -142,7 +142,7 @@ class TeamService:
         )
         return invite, raw_token
 
-    async def revoke_invite(self, tenant_id: str, invite_id: str) -> None:
+    async def revoke_invite(self, tenant_id: str, invite_id: str) -> TenantInvite:
         result = await self.session.execute(
             select(TenantInvite).where(
                 TenantInvite.id == invite_id,
@@ -157,6 +157,7 @@ class TeamService:
         invite.status = INVITE_REVOKED
         await self.session.flush()
         logger.info("invite %s revoked (tenant %s)", invite_id, tenant_id)
+        return invite
 
     async def peek_invite(self, raw_token: str) -> TenantInvite | None:
         """Resolve a redeemable invite by raw token (for the accept page's

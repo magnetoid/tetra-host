@@ -407,6 +407,31 @@ def cmd_team_remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_team_activity(args: argparse.Namespace) -> int:
+    data = client_from_config().team_activity(limit=args.limit, before=args.before or "")
+    events = data.get("events", []) if isinstance(data, dict) else []
+    if not events:
+        print(c("nothing has happened yet", "90"))
+        return 0
+    for e in events:
+        ts = (e.get("at", "") or "")[:19].replace("T", " ")
+        print(
+            f"{c(ts, '90')}  {e.get('actor', '')}  {c(e.get('action', ''), '1;36')}  "
+            f"{e.get('target', '')}  {c(e.get('details', ''), '90')}".rstrip()
+        )
+    if data.get("more"):
+        print(c(f"older: tetra team activity --before {events[-1].get('at', '')}", "90"))
+    return 0
+
+
+def cmd_team_rename(args: argparse.Namespace) -> int:
+    r = client_from_config().team_rename(args.name)
+    if not isinstance(r, dict):
+        return die("could not rename the team")
+    print(c("✓", "32") + f" the team is now {c(r.get('name', ''), '36')}")
+    return 0
+
+
 def cmd_sso_show(args: argparse.Namespace) -> int:
     r = client_from_config().sso_get()
     if not isinstance(r, dict):
@@ -2873,6 +2898,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = team.add_parser("remove", help="deactivate a member")
     sp.add_argument("member_id")
     sp.set_defaults(func=cmd_team_remove)
+    sp = team.add_parser("activity", help="what happened in the team, newest first")
+    sp.add_argument("--limit", type=int, default=50)
+    sp.add_argument("--before", default="", help="the time of the last event seen, for older ones")
+    sp.set_defaults(func=cmd_team_activity)
+    sp = team.add_parser("rename", help="rename the team (owners and admins)")
+    sp.add_argument("name")
+    sp.set_defaults(func=cmd_team_rename)
 
     sso = sub.add_parser(
         "sso", help="single sign-on (OIDC) configuration"

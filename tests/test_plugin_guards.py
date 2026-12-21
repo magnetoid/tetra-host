@@ -58,6 +58,7 @@ CORE_ROUTES = [
     r"POST /apps/\{project\}/(start|stop|restart)$",
     r"\w+ /(deploys|deploy-hooks|previews)(/|$)",
     r"\w+ /console/projects(?!/\{slug\}/(domains|analytics|cards/\w+|errors/.*)$)(/|$)",
+    r"\w+ /console/(activity|team)$",
     r"\w+ /(team|teams|sso)(/|$)",
     r"\w+ /(tenants|tenant-admins|tenant-resources)(/|$)",
     r"GET /platform/apps$",
