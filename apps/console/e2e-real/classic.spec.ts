@@ -5,10 +5,11 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
   page.on("response", (r) => {
     if (r.status() === 404 || r.status() >= 500) failed.push(`${r.status()} ${new URL(r.url()).pathname}`)
   })
-  await page.goto("/settings/members")
+  // A screen this console doesn't have yet points to the classic one.
+  await page.goto("/settings/add-ons")
   await signIn(page, team.owner)
   await page.getByRole("link", { name: "Open in the classic dashboard" }).click()
-  await expect(page).toHaveURL("/classic/team")
+  await expect(page).toHaveURL("/classic/marketplace")
   await page.goto("/classic/domains")
   await expect(page.getByRole("heading", { level: 1, name: "Domains" })).toBeVisible()
 
