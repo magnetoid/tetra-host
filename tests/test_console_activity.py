@@ -70,3 +70,38 @@ def test_older_events_come_in_pages(client, shop):  # noqa: F811
         ACTIVITY, headers=shop.people.owner, params={"limit": 3, "action": "test.", "before": page["events"][-1]["at"]}
     ).json()
     assert [e["target"] for e in last["events"]] == ["t0"] and last["more"] is False
+
+
+def _staff_in(team: str) -> None:
+    """Platform staff who belongs to a team: their work is often for other teams."""
+    from app.models import AdminUser
+
+    staff = AdminUser(tenant_id=team, email="staff@acme.example", full_name="Staff",
+                          password_hash="x", role="platform_admin")
+
+    async def add():
+        async with session_scope() as session:
+            session.add(staff)
+
+    asyncio.run(add())
+
+
+def test_platform_staff_work_for_other_teams_stays_out(client, shop):  # noqa: F811
+    acme = asyncio.run(team_id("acme"))
+    _staff_in(acme)
+    # Platform work, with no team.
+    _add(tenant_id=None, actor_email="staff@acme.example", action="tenant.suspend", target="other")
+    # The shared helper files staff work under the staff's own team, whichever team it was for.
+    _add(tenant_id=acme, actor_email="staff@acme.example", action="dns.record_add", target="other.example")
+    events = client.get(ACTIVITY, headers=shop.people.member).json()["events"]
+    assert not {"other", "other.example"} & {e["target"] for e in events}
+
+
+def test_a_project_made_for_another_team_is_that_teams(client, shop):  # noqa: F811
+    made = client.post("/api/v1/teams/other/projects", headers=shop.people.platform, json={"name": "Staff Made"})
+    assert made.status_code in (200, 201), made.text
+    def projects(who):
+        return [e["target"] for e in client.get(ACTIVITY, headers=who).json()["events"]
+                if e["action"] == "project.create"]
+    assert any(t.endswith("/staff-made") for t in projects(shop.people.other))
+    assert not any(t.endswith("/staff-made") for t in projects(shop.people.owner))
