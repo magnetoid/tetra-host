@@ -563,4 +563,8 @@ class WorkspaceService:
         return app
 
     def _audit(self, actor: str, action: str, target: str, details: str = "") -> None:
-        self.session.add(AuditEvent(actor_email=actor, action=action, target=target, details=details))
+        # Every target starts with the team it changed, which may not be the actor's own.
+        team = target.split("/", 1)[0] or None
+        self.session.add(
+            AuditEvent(tenant_id=team, actor_email=actor, action=action, target=target, details=details)
+        )

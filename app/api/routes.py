@@ -3910,6 +3910,7 @@ async def api_create_invite(
         )
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    record(session, current_admin, "team.invite", invite.email, invite.role)
     # Relative path — the console prepends its own origin to build the share URL.
     return InviteCreateResponse(
         invite=_team_invite_summary(invite),
@@ -3925,9 +3926,10 @@ async def api_revoke_invite(
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> dict[str, bool]:
     try:
-        await TeamService(session).revoke_invite(current_admin.tenant_id, invite_id)
+        invite = await TeamService(session).revoke_invite(current_admin.tenant_id, invite_id)
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    record(session, current_admin, "team.invite_cancel", invite.email)
     return {"ok": True}
 
 
@@ -3944,6 +3946,7 @@ async def api_change_member_role(
         )
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    record(session, current_admin, "team.role", member.email, member.role)
     return _team_member_summary(member)
 
 
@@ -3959,6 +3962,7 @@ async def api_remove_member(
         )
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    record(session, current_admin, "team.remove", member.email)
     return _team_member_summary(member)
 
 

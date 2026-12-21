@@ -948,6 +948,7 @@ class ConsoleService:
     def _audit(self, action: str, stack: str, details: str) -> None:
         self.session.add(
             AuditEvent(
+                tenant_id=self.team or None,
                 actor_email=self.admin.email, action=action, target=f"{self.team}/{stack}",
                 details=details[:500],
             )

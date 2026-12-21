@@ -1,25 +1,27 @@
-import { later, laterPage } from "@/components/shell/later"
 
 import type { Screens } from "../registry"
+import { ActivityScreen } from "./activity-screen"
 import { BuildSection } from "./build-section"
 import { DeploymentsScreen } from "./deployments-screen"
 import { GeneralSection } from "./general-section"
 import { GitSection } from "./git-section"
 import { HealthCheckSection } from "./health-check-section"
 import { LogsScreen } from "./logs-screen"
+import { MembersScreen } from "./members-screen"
 import { NewProjectScreen } from "./new-project-screen"
 import { OverviewScreen } from "./overview-screen"
 import { PlatformPluginsScreen } from "./platform-plugins-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
 import { ProjectSettingsHome, SettingsHome } from "./settings-home"
+import { TeamGeneral } from "./team-general"
 import { VariablesScreen } from "./variables-screen"
 import { VolumesSection } from "./volumes-section"
 
 export const screens: Screens = {
   menu: {
     "core.projects": ProjectsScreen,
-    "core.activity": laterPage("Activity", "What happened, and who did it", "Everything that happened in your projects, and who did it.", "/deploys"),
+    "core.activity": ActivityScreen,
     "core.settings": SettingsHome,
   },
   project_tabs: {
@@ -37,8 +39,8 @@ export const screens: Screens = {
     "core.volumes": VolumesSection,
   },
   team_settings: {
-    "core.general": later("General", "Your team's name and defaults.", "/account"),
-    "core.members": later("Members", "Invite people and choose what they can do.", "/team"),
+    "core.general": TeamGeneral,
+    "core.members": MembersScreen,
     "core.plugins": PluginsScreen,
   },
   admin_sections: {

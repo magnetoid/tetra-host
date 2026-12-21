@@ -195,3 +195,22 @@ class VolumesOut(Out):
     app: str | None
     note: str
     mounts: list[MountOut]
+
+
+class EventOut(Out):
+    id: str
+    actor: str
+    action: str
+    target: str
+    details: str
+    at: datetime
+
+
+class ActivityOut(Out):
+    events: list[EventOut]
+    more: bool
+
+
+class TeamOut(Out):
+    name: str
+    slug: str

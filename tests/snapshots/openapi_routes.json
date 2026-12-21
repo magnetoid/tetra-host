@@ -594,6 +594,17 @@
     "request": null,
     "response": "ZoneSubscriptionSummary"
   },
+  "GET /api/v1/console/activity": {
+    "operationId": "api_console_activity_api_v1_console_activity_get",
+    "parameters": [
+      "header:authorization",
+      "query:action",
+      "query:before",
+      "query:limit"
+    ],
+    "request": null,
+    "response": "ActivityOut"
+  },
   "GET /api/v1/console/projects": {
     "operationId": "api_console_projects_api_v1_console_projects_get",
     "parameters": [
@@ -742,6 +753,14 @@
     ],
     "request": null,
     "response": "VolumesOut"
+  },
+  "GET /api/v1/console/team": {
+    "operationId": "api_console_team_api_v1_console_team_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "TeamOut"
   },
   "GET /api/v1/dashboard": {
     "operationId": "api_dashboard_api_v1_dashboard_get",
@@ -1358,6 +1377,14 @@
     ],
     "request": "object",
     "response": "object"
+  },
+  "PATCH /api/v1/console/team": {
+    "operationId": "api_console_rename_team_api_v1_console_team_patch",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "TeamIn",
+    "response": "TeamOut"
   },
   "PATCH /api/v1/databases/schedule": {
     "operationId": "api_databases_schedule_set_api_v1_databases_schedule_patch",
