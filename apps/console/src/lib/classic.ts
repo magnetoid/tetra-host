@@ -10,7 +10,7 @@ type Rule = { source: string; destination: string }
 
 /** Its screens that this console has no address of its own for. */
 const SCREENS = [
-  "account", "ai", "audit", "credits", "docs", "jobs", "marketplace", "monitors", "plans", "status", "storage",
+  "ai", "audit", "credits", "docs", "jobs", "marketplace", "monitors", "plans", "status", "storage",
   "super-admin", "team", "tenants",
 ]
 

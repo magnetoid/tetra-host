@@ -26,7 +26,7 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
 })
 
 test("old addresses still lead somewhere", async ({ page, team }) => {
-  await page.goto("/account")
+  await page.goto("/audit")
   await expect(page).toHaveURL(/\/classic\/auth\/login/)
   // The address an identity provider has on file.
   await page.goto("/auth/sso/callback?error=denied")
@@ -34,9 +34,11 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
   await page.goto("/projects")
   await signIn(page, team.owner)
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  await page.goto("/account")
-  await expect(page).toHaveURL("/classic/account")
+  await page.goto("/audit")
+  await expect(page).toHaveURL("/classic/audit")
   // Screens this console has now.
+  await page.goto("/account")
+  await expect(page).toHaveURL("/account/profile")
   for (const address of ["databases", "dashboard", "deploys", "logs"]) {
     await page.goto(`/${address}`)
     await expect(page, address).toHaveURL("/projects")

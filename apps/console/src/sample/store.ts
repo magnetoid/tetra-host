@@ -2,6 +2,7 @@ import type { DnsRecord, ZoneSettings } from "@/contract/domains"
 import type { CronJob, Environment, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
+import { sampleAccount, type SampleAccount } from "./account"
 import { sampleTeam, type SampleTeam } from "./team"
 import { sampleDomains } from "./domains"
 import { sampleMail, type SampleMail } from "./mail"
@@ -76,6 +77,7 @@ export type Store = {
   mail: SampleMail
   databases: StoredDatabase[]
   team: SampleTeam
+  account: SampleAccount
   counter: number
 }
 
@@ -105,6 +107,7 @@ export function createStore(now: Date): Store {
     mail: sampleMail(now),
     databases: sampleDatabases(now),
     team: sampleTeam(now),
+    account: sampleAccount(now),
     counter: 0,
   }
   const past = (

@@ -50,6 +50,7 @@ class PluginItemsOut(BaseModel):
     domain_tabs: list[PluginItemOut]
     team_settings: list[PluginItemOut]
     admin_sections: list[PluginItemOut]
+    account_sections: list[PluginItemOut]
     new_items: list[PluginItemOut]
     service_pages: list[PluginItemOut]
 

@@ -1,0 +1,45 @@
+/** The signed-in person's own account, from before the console (snake_case). */
+
+/** `GET /auth/me`, and the answer of `PATCH /account {full_name, email}`. */
+export type Me = { id: string; email: string; full_name: string; role: string }
+
+/** `GET /account/2fa`. */
+export type TwoFactor = { enabled: boolean; backup_codes_remaining: number }
+/** `POST /account/2fa/setup`: not on until a code from the app is confirmed. */
+export type TwoFactorSetup = { secret: string; otpauth_uri: string }
+/** `POST /account/2fa/enable {code}`: shown this once. */
+export type BackupCodes = { backup_codes: string[] }
+
+/** `GET /account/tokens`. Times are "" when there are none. */
+export type ApiKey = {
+  id: string
+  name: string
+  scope: "full" | "read"
+  prefix: string
+  created_at: string
+  last_used_at: string
+  expires_at: string
+}
+/** `POST /account/tokens {name, read_only, expires_in_days}`: the key is shown this once. */
+export type ApiKeyCreated = ApiKey & { token: string }
+
+/** `GET /account/notifications`: the team's webhooks. `events` is "*" or a comma-separated list. */
+export type Webhook = {
+  id: string
+  name: string
+  url: string
+  events: string
+  enabled: boolean
+  created_at: string
+  last_delivered_at: string
+  last_status: string
+}
+/** `POST /account/notifications {name, url, events}`: the signing secret is shown this once. */
+export type WebhookCreated = Webhook & { secret: string }
+/** `POST /account/notifications/{id}/test`. */
+export type WebhookTest = { ok: boolean; status: string }
+
+export const EVENTS = [
+  { key: "deploy.succeeded", label: "A deployment went live" },
+  { key: "deploy.failed", label: "A deployment failed" },
+] as const

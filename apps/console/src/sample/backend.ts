@@ -15,6 +15,7 @@ import { mail } from "./mail"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
+import { account } from "./account"
 import { team } from "./team"
 import { templates } from "./templates"
 
@@ -416,10 +417,12 @@ export function handle(store: Store, method: string, path: string, body: unknown
 
   const teams = team(store.team, method, parts, query, data)
   if (teams) return teams
+  const own = account(store.account, method, parts, data, () => ++store.counter)
+  if (own) return own
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name },
-      person: PERSON,
+      person: { ...PERSON, name: store.account.name, email: store.account.email },
       plugins: [
         ...pluginStates(store, "team"),
         ...pluginStates(store, "platform").filter((p) => p.audience === "platform_admin"),
