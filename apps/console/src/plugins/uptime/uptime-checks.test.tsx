@@ -68,3 +68,12 @@ it("says on Overview what is down and how often it was", async () => {
   expect(cards.getByText("All 2 up")).toBeInTheDocument()
   expect(cards.getByText(/^1 outage in the last 30 days, counting since/)).toBeInTheDocument()
 })
+
+it("doesn't call a check up on Overview before it has run", async () => {
+  await backend("/console/projects/atlas-docs/uptime", { method: "POST", body: { name: "Search", url: "https://atlas-docs.example/search" } })
+  const page = await TabPage({ params: Promise.resolve({ project: "atlas-docs", tab: "overview" }), searchParams: Promise.resolve({}) })
+  await renderServer(page)
+  const cards = within(screen.getByRole("region", { name: "From plugins" }))
+  expect(cards.getByText("1 up. Not checked yet: Search")).toBeInTheDocument()
+  expect(cards.queryByText(/up$/)).not.toBeInTheDocument()
+})

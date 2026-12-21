@@ -10,15 +10,15 @@ export async function UptimeCard({ project }: ProjectScreenProps) {
     <Card<Uptime> title="Uptime" project={project} segment="uptime">
       {({ checks, outages, since }) => {
         if (checks.length === 0) return <p className="text-muted-foreground">No checks yet. Add one in the project's settings.</p>
-        const down = checks.filter((c) => c.status === "down")
-        const counted = since ? `${outages === 0 ? "No outages" : outages === 1 ? "1 outage" : `${outages} outages`} in the last 30 days, counting since ${formatDay(since)}` : "Not checked yet"
+        const [state, tone] = stateOf(checks)
+        const counted = since
+          ? `${outages === 0 ? "No outages" : outages === 1 ? "1 outage" : `${outages} outages`} in the last 30 days, counting since ${formatDay(since)}`
+          : "Not checked yet"
         return (
           <>
             <p>
-              <StatusDot tone={down.length ? "error" : "ok"} className="mr-2" />
-              {down.length === 0
-                ? checks.length === 1 ? "Up" : `All ${checks.length} up`
-                : `Down: ${down.map((c) => c.name).join(", ")}`}
+              <StatusDot tone={tone} className="mr-2" />
+              {state}
             </p>
             <p className="text-[13px] text-muted-foreground">{counted}</p>
           </>
@@ -26,4 +26,16 @@ export async function UptimeCard({ project }: ProjectScreenProps) {
       }}
     </Card>
   )
+}
+
+/** A check that hasn't run yet is neither up nor down. */
+function stateOf(checks: Uptime["checks"]): [string, "ok" | "error" | "off"] {
+  const names = (status: string) => checks.filter((c) => c.status === status).map((c) => c.name)
+  const down = names("down")
+  const waiting = names("unknown")
+  const up = names("up")
+  if (down.length) return [`Down: ${down.join(", ")}`, "error"]
+  if (!waiting.length) return [up.length === 1 ? "Up" : `All ${up.length} up`, "ok"]
+  const counted = up.length ? `${up.length} up. ` : ""
+  return [`${counted}Not checked yet: ${waiting.join(", ")}`, "off"]
 }

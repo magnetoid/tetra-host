@@ -522,7 +522,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return projectDomains(store, project, method, query("env") ?? "production", query("app"), data)
   }
-  const scheduled = schedules(store, project.slug, method, parts, data, now, (key) => isPluginOn(store, key))
+  const scheduled = schedules(store, project.slug, method, parts, data, (key) => isPluginOn(store, key))
   if (scheduled) return scheduled
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
   if (at("GET console/projects/*/errors/*/explain")) {

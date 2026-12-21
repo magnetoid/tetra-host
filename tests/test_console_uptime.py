@@ -66,6 +66,30 @@ def test_history_starts_at_the_first_check_and_keeps_the_changes(shop):  # noqa:
     assert [(c["name"], c["status"]) for c in card["checks"]] == [("Shop", "up")]
 
 
+def test_the_card_counts_from_the_first_check_after_the_changes_expire(shop):  # noqa: F811
+    """A check from before this history, already up, gets no change, and old changes expire."""
+    shop.call("POST", "/uptime", SITE)
+
+    async def as_before_history():
+        async with session_scope() as session:
+            monitor = await session.scalar(select(UptimeMonitor))
+            monitor.status = "up"
+
+    asyncio.run(as_before_history())
+    check_all(200)
+    first = shop.call("GET", "/cards/uptime").json()
+    assert first["since"] and first["checks"] == [{"name": "Shop", "status": "up"}]
+    assert shop.call("GET", "/uptime").json()["checks"][0]["changes"] == []
+
+    async def forget_changes():
+        async with session_scope() as session:
+            await session.execute(UptimeChange.__table__.delete())
+
+    asyncio.run(forget_changes())
+    check_all(200)
+    assert shop.call("GET", "/cards/uptime").json()["since"] == first["since"]
+
+
 def test_the_card_without_checks_says_so(shop):  # noqa: F811
     assert shop.call("GET", "/cards/uptime").json() == {"checks": [], "outages": 0, "since": None}
 

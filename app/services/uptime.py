@@ -110,6 +110,8 @@ class UptimeService:
         monitor.last_checked_at = datetime.now(UTC)
         monitor.last_latency_ms = latency
         monitor.last_detail = detail
+        if monitor.counting_since is None:
+            monitor.counting_since = monitor.last_checked_at
         if current != previous:
             self.session.add(
                 UptimeChange(

@@ -59,7 +59,7 @@ class CardCheckOut(Out):
 
 
 class UptimeCardOut(Out):
-    """``since`` is when the history of the project's checks begins, None before the first check."""
+    """``since`` is when the project's checks were first checked, None before that."""
 
     checks: list[CardCheckOut]
     outages: int
@@ -161,9 +161,8 @@ class Checks:
                 UptimeChange.at >= datetime.now(UTC) - timedelta(days=CARD_DAYS),
             )
         )
-        since = await self.session.scalar(
-            select(func.min(UptimeChange.at)).where(UptimeChange.monitor_id.in_(ids))
-        )
+        # Not from the changes: a check that never changes has none once they expire.
+        since = min((m.counting_since for m in rows if m.counting_since), default=None)
         return UptimeCardOut(
             checks=[CardCheckOut(name=m.name, status=m.status) for m in rows if m.enabled],
             outages=int(outages or 0), since=since and aware(since),

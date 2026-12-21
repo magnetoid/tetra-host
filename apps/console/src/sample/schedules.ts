@@ -85,13 +85,12 @@ export function schedules(
   method: string,
   parts: string[],
   data: Record<string, unknown>,
-  now: Date,
   isOn: (plugin: string) => boolean,
 ): Answer | null {
   const [segment, id, action] = parts.slice(3)
   if (segment === "uptime") {
     if (!isOn("uptime")) return refuse(404, "plugin_disabled")
-    return uptime(store, project, method, id, action, data, now)
+    return uptime(store, project, method, id, action, data)
   }
   if (segment === "cron-jobs") {
     if (!isOn("cron")) return refuse(404, "plugin_disabled")
@@ -103,7 +102,7 @@ export function schedules(
 function uptime(
   store: SampleSchedules & { account: SampleAccount; counter: number },
   project: string, method: string, id: string | undefined, action: string | undefined,
-  data: Record<string, unknown>, now: Date,
+  data: Record<string, unknown>,
 ): Answer {
   if (!id && method === "GET") {
     return ok({
@@ -117,8 +116,9 @@ function uptime(
     if (!isAddress(url)) return refuse(422, "The address must start with https:// or http://.")
     const name = String(data.name ?? "").split(/\s+/).filter(Boolean).join(" ").slice(0, 120) || url.split("://")[1].split("/")[0]
     const added: SampleCheck = {
-      id: `check-${++store.counter}`, project, name, url, enabled: true, status: "up",
-      checkedAt: now.toISOString(), latencyMs: 120, detail: "Answered 200", changes: [{ status: "up", at: now.toISOString() }],
+      // As in the backend, it is checked within the minute.
+      id: `check-${++store.counter}`, project, name, url, enabled: true, status: "unknown",
+      checkedAt: null, latencyMs: 0, detail: "", changes: [],
     }
     store.uptimeChecks.push(added)
     return ok(viewCheck(added), 201)
