@@ -53,6 +53,8 @@ class Contributes:
     domain_tabs: tuple[Item, ...] = ()
     team_settings: tuple[Item, ...] = ()
     admin_sections: tuple[Item, ...] = ()
+    # The signed-in person's own page, at /account/{segment}.
+    account_sections: tuple[Item, ...] = ()
     new_items: tuple[Item, ...] = ()
     # The page of one service, at /projects/{project}/{segment}/{service}.
     service_pages: tuple[Item, ...] = ()

@@ -1,6 +1,7 @@
 
 import type { Screens } from "../registry"
 import { ActivityScreen } from "./activity-screen"
+import { ApiKeysScreen } from "./api-keys-screen"
 import { BuildSection } from "./build-section"
 import { DeploymentsScreen } from "./deployments-screen"
 import { GeneralSection } from "./general-section"
@@ -8,12 +9,15 @@ import { GitSection } from "./git-section"
 import { HealthCheckSection } from "./health-check-section"
 import { LogsScreen } from "./logs-screen"
 import { MembersScreen } from "./members-screen"
+import { NotificationsScreen } from "./notifications-screen"
 import { NewProjectScreen } from "./new-project-screen"
 import { OverviewScreen } from "./overview-screen"
 import { PlatformPluginsScreen } from "./platform-plugins-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
+import { ProfileScreen } from "./profile-screen"
 import { ProjectSettingsHome, SettingsHome } from "./settings-home"
+import { SecurityScreen } from "./security-screen"
 import { TeamGeneral } from "./team-general"
 import { VariablesScreen } from "./variables-screen"
 import { VolumesSection } from "./volumes-section"
@@ -41,10 +45,16 @@ export const screens: Screens = {
   team_settings: {
     "core.general": TeamGeneral,
     "core.members": MembersScreen,
+    "core.notifications": NotificationsScreen,
     "core.plugins": PluginsScreen,
   },
   admin_sections: {
     "core.plugins": PlatformPluginsScreen,
+  },
+  account_sections: {
+    "core.profile": ProfileScreen,
+    "core.security": SecurityScreen,
+    "core.api-keys": ApiKeysScreen,
   },
   new_items: {
     "core.project": NewProjectScreen,

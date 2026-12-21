@@ -49,6 +49,7 @@ export type Screens = {
   menu?: Record<string, ComponentType>
   team_settings?: Record<string, ComponentType>
   admin_sections?: Record<string, ComponentType>
+  account_sections?: Record<string, ComponentType>
   new_items?: Record<string, ComponentType<NewItemProps>>
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>

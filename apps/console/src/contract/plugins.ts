@@ -12,6 +12,8 @@ export const PLACES = [
   "domain_tabs",
   "team_settings",
   "admin_sections",
+  /** The signed-in person's own page, at /account/{segment}. */
+  "account_sections",
   "new_items",
   /** The page of one service, at /projects/{project}/{segment}/{service}. */
   "service_pages",

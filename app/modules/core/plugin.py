@@ -34,8 +34,14 @@ class CorePlugin:
                 Item("core.general", "General", 10),
                 Item("core.members", "Members", 20),
                 Item("core.plugins", "Plugins", 30),
+                Item("core.notifications", "Notifications", 40),
             ),
             admin_sections=(Item("core.plugins", "Plugins", 90),),
+            account_sections=(
+                Item("core.profile", "Profile", 10),
+                Item("core.security", "Security", 20),
+                Item("core.api-keys", "API keys", 30),
+            ),
             new_items=(
                 Item("core.project", "Project from Git", 10, "Connect a repository and deploy it"),
             ),

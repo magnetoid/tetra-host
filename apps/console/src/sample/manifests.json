@@ -161,6 +161,15 @@
           "roles": [],
           "for_git_apps": false,
           "kind": ""
+        },
+        {
+          "id": "core.notifications",
+          "label": "Notifications",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
         }
       ],
       "admin_sections": [
@@ -168,6 +177,35 @@
           "id": "core.plugins",
           "label": "Plugins",
           "order": 90,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "account_sections": [
+        {
+          "id": "core.profile",
+          "label": "Profile",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "core.security",
+          "label": "Security",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "core.api-keys",
+          "label": "API keys",
+          "order": 30,
           "description": "",
           "roles": [],
           "for_git_apps": false,
@@ -217,6 +255,7 @@
       ],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [
         {
           "id": "mail.mailbox",
@@ -291,6 +330,7 @@
       ],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [
         {
           "id": "domains.domain",
@@ -336,6 +376,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [
         {
           "id": "databases.database",
@@ -397,6 +438,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }
@@ -438,6 +480,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }
@@ -469,6 +512,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }
@@ -500,6 +544,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }
@@ -521,6 +566,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [
         {
           "id": "templates.template",
@@ -562,6 +608,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }
@@ -593,6 +640,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [
         {
           "id": "storage.storage",
@@ -634,6 +682,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [
         {
           "id": "ai.ai-access",
@@ -675,6 +724,7 @@
         }
       ],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }
@@ -696,6 +746,7 @@
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
       "new_items": [],
       "service_pages": []
     }

@@ -24,10 +24,13 @@ export function SettingsForm({
   path,
   fields,
   values,
+  sendAll = false,
 }: {
   path: string
   fields: Field[]
   values: Record<string, string>
+  /** For an address that wants every field, changed or not. */
+  sendAll?: boolean
 }) {
   const router = useRouter()
   const id = useId()
@@ -46,7 +49,8 @@ export function SettingsForm({
     setBusy(true)
     setProblem(null)
     try {
-      const now = asText(await api<Record<string, unknown>>(path, { method: "PATCH", body: changed }))
+      const body = sendAll ? Object.fromEntries(fields.map(({ name }) => [name, typed[name]])) : changed
+      const now = asText(await api<Record<string, unknown>>(path, { method: "PATCH", body }))
       setSaved(now)
       // Keep anything typed while this was being saved.
       setTyped((current) => ({ ...now, ...Object.fromEntries(Object.entries(current).filter(([k, v]) => v !== typed[k])) }))

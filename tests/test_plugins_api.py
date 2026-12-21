@@ -121,6 +121,14 @@ def test_only_platform_admins_get_admin_items(client, people):
     assert "importers" in body["plugins"]
 
 
+def test_everyone_gets_their_own_account_sections(client, people):
+    for who in (people.member, people.owner, people.platform):
+        sections = capabilities(client, who)["items"]["account_sections"]
+        assert [i["id"] for i in sections] == ["core.profile", "core.security", "core.api-keys"]
+    team = [i["id"] for i in capabilities(client, people.member)["items"]["team_settings"]]
+    assert "core.notifications" in team
+
+
 @pytest.mark.parametrize(
     ("method", "path"),
     [

@@ -1,15 +1,14 @@
 "use client"
 
-import * as Dialog from "@radix-ui/react-dialog"
 import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { CopyButton } from "@/components/ui/copy-button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
+import { ShownOnce } from "@/components/ui/shown-once"
 import { ROLES, type InviteCreated, type Team, type TeamMember } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
@@ -144,27 +143,13 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
         onClose={() => setRemoving(null)}
       />
       {link && (
-        <Dialog.Root open onOpenChange={(next) => !next && (setLink(null), router.refresh())}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim" />
-            <Dialog.Content
-              role="alertdialog"
-              className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none"
-            >
-              <Dialog.Title className="text-base font-semibold wrap-anywhere">{`Send this link to ${link.email}`}</Dialog.Title>
-              <Dialog.Description className="mt-1.5 text-muted-foreground">
-                {"It works once, for 14 days, and isn't shown again. If it's lost, cancel the invitation and make a new one."}
-              </Dialog.Description>
-              <div className="mt-4 flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                <code className="min-w-0 flex-1 font-mono text-[12px] wrap-anywhere">{link.url}</code>
-                <CopyButton text={link.url} what="Invitation link" />
-              </div>
-              <div className="mt-5 flex justify-end">
-                <Button variant="primary" onClick={() => (setLink(null), router.refresh())}>Done</Button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+        <ShownOnce
+          title={`Send this link to ${link.email}`}
+          text={"It works once, for 14 days, and isn't shown again. If it's lost, cancel the invitation and make a new one."}
+          value={link.url}
+          what="Invitation link"
+          onDone={() => (setLink(null), router.refresh())}
+        />
       )}
     </div>
   )

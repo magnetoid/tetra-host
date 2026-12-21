@@ -48,7 +48,7 @@ it("links the classic dashboard from the menu", async () => {
   rerender(<Rail capabilities={{ ...capabilities, person: { ...capabilities.person, role: "owner" } }} />)
   expect(link()).toHaveAttribute("href", "/classic/dashboard")
   await userEvent.click(screen.getByRole("button", { name: /Sam Reed/ }))
-  expect(screen.getByRole("menuitem", { name: "Profile and security" })).toHaveAttribute("href", "/classic/account")
+  expect(screen.getByRole("menuitem", { name: "Profile and security" })).toHaveAttribute("href", "/account")
 })
 
 it("has no such links without one", () => {
