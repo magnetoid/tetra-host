@@ -7,7 +7,7 @@ CLI can be tested in-process against the FastAPI app without a live server.
 import json
 from collections.abc import Iterator, Sequence
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -157,9 +157,18 @@ class TetraClient:
     def jobs_list(self) -> Any:
         return self._request("GET", "/jobs")
 
-    def jobs_create(self, name: str, cron: str, url: str, method: str = "GET") -> Any:
+    def jobs_create(
+        self, name: str, cron: str, url: str, method: str = "GET", project: str = ""
+    ) -> Any:
+        body = {"name": name, "cron": cron, "url": url, "method": method}
+        if project:
+            body["project"] = project
+        return self._request("POST", "/jobs", json_body=body)
+
+    def jobs_move(self, job_id: str, project: str) -> Any:
+        """Puts a job of no project into ``project``."""
         return self._request(
-            "POST", "/jobs", json_body={"name": name, "cron": cron, "url": url, "method": method}
+            "POST", f"/console/projects/{quote(project, safe='')}/cron-jobs/{job_id}/move"
         )
 
     def jobs_delete(self, job_id: str) -> Any:
@@ -534,8 +543,17 @@ class TetraClient:
     def list_monitors(self) -> Any:
         return self._request("GET", "/account/monitors")
 
-    def create_monitor(self, name: str, url: str) -> Any:
-        return self._request("POST", "/account/monitors", json_body={"name": name, "url": url})
+    def create_monitor(self, name: str, url: str, project: str = "") -> Any:
+        body = {"name": name, "url": url}
+        if project:
+            body["project"] = project
+        return self._request("POST", "/account/monitors", json_body=body)
+
+    def move_monitor(self, monitor_id: str, project: str) -> Any:
+        """Puts a monitor of no project into ``project``."""
+        return self._request(
+            "POST", f"/console/projects/{quote(project, safe='')}/uptime/{monitor_id}/move"
+        )
 
     def delete_monitor(self, monitor_id: str) -> Any:
         return self._request("DELETE", f"/account/monitors/{monitor_id}")

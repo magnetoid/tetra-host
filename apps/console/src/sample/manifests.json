@@ -469,7 +469,7 @@
       "project_settings": [
         {
           "id": "uptime.alerts",
-          "label": "Alerts",
+          "label": "Uptime",
           "order": 60,
           "description": "",
           "roles": [],

@@ -277,24 +277,48 @@ def cmd_storage_rm(args: argparse.Namespace) -> int:
 
 def cmd_jobs_list(args: argparse.Namespace) -> int:
     rows = client_from_config().jobs_list()
-    if not isinstance(rows, list) or not rows:
-        print(c("no scheduled jobs", "90"))
+    rows = _in_project(rows if isinstance(rows, list) else [], args.project)
+    if not rows:
+        print(c("no scheduled jobs" + (f" in {args.project}" if args.project else ""), "90"))
         return 0
     for j in rows:
         state = c("paused", "33") if not j.get("enabled") else c("on", "32")
         last = j.get("last_status") or "—"
         tint = {"ok": "32", "error": "31"}.get(last, "90")
         print(f"{c(j.get('id', '')[:8], '1;36')}  {j.get('name', '')}  {c(j.get('cron', ''), '35')}"
-              f"  {j.get('method', '')} {c(j.get('url', ''), '90')}  [{state}]  last {c(last, tint)}")
+              f"  {j.get('method', '')} {c(j.get('url', ''), '90')}  [{state}]  last {c(last, tint)}"
+              f"{_project_note(j)}")
     return 0
 
 
 def cmd_jobs_create(args: argparse.Namespace) -> int:
-    r = client_from_config().jobs_create(args.name, args.cron, args.url, method=args.method)
+    r = client_from_config().jobs_create(
+        args.name, args.cron, args.url, method=args.method, project=args.project
+    )
     if not isinstance(r, dict):
         return die("could not create job")
-    print(c("✓ job created", "1;32") + f"  {r.get('name', '')} ({r.get('cron', '')})")
+    where = f" in {args.project}" if args.project else ""
+    print(c("✓ job created", "1;32") + f"  {r.get('name', '')} ({r.get('cron', '')}){where}")
     return 0
+
+
+def cmd_jobs_move(args: argparse.Namespace) -> int:
+    r = client_from_config().jobs_move(args.job_id, args.project)
+    name = r.get("name", args.job_id) if isinstance(r, dict) else args.job_id
+    print(c("✓", "32") + f" job '{name}' is now in {args.project}")
+    return 0
+
+
+def _in_project(rows: list, project: str) -> list:
+    """With ``--project``, the rows of that project, or with ``-`` those of none."""
+    if not project:
+        return rows
+    wanted = "" if project == "-" else project
+    return [row for row in rows if (row.get("project") or "") == wanted]
+
+
+def _project_note(row: dict) -> str:
+    return f"  {c('project ' + row['project'], '90')}" if row.get("project") else ""
 
 
 def cmd_jobs_rm(args: argparse.Namespace) -> int:
@@ -1759,22 +1783,32 @@ def _uptime_dot(status: str) -> str:
 
 def cmd_monitors_list(args: argparse.Namespace) -> int:
     rows = client_from_config().list_monitors()
-    if not isinstance(rows, list) or not rows:
-        print(c("no uptime monitors", "90"))
+    rows = _in_project(rows if isinstance(rows, list) else [], args.project)
+    if not rows:
+        print(c("no uptime monitors" + (f" in {args.project}" if args.project else ""), "90"))
         return 0
     for row in rows:
         latency = f"{row.get('last_latency_ms', 0)}ms" if row.get("last_checked_at") else "—"
         print(
             f"{c(str(row.get('id', ''))[:8], '1;36')}  {_uptime_dot(row.get('status', ''))}  "
             f"{row.get('name', '')}  {c(row.get('url', ''), '90')}  ({latency})"
+            f"{_project_note(row)}"
         )
     return 0
 
 
 def cmd_monitors_create(args: argparse.Namespace) -> int:
-    result = client_from_config().create_monitor(args.name, args.url)
+    result = client_from_config().create_monitor(args.name, args.url, project=args.project)
     mid = result.get("id", "") if isinstance(result, dict) else ""
-    print(c("✓", "32") + f" created monitor '{args.name}' ({mid[:8]})")
+    where = f" in {args.project}" if args.project else ""
+    print(c("✓", "32") + f" created monitor '{args.name}' ({mid[:8]}){where}")
+    return 0
+
+
+def cmd_monitors_move(args: argparse.Namespace) -> int:
+    result = client_from_config().move_monitor(args.monitor_id, args.project)
+    name = result.get("name", args.monitor_id) if isinstance(result, dict) else args.monitor_id
+    print(c("✓", "32") + f" monitor '{name}' is now in {args.project}")
     return 0
 
 
@@ -2259,6 +2293,9 @@ def cmd_mail_relayhost_add(args: argparse.Namespace) -> int:
 
 
 # ── parser ────────────────────────────────────────────────────────────────
+
+PROJECT_FILTER_HELP = "only those of this project, by its address; - for those of no project"
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tetra", description="Tetra Host CLI — dashboard parity for the terminal.")
@@ -2786,11 +2823,18 @@ def build_parser() -> argparse.ArgumentParser:
     monitors = sub.add_parser(
         "monitors", help="HTTP uptime monitors (probed each minute; alert on down/up)"
     ).add_subparsers(dest="monitors_cmd", required=True)
-    monitors.add_parser("list", help="list uptime monitors").set_defaults(func=cmd_monitors_list)
+    sp = monitors.add_parser("list", help="list uptime monitors")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_monitors_list)
     sp = monitors.add_parser("create", help="add a monitor for a URL")
     sp.add_argument("name", help="a label, e.g. 'marketing-site'")
     sp.add_argument("url", help="the URL to probe")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_monitors_create)
+    sp = monitors.add_parser("move", help="put a monitor of no project into a project")
+    sp.add_argument("monitor_id")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_monitors_move)
     sp = monitors.add_parser("rm", help="delete a monitor by id")
     sp.add_argument("monitor_id")
     sp.set_defaults(func=cmd_monitors_rm)
@@ -2853,13 +2897,20 @@ def build_parser() -> argparse.ArgumentParser:
     jobs = sub.add_parser(
         "jobs", help="scheduled jobs — cron-triggered HTTP calls"
     ).add_subparsers(dest="jobs_cmd", required=True)
-    jobs.add_parser("list", help="list scheduled jobs").set_defaults(func=cmd_jobs_list)
+    sp = jobs.add_parser("list", help="list scheduled jobs")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_jobs_list)
     sp = jobs.add_parser("create", help="create a scheduled job")
     sp.add_argument("name")
-    sp.add_argument("cron", help="5-field cron, e.g. '*/5 * * * *'")
+    sp.add_argument("cron", help="5-field cron in UTC, e.g. '*/5 * * * *'")
     sp.add_argument("url")
     sp.add_argument("--method", default="GET", help="GET|POST|HEAD")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_jobs_create)
+    sp = jobs.add_parser("move", help="put a job of no project into a project")
+    sp.add_argument("job_id")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_jobs_move)
     sp = jobs.add_parser("rm", help="delete a scheduled job")
     sp.add_argument("job_id")
     sp.set_defaults(func=cmd_jobs_rm)

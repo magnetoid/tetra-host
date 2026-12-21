@@ -31,7 +31,7 @@ const save = () => screen.getByRole("button", { name: "Save changes" })
 describe("sections", () => {
   it("follow the plugins that are on", async () => {
     const { unmount } = await open("harbor-cafe", "general")
-    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Volumes", "Backups", "Alerts", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Volumes", "Backups", "Uptime", "Cron jobs"])
     unmount()
     await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
     await open("harbor-cafe", "general")
@@ -40,10 +40,10 @@ describe("sections", () => {
 
   it("leave out what needs Git for an imported app and for a project without one", async () => {
     const { unmount } = await open("old-journal", "general")
-    expect(sections()).toEqual(["General", "Volumes", "Backups", "Alerts", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Volumes", "Backups", "Uptime", "Cron jobs"])
     unmount()
     await open("spring-campaign", "general")
-    expect(sections()).toEqual(["General", "Volumes", "Backups", "Alerts", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Volumes", "Backups", "Uptime", "Cron jobs"])
   })
 
   it("explain why when one is opened by its address", async () => {
@@ -61,7 +61,6 @@ describe("form", () => {
     ["build", ["Folder", "Build command", "Start command"]],
     ["health-check", ["Page to check", "Give up after"]],
     ["backups", ["Back up every day at", "Keep backups for"]],
-    ["alerts", ["Email when the site is down"]],
   ])("shows the fields of %s", async (section, labels) => {
     await open("harbor-cafe", section)
     for (const label of labels) expect(screen.getByLabelText(label)).not.toHaveValue("")
@@ -145,18 +144,6 @@ describe("backups", () => {
     expect(screen.getByText("No database in this environment yet.")).toBeInTheDocument()
     expect(screen.queryByLabelText("Keep backups for")).not.toBeInTheDocument()
   })
-})
-
-it("lists cron jobs with their last result", async () => {
-  await open("harbor-cafe", "cron-jobs")
-  const jobs = within(screen.getByRole("list", { name: "Cron jobs" })).getAllByRole("listitem").map((l) => l.textContent)
-  expect(jobs[0]).toMatch(/^Send table remindersEvery day at 10:00Last run worked, /)
-  expect(jobs[1]).toMatch(/^Clear old bookingsEvery Monday at 04:00Last run failed, /)
-})
-
-it("says when there are no cron jobs", async () => {
-  await open("atlas-docs", "cron-jobs")
-  expect(screen.getByText("No cron jobs yet")).toBeInTheDocument()
 })
 
 describe("delete project", () => {

@@ -42,7 +42,8 @@ class JobsService:
         return job
 
     async def create(
-        self, tenant_id: str | None, *, name: str, cron: str, url: str, method: str = "GET"
+        self, tenant_id: str | None, *, name: str, cron: str, url: str, method: str = "GET",
+        project_id: str | None = None,
     ) -> ScheduledJob:
         if not tenant_id:
             raise JobError("A tenant context is required.", status_code=400)
@@ -56,7 +57,8 @@ class JobsService:
         if method not in ALLOWED_METHODS:
             raise JobError(f"Method must be one of {sorted(ALLOWED_METHODS)}.", status_code=422)
         job = ScheduledJob(
-            tenant_id=tenant_id, name=name.strip(), cron=cron.strip(), url=url.strip(), method=method
+            tenant_id=tenant_id, name=name.strip(), cron=cron.strip(), url=url.strip(), method=method,
+            project_id=project_id,
         )
         self.session.add(job)
         await self.session.flush()

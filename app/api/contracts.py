@@ -661,11 +661,13 @@ class UptimeMonitorSummary(BaseModel):
     last_latency_ms: int = 0
     last_detail: str = ""
     created_at: str
+    project: str = ""  # its project's address, empty for none
 
 
 class CreateUptimeMonitorRequest(BaseModel):
     name: str
     url: str
+    project: str = ""
 
 
 class NotificationChannelSummary(BaseModel):
@@ -1259,6 +1261,7 @@ class ScheduledJobSummary(BaseModel):
     last_run_at: str = ""
     last_status: str = ""
     last_detail: str = ""
+    project: str = ""  # its project's address, empty for none
 
 
 class JobRunSummary(BaseModel):
@@ -1273,6 +1276,7 @@ class JobCreateRequest(BaseModel):
     cron: str = Field(..., min_length=1)
     url: str = Field(..., min_length=1)
     method: str = "GET"
+    project: str = ""
 
 
 class JobUpdateRequest(BaseModel):

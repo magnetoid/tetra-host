@@ -227,6 +227,7 @@ from app.services.hetzner import (
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
 from app.services.plugin_state import PLATFORM, PluginStateService
+from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt
 from app.services.uptime import UptimeService
@@ -934,8 +935,9 @@ async def api_test_notification(
     return NotificationTestResult(ok=ok, status=label)
 
 
-def _uptime_summary(monitor) -> UptimeMonitorSummary:
+def _uptime_summary(monitor, projects: dict[str, str]) -> UptimeMonitorSummary:
     return UptimeMonitorSummary(
+        project=projects.get(monitor.project_id or "", ""),
         id=monitor.id,
         name=monitor.name,
         url=monitor.url,
@@ -954,7 +956,8 @@ async def api_list_monitors(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[UptimeMonitorSummary]:
     rows = await UptimeService(session).list_for_tenant(current_admin.tenant_id)
-    return [_uptime_summary(row) for row in rows]
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return [_uptime_summary(row, projects) for row in rows]
 
 
 @router.post(
@@ -973,12 +976,15 @@ async def api_create_monitor(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="URL must start with http:// or https://."
         )
-    monitor = await UptimeService(session).create(current_admin.tenant_id, name=body.name, url=url)
+    project_id = await _project_of(session, current_admin, body.project)
+    monitor = await UptimeService(session).create(
+        current_admin.tenant_id, name=body.name, url=url, project_id=project_id
+    )
     session.add(AuditEvent(
         actor_email=current_admin.email, action="monitor.create", target=monitor.name
     ))
     await session.flush()
-    return _uptime_summary(monitor)
+    return _uptime_summary(monitor, {project_id: body.project} if project_id else {})
 
 
 @router.delete("/account/monitors/{monitor_id}", dependencies=_UPTIME)
@@ -1011,7 +1017,8 @@ async def api_check_monitor(
     if monitor is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Monitor not found.")
     await service.check_one(monitor)
-    return _uptime_summary(monitor)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return _uptime_summary(monitor, projects)
 
 
 
@@ -3770,8 +3777,19 @@ async def api_delete_bucket(
 
 
 # ── Scheduled jobs (cron-triggered HTTP, run by the in-process scheduler) ───
-def _job_summary(job) -> ScheduledJobSummary:
+async def _project_of(session: AsyncSession, admin: AdminUser, slug: str) -> str | None:
+    """The id of the team's project with that address, None for no project."""
+    if not slug.strip():
+        return None
+    try:
+        return await project_id_of(session, admin.tenant_id or "", slug.strip())
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.") from exc
+
+
+def _job_summary(job, projects: dict[str, str] | None = None) -> ScheduledJobSummary:
     return ScheduledJobSummary(
+        project=(projects or {}).get(job.project_id or "", ""),
         id=job.id, name=job.name, cron=job.cron, url=job.url, method=job.method,
         enabled=job.enabled,
         last_run_at=job.last_run_at.isoformat() if job.last_run_at else "",
@@ -3788,7 +3806,8 @@ async def api_list_jobs(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ScheduledJobSummary]:
     jobs = await JobsService(session).list_for_tenant(current_admin.tenant_id)
-    return _paginate(response, [_job_summary(j) for j in jobs], limit, offset)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return _paginate(response, [_job_summary(j, projects) for j in jobs], limit, offset)
 
 
 @router.post("/jobs", response_model=ScheduledJobSummary, dependencies=_CRON)
@@ -3797,14 +3816,16 @@ async def api_create_job(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ScheduledJobSummary:
+    project_id = await _project_of(session, current_admin, payload.project)
     try:
         job = await JobsService(session).create(
             current_admin.tenant_id,
             name=payload.name, cron=payload.cron, url=payload.url, method=payload.method,
+            project_id=project_id,
         )
     except JobError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    return _job_summary(job)
+    return _job_summary(job, {project_id: payload.project} if project_id else {})
 
 
 @router.patch("/jobs/{job_id}", response_model=ScheduledJobSummary, dependencies=_CRON)
@@ -3821,7 +3842,7 @@ async def api_update_job(
         )
     except JobError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    return _job_summary(job)
+    return _job_summary(job, await project_slugs(session, current_admin.tenant_id or ""))
 
 
 @router.delete("/jobs/{job_id}", dependencies=_CRON)

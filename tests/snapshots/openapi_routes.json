@@ -53,6 +53,16 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/cron-jobs/{job_id}": {
+    "operationId": "api_console_delete_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/environments/{env}": {
     "operationId": "api_console_delete_environment_api_v1_console_projects__slug__environments__env__delete",
     "parameters": [
@@ -86,6 +96,16 @@
     ],
     "request": null,
     "response": "object"
+  },
+  "DELETE /api/v1/console/projects/{slug}/uptime/{check_id}": {
+    "operationId": "api_console_delete_check_api_v1_console_projects__slug__uptime__check_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:check_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
   },
   "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
     "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
@@ -645,6 +665,16 @@
     "request": null,
     "response": "ErrorsCardOut"
   },
+  "GET /api/v1/console/projects/{slug}/cards/uptime": {
+    "operationId": "api_console_uptime_card_api_v1_console_projects__slug__cards_uptime_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "UptimeCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/cards/visitors": {
     "operationId": "api_console_visitors_card_api_v1_console_projects__slug__cards_visitors_get",
     "parameters": [
@@ -654,6 +684,25 @@
     ],
     "request": null,
     "response": "VisitorsCardOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cron-jobs": {
+    "operationId": "api_console_cron_jobs_api_v1_console_projects__slug__cron_jobs_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "JobsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cron-jobs/{job_id}/runs": {
+    "operationId": "api_console_cron_job_runs_api_v1_console_projects__slug__cron_jobs__job_id__runs_get",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "list[RunOut]"
   },
   "GET /api/v1/console/projects/{slug}/deployments": {
     "operationId": "api_console_deployments_api_v1_console_projects__slug__deployments_get",
@@ -731,6 +780,15 @@
     ],
     "request": null,
     "response": "object"
+  },
+  "GET /api/v1/console/projects/{slug}/uptime": {
+    "operationId": "api_console_uptime_api_v1_console_projects__slug__uptime_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "UptimeOut"
   },
   "GET /api/v1/console/projects/{slug}/variables": {
     "operationId": "api_console_variables_api_v1_console_projects__slug__variables_get",
@@ -1356,6 +1414,16 @@
     "request": "AiKeyUpdateRequest",
     "response": "AiKeySummary"
   },
+  "PATCH /api/v1/console/projects/{slug}/cron-jobs/{job_id}": {
+    "operationId": "api_console_change_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__patch",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": "JobChange",
+    "response": "JobOut"
+  },
   "PATCH /api/v1/console/projects/{slug}/settings/general": {
     "operationId": "api_console_change_general_api_v1_console_projects__slug__settings_general_patch",
     "parameters": [
@@ -1377,6 +1445,16 @@
     ],
     "request": "object",
     "response": "object"
+  },
+  "PATCH /api/v1/console/projects/{slug}/uptime/{check_id}": {
+    "operationId": "api_console_change_check_api_v1_console_projects__slug__uptime__check_id__patch",
+    "parameters": [
+      "header:authorization",
+      "path:check_id!",
+      "path:slug!"
+    ],
+    "request": "CheckChange",
+    "response": "CheckOut"
   },
   "PATCH /api/v1/console/team": {
     "operationId": "api_console_rename_team_api_v1_console_team_patch",
@@ -1716,6 +1794,25 @@
     "request": "NewApp",
     "response": "AppAddedOut"
   },
+  "POST /api/v1/console/projects/{slug}/cron-jobs": {
+    "operationId": "api_console_add_cron_job_api_v1_console_projects__slug__cron_jobs_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "JobIn",
+    "response": "JobOut"
+  },
+  "POST /api/v1/console/projects/{slug}/cron-jobs/{job_id}/move": {
+    "operationId": "api_console_move_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "JobOut"
+  },
   "POST /api/v1/console/projects/{slug}/deploy": {
     "operationId": "api_console_deploy_api_v1_console_projects__slug__deploy_post",
     "parameters": [
@@ -1794,6 +1891,25 @@
     ],
     "request": "PushesIn",
     "response": "PushHookOut"
+  },
+  "POST /api/v1/console/projects/{slug}/uptime": {
+    "operationId": "api_console_add_check_api_v1_console_projects__slug__uptime_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "CheckIn",
+    "response": "CheckOut"
+  },
+  "POST /api/v1/console/projects/{slug}/uptime/{check_id}/move": {
+    "operationId": "api_console_move_check_api_v1_console_projects__slug__uptime__check_id__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:check_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "CheckOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",

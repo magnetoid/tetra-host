@@ -114,12 +114,12 @@ describe("API keys", () => {
 describe("Notifications", () => {
   it("adds a webhook for failed deployments, tests it, and deletes one", async () => {
     await renderServer(<>{await SettingsPage({ params: Promise.resolve({ section: "notifications" }) })}<Toaster /></>)
-    expect(screen.getByText(/^A deployment failed\. Last sent .+, answered 200\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/^A deployment failed, A site went down, A site came back\. Last sent .+, answered 200\.$/)).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText("Address"), "https://hooks.example.com/ops")
     await userEvent.click(screen.getByLabelText("A deployment went live"))
     await userEvent.click(screen.getByRole("button", { name: "Add webhook" }))
     expect(api).toHaveBeenCalledWith("/account/notifications", {
-      method: "POST", body: { name: "https://hooks.example.com/ops", url: "https://hooks.example.com/ops", events: "deploy.failed" },
+      method: "POST", body: { name: "https://hooks.example.com/ops", url: "https://hooks.example.com/ops", events: "deploy.failed,app.down,app.up" },
     })
     const secret = await screen.findByRole("alertdialog", { name: /signing secret/ })
     await userEvent.click(within(secret).getByRole("button", { name: "Done" }))

@@ -53,7 +53,11 @@ def shop(client, host):  # noqa: F811
     def call(method, path="", body=None, who=people.owner, **params):
         return client.request(method, f"{API}/shop{path}", headers=who, json=body, params=params)
 
-    return SimpleNamespace(people=people, call=call, made=made, host=host)
+    def call_api(method, path, body=None, who=people.owner):
+        """Any other ``/api/v1`` endpoint."""
+        return client.request(method, f"/api/v1{path}", headers=who, json=body)
+
+    return SimpleNamespace(people=people, call=call, call_api=call_api, made=made, host=host)
 
 
 def test_a_project_from_git_goes_live(client, shop):

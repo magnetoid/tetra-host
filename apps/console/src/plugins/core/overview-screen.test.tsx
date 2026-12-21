@@ -173,7 +173,7 @@ it("shows a card for each plugin that is on, in order", async () => {
   await open("harbor-cafe")
   const cards = within(screen.getByRole("region", { name: "From plugins" }))
   expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Errors"])
-  expect(cards.getByText("Up, 1 outage since counting began on 3 Dec")).toBeInTheDocument()
+  expect(cards.getByText("All 2 up")).toBeInTheDocument()
   expect(cards.getByText("2 seen since the last deployment")).toBeInTheDocument()
 })
 

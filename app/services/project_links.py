@@ -1,0 +1,41 @@
+"""Cron jobs and uptime checks that belong to a project.
+
+Both were the team's alone before projects had them, and those keep no project: the console offers
+them to the team's projects.
+"""
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import ScheduledJob, UptimeMonitor, WorkspaceProject
+
+
+class ProjectNotFound(Exception):
+    """No project of the team has that address."""
+
+
+async def project_id_of(session: AsyncSession, tenant_id: str, slug: str) -> str:
+    found = await session.scalar(
+        select(WorkspaceProject.id).where(
+            WorkspaceProject.tenant_id == tenant_id, WorkspaceProject.slug == slug
+        )
+    )
+    if found is None:
+        raise ProjectNotFound(slug)
+    return str(found)
+
+
+async def project_slugs(session: AsyncSession, tenant_id: str) -> dict[str, str]:
+    """The team's project ids and their addresses."""
+    rows = await session.execute(
+        select(WorkspaceProject.id, WorkspaceProject.slug).where(WorkspaceProject.tenant_id == tenant_id)
+    )
+    return {str(pid): slug for pid, slug in rows.all()}
+
+
+async def unlink_project(session: AsyncSession, project_id: str) -> None:
+    """A project is going: its jobs and checks keep running, in no project."""
+    for model in (ScheduledJob, UptimeMonitor):
+        await session.execute(
+            update(model).where(model.project_id == project_id).values(project_id=None)
+        )

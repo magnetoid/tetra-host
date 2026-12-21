@@ -27,8 +27,10 @@ logger = logging.getLogger(__name__)
 
 DEPLOY_SUCCEEDED = "deploy.succeeded"
 DEPLOY_FAILED = "deploy.failed"
+APP_DOWN = "app.down"
+APP_UP = "app.up"
 TEST_EVENT = "test"
-KNOWN_EVENTS = (DEPLOY_SUCCEEDED, DEPLOY_FAILED)
+KNOWN_EVENTS = (DEPLOY_SUCCEEDED, DEPLOY_FAILED, APP_DOWN, APP_UP)
 
 
 def _normalize_events(events: str | None) -> str:

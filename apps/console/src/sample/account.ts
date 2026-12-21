@@ -30,7 +30,7 @@ export function sampleAccount(now: Date): SampleAccount {
       { id: "k-read", name: "Status board", scope: "read", prefix: "tth_91c0", created_at: ago(12), last_used_at: "", expires_at: ago(-78) },
     ],
     webhooks: [
-      { id: "w-chat", name: "Team chat", url: "https://hooks.example.com/northlight", events: "deploy.failed", enabled: true, created_at: ago(20), last_delivered_at: ago(2), last_status: "200" },
+      { id: "w-chat", name: "Team chat", url: "https://hooks.example.com/northlight", events: "deploy.failed,app.down,app.up", enabled: true, created_at: ago(20), last_delivered_at: ago(2), last_status: "200" },
     ],
   }
 }

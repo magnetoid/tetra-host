@@ -1741,3 +1741,39 @@ def test_main_team_rename(monkeypatch, capsys):
                         lambda require_auth=True: make_client(_team_handler))
     assert main(["team", "rename", "Alpha Studio"]) == 0
     assert "Alpha Studio" in capsys.readouterr().out
+
+
+def test_monitors_and_jobs_belong_to_projects(monkeypatch, capsys):
+    seen = []
+    monitors = [
+        {"id": "m1aaaaaaaa", "name": "site", "url": "https://a.test", "status": "up", "project": "shop"},
+        {"id": "m2bbbbbbbb", "name": "old", "url": "https://b.test", "status": "down", "project": ""},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        if request.url.path.endswith("/move"):
+            return httpx.Response(200, json={"id": "m2bbbbbbbb", "name": "old"})
+        if request.method == "GET":
+            return httpx.Response(200, json=monitors)
+        return httpx.Response(200, json={"id": "x1", "name": "nightly", "cron": "0 3 * * *"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+    assert main(["monitors", "list", "--project", "-"]) == 0
+    out = capsys.readouterr().out
+    assert "old" in out and "site" not in out
+    assert main(["monitors", "list"]) == 0
+    assert "project shop" in capsys.readouterr().out
+
+    assert main(["monitors", "create", "site", "https://a.test", "--project", "shop"]) == 0
+    assert seen[-1] == ("POST", "/api/v1/account/monitors", {"name": "site", "url": "https://a.test", "project": "shop"})
+    assert main(["monitors", "move", "m2bbbbbbbb", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/uptime/m2bbbbbbbb/move")
+    assert "monitor 'old' is now in shop" in capsys.readouterr().out
+
+    assert main(["jobs", "create", "nightly", "0 3 * * *", "https://a.test/n", "--project", "shop"]) == 0
+    assert seen[-1][2] == {"name": "nightly", "cron": "0 3 * * *", "url": "https://a.test/n", "method": "GET", "project": "shop"}
+    assert main(["jobs", "move", "j1", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/cron-jobs/j1/move")

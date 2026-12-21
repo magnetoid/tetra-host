@@ -42,4 +42,6 @@ export type WebhookTest = { ok: boolean; status: string }
 export const EVENTS = [
   { key: "deploy.succeeded", label: "A deployment went live" },
   { key: "deploy.failed", label: "A deployment failed" },
+  { key: "app.down", label: "A site went down" },
+  { key: "app.up", label: "A site came back" },
 ] as const

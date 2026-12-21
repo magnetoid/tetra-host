@@ -25,6 +25,8 @@ class UptimeMonitor(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    # The project it belongs to. None for checks made before projects had them.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     url: Mapped[str] = mapped_column(String(2048), default="", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -33,3 +35,19 @@ class UptimeMonitor(Base):
     last_latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_detail: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+# How long changes between up and down are kept.
+HISTORY_DAYS = 90
+
+
+class UptimeChange(Base):
+    """A check went up or down, or was checked for the first time. Kept for ``HISTORY_DAYS``."""
+
+    __tablename__ = "uptime_changes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    monitor_id: Mapped[str] = mapped_column(String(36), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True, nullable=False)
