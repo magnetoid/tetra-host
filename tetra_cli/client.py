@@ -108,11 +108,21 @@ class TetraClient:
     def ai_keys(self) -> Any:
         return self._request("GET", "/ai/keys")
 
-    def ai_provision(self, label: str, limit: float | None = None, limit_reset: str = "monthly") -> Any:
+    def ai_provision(
+        self, label: str, limit: float | None = None, limit_reset: str = "monthly", project: str = ""
+    ) -> Any:
         body: dict = {"label": label, "limit_reset": limit_reset}
         if limit is not None:
             body["limit"] = limit
+        if project:
+            body["project"] = project
         return self._request("POST", "/ai/keys", json_body=body)
+
+    def ai_move(self, key_hash: str, project: str) -> Any:
+        """Puts a key of no project into ``project``."""
+        return self._request(
+            "POST", f"/console/projects/{quote(project, safe='')}/ai-access/{quote(key_hash, safe='')}/move"
+        )
 
     def ai_update(self, key_hash: str, limit: float | None = None, disabled: bool | None = None) -> Any:
         body: dict = {}
@@ -150,8 +160,17 @@ class TetraClient:
     def storage_buckets(self) -> Any:
         return self._request("GET", "/storage/buckets")
 
-    def storage_create(self, name: str) -> Any:
-        return self._request("POST", "/storage/buckets", json_body={"name": name})
+    def storage_create(self, name: str, project: str = "") -> Any:
+        body: dict = {"name": name}
+        if project:
+            body["project"] = project
+        return self._request("POST", "/storage/buckets", json_body=body)
+
+    def storage_move(self, name: str, project: str) -> Any:
+        """Puts a bucket of no project into ``project``."""
+        return self._request(
+            "POST", f"/console/projects/{quote(project, safe='')}/storage/{quote(name, safe='')}/move"
+        )
 
     def storage_delete(self, name: str) -> Any:
         return self._request("DELETE", f"/storage/buckets/{name}")

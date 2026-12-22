@@ -1797,3 +1797,50 @@ def test_cloudflare_zones_show_plan_and_services(monkeypatch, capsys):
     assert "shop.example" in out and "Pro Plan, 20 USD monthly" in out and "argo" in out
     assert "blog.example" in out and "free plan" in out
     assert "plans can't be bought here" in out
+
+
+def test_buckets_and_ai_keys_belong_to_projects(monkeypatch, capsys):
+    seen = []
+    buckets = [
+        {"name": "acme-assets", "display_name": "Assets", "endpoint": "https://r2.test", "project": "shop"},
+        {"name": "acme-old", "display_name": "Old", "endpoint": "https://r2.test", "project": ""},
+    ]
+    keys = [
+        {"hash": "h1", "label": "Chat", "limit": 20, "usage": 6.4, "disabled": False, "project": "shop"},
+        {"hash": "h2", "label": "Old key", "limit": None, "usage": 0, "disabled": False, "project": ""},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        path = request.url.path
+        if path.endswith("/move"):
+            name = "Old" if "/storage/" in path else "Old key"
+            return httpx.Response(200, json={"name": "acme-old", "label": name, "hash": "h2"})
+        if request.method == "GET":
+            return httpx.Response(200, json=buckets if "storage" in path else keys)
+        if "storage" in path:
+            return httpx.Response(200, json={"name": "acme-new", "endpoint": "https://r2.test"})
+        return httpx.Response(200, json={"key": "sk-x", "hash": "h3", "label": "New"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+    assert main(["storage", "list", "--project", "-"]) == 0
+    out = capsys.readouterr().out
+    assert "acme-old" in out and "acme-assets" not in out
+    assert main(["storage", "list"]) == 0
+    assert "project shop" in capsys.readouterr().out
+    assert main(["storage", "create", "new", "--project", "shop"]) == 0
+    assert seen[-1] == ("POST", "/api/v1/storage/buckets", {"name": "new", "project": "shop"})
+    assert main(["storage", "move", "acme-old", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/storage/acme-old/move")
+    assert "bucket 'Old' is now in shop" in capsys.readouterr().out
+
+    assert main(["ai", "keys", "--project", "shop"]) == 0
+    out = capsys.readouterr().out
+    assert "Chat" in out and "Old key" not in out and "project shop" in out
+    assert main(["ai", "provision", "New", "--limit", "5", "--project", "shop"]) == 0
+    assert seen[-1] == ("POST", "/api/v1/ai/keys", {"label": "New", "limit": 5.0, "limit_reset": "monthly", "project": "shop"})
+    assert main(["ai", "move", "h2", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/ai-access/h2/move")
+    assert "key 'Old key' is now in shop" in capsys.readouterr().out

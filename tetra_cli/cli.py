@@ -176,6 +176,7 @@ def cmd_ai_models(args: argparse.Namespace) -> int:
 
 def cmd_ai_keys(args: argparse.Namespace) -> int:
     rows = client_from_config().ai_keys()
+    rows = _in_project(rows, args.project) if isinstance(rows, list) else rows
     if not isinstance(rows, list) or not rows:
         print(c("no AI keys provisioned", "90"))
         return 0
@@ -183,12 +184,22 @@ def cmd_ai_keys(args: argparse.Namespace) -> int:
         state = c("disabled", "31") if k.get("disabled") else c("active", "32")
         limit = k.get("limit")
         print(f"{c(k.get('hash', ''), '1;36')}  {k.get('label') or k.get('name', '')}  "
-              f"usage {k.get('usage', 0)}/{limit if limit is not None else '∞'}  [{state}]")
+              f"usage {k.get('usage', 0)}/{limit if limit is not None else '∞'}  [{state}]"
+              f"{_project_note(k)}")
+    return 0
+
+
+def cmd_ai_move(args: argparse.Namespace) -> int:
+    r = client_from_config().ai_move(args.hash, args.project)
+    name = r.get("label", args.hash) if isinstance(r, dict) else args.hash
+    print(c("✓", "32") + f" key '{name}' is now in {args.project}")
     return 0
 
 
 def cmd_ai_provision(args: argparse.Namespace) -> int:
-    r = client_from_config().ai_provision(args.label, limit=args.limit, limit_reset=args.reset)
+    r = client_from_config().ai_provision(
+        args.label, limit=args.limit, limit_reset=args.reset, project=args.project
+    )
     print(c("✓ AI key provisioned", "1;32") + f"  {r.get('label', '')} (hash {r.get('hash', '')})")
     if r.get("key"):
         print(c(f"  key: {r['key']}  (shown once — hand it to the tenant now)", "33"))
@@ -267,16 +278,24 @@ def cmd_credits_topup(args: argparse.Namespace) -> int:
 
 def cmd_storage_list(args: argparse.Namespace) -> int:
     rows = client_from_config().storage_buckets()
+    rows = _in_project(rows, args.project) if isinstance(rows, list) else rows
     if not isinstance(rows, list) or not rows:
         print(c("no buckets", "90"))
         return 0
     for b in rows:
-        print(f"{c(b.get('name', ''), '1;36')}  {c(b.get('endpoint', ''), '90')}")
+        print(f"{c(b.get('name', ''), '1;36')}  {c(b.get('endpoint', ''), '90')}{_project_note(b)}")
+    return 0
+
+
+def cmd_storage_move(args: argparse.Namespace) -> int:
+    r = client_from_config().storage_move(args.name, args.project)
+    name = r.get("label", args.name) if isinstance(r, dict) else args.name
+    print(c("✓", "32") + f" bucket '{name}' is now in {args.project}")
     return 0
 
 
 def cmd_storage_create(args: argparse.Namespace) -> int:
-    r = client_from_config().storage_create(args.name)
+    r = client_from_config().storage_create(args.name, project=args.project)
     if not isinstance(r, dict):
         return die("bucket creation failed")
     print(c("✓ bucket created", "1;32") + f"  {r.get('name', '')}  ({r.get('endpoint', '')})")
@@ -2877,12 +2896,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp = ai.add_parser("models", help="list the resellable model catalog")
     sp.add_argument("--limit", type=int, default=30, help="max models to show")
     sp.set_defaults(func=cmd_ai_models)
-    ai.add_parser("keys", help="list this tenant's provisioned AI keys").set_defaults(func=cmd_ai_keys)
+    sp = ai.add_parser("keys", help="list this tenant's provisioned AI keys")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_ai_keys)
     sp = ai.add_parser("provision", help="mint a per-tenant runtime key (secret shown once)")
     sp.add_argument("label")
     sp.add_argument("--limit", type=float, help="credit spend cap (USD)")
     sp.add_argument("--reset", default="monthly", help="daily|weekly|monthly")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_ai_provision)
+    sp = ai.add_parser("move", help="put a key of no project into a project")
+    sp.add_argument("hash")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_ai_move)
     sp = ai.add_parser("limit", help="update a key's spend cap / enable-disable")
     sp.add_argument("hash")
     sp.add_argument("--limit", type=float, help="new credit spend cap (USD)")
@@ -2996,10 +3022,17 @@ def build_parser() -> argparse.ArgumentParser:
     storage = sub.add_parser(
         "storage", help="object storage — resold R2 buckets"
     ).add_subparsers(dest="storage_cmd", required=True)
-    storage.add_parser("list", help="list this tenant's buckets").set_defaults(func=cmd_storage_list)
+    sp = storage.add_parser("list", help="list this tenant's buckets")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_storage_list)
     sp = storage.add_parser("create", help="provision a bucket (S3 creds shown once)")
     sp.add_argument("name")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_storage_create)
+    sp = storage.add_parser("move", help="put a bucket of no project into a project")
+    sp.add_argument("name")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_storage_move)
     sp = storage.add_parser("rm", help="delete a bucket")
     sp.add_argument("name")
     sp.set_defaults(func=cmd_storage_rm)
