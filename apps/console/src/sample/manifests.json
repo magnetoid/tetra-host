@@ -201,6 +201,15 @@
           "kind": ""
         },
         {
+          "id": "core.audit-log",
+          "label": "Audit log",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
           "id": "core.plugins",
           "label": "Plugins",
           "order": 90,

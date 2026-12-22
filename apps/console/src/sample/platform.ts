@@ -77,6 +77,13 @@ function auditEvents(store: Store, action: string, actor: string): AuditEvent[] 
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
+/** The same as the backend's file, which Python's csv writes. */
+function auditCsv(events: AuditEvent[]): string {
+  const columns = ["created_at", "actor_email", "action", "target", "details", "team"] as const
+  const cell = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)
+  return [columns.join(","), ...events.map((e) => columns.map((c) => cell(e[c])).join(","))].map((line) => `${line}\r\n`).join("")
+}
+
 function credits(p: SamplePlatform): TeamCredit[] {
   const none = { balance_usd: 0, spend_30d_usd: 0, requests_30d: 0 }
   return p.teams
@@ -151,6 +158,8 @@ export function platform(
     const events = auditEvents(store, query("action") ?? "", query("actor") ?? "")
     return ok({ events: events.slice(offset, offset + limit), total: events.length, limit, offset } satisfies AuditPage)
   }
+
+  if (path === "GET audit/export.csv") return ok(auditCsv(auditEvents(store, query("action") ?? "", query("actor") ?? "")))
 
   if (path === "GET tenants") return ok(p.teams)
   if (method === "POST" && parts[0] === "tenants" && parts.length === 3 && Object.hasOwn(NEXT, parts[2])) {
