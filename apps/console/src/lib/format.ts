@@ -54,6 +54,13 @@ export function formatDayTime(when: string | Date): string {
   return dayAndTime.format(new Date(when))
 }
 
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+
+/** "$1,234.50" */
+export function formatUsd(amount: number): string {
+  return usd.format(amount)
+}
+
 /** "46 MB", "1.4 GB". */
 export function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`

@@ -12,6 +12,8 @@ from app.api.contracts import (
     AcceptInviteRequest,
     AccountUpdateRequest,
     ActionResponse,
+    AddonZonesResponse,
+    AddonZoneSummary,
     AdminResponse,
     AdminSummary,
     AiChatRequest,
@@ -195,6 +197,7 @@ from app.modules.apps.service import AppsService
 from app.modules.auth.service import AuthService
 from app.modules.billing.credits import CreditService
 from app.modules.billing.service import BillingError, BillingService, compute_resale_cents
+from app.modules.console.view import aware
 from app.modules.deploys.service import DeploysService
 from app.modules.dns.service import DnsService
 from app.modules.domains.overview import DomainsOverviewService
@@ -215,6 +218,7 @@ from app.services.api_tokens import ApiTokenService
 from app.services.audit import record
 from app.services.builder import BuildError
 from app.services.cloudflare import CloudflareClient, count_bind_records
+from app.services.csv_cells import plain_cell
 from app.services.docker_engine import DockerEngineError
 from app.services.engine_apps import EngineAppNotFound
 from app.services.github_webhook import branch_from_ref, push_ref, verify_signature
@@ -227,6 +231,7 @@ from app.services.hetzner import (
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
 from app.services.plugin_state import PLATFORM, PluginStateService
+from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt
 from app.services.uptime import UptimeService
@@ -247,6 +252,10 @@ _TEMPLATES = [Depends(require_plugin("templates"))]
 _STORAGE = [Depends(require_plugin("storage"))]
 _AI = [Depends(require_plugin("ai"))]
 _ADDONS = [Depends(require_plugin("addons"))]
+# Making, changing or buying: owners and admins only, as in the console.
+_STORAGE_WRITE = [*_STORAGE, Depends(require_team_manager)]
+_AI_WRITE = [*_AI, Depends(require_team_manager)]
+_ADDONS_WRITE = [*_ADDONS, Depends(require_team_manager)]
 _USAGE = [Depends(require_plugin("usage"))]
 _USAGE_PLATFORM = [Depends(require_plugin("usage", level="platform"))]
 
@@ -313,14 +322,29 @@ def _tenant_resource_summary(resource: TenantResource) -> TenantResourceSummary:
     )
 
 
-def _audit_event_summary(event: AuditEvent) -> AuditEventSummary:
-    return AuditEventSummary(
-        actor_email=event.actor_email,
-        action=event.action,
-        target=event.target,
-        details=event.details,
-        created_at=event.created_at.isoformat() if event.created_at else "",
+async def _audit_event_summaries(
+    session: AsyncSession, events: list[AuditEvent]
+) -> list[AuditEventSummary]:
+    """The events with the names of their teams, which are read in one query."""
+    # A subquery and not a list of ids: an export can name more teams than SQLite
+    # takes parameters.
+    rows = await session.execute(
+        select(Tenant.id, Tenant.name).where(
+            Tenant.id.in_(select(AuditEvent.tenant_id).where(AuditEvent.tenant_id.is_not(None)))
+        )
     )
+    names: dict[str, str] = {row[0]: row[1] for row in rows}
+    return [
+        AuditEventSummary(
+            actor_email=event.actor_email,
+            action=event.action,
+            target=event.target,
+            details=event.details,
+            created_at=aware(event.created_at).isoformat() if event.created_at else "",
+            team=names.get(event.tenant_id or "", ""),
+        )
+        for event in events
+    ]
 
 
 # Liveness/readiness live at the app root (/health, /ready in app/main.py) —
@@ -934,8 +958,9 @@ async def api_test_notification(
     return NotificationTestResult(ok=ok, status=label)
 
 
-def _uptime_summary(monitor) -> UptimeMonitorSummary:
+def _uptime_summary(monitor, projects: dict[str, str]) -> UptimeMonitorSummary:
     return UptimeMonitorSummary(
+        project=projects.get(monitor.project_id or "", ""),
         id=monitor.id,
         name=monitor.name,
         url=monitor.url,
@@ -954,7 +979,8 @@ async def api_list_monitors(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[UptimeMonitorSummary]:
     rows = await UptimeService(session).list_for_tenant(current_admin.tenant_id)
-    return [_uptime_summary(row) for row in rows]
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return [_uptime_summary(row, projects) for row in rows]
 
 
 @router.post(
@@ -973,12 +999,15 @@ async def api_create_monitor(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="URL must start with http:// or https://."
         )
-    monitor = await UptimeService(session).create(current_admin.tenant_id, name=body.name, url=url)
+    project_id = await _project_of(session, current_admin, body.project)
+    monitor = await UptimeService(session).create(
+        current_admin.tenant_id, name=body.name, url=url, project_id=project_id
+    )
     session.add(AuditEvent(
         actor_email=current_admin.email, action="monitor.create", target=monitor.name
     ))
     await session.flush()
-    return _uptime_summary(monitor)
+    return _uptime_summary(monitor, {project_id: body.project} if project_id else {})
 
 
 @router.delete("/account/monitors/{monitor_id}", dependencies=_UPTIME)
@@ -1011,7 +1040,8 @@ async def api_check_monitor(
     if monitor is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Monitor not found.")
     await service.check_one(monitor)
-    return _uptime_summary(monitor)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return _uptime_summary(monitor, projects)
 
 
 
@@ -2684,7 +2714,7 @@ async def api_admin_overview(
         revenue=revenue,
         ai=ai_summary,
         pending_tenants=pending_tenants,
-        recent_events=[_audit_event_summary(e) for e in events],
+        recent_events=await _audit_event_summaries(session, list(events)),
     )
 
 
@@ -2727,7 +2757,7 @@ async def api_audit_log(
         ).all()
     )
     return AuditLogResponse(
-        events=[_audit_event_summary(event) for event in rows],
+        events=await _audit_event_summaries(session, rows),
         total=int(total),
         limit=limit,
         offset=offset,
@@ -2761,15 +2791,10 @@ async def api_audit_log_csv(
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["created_at", "actor_email", "action", "target", "details"])
-    for event in rows:
-        writer.writerow([
-            event.created_at.isoformat() if event.created_at else "",
-            event.actor_email,
-            event.action,
-            event.target,
-            event.details,
-        ])
+    columns = ["created_at", "actor_email", "action", "target", "details", "team"]
+    writer.writerow(columns)
+    for event in await _audit_event_summaries(session, rows):
+        writer.writerow([plain_cell(getattr(event, column)) for column in columns])
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
@@ -2823,6 +2848,25 @@ async def api_cf_services(
     return _paginate(response, items, limit, offset)
 
 
+@router.get("/cloudflare/zones", response_model=AddonZonesResponse, dependencies=_ADDONS)
+async def api_cf_zones(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> AddonZonesResponse:
+    """The team's zones with their plan and the services turned on."""
+    service = ResellerService(request)
+    if not service.client.is_configured():
+        return AddonZonesResponse(configured=False, can_buy=False, zones=[])
+    try:
+        zones = await service.zones_for_tenant(session, current_admin.tenant_id)
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return AddonZonesResponse(
+        configured=True, can_buy=service.can_buy(), zones=[AddonZoneSummary(**z) for z in zones]
+    )
+
+
 @router.get(
     "/cloudflare/zones/{zone_id}/plans", response_model=list[CloudflarePlanSummary], dependencies=_ADDONS
 )
@@ -2863,7 +2907,7 @@ async def api_cf_zone_subscription(
 
 
 @router.post(
-    "/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary, dependencies=_ADDONS
+    "/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary, dependencies=_ADDONS_WRITE
 )
 async def api_cf_activate_plan(
     zone_id: str,
@@ -2889,7 +2933,7 @@ async def api_cf_activate_plan(
 @router.post(
     "/cloudflare/zones/{zone_id}/services/{service_key}/activate",
     response_model=ServiceActivateResponse,
-    dependencies=_ADDONS,
+    dependencies=_ADDONS_WRITE,
 )
 async def api_cf_activate_service(
     zone_id: str,
@@ -2927,13 +2971,18 @@ def _ai_model_summary(model: dict) -> AiModelSummary:
     )
 
 
-def _ai_key_summary(data: dict) -> AiKeySummary:
+def _ai_key_summary(data: dict, projects: dict[str, str] | None = None) -> AiKeySummary:
     return AiKeySummary(
+        project=(projects or {}).get(data.get("project_id") or "", ""),
         hash=str(data.get("hash") or ""),
         label=str(data.get("label") or ""),
         name=str(data.get("name") or ""),
         limit=data.get("limit"),
         usage=float(data.get("usage") or 0),
+        usage_monthly=(
+            float(data["usage_monthly"]) if data.get("usage_monthly") is not None else None
+        ),
+        unknown=bool(data.get("unknown")),
         disabled=bool(data.get("disabled")),
     )
 
@@ -2964,10 +3013,11 @@ async def api_ai_keys(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AiKeySummary]:
     keys = await AiResellerService(request).list_keys_for_tenant(session, current_admin.tenant_id)
-    return _paginate(response, [_ai_key_summary(k) for k in keys], limit, offset)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return _paginate(response, [_ai_key_summary(k, projects) for k in keys], limit, offset)
 
 
-@router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_AI)
+@router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_AI_WRITE)
 async def api_ai_provision_key(
     payload: AiKeyProvisionRequest,
     request: Request,
@@ -2976,10 +3026,12 @@ async def api_ai_provision_key(
 ) -> AiKeyCreated:
     """Provision a per-tenant OpenRouter runtime key (secret returned once)."""
     service = AiResellerService(request)
+    project_id = await _project_of(session, current_admin, payload.project)
     try:
         out = await service.provision_key_for_tenant(
             session, current_admin.tenant_id,
             label=payload.label, limit=payload.limit, limit_reset=payload.limit_reset,
+            project_id=project_id,
         )
     except ResellerError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
@@ -2991,7 +3043,7 @@ async def api_ai_provision_key(
     )
 
 
-@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary, dependencies=_AI)
+@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary, dependencies=_AI_WRITE)
 async def api_ai_update_key(
     key_hash: str,
     payload: AiKeyUpdateRequest,
@@ -3012,7 +3064,7 @@ async def api_ai_update_key(
     return _ai_key_summary(data)
 
 
-@router.delete("/ai/keys/{key_hash}", dependencies=_AI)
+@router.delete("/ai/keys/{key_hash}", dependencies=_AI_WRITE)
 async def api_ai_revoke_key(
     key_hash: str,
     request: Request,
@@ -3729,10 +3781,18 @@ async def api_list_buckets(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[BucketSummary]:
     rows = await StorageService(request).list_buckets_for_tenant(session, current_admin.tenant_id)
-    return _paginate(response, [BucketSummary(**r) for r in rows], limit, offset)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    summaries = [
+        BucketSummary(
+            name=r["name"], display_name=r["display_name"], endpoint=r["endpoint"],
+            project=projects.get(r["project_id"] or "", ""),
+        )
+        for r in rows
+    ]
+    return _paginate(response, summaries, limit, offset)
 
 
-@router.post("/storage/buckets", response_model=BucketCreated, dependencies=_STORAGE)
+@router.post("/storage/buckets", response_model=BucketCreated, dependencies=_STORAGE_WRITE)
 async def api_provision_bucket(
     payload: BucketProvisionRequest,
     request: Request,
@@ -3741,9 +3801,10 @@ async def api_provision_bucket(
 ) -> BucketCreated:
     """Provision a tenant R2 bucket; S3 credentials (if configured) are returned ONCE."""
     service = StorageService(request)
+    project_id = await _project_of(session, current_admin, payload.project)
     try:
         out = await service.provision_bucket_for_tenant(
-            session, current_admin.tenant_id, name=payload.name
+            session, current_admin.tenant_id, name=payload.name, project_id=project_id
         )
     except ResellerError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
@@ -3752,7 +3813,7 @@ async def api_provision_bucket(
     return BucketCreated(**out)
 
 
-@router.delete("/storage/buckets/{name}", dependencies=_STORAGE)
+@router.delete("/storage/buckets/{name}", dependencies=_STORAGE_WRITE)
 async def api_delete_bucket(
     name: str,
     request: Request,
@@ -3770,8 +3831,19 @@ async def api_delete_bucket(
 
 
 # ── Scheduled jobs (cron-triggered HTTP, run by the in-process scheduler) ───
-def _job_summary(job) -> ScheduledJobSummary:
+async def _project_of(session: AsyncSession, admin: AdminUser, slug: str) -> str | None:
+    """The id of the team's project with that address, None for no project."""
+    if not slug.strip():
+        return None
+    try:
+        return await project_id_of(session, admin.tenant_id or "", slug.strip())
+    except ProjectNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.") from exc
+
+
+def _job_summary(job, projects: dict[str, str] | None = None) -> ScheduledJobSummary:
     return ScheduledJobSummary(
+        project=(projects or {}).get(job.project_id or "", ""),
         id=job.id, name=job.name, cron=job.cron, url=job.url, method=job.method,
         enabled=job.enabled,
         last_run_at=job.last_run_at.isoformat() if job.last_run_at else "",
@@ -3788,7 +3860,8 @@ async def api_list_jobs(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ScheduledJobSummary]:
     jobs = await JobsService(session).list_for_tenant(current_admin.tenant_id)
-    return _paginate(response, [_job_summary(j) for j in jobs], limit, offset)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return _paginate(response, [_job_summary(j, projects) for j in jobs], limit, offset)
 
 
 @router.post("/jobs", response_model=ScheduledJobSummary, dependencies=_CRON)
@@ -3797,14 +3870,16 @@ async def api_create_job(
     session: AsyncSession = Depends(get_db_session),
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ScheduledJobSummary:
+    project_id = await _project_of(session, current_admin, payload.project)
     try:
         job = await JobsService(session).create(
             current_admin.tenant_id,
             name=payload.name, cron=payload.cron, url=payload.url, method=payload.method,
+            project_id=project_id,
         )
     except JobError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    return _job_summary(job)
+    return _job_summary(job, {project_id: payload.project} if project_id else {})
 
 
 @router.patch("/jobs/{job_id}", response_model=ScheduledJobSummary, dependencies=_CRON)
@@ -3821,7 +3896,7 @@ async def api_update_job(
         )
     except JobError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    return _job_summary(job)
+    return _job_summary(job, await project_slugs(session, current_admin.tenant_id or ""))
 
 
 @router.delete("/jobs/{job_id}", dependencies=_CRON)
@@ -3911,6 +3986,9 @@ async def api_create_invite(
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     record(session, current_admin, "team.invite", invite.email, invite.role)
+    # Saved now: the session commits only after the answer has gone out, and the link may be used
+    # at once.
+    await session.commit()
     # Relative path — the console prepends its own origin to build the share URL.
     return InviteCreateResponse(
         invite=_team_invite_summary(invite),

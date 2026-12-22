@@ -144,6 +144,8 @@ def test_credits_overview_is_platform_admin_only(client, monkeypatch):
     match = next((x for x in rows if x["tenant_id"] == tenant_id), None)
     assert match is not None
     assert round(match["balance_usd"], 2) == 3.0
+    # Names aren't unique, so whoever adds credit needs this too.
+    assert match["tenant_slug"]
 
 
 def test_keys_mode_rejects_gateway_chat(client, monkeypatch):

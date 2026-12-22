@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { api, send } from "./api-server"
-import { ApiError, NotBuiltError } from "./errors"
+import { ApiError } from "./errors"
 
 const jar = vi.hoisted(() => ({ token: undefined as string | undefined, path: undefined as string | undefined }))
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
@@ -57,11 +57,11 @@ it("passes a 401 on from a route handler", async () => {
   await expect(send("/plugins")).rejects.toMatchObject({ status: 401, message: "Invalid session token." })
 })
 
-it("doesn't ask the real backend for what isn't built there yet", async () => {
-  const fetch = vi.fn()
+it("asks the real backend for every plugin's screens in a project", async () => {
+  const fetch = vi.fn(async () => Response.json({}))
   vi.stubGlobal("fetch", fetch)
-  for (const path of ["cards/uptime", "cron-jobs", "settings/alerts?app=web"]) {
-    await expect(api(`/console/projects/shop/${path}`)).rejects.toThrow(NotBuiltError)
+  for (const path of ["cards/uptime", "cards/storage", "uptime", "cron-jobs", "storage", "ai-access"]) {
+    expect(await api(`/console/projects/shop/${path}`)).toEqual({})
   }
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetch).toHaveBeenCalledTimes(6)
 })

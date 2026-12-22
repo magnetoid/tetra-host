@@ -1,6 +1,8 @@
 """Who changed what: events belong to the team of the person who made the change."""
 
 import asyncio
+import csv
+from datetime import UTC, datetime
 
 import pytest
 from alembic.config import Config
@@ -9,7 +11,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from alembic import command
 from app.db import session_scope
 from app.db.session import _REPO_ROOT, ALEMBIC_INI
-from app.models import TenantResource
+from app.models import Tenant, TenantResource
 from app.models.audit import AuditEvent
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
@@ -137,6 +139,75 @@ def test_txt_content_is_not_recorded(client, people):
     events = _events()
     assert len(events) == 3
     assert not any("private" in f"{e.target} {e.details}" for e in events)
+
+
+async def _record_two(team: str) -> None:
+    """The older one was made with no team, the newer one in Acme."""
+    async with session_scope() as session:
+        session.add(AuditEvent(
+            actor_email="root@tetra.example", action="tenant.approve", target="acme",
+            created_at=datetime(2026, 12, 1, tzinfo=UTC),
+        ))
+        session.add(AuditEvent(
+            tenant_id=team, actor_email="owner@acme.example", action="domain.add",
+            target="www.acme.example", created_at=datetime(2026, 12, 2, tzinfo=UTC),
+        ))
+
+
+def _team_name(client, people) -> str:
+    return client.get("/api/v1/auth/me", headers=people.owner).json()["tenant_name"]
+
+
+def test_the_audit_log_names_the_team(client, people):
+    asyncio.run(_record_two(asyncio.run(team_id("acme"))))
+    events = client.get("/api/v1/audit", headers=people.platform).json()["events"]
+    assert [(e["action"], e["team"]) for e in events] == [
+        ("domain.add", _team_name(client, people)), ("tenant.approve", ""),
+    ]
+
+
+def test_the_overview_and_the_csv_name_the_team(client, people):
+    asyncio.run(_record_two(asyncio.run(team_id("acme"))))
+    name = _team_name(client, people)
+    overview = client.get("/api/v1/admin/overview", headers=people.platform).json()
+    assert [e["team"] for e in overview["recent_events"]] == [name, ""]
+    rows = list(csv.reader(
+        client.get("/api/v1/audit/export.csv", headers=people.platform).text.splitlines()
+    ))
+    assert [row[-1] for row in rows] == ["team", name, ""]
+
+
+def test_times_say_that_they_are_utc(client, people):
+    """SQLite gives them back without a zone, which a browser takes for its own."""
+    asyncio.run(_record_two(asyncio.run(team_id("acme"))))
+    page = client.get("/api/v1/audit", headers=people.platform).json()
+    overview = client.get("/api/v1/admin/overview", headers=people.platform).json()
+    file = client.get("/api/v1/audit/export.csv", headers=people.platform).text
+    expected = ["2026-12-02T00:00:00+00:00", "2026-12-01T00:00:00+00:00"]
+    assert [e["created_at"] for e in page["events"]] == expected
+    assert [e["created_at"] for e in overview["recent_events"]] == expected
+    assert [row[0] for row in csv.reader(file.splitlines())][1:] == expected
+
+
+def test_the_csv_holds_no_formulas(client, people):
+    """A team picks its own name, and a platform admin opens the file in a spreadsheet."""
+    async def rename() -> None:
+        async with session_scope() as session:
+            team = await session.get(Tenant, await team_id("acme"))
+            team.name = '=HYPERLINK("https://evil.example","Open")'
+
+    asyncio.run(_record_two(asyncio.run(team_id("acme"))))
+    asyncio.run(rename())
+    file = client.get("/api/v1/audit/export.csv", headers=people.platform).text
+    assert next(row for row in csv.reader(file.splitlines()) if row[2] == "domain.add")[-1] == (
+        """'=HYPERLINK("https://evil.example","Open")"""
+    )
+
+
+def test_an_event_of_a_team_that_is_gone_has_no_name(client, people):
+    asyncio.run(_record_two("no-such-team"))
+    events = client.get("/api/v1/audit", headers=people.platform).json()["events"]
+    assert [e["team"] for e in events] == ["", ""]
 
 
 def test_older_events_have_no_team(tmp_path):

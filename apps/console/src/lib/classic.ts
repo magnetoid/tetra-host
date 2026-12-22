@@ -10,8 +10,7 @@ type Rule = { source: string; destination: string }
 
 /** Its screens that this console has no address of its own for. */
 const SCREENS = [
-  "ai", "audit", "credits", "docs", "jobs", "marketplace", "monitors", "plans", "status", "storage",
-  "super-admin", "team", "tenants",
+  "ai", "docs", "jobs", "marketplace", "monitors", "status", "storage", "team",
 ]
 
 /** Screens that moved here under another address. The first match wins. */
@@ -29,6 +28,11 @@ const MOVED: Record<string, string> = {
   "/dashboard/:path*": "/projects",
   "/deploys/:path*": "/projects",
   "/logs/:path*": "/projects",
+  "/super-admin/:path*": "/admin",
+  "/tenants/:path*": "/admin/teams",
+  "/plans/:path*": "/admin/plans",
+  "/credits/:path*": "/admin/ai-credits",
+  "/audit/:path*": "/admin/audit-log",
 }
 
 export function classicRewrites(url: string | undefined): Rule[] {

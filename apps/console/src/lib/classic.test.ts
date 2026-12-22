@@ -55,3 +55,14 @@ it("mail_is_no_longer_classic", () => {
   expect(to["/mail/:path*"]).toEqual({ source: "/mail/:path*", destination: "/domains", permanent: false })
   expect(to["/domains/:name/mail"]).toBeUndefined()
 })
+
+it("platform admin is no longer classic", () => {
+  const to = Object.fromEntries(classicRedirects(CLASSIC).map((r) => [r.source, r.destination]))
+  expect(to).toMatchObject({
+    "/super-admin/:path*": "/admin",
+    "/tenants/:path*": "/admin/teams",
+    "/plans/:path*": "/admin/plans",
+    "/credits/:path*": "/admin/ai-credits",
+    "/audit/:path*": "/admin/audit-log",
+  })
+})

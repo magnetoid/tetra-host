@@ -143,6 +143,32 @@ def test_create_plan_validation_422(client):
     assert resp.status_code == 422
 
 
+def _plan(**changes: object) -> dict[str, object]:
+    return {
+        "key": "studio", "name": "Studio", "max_apps": 4, "max_domains": 5,
+        "cpu_millicores": 2000, "mem_mb": 2048, "disk_mb": 10240, **changes,
+    }
+
+
+def test_a_taken_key_is_refused_in_words(client):
+    headers = _login_as(client, "admin@example.com", "supersecurepassword")
+    assert client.post("/api/v1/plans", headers=headers, json=_plan()).status_code == 200
+    again = client.post("/api/v1/plans", headers=headers, json=_plan(key=" Studio "))
+    assert again.status_code == 422
+    assert again.json()["detail"] == "There is already a plan with the key studio."
+
+
+def test_a_plan_too_small_for_its_apps_says_what_they_need(client):
+    headers = _login_as(client, "admin@example.com", "supersecurepassword")
+    for changes, sentence in (
+        ({"cpu_millicores": 1500}, "4 apps need 2 vCPU, and this plan has 1.5."),
+        ({"mem_mb": 1024}, "4 apps need 2048 MB of memory, and this plan has 1024 MB."),
+        ({"max_apps": 1, "cpu_millicores": 100}, "1 app needs 0.5 vCPU, and this plan has 0.1."),
+    ):
+        answer = client.post("/api/v1/plans", headers=headers, json=_plan(**changes))
+        assert (answer.status_code, answer.json()["detail"]) == (422, sentence)
+
+
 def test_platform_admin_can_update_plan(client):
     """PATCH /api/v1/plans/{plan_id} updates a plan field."""
     headers = _login_as(client, "admin@example.com", "supersecurepassword")

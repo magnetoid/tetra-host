@@ -1,11 +1,15 @@
 import type { DnsRecord, ZoneSettings } from "@/contract/domains"
-import type { CronJob, Environment, Service } from "@/contract/projects"
+import type { Environment, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
 import { sampleAccount, type SampleAccount } from "./account"
+import { samplePlatform, type SamplePlatform } from "./platform"
 import { sampleTeam, type SampleTeam } from "./team"
 import { sampleDomains } from "./domains"
 import { sampleMail, type SampleMail } from "./mail"
+import { sampleAddons, type SampleAddons } from "./addons"
+import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
+import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
 import { STARTS_OFF } from "./manifests"
 
 /** In-memory data for trying the console. Everything here is invented. */
@@ -40,7 +44,6 @@ export type StoredProject = {
   next: Record<string, { message: string; commit: string; outcome: "ready" | "health_error" }>
   /** Keyed by section, or `section:app` for settings that belong to one app. */
   settings: Record<string, Record<string, string>>
-  cronJobs: CronJob[]
   /** Of each app in production. Previews and staging read them too. */
   variables: Record<string, { key: string; value: string; secret: boolean }[]>
 }
@@ -78,6 +81,16 @@ export type Store = {
   databases: StoredDatabase[]
   team: SampleTeam
   account: SampleAccount
+  /** All teams, their plans and credit, for Platform admin. */
+  platform: SamplePlatform
+  /** The team's cron jobs and uptime checks, each in a project or in none. */
+  cronJobs: SampleJob[]
+  uptimeChecks: SampleCheck[]
+  /** The team's buckets and AI keys, in the same way. */
+  buckets: SampleBucket[]
+  aiKeys: SampleKey[]
+  /** The plan and services of each Cloudflare zone, for Add-ons. */
+  addons: SampleAddons
   counter: number
 }
 
@@ -108,6 +121,10 @@ export function createStore(now: Date): Store {
     databases: sampleDatabases(now),
     team: sampleTeam(now),
     account: sampleAccount(now),
+    platform: samplePlatform(now),
+    ...sampleSchedules(now),
+    ...sampleReseller(),
+    addons: sampleAddons(),
     counter: 0,
   }
   const past = (
@@ -164,7 +181,6 @@ export function createStore(now: Date): Store {
         "build:web": { ...buildSettings },
         "health-check:web": { ...healthSettings },
         backups: { time: "03:00", days: "14" },
-        alerts: { email: "team@northlight.example" },
         "ai-access": { limit: "20" },
       },
       variables: {
@@ -174,10 +190,6 @@ export function createStore(now: Date): Store {
           { key: "SITE_NAME", value: "Harbor Cafe", secret: false },
         ],
       },
-      cronJobs: [
-        { name: "Send table reminders", schedule: "Every day at 10:00", lastRun: new Date(now.getTime() - DAY / 4).toISOString(), ok: true },
-        { name: "Clear old bookings", schedule: "Every Monday at 04:00", lastRun: new Date(now.getTime() - 2 * DAY).toISOString(), ok: false },
-      ],
     },
     {
       slug: "atlas-docs",
@@ -218,11 +230,9 @@ export function createStore(now: Date): Store {
         "health-check:web": { path: "/", seconds: "60" },
         "health-check:api": { path: "/ready", seconds: "30" },
         backups: { time: "03:00", days: "30" },
-        alerts: { email: "team@northlight.example" },
         "ai-access": { limit: "20" },
       },
       variables: {},
-      cronJobs: [],
     },
     {
       slug: "field-notes",
@@ -242,11 +252,9 @@ export function createStore(now: Date): Store {
         "build:web": { ...buildSettings },
         "health-check:web": { ...healthSettings },
         backups: { time: "03:00", days: "14" },
-        alerts: { email: "" },
         "ai-access": { limit: "20" },
       },
       variables: {},
-      cronJobs: [],
     },
     {
       slug: "old-journal",
@@ -259,11 +267,9 @@ export function createStore(now: Date): Store {
       next: {},
       settings: {
         backups: { time: "03:00", days: "14" },
-        alerts: { email: "team@northlight.example" },
         "ai-access": { limit: "20" },
       },
       variables: {},
-      cronJobs: [],
     },
     {
       slug: "spring-campaign",
@@ -274,9 +280,8 @@ export function createStore(now: Date): Store {
       mainApp: null,
       deployments: [],
       next: {},
-      settings: { backups: { time: "03:00", days: "14" }, alerts: { email: "" }, "ai-access": { limit: "20" } },
+      settings: { backups: { time: "03:00", days: "14" }, "ai-access": { limit: "20" } },
       variables: {},
-      cronJobs: [],
     },
   ]
   return store

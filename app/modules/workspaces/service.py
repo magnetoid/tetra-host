@@ -45,6 +45,7 @@ from app.models.workspace import (
     SERVICE_KINDS,
 )
 from app.services.backup_schedule import adopt_environment_schedule
+from app.services.project_links import unlink_project
 
 # Where sync puts a database that was not created into an environment.
 DATABASES_PROJECT = "databases"
@@ -212,6 +213,7 @@ class WorkspaceService:
             select(Environment).where(Environment.project_id == project.id)
         )).all():
             await self.session.delete(env)
+        await unlink_project(self.session, project.id)
         await self.session.delete(project)
         self._audit(actor, "project.delete", f"{project.tenant_id}/{project.slug}")
         await self.session.flush()

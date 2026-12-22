@@ -26,6 +26,8 @@ class ScheduledJob(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+    # The project it belongs to. None for jobs made before projects had them.
+    project_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     cron: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     url: Mapped[str] = mapped_column(String(2048), default="", nullable=False)

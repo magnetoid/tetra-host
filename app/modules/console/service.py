@@ -136,6 +136,10 @@ class ConsoleService:
             raise WorkspaceError("Project not found.", 404)
         return project
 
+    async def find_project(self, slug: str) -> WorkspaceProject:
+        """One of the team's projects, for plugins that keep things of their own in it."""
+        return await self._project(slug)
+
     async def _environment(self, project: WorkspaceProject, slug: str) -> Environment:
         env = await self.session.scalar(
             select(Environment).where(Environment.project_id == project.id, Environment.slug == slug)

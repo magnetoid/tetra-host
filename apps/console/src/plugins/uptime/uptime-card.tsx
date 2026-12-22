@@ -8,12 +8,34 @@ import type { ProjectScreenProps } from "../registry"
 export async function UptimeCard({ project }: ProjectScreenProps) {
   return (
     <Card<Uptime> title="Uptime" project={project} segment="uptime">
-      {({ up, outages, since }) => (
-        <p>
-          <StatusDot tone={up ? "ok" : "error"} className="mr-2" />
-          {`${up ? "Up" : "Down"}, ${outages === 0 ? "no outages" : outages === 1 ? "1 outage" : `${outages} outages`} since counting began on ${formatDay(since)}`}
-        </p>
-      )}
+      {({ checks, outages, since }) => {
+        if (checks.length === 0) return <p className="text-muted-foreground">No checks yet. Add one in the project's settings.</p>
+        const [state, tone] = stateOf(checks)
+        const counted = since
+          ? `${outages === 0 ? "No outages" : outages === 1 ? "1 outage" : `${outages} outages`} in the last 30 days, counting since ${formatDay(since)}`
+          : "Not checked yet"
+        return (
+          <>
+            <p>
+              <StatusDot tone={tone} className="mr-2" />
+              {state}
+            </p>
+            <p className="text-[13px] text-muted-foreground">{counted}</p>
+          </>
+        )
+      }}
     </Card>
   )
+}
+
+/** A check that hasn't run yet is neither up nor down. */
+function stateOf(checks: Uptime["checks"]): [string, "ok" | "error" | "off"] {
+  const names = (status: string) => checks.filter((c) => c.status === status).map((c) => c.name)
+  const down = names("down")
+  const waiting = names("unknown")
+  const up = names("up")
+  if (down.length) return [`Down: ${down.join(", ")}`, "error"]
+  if (!waiting.length) return [up.length === 1 ? "Up" : `All ${up.length} up`, "ok"]
+  const counted = up.length ? `${up.length} up. ` : ""
+  return [`${counted}Not checked yet: ${waiting.join(", ")}`, "off"]
 }

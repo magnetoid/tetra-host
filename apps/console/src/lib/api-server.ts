@@ -5,8 +5,8 @@ import { handle } from "@/sample/backend"
 import { addHardCase } from "@/sample/hard-case"
 import { createStore, type Store } from "@/sample/store"
 
-import { callBackend } from "./backend"
-import { ApiError, NotBuiltError } from "./errors"
+import { callBackend, callBackendText } from "./backend"
+import { ApiError } from "./errors"
 import { PATH_HEADER } from "./path-header"
 import { signInAddress } from "./safe-next"
 import { readToken } from "./session"
@@ -33,11 +33,7 @@ function fromSample(path: string, init: ApiInit) {
   return { status: answer.status, body: structuredClone(answer.body) }
 }
 
-/** What plugins show inside a project comes with stage 4. */
-const NOT_BUILT = /^\/console\/projects\/[^/]+\/(cards\/(?!(visitors|errors)\b)|cron-jobs|settings\/(alerts|ai-access))/
-
 async function fromBackend(path: string, init: ApiInit) {
-  if (NOT_BUILT.test(path)) throw new NotBuiltError()
   const token = await readToken()
   return token ? callBackend(path, init, token) : { status: 401, body: { detail: "Sign in to continue." } }
 }
@@ -49,7 +45,16 @@ export async function send<T>(path: string, init: ApiInit = {}): Promise<T> {
   return (body === null ? undefined : body) as T
 }
 
-/** The same for screens, where a session that has ended leads to the sign-in and back. */
+/** Reads a CSV file as the person signed in. For route handlers, like `send`. */
+export async function sendText(path: string): Promise<string> {
+  const token = usesSampleData() ? "" : await readToken()
+  if (token === undefined) throw new ApiError(401, { detail: "Sign in to continue." })
+  const { status, body } = usesSampleData() ? fromSample(path, {}) : await callBackendText(path, token)
+  if (status >= 400) throw new ApiError(status, body)
+  return body as string
+}
+
+/** `send` for screens, where a session that has ended leads to the sign-in and back. */
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   try {
     return await send<T>(path, init)

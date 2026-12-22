@@ -124,7 +124,7 @@ it("shows in the map what the plugin under the pointer adds", async () => {
   const map = screen.getByRole("region", { name: "Your panel right now" })
   expect(map.querySelectorAll("[data-mine]")).toHaveLength(0)
   await userEvent.hover(screen.getByText("Checks your sites and alerts you when one is down"))
-  expect([...map.querySelectorAll("[data-mine]")].map((e) => e.textContent)).toEqual(["Uptime", "Alerts"])
+  expect([...map.querySelectorAll("[data-mine]")].map((e) => e.textContent)).toEqual(["Uptime", "Uptime", "Uptime"])
 })
 
 it("stays off when undoing fails", async () => {

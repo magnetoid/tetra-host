@@ -18,6 +18,12 @@ const SCREENS = {
   "New project": "/new/project",
   "Project settings": "/projects/harbor-cafe/settings/general",
   Plugins: "/settings/plugins",
+  "Platform overview": "/admin/overview",
+  "Platform teams": "/admin/teams",
+  "Platform admins": "/admin/admins",
+  "Platform plans": "/admin/plans",
+  "Platform AI credits": "/admin/ai-credits",
+  "Platform audit log": "/admin/audit-log",
   "Platform plugins": "/admin/plugins",
 }
 
@@ -60,6 +66,8 @@ test.describe("on a phone", () => {
   }
 
   test("a very long name fits too", async ({ page, request }) => {
+    // It opens every screen.
+    test.slow()
     for (const project of ["harbor-cafe", "field-notes"]) {
       const answer = await request.patch(`/api/proxy/console/projects/${project}/settings/general`, {
         data: { name: "x".repeat(120) },

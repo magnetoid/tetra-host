@@ -12,16 +12,16 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import UptimeMonitor
-from app.models.uptime import UPTIME_DOWN, UPTIME_UNKNOWN, UPTIME_UP
+from app.models.uptime import HISTORY_DAYS, UPTIME_DOWN, UPTIME_UNKNOWN, UPTIME_UP, UptimeChange
 from app.services.notifications import NotificationService
 from app.services.plugin_state import PluginStateService
 
@@ -59,8 +59,12 @@ class UptimeService:
             return None
         return monitor
 
-    async def create(self, tenant_id: str, *, name: str, url: str) -> UptimeMonitor:
-        monitor = UptimeMonitor(tenant_id=tenant_id, name=name.strip(), url=url.strip())
+    async def create(
+        self, tenant_id: str, *, name: str, url: str, project_id: str | None = None
+    ) -> UptimeMonitor:
+        monitor = UptimeMonitor(
+            tenant_id=tenant_id, name=name.strip(), url=url.strip(), project_id=project_id
+        )
         self.session.add(monitor)
         await self.session.flush()
         return monitor
@@ -69,6 +73,7 @@ class UptimeService:
         monitor = await self.get(tenant_id, monitor_id)
         if monitor is None:
             return False
+        await self.session.execute(delete(UptimeChange).where(UptimeChange.monitor_id == monitor.id))
         await self.session.delete(monitor)
         await self.session.flush()
         return True
@@ -105,6 +110,15 @@ class UptimeService:
         monitor.last_checked_at = datetime.now(UTC)
         monitor.last_latency_ms = latency
         monitor.last_detail = detail
+        if monitor.counting_since is None:
+            monitor.counting_since = monitor.last_checked_at
+        if current != previous:
+            self.session.add(
+                UptimeChange(
+                    monitor_id=monitor.id, tenant_id=monitor.tenant_id, status=current,
+                    at=monitor.last_checked_at,
+                )
+            )
         await self.session.flush()
 
         if self._should_alert(previous, current):
@@ -132,6 +146,11 @@ class UptimeService:
         Returns how many ran. The others keep their last status, so nobody is alerted about
         what happened in between.
         """
+        await self.session.execute(
+            delete(UptimeChange).where(
+                UptimeChange.at < datetime.now(UTC) - timedelta(days=HISTORY_DAYS)
+            )
+        )
         paused = await PluginStateService(self.session, get_settings()).paused("uptime")
         rows = await self.session.execute(
             select(UptimeMonitor).where(UptimeMonitor.enabled.is_(True))

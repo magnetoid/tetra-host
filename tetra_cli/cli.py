@@ -118,6 +118,25 @@ def cmd_cf_services(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cf_zones(args: argparse.Namespace) -> int:
+    answer = client_from_config().cf_zones()
+    if not answer.get("configured"):
+        print(c("Cloudflare isn't set up on this platform", "90"))
+        return 0
+    for z in answer.get("zones") or []:
+        plan = (
+            f"{z['plan']}, {z.get('price', 0):g} {z.get('currency', '')} {z.get('frequency', '')}".rstrip()
+            if z.get("plan") else "free plan"
+        )
+        services = ", ".join(z.get("services") or []) or "no services"
+        print(f"{c(z.get('id', ''), '1;36')}  {z.get('name', '')}  {plan}  {c(services, '90')}")
+    if not answer.get("zones"):
+        print(c("no zones", "90"))
+    if not answer.get("can_buy"):
+        print(c("plans can't be bought here on this platform yet", "90"))
+    return 0
+
+
 def cmd_cf_plans(args: argparse.Namespace) -> int:
     rows = client_from_config().cf_zone_plans(args.zone_id)
     if not isinstance(rows, list) or not rows:
@@ -157,6 +176,7 @@ def cmd_ai_models(args: argparse.Namespace) -> int:
 
 def cmd_ai_keys(args: argparse.Namespace) -> int:
     rows = client_from_config().ai_keys()
+    rows = _in_project(rows, args.project) if isinstance(rows, list) else rows
     if not isinstance(rows, list) or not rows:
         print(c("no AI keys provisioned", "90"))
         return 0
@@ -164,12 +184,22 @@ def cmd_ai_keys(args: argparse.Namespace) -> int:
         state = c("disabled", "31") if k.get("disabled") else c("active", "32")
         limit = k.get("limit")
         print(f"{c(k.get('hash', ''), '1;36')}  {k.get('label') or k.get('name', '')}  "
-              f"usage {k.get('usage', 0)}/{limit if limit is not None else '∞'}  [{state}]")
+              f"usage {k.get('usage', 0)}/{limit if limit is not None else '∞'}  [{state}]"
+              f"{_project_note(k)}")
+    return 0
+
+
+def cmd_ai_move(args: argparse.Namespace) -> int:
+    r = client_from_config().ai_move(args.hash, args.project)
+    name = r.get("label", args.hash) if isinstance(r, dict) else args.hash
+    print(c("✓", "32") + f" key '{name}' is now in {args.project}")
     return 0
 
 
 def cmd_ai_provision(args: argparse.Namespace) -> int:
-    r = client_from_config().ai_provision(args.label, limit=args.limit, limit_reset=args.reset)
+    r = client_from_config().ai_provision(
+        args.label, limit=args.limit, limit_reset=args.reset, project=args.project
+    )
     print(c("✓ AI key provisioned", "1;32") + f"  {r.get('label', '')} (hash {r.get('hash', '')})")
     if r.get("key"):
         print(c(f"  key: {r['key']}  (shown once — hand it to the tenant now)", "33"))
@@ -248,16 +278,24 @@ def cmd_credits_topup(args: argparse.Namespace) -> int:
 
 def cmd_storage_list(args: argparse.Namespace) -> int:
     rows = client_from_config().storage_buckets()
+    rows = _in_project(rows, args.project) if isinstance(rows, list) else rows
     if not isinstance(rows, list) or not rows:
         print(c("no buckets", "90"))
         return 0
     for b in rows:
-        print(f"{c(b.get('name', ''), '1;36')}  {c(b.get('endpoint', ''), '90')}")
+        print(f"{c(b.get('name', ''), '1;36')}  {c(b.get('endpoint', ''), '90')}{_project_note(b)}")
+    return 0
+
+
+def cmd_storage_move(args: argparse.Namespace) -> int:
+    r = client_from_config().storage_move(args.name, args.project)
+    name = r.get("label", args.name) if isinstance(r, dict) else args.name
+    print(c("✓", "32") + f" bucket '{name}' is now in {args.project}")
     return 0
 
 
 def cmd_storage_create(args: argparse.Namespace) -> int:
-    r = client_from_config().storage_create(args.name)
+    r = client_from_config().storage_create(args.name, project=args.project)
     if not isinstance(r, dict):
         return die("bucket creation failed")
     print(c("✓ bucket created", "1;32") + f"  {r.get('name', '')}  ({r.get('endpoint', '')})")
@@ -277,24 +315,48 @@ def cmd_storage_rm(args: argparse.Namespace) -> int:
 
 def cmd_jobs_list(args: argparse.Namespace) -> int:
     rows = client_from_config().jobs_list()
-    if not isinstance(rows, list) or not rows:
-        print(c("no scheduled jobs", "90"))
+    rows = _in_project(rows if isinstance(rows, list) else [], args.project)
+    if not rows:
+        print(c("no scheduled jobs" + (f" in {args.project}" if args.project else ""), "90"))
         return 0
     for j in rows:
         state = c("paused", "33") if not j.get("enabled") else c("on", "32")
         last = j.get("last_status") or "—"
         tint = {"ok": "32", "error": "31"}.get(last, "90")
         print(f"{c(j.get('id', '')[:8], '1;36')}  {j.get('name', '')}  {c(j.get('cron', ''), '35')}"
-              f"  {j.get('method', '')} {c(j.get('url', ''), '90')}  [{state}]  last {c(last, tint)}")
+              f"  {j.get('method', '')} {c(j.get('url', ''), '90')}  [{state}]  last {c(last, tint)}"
+              f"{_project_note(j)}")
     return 0
 
 
 def cmd_jobs_create(args: argparse.Namespace) -> int:
-    r = client_from_config().jobs_create(args.name, args.cron, args.url, method=args.method)
+    r = client_from_config().jobs_create(
+        args.name, args.cron, args.url, method=args.method, project=args.project
+    )
     if not isinstance(r, dict):
         return die("could not create job")
-    print(c("✓ job created", "1;32") + f"  {r.get('name', '')} ({r.get('cron', '')})")
+    where = f" in {args.project}" if args.project else ""
+    print(c("✓ job created", "1;32") + f"  {r.get('name', '')} ({r.get('cron', '')}){where}")
     return 0
+
+
+def cmd_jobs_move(args: argparse.Namespace) -> int:
+    r = client_from_config().jobs_move(args.job_id, args.project)
+    name = r.get("name", args.job_id) if isinstance(r, dict) else args.job_id
+    print(c("✓", "32") + f" job '{name}' is now in {args.project}")
+    return 0
+
+
+def _in_project(rows: list, project: str) -> list:
+    """With ``--project``, the rows of that project, or with ``-`` those of none."""
+    if not project:
+        return rows
+    wanted = "" if project == "-" else project
+    return [row for row in rows if (row.get("project") or "") == wanted]
+
+
+def _project_note(row: dict) -> str:
+    return f"  {c('project ' + row['project'], '90')}" if row.get("project") else ""
 
 
 def cmd_jobs_rm(args: argparse.Namespace) -> int:
@@ -519,6 +581,11 @@ def cmd_billing_charges(args: argparse.Namespace) -> int:
     return 0
 
 
+def _plain_cell(text: str) -> str:
+    """Spreadsheets run a cell that starts like a formula. An apostrophe in front makes it text."""
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     data = client_from_config().audit(
         limit=args.limit, action=args.action or "", actor=args.actor or ""
@@ -529,11 +596,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         import sys
 
         writer = csv.writer(sys.stdout)
-        writer.writerow(["created_at", "actor_email", "action", "target", "details"])
+        writer.writerow(["created_at", "actor_email", "action", "target", "details", "team"])
         for e in events:
             writer.writerow([
-                e.get("created_at", ""), e.get("actor_email", ""), e.get("action", ""),
-                e.get("target", ""), e.get("details", ""),
+                _plain_cell(e.get(column) or "")
+                for column in ("created_at", "actor_email", "action", "target", "details", "team")
             ])
         return 0
     if not events:
@@ -543,7 +610,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
         ts = (e.get("created_at", "") or "")[:19].replace("T", " ")
         print(
             f"{c(ts, '90')}  {c(e.get('action', ''), '1;36')}  "
-            f"{e.get('actor_email', '')} → {e.get('target', '')}"
+            f"{e.get('actor_email', '')}"
+            + (f" ({e['team']})" if e.get("team") else "")
+            + f" → {e.get('target', '')}"
             + (f"  {c(e.get('details', ''), '90')}" if e.get("details") else "")
         )
     print(c(f"\n{len(events)} of {data.get('total', len(events))} events", "90"))
@@ -1759,22 +1828,32 @@ def _uptime_dot(status: str) -> str:
 
 def cmd_monitors_list(args: argparse.Namespace) -> int:
     rows = client_from_config().list_monitors()
-    if not isinstance(rows, list) or not rows:
-        print(c("no uptime monitors", "90"))
+    rows = _in_project(rows if isinstance(rows, list) else [], args.project)
+    if not rows:
+        print(c("no uptime monitors" + (f" in {args.project}" if args.project else ""), "90"))
         return 0
     for row in rows:
         latency = f"{row.get('last_latency_ms', 0)}ms" if row.get("last_checked_at") else "—"
         print(
             f"{c(str(row.get('id', ''))[:8], '1;36')}  {_uptime_dot(row.get('status', ''))}  "
             f"{row.get('name', '')}  {c(row.get('url', ''), '90')}  ({latency})"
+            f"{_project_note(row)}"
         )
     return 0
 
 
 def cmd_monitors_create(args: argparse.Namespace) -> int:
-    result = client_from_config().create_monitor(args.name, args.url)
+    result = client_from_config().create_monitor(args.name, args.url, project=args.project)
     mid = result.get("id", "") if isinstance(result, dict) else ""
-    print(c("✓", "32") + f" created monitor '{args.name}' ({mid[:8]})")
+    where = f" in {args.project}" if args.project else ""
+    print(c("✓", "32") + f" created monitor '{args.name}' ({mid[:8]}){where}")
+    return 0
+
+
+def cmd_monitors_move(args: argparse.Namespace) -> int:
+    result = client_from_config().move_monitor(args.monitor_id, args.project)
+    name = result.get("name", args.monitor_id) if isinstance(result, dict) else args.monitor_id
+    print(c("✓", "32") + f" monitor '{name}' is now in {args.project}")
     return 0
 
 
@@ -2260,6 +2339,9 @@ def cmd_mail_relayhost_add(args: argparse.Namespace) -> int:
 
 # ── parser ────────────────────────────────────────────────────────────────
 
+PROJECT_FILTER_HELP = "only those of this project, by its address; - for those of no project"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tetra", description="Tetra Host CLI — dashboard parity for the terminal.")
     p.add_argument("--version", action="version", version=f"tetra-cli {__version__}")
@@ -2278,6 +2360,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="cf_cmd", required=True
     )
     cf.add_parser("services", help="list the resellable Cloudflare catalog").set_defaults(func=cmd_cf_services)
+    cf.add_parser("zones", help="your zones with their plan and services").set_defaults(func=cmd_cf_zones)
     sp = cf.add_parser("plans", help="list available plans for a zone")
     sp.add_argument("zone_id")
     sp.set_defaults(func=cmd_cf_plans)
@@ -2786,11 +2869,18 @@ def build_parser() -> argparse.ArgumentParser:
     monitors = sub.add_parser(
         "monitors", help="HTTP uptime monitors (probed each minute; alert on down/up)"
     ).add_subparsers(dest="monitors_cmd", required=True)
-    monitors.add_parser("list", help="list uptime monitors").set_defaults(func=cmd_monitors_list)
+    sp = monitors.add_parser("list", help="list uptime monitors")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_monitors_list)
     sp = monitors.add_parser("create", help="add a monitor for a URL")
     sp.add_argument("name", help="a label, e.g. 'marketing-site'")
     sp.add_argument("url", help="the URL to probe")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_monitors_create)
+    sp = monitors.add_parser("move", help="put a monitor of no project into a project")
+    sp.add_argument("monitor_id")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_monitors_move)
     sp = monitors.add_parser("rm", help="delete a monitor by id")
     sp.add_argument("monitor_id")
     sp.set_defaults(func=cmd_monitors_rm)
@@ -2813,12 +2903,19 @@ def build_parser() -> argparse.ArgumentParser:
     sp = ai.add_parser("models", help="list the resellable model catalog")
     sp.add_argument("--limit", type=int, default=30, help="max models to show")
     sp.set_defaults(func=cmd_ai_models)
-    ai.add_parser("keys", help="list this tenant's provisioned AI keys").set_defaults(func=cmd_ai_keys)
+    sp = ai.add_parser("keys", help="list this tenant's provisioned AI keys")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_ai_keys)
     sp = ai.add_parser("provision", help="mint a per-tenant runtime key (secret shown once)")
     sp.add_argument("label")
     sp.add_argument("--limit", type=float, help="credit spend cap (USD)")
     sp.add_argument("--reset", default="monthly", help="daily|weekly|monthly")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_ai_provision)
+    sp = ai.add_parser("move", help="put a key of no project into a project")
+    sp.add_argument("hash")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_ai_move)
     sp = ai.add_parser("limit", help="update a key's spend cap / enable-disable")
     sp.add_argument("hash")
     sp.add_argument("--limit", type=float, help="new credit spend cap (USD)")
@@ -2853,13 +2950,20 @@ def build_parser() -> argparse.ArgumentParser:
     jobs = sub.add_parser(
         "jobs", help="scheduled jobs — cron-triggered HTTP calls"
     ).add_subparsers(dest="jobs_cmd", required=True)
-    jobs.add_parser("list", help="list scheduled jobs").set_defaults(func=cmd_jobs_list)
+    sp = jobs.add_parser("list", help="list scheduled jobs")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_jobs_list)
     sp = jobs.add_parser("create", help="create a scheduled job")
     sp.add_argument("name")
-    sp.add_argument("cron", help="5-field cron, e.g. '*/5 * * * *'")
+    sp.add_argument("cron", help="5-field cron in UTC, e.g. '*/5 * * * *'")
     sp.add_argument("url")
     sp.add_argument("--method", default="GET", help="GET|POST|HEAD")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_jobs_create)
+    sp = jobs.add_parser("move", help="put a job of no project into a project")
+    sp.add_argument("job_id")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_jobs_move)
     sp = jobs.add_parser("rm", help="delete a scheduled job")
     sp.add_argument("job_id")
     sp.set_defaults(func=cmd_jobs_rm)
@@ -2925,10 +3029,17 @@ def build_parser() -> argparse.ArgumentParser:
     storage = sub.add_parser(
         "storage", help="object storage — resold R2 buckets"
     ).add_subparsers(dest="storage_cmd", required=True)
-    storage.add_parser("list", help="list this tenant's buckets").set_defaults(func=cmd_storage_list)
+    sp = storage.add_parser("list", help="list this tenant's buckets")
+    sp.add_argument("--project", default="", help=PROJECT_FILTER_HELP)
+    sp.set_defaults(func=cmd_storage_list)
     sp = storage.add_parser("create", help="provision a bucket (S3 creds shown once)")
     sp.add_argument("name")
+    sp.add_argument("--project", default="", help="the project it belongs to, by its address")
     sp.set_defaults(func=cmd_storage_create)
+    sp = storage.add_parser("move", help="put a bucket of no project into a project")
+    sp.add_argument("name")
+    sp.add_argument("--project", required=True, help="the project, by its address")
+    sp.set_defaults(func=cmd_storage_move)
     sp = storage.add_parser("rm", help="delete a bucket")
     sp.add_argument("name")
     sp.set_defaults(func=cmd_storage_rm)

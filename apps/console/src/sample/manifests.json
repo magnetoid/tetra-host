@@ -174,6 +174,42 @@
       ],
       "admin_sections": [
         {
+          "id": "core.overview",
+          "label": "Overview",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "core.teams",
+          "label": "Teams",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "core.admins",
+          "label": "Admins",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "core.audit-log",
+          "label": "Audit log",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
           "id": "core.plugins",
           "label": "Plugins",
           "order": 90,
@@ -469,7 +505,7 @@
       "project_settings": [
         {
           "id": "uptime.alerts",
-          "label": "Alerts",
+          "label": "Uptime",
           "order": 60,
           "description": "",
           "roles": [],
@@ -478,7 +514,17 @@
         }
       ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "uptime.uptime",
+          "label": "Uptime",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [],
@@ -542,7 +588,17 @@
         }
       ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "cron.cron-jobs",
+          "label": "Cron jobs",
+          "order": 55,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [],
@@ -607,7 +663,26 @@
       "project_settings": [],
       "domain_tabs": [],
       "team_settings": [],
-      "admin_sections": [],
+      "admin_sections": [
+        {
+          "id": "usage.plans",
+          "label": "Plans",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "usage.ai-credits",
+          "label": "AI credits",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "account_sections": [],
       "new_items": [],
       "service_pages": []
@@ -636,9 +711,29 @@
           "kind": ""
         }
       ],
-      "project_settings": [],
+      "project_settings": [
+        {
+          "id": "storage.storage",
+          "label": "File storage",
+          "order": 75,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "storage.storage",
+          "label": "File storage",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [
@@ -647,7 +742,11 @@
           "label": "File storage",
           "order": 60,
           "description": "Space for uploads and media",
-          "roles": [],
+          "roles": [
+            "admin",
+            "owner",
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": ""
         }
@@ -680,7 +779,17 @@
         }
       ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "ai.ai-access",
+          "label": "AI access",
+          "order": 65,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [
@@ -689,7 +798,11 @@
           "label": "AI model access",
           "order": 70,
           "description": "Create a key with a spending limit",
-          "roles": [],
+          "roles": [
+            "admin",
+            "owner",
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": ""
         }

@@ -376,6 +376,10 @@ Not discussed with the owner, so worth a look while reading:
 - No page speed or memory history for now. Uptime history starts when this ships.
 - Teams can switch plugins too, not only the platform admin.
 - The old console stays available for 14 days after the switch.
+- Platform admin (stage 4f): Admins is a list to read, because platform admins are set up on the server. There is no
+  "New team" and no moving a team to another plan. Pricing rules stay in the CLI. Plans and AI credits belong to the
+  Usage plugin and go when it is off for everyone. A rejected team can't be brought back in the
+  console; the server's own `/admin` page still can.
 
 ## Left to the builder
 

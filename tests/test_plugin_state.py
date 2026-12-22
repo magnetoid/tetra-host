@@ -280,9 +280,10 @@ def test_admin_items_follow_the_platform_not_the_team(monkeypatch):
 
         assert await sections("owner") == []
         await service.switch("shop", enabled=False, tenant_id=ACME, actor=actor)
-        assert await sections("platform_admin") == ["shop.plans", "core.plugins"]
+        before = await sections("platform_admin")
+        assert before[0] == "shop.plans" and before[-1] == "core.plugins"
         await service.switch("shop", enabled=False, tenant_id=PLATFORM, actor=actor)
-        assert await sections("platform_admin") == ["core.plugins"]
+        assert await sections("platform_admin") == before[1:]
 
     run(scenario)
 
@@ -322,3 +323,29 @@ def test_the_migration_creates_the_table_and_can_run_twice(tmp_path):
         assert {c["name"] for c in inspect(conn).get_columns("plugin_state")} == declared
         unique = inspect(conn).get_unique_constraints("plugin_state")
         assert [u["column_names"] for u in unique] == [["tenant_id", "plugin_key"]]
+
+
+def test_the_core_lists_teams_for_platform_admins():
+    async def scenario(service, actor):
+        staff = await service.items(ACME, "platform_admin")
+        owner = await service.items(ACME, "owner")
+        return [item.id for item in staff["admin_sections"]], owner["admin_sections"]
+
+    staff, owner = run(scenario)
+    assert "core.teams" in staff
+    assert owner == []
+
+
+def test_plans_leave_platform_admin_when_usage_is_off():
+    async def scenario(service, actor):
+        async def sections():
+            return [i.id for i in (await service.items(ACME, "platform_admin"))["admin_sections"]]
+
+        on = await sections()
+        await service.switch("usage", enabled=False, tenant_id=PLATFORM, actor=actor)
+        return on, await sections()
+
+    on, off = run(scenario)
+    assert "usage.plans" in on
+    assert "core.teams" in off
+    assert not [item for item in off if item.startswith("usage.")]

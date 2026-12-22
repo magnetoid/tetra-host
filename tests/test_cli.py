@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 
 import httpx
@@ -807,6 +809,20 @@ def test_client_create_token_posts_name_and_expiry():
     assert result["token"] == "tetra_secret"
 
 
+@pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r"])
+def test_audit_csv_holds_no_formulas(monkeypatch, capsys, start):
+    event = {"created_at": "2026-12-01", "actor_email": "a@b.example", "action": "team.rename",
+             "target": "acme", "details": f"{start}1+1", "team": f"{start}SUM(A1)"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"events": [event], "total": 1})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["audit", "--csv"]) == 0
+    row = list(csv.reader(io.StringIO(capsys.readouterr().out, newline="")))[1]
+    assert row[-2:] == [f"'{start}1+1", f"'{start}SUM(A1)"]
+
+
 def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"events": [
@@ -818,8 +834,22 @@ def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
     code = main(["audit", "--csv"])
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[0] == "created_at,actor_email,action,target,details"
+    assert out.splitlines()[0] == "created_at,actor_email,action,target,details,team"
     assert "tenant.approve" in out
+
+
+def test_audit_shows_the_team(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"events": [
+            {"created_at": "2026-07-19T00:00:00", "actor_email": "a@b.c",
+             "action": "domain.add", "target": "www.b.c", "details": "", "team": "Acme"},
+        ], "total": 1})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["audit"]) == 0
+    assert "a@b.c (Acme)" in capsys.readouterr().out
+    assert main(["audit", "--csv"]) == 0
+    assert capsys.readouterr().out.splitlines()[1].endswith(",Acme")
 
 
 def test_client_create_token_read_only_flag():
@@ -1741,3 +1771,106 @@ def test_main_team_rename(monkeypatch, capsys):
                         lambda require_auth=True: make_client(_team_handler))
     assert main(["team", "rename", "Alpha Studio"]) == 0
     assert "Alpha Studio" in capsys.readouterr().out
+
+
+def test_monitors_and_jobs_belong_to_projects(monkeypatch, capsys):
+    seen = []
+    monitors = [
+        {"id": "m1aaaaaaaa", "name": "site", "url": "https://a.test", "status": "up", "project": "shop"},
+        {"id": "m2bbbbbbbb", "name": "old", "url": "https://b.test", "status": "down", "project": ""},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        if request.url.path.endswith("/move"):
+            return httpx.Response(200, json={"id": "m2bbbbbbbb", "name": "old"})
+        if request.method == "GET":
+            return httpx.Response(200, json=monitors)
+        return httpx.Response(200, json={"id": "x1", "name": "nightly", "cron": "0 3 * * *"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+    assert main(["monitors", "list", "--project", "-"]) == 0
+    out = capsys.readouterr().out
+    assert "old" in out and "site" not in out
+    assert main(["monitors", "list"]) == 0
+    assert "project shop" in capsys.readouterr().out
+
+    assert main(["monitors", "create", "site", "https://a.test", "--project", "shop"]) == 0
+    assert seen[-1] == ("POST", "/api/v1/account/monitors", {"name": "site", "url": "https://a.test", "project": "shop"})
+    assert main(["monitors", "move", "m2bbbbbbbb", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/uptime/m2bbbbbbbb/move")
+    assert "monitor 'old' is now in shop" in capsys.readouterr().out
+
+    assert main(["jobs", "create", "nightly", "0 3 * * *", "https://a.test/n", "--project", "shop"]) == 0
+    assert seen[-1][2] == {"name": "nightly", "cron": "0 3 * * *", "url": "https://a.test/n", "method": "GET", "project": "shop"}
+    assert main(["jobs", "move", "j1", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/cron-jobs/j1/move")
+
+
+def test_cloudflare_zones_show_plan_and_services(monkeypatch, capsys):
+    answer = {"configured": True, "can_buy": False, "zones": [
+        {"id": "z1", "name": "shop.example", "plan": "Pro Plan", "price": 20, "currency": "USD",
+         "frequency": "monthly", "services": ["argo"]},
+        {"id": "z2", "name": "blog.example", "plan": "", "price": 0, "currency": "", "frequency": "",
+         "services": []},
+    ]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/cloudflare/zones")
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["cloudflare", "zones"]) == 0
+    out = capsys.readouterr().out
+    assert "shop.example" in out and "Pro Plan, 20 USD monthly" in out and "argo" in out
+    assert "blog.example" in out and "free plan" in out
+    assert "plans can't be bought here" in out
+
+
+def test_buckets_and_ai_keys_belong_to_projects(monkeypatch, capsys):
+    seen = []
+    buckets = [
+        {"name": "acme-assets", "display_name": "Assets", "endpoint": "https://r2.test", "project": "shop"},
+        {"name": "acme-old", "display_name": "Old", "endpoint": "https://r2.test", "project": ""},
+    ]
+    keys = [
+        {"hash": "h1", "label": "Chat", "limit": 20, "usage": 6.4, "disabled": False, "project": "shop"},
+        {"hash": "h2", "label": "Old key", "limit": None, "usage": 0, "disabled": False, "project": ""},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        path = request.url.path
+        if path.endswith("/move"):
+            name = "Old" if "/storage/" in path else "Old key"
+            return httpx.Response(200, json={"name": "acme-old", "label": name, "hash": "h2"})
+        if request.method == "GET":
+            return httpx.Response(200, json=buckets if "storage" in path else keys)
+        if "storage" in path:
+            return httpx.Response(200, json={"name": "acme-new", "endpoint": "https://r2.test"})
+        return httpx.Response(200, json={"key": "sk-x", "hash": "h3", "label": "New"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+    assert main(["storage", "list", "--project", "-"]) == 0
+    out = capsys.readouterr().out
+    assert "acme-old" in out and "acme-assets" not in out
+    assert main(["storage", "list"]) == 0
+    assert "project shop" in capsys.readouterr().out
+    assert main(["storage", "create", "new", "--project", "shop"]) == 0
+    assert seen[-1] == ("POST", "/api/v1/storage/buckets", {"name": "new", "project": "shop"})
+    assert main(["storage", "move", "acme-old", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/storage/acme-old/move")
+    assert "bucket 'Old' is now in shop" in capsys.readouterr().out
+
+    assert main(["ai", "keys", "--project", "shop"]) == 0
+    out = capsys.readouterr().out
+    assert "Chat" in out and "Old key" not in out and "project shop" in out
+    assert main(["ai", "provision", "New", "--limit", "5", "--project", "shop"]) == 0
+    assert seen[-1] == ("POST", "/api/v1/ai/keys", {"label": "New", "limit": 5.0, "limit_reset": "monthly", "project": "shop"})
+    assert main(["ai", "move", "h2", "--project", "shop"]) == 0
+    assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/ai-access/h2/move")
+    assert "key 'Old key' is now in shop" in capsys.readouterr().out

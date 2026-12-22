@@ -12,7 +12,11 @@ import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } fro
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { mail } from "./mail"
+import { cloudflare } from "./addons"
+import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
+import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
+import { platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
 import { account } from "./account"
@@ -221,21 +225,20 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
   const owner = CARD_OWNER[segment]
   if (!owner) return refuse(404, "Not found.")
   if (!isPluginOn(store, owner)) return refuse(404, "plugin_disabled")
-  const size = project.slug.length
   switch (segment) {
     case "visitors": {
       const seen = visitorsOf(project, "production", null, "7d", now)
       return ok({ total: seen.visitors, days: seen.days.map((d) => d.visits), note: seen.note })
     }
     case "uptime":
-      return ok({ up: true, outages: size % 2, since: new Date(now.getTime() - 12 * 24 * 60 * 60 * 1000).toISOString() })
+      return ok(uptimeCard(store, project.slug, now))
     case "errors": {
       if (!project.mainApp) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
       const issues = crashesOf(project, now)
       return ok({ count: issues.length, note: "", app: project.mainApp, dsn: `https://key@errors.example/${project.slug}`, issues })
     }
     default:
-      return ok({ files: 0 })
+      return ok(storageCard(store, project.slug))
   }
 }
 
@@ -349,7 +352,7 @@ function addApp(store: Store, into: StoredProject | null, body: Record<string, s
   const project: StoredProject = into ?? {
     slug, name, address: `${slug}.example`,
     environments: [{ slug: "production", name: "Production", kind: "production", address: `${slug}.example` }],
-    services: [], mainApp: null, deployments: [], next: {}, settings: {}, cronJobs: [], variables: {},
+    services: [], mainApp: null, deployments: [], next: {}, settings: {}, variables: {},
   }
   let app = slug
   for (let n = 2; project.services.some((s) => s.name === app); n++) app = `${slug}-${n}`
@@ -419,6 +422,14 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (teams) return teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
+  const usageOn = MANIFESTS.some((m) => m.key === "usage" && isOn(m, MANIFESTS, store.offEverywhere))
+  const forStaff = platform(store, method, parts, query, data, now, usageOn)
+  if (forStaff) return forStaff
+  if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
+  if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")
+  if (at("GET storage/buckets")) return isPluginOn(store, "storage") ? ok(teamBuckets(store)) : refuse(404, "plugin_disabled")
+  if (at("GET ai/keys")) return isPluginOn(store, "ai") ? ok(teamAiKeys(store)) : refuse(404, "plugin_disabled")
+  if (parts[0] === "cloudflare") return isPluginOn(store, "addons") ? cloudflare(store, method, parts, data) : refuse(404, "plugin_disabled")
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name },
@@ -476,6 +487,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
     const left = project.services.filter((s) => s.env === "production").map((s) => s.name)
     if (left.length) return refuse(409, "Remove everything in this project first.", { left })
     store.projects = store.projects.filter((p) => p !== project)
+    // Its cron jobs, uptime checks, buckets and keys stay, in no project, as in the backend.
+    for (const kept of [...store.cronJobs, ...store.uptimeChecks, ...store.buckets, ...store.aiKeys]) {
+      if (kept.project === project.slug) kept.project = null
+    }
     return ok(null, 204)
   }
   if (at("GET console/projects/*/deployments")) {
@@ -520,7 +535,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return projectDomains(store, project, method, query("env") ?? "production", query("app"), data)
   }
-  if (at("GET console/projects/*/cron-jobs")) return ok(project.cronJobs)
+  const scheduled = schedules(store, project.slug, method, parts, data, (key) => isPluginOn(store, key))
+  if (scheduled) return scheduled
+  const resold = reseller(store, project.slug, method, parts, data, query, (key) => isPluginOn(store, key))
+  if (resold) return resold
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
   if (at("GET console/projects/*/errors/*/explain")) {
     if (!isPluginOn(store, "errors")) return refuse(404, "plugin_disabled")

@@ -81,9 +81,80 @@ export type Variables = {
   references: { service: string; fields: string[] }[]
 }
 
-export type CronJob = { name: string; schedule: string; lastRun: string | null; ok: boolean }
+/** `GET /console/projects/{slug}/cron-jobs`. `ok` is false when the last run failed; `detail` says how it went. */
+export type CronJob = {
+  id: string
+  name: string
+  /** Five parts: minute, hour, day, month and weekday. */
+  schedule: string
+  url: string
+  method: "GET" | "POST" | "HEAD"
+  enabled: boolean
+  lastRun: string | null
+  ok: boolean
+  detail: string
+}
+/** `unlinked` are the team's jobs of no project, made before projects had them. */
+export type CronJobs = { jobs: CronJob[]; unlinked: CronJob[] }
+/** `GET …/cron-jobs/{id}/runs`, newest first. */
+export type CronRun = { ok: boolean; detail: string; durationMs: number; at: string }
+
+export type UptimeStatus = "up" | "down" | "unknown"
+/** A check went up or down. Kept for 90 days. */
+export type UptimeChange = { status: UptimeStatus; at: string }
+export type UptimeCheck = {
+  id: string
+  name: string
+  url: string
+  enabled: boolean
+  status: UptimeStatus
+  checkedAt: string | null
+  latencyMs: number
+  detail: string
+  /** The newest first. */
+  changes: UptimeChange[]
+}
+/** `GET /console/projects/{slug}/uptime`. `alertsTo` names the team's webhooks that get alerts. */
+export type Uptime = { checks: UptimeCheck[]; unlinked: UptimeCheck[]; alertsTo: string[] }
 
 /** `note` says why there is nothing to count, such as no app yet. */
 export type VisitorsCard = { total: number; days: number[]; note: string }
-export type UptimeCard = { up: boolean; outages: number; since: string }
-export type StorageCard = { files: number }
+/** The checks that are on. `outages` are of the last 30 days; `since` is null before the first check. */
+export type UptimeCard = { checks: { name: string; status: UptimeStatus }[]; outages: number; since: string | null }
+/** `…/cards/storage`: the labels of the project's buckets. */
+export type StorageCard = { buckets: string[] }
+
+/** A Cloudflare R2 bucket. `name` is its name at R2, `label` the one it was given here. */
+export type Bucket = { name: string; label: string; endpoint: string }
+/** `…/storage`: `unlinked` are the team's buckets of no project. `configured`: new ones can be made. */
+export type Storage = { buckets: Bucket[]; unlinked: Bucket[]; configured: boolean }
+/** The credentials are shown this once. */
+export type BucketMade = { bucket: Bucket; accessKeyId: string; secretAccessKey: string }
+/** `GET /storage/buckets`: all the team's buckets. */
+export type TeamBucket = { name: string; display_name: string; endpoint: string; project: string }
+
+/** An AI key. `used` is this month's spending in dollars; `known` is false when OpenRouter didn't answer. */
+export type AiKey = { hash: string; label: string; limit: number | null; used: number; disabled: boolean; known: boolean }
+export type AiAccess = { keys: AiKey[]; unlinked: AiKey[]; configured: boolean }
+/** The secret is shown this once. Apps send it to `baseUrl`. */
+export type AiKeyMade = { key: AiKey; secret: string; baseUrl: string }
+/** `GET /ai/keys`: all the team's keys. */
+/**
+ * `GET /ai/keys`: all the team's AI keys. `usage` is since the key was made and `usage_monthly` this month's, when
+ * OpenRouter says; `unknown` when OpenRouter didn't answer for it.
+ */
+export type TeamAiKey = {
+  hash: string
+  label: string
+  limit: number | null
+  usage: number
+  usage_monthly: number | null
+  unknown: boolean
+  disabled: boolean
+  project: string
+}
+
+/** `GET /account/monitors`: all the team's checks. `project` is the address of its project, empty for none. */
+export type TeamCheck = { id: string; name: string; url: string; status: UptimeStatus; project: string }
+/** `GET /jobs`: all the team's cron jobs, in the same way. */
+export type TeamJob = { id: string; name: string; cron: string; url: string; method: string; project: string }

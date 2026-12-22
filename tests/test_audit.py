@@ -85,7 +85,7 @@ def test_audit_csv_export_returns_downloadable_csv(client):
     assert resp.headers["content-type"].startswith("text/csv")
     assert "attachment" in resp.headers.get("content-disposition", "")
     lines = resp.text.strip().splitlines()
-    assert lines[0] == "created_at,actor_email,action,target,details"
+    assert lines[0] == "created_at,actor_email,action,target,details,team"
     assert len(lines) == 1 + 4  # header + 4 events
     assert any("tenant.reject" in line for line in lines)
 

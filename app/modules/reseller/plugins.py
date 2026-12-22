@@ -1,26 +1,53 @@
+from fastapi import APIRouter, FastAPI
+
+from app.models.team import TEAM_MANAGERS
+from app.modules.reseller.ai_api import router as ai_router
+from app.modules.reseller.storage_api import router as storage_router
 from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
 
-storage = DeclaredPlugin(
+MANAGERS = tuple(sorted(TEAM_MANAGERS))
+
+
+class Mounted:
+    """A plugin whose team endpoints live in ``app/api/routes.py`` and whose project endpoints,
+    for the new console, in a router of its own."""
+
+    def __init__(self, meta: PluginMeta, router: APIRouter) -> None:
+        self.meta = meta
+        self.router = router
+
+    def register(self, app: FastAPI) -> None:
+        app.include_router(self.router)
+
+
+storage = Mounted(
     PluginMeta(
         "storage", "File storage", "Space for uploads and large files",
         contributes=Contributes(
             overview_cards=(Item("storage.storage", "File storage", 40),),
-            new_items=(Item("storage.storage", "File storage", 60, "Space for uploads and media"),),
+            project_settings=(Item("storage.storage", "File storage", 75),),
+            # The team's buckets of no project, made before projects had them.
+            team_settings=(Item("storage.storage", "File storage", 60),),
+            new_items=(Item("storage.storage", "File storage", 60, "Space for uploads and media", roles=MANAGERS),),
         ),
-    )
+    ),
+    storage_router,
 )
 
-ai = DeclaredPlugin(
+ai = Mounted(
     PluginMeta(
         "ai", "AI models", "Model access and spending limits for your apps",
         pauses="Existing keys keep working and costing money.",
         contributes=Contributes(
             project_settings=(Item("ai.ai-access", "AI access", 80),),
+            # The team's keys of no project, made before projects had them.
+            team_settings=(Item("ai.ai-access", "AI access", 65),),
             new_items=(
-                Item("ai.ai-access", "AI model access", 70, "Create a key with a spending limit"),
+                Item("ai.ai-access", "AI model access", 70, "Create a key with a spending limit", roles=MANAGERS),
             ),
         ),
-    )
+    ),
+    ai_router,
 )
 
 addons = DeclaredPlugin(

@@ -5,10 +5,11 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
   page.on("response", (r) => {
     if (r.status() === 404 || r.status() >= 500) failed.push(`${r.status()} ${new URL(r.url()).pathname}`)
   })
-  // A screen this console doesn't have yet points to the classic one.
+  // Signed in here, a screen this console doesn't have opens in the classic one.
   await page.goto("/settings/add-ons")
   await signIn(page, team.owner)
-  await page.getByRole("link", { name: "Open in the classic dashboard" }).click()
+  await expect(page.getByRole("heading", { name: "Add-ons" })).toBeVisible()
+  await page.goto("/classic/marketplace")
   await expect(page).toHaveURL("/classic/marketplace")
   await page.goto("/classic/domains")
   await expect(page.getByRole("heading", { level: 1, name: "Domains" })).toBeVisible()
@@ -26,7 +27,7 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
 })
 
 test("old addresses still lead somewhere", async ({ page, team }) => {
-  await page.goto("/audit")
+  await page.goto("/monitors")
   await expect(page).toHaveURL(/\/classic\/auth\/login/)
   // The address an identity provider has on file.
   await page.goto("/auth/sso/callback?error=denied")
@@ -34,8 +35,8 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
   await page.goto("/projects")
   await signIn(page, team.owner)
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  await page.goto("/audit")
-  await expect(page).toHaveURL("/classic/audit")
+  await page.goto("/monitors")
+  await expect(page).toHaveURL("/classic/monitors")
   // Screens this console has now.
   await page.goto("/account")
   await expect(page).toHaveURL("/account/profile")
@@ -43,6 +44,8 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
     await page.goto(`/${address}`)
     await expect(page, address).toHaveURL("/projects")
   }
+  await page.goto("/tenants")
+  await expect(page).toHaveURL("/admin/teams")
   await page.goto("/apps")
   await expect(page).toHaveURL("/new/template")
   // A database nobody knows: its page can't be found, so Projects.

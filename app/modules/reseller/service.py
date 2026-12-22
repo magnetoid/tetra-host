@@ -105,6 +105,50 @@ class ResellerService:
                 status_code=403,
             )
 
+    def can_buy(self) -> bool:
+        """Whether plans and other paid services can be turned on from the panel."""
+        return bool(
+            self.client.is_configured() and self.settings.enable_provider_actions
+            and self.settings.reseller_cloudflare_billing_enabled
+        )
+
+    async def zones_for_tenant(self, session: AsyncSession, tenant_id: str | None) -> list[dict]:
+        """The team's zones, each with its plan and the services turned on for it."""
+        rows = list(
+            await session.scalars(
+                select(TenantResource).where(
+                    TenantResource.tenant_id == (tenant_id or ""),
+                    TenantResource.provider == PROVIDER_CLOUDFLARE,
+                    TenantResource.resource_type.in_(
+                        (RESOURCE_TYPE_DNS_ZONE, RESOURCE_TYPE_CLOUDFLARE_SERVICE)
+                    ),
+                )
+            )
+        )
+        owned = {r.external_id for r in rows if r.resource_type == RESOURCE_TYPE_DNS_ZONE}
+        turned_on: dict[str, list[str]] = {}
+        for r in rows:
+            zone, _, what = r.external_id.partition(":")
+            if r.resource_type == RESOURCE_TYPE_CLOUDFLARE_SERVICE and what.startswith("service:"):
+                turned_on.setdefault(zone, []).append(what.removeprefix("service:"))
+        zones = []
+        for zone in await self.client.list_zones():
+            if zone.id not in owned:
+                continue
+            try:
+                sub = await self.client.get_zone_subscription(zone.id)
+            except ProviderAPIError:
+                sub = {}  # no subscription: the free plan
+            rate_plan = sub.get("rate_plan") if isinstance(sub.get("rate_plan"), dict) else {}
+            zones.append({
+                "id": zone.id, "name": zone.name,
+                "plan": str(rate_plan.get("public_name") or rate_plan.get("id") or ""),
+                "price": float(sub.get("price") or 0), "currency": str(sub.get("currency") or ""),
+                "frequency": str(sub.get("frequency") or ""),
+                "services": sorted(turned_on.get(zone.id, [])),
+            })
+        return zones
+
     async def list_plans_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, zone_id: str
     ) -> list[dict]:

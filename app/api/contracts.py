@@ -661,11 +661,13 @@ class UptimeMonitorSummary(BaseModel):
     last_latency_ms: int = 0
     last_detail: str = ""
     created_at: str
+    project: str = ""  # its project's address, empty for none
 
 
 class CreateUptimeMonitorRequest(BaseModel):
     name: str
     url: str
+    project: str = ""
 
 
 class NotificationChannelSummary(BaseModel):
@@ -931,6 +933,8 @@ class AuditEventSummary(BaseModel):
     target: str
     details: str = ""
     created_at: str = ""
+    # The name of the team it belongs to. Empty when it has none, or when the team is gone.
+    team: str = ""
 
 
 class AuditLogResponse(BaseModel):
@@ -971,6 +975,22 @@ class ZoneSubscriptionSummary(BaseModel):
     rate_plan_id: str = ""
 
 
+class AddonZoneSummary(BaseModel):
+    id: str
+    name: str
+    plan: str = ""  # the plan's name, empty for the free plan
+    price: float = 0.0
+    currency: str = ""
+    frequency: str = ""
+    services: list[str] = []  # keys of the services turned on, from the catalog
+
+
+class AddonZonesResponse(BaseModel):
+    configured: bool  # Cloudflare is set up on the platform
+    can_buy: bool  # plans and paid services can be turned on from here
+    zones: list[AddonZoneSummary]
+
+
 class PlanActivateRequest(BaseModel):
     rate_plan_id: str
     frequency: str = "monthly"
@@ -996,14 +1016,18 @@ class AiKeySummary(BaseModel):
     label: str = ""
     name: str = ""
     limit: float | None = None
-    usage: float = 0.0
+    usage: float = 0.0  # since the key was made
+    usage_monthly: float | None = None  # this month, when OpenRouter says
+    unknown: bool = False  # OpenRouter didn't answer for it
     disabled: bool = False
+    project: str = ""  # its project's address, empty for none
 
 
 class AiKeyProvisionRequest(BaseModel):
     label: str
     limit: float | None = None
     limit_reset: str = "monthly"
+    project: str = ""
 
 
 class AiKeyCreated(BaseModel):
@@ -1085,6 +1109,8 @@ class CreditTopupRequest(BaseModel):
 class TenantCreditOverview(BaseModel):
     tenant_id: str
     tenant_name: str = ""
+    # Names aren't unique.
+    tenant_slug: str = ""
     balance_usd: float = 0.0
     spend_30d_usd: float = 0.0
     requests_30d: int = 0
@@ -1234,10 +1260,12 @@ class BucketSummary(BaseModel):
     name: str
     display_name: str = ""
     endpoint: str = ""
+    project: str = ""  # its project's address, empty for none
 
 
 class BucketProvisionRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=60)
+    project: str = ""
 
 
 class BucketCreated(BaseModel):
@@ -1259,6 +1287,7 @@ class ScheduledJobSummary(BaseModel):
     last_run_at: str = ""
     last_status: str = ""
     last_detail: str = ""
+    project: str = ""  # its project's address, empty for none
 
 
 class JobRunSummary(BaseModel):
@@ -1273,6 +1302,7 @@ class JobCreateRequest(BaseModel):
     cron: str = Field(..., min_length=1)
     url: str = Field(..., min_length=1)
     method: str = "GET"
+    project: str = ""
 
 
 class JobUpdateRequest(BaseModel):

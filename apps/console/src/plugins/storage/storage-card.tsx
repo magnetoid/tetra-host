@@ -6,9 +6,15 @@ import type { ProjectScreenProps } from "../registry"
 export async function StorageCard({ project }: ProjectScreenProps) {
   return (
     <Card<Storage> title="File storage" project={project} segment="storage">
-      {({ files }) => (
-        <p className="text-muted-foreground">{files === 0 ? "No files yet" : files === 1 ? "1 file" : `${files} files`}</p>
-      )}
+      {({ buckets }) =>
+        buckets.length === 0 ? (
+          <p className="text-muted-foreground">No buckets yet</p>
+        ) : (
+          <ul className="flex flex-wrap gap-x-4">
+            {buckets.map((name) => <li key={name} className="min-w-0 wrap-anywhere">{name}</li>)}
+          </ul>
+        )
+      }
     </Card>
   )
 }

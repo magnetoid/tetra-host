@@ -1,9 +1,8 @@
-import { later } from "@/components/shell/later"
-
 import type { Screens } from "../registry"
+import { AddonsScreen } from "./addons-screen"
 
 export const screens: Screens = {
   team_settings: {
-    "addons.add-ons": later("Add-ons", "Cloudflare plans and other paid extras.", "/marketplace"),
+    "addons.add-ons": AddonsScreen,
   },
 }

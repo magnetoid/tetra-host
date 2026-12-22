@@ -24,7 +24,7 @@ from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
 from app.models.tenant import Tenant
 from app.models.tenant_resource import TenantResource
-from app.models.uptime import UptimeMonitor
+from app.models.uptime import UptimeChange, UptimeMonitor
 from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 
 __all__ = [
@@ -55,6 +55,7 @@ __all__ = [
     "TenantInvite",
     "TenantResource",
     "TenantSSOConfig",
+    "UptimeChange",
     "UptimeMonitor",
     "WorkspaceApp",
     "WorkspaceProject",

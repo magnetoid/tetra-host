@@ -1,12 +1,16 @@
-import { later } from "@/components/shell/later"
-
 import type { Screens } from "../registry"
+import { AiSection } from "./ai-section"
+import { NewAiKey } from "./new-ai-key"
+import { TeamAiKeys } from "./team-ai-keys"
 
 export const screens: Screens = {
   project_settings: {
-    "ai.ai-access": later("AI access", "The models this project can use and its monthly limit.", "/marketplace"),
+    "ai.ai-access": AiSection,
+  },
+  team_settings: {
+    "ai.ai-access": TeamAiKeys,
   },
   new_items: {
-    "ai.ai-access": later("AI model access", "Create a key with a spending limit.", "/marketplace"),
+    "ai.ai-access": NewAiKey,
   },
 }

@@ -96,7 +96,8 @@ test("shows on Projects and Overview that a version is on its way, until it is l
 test("a platform admin removes a plugin for everyone", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("link", { name: "Platform admin" }).click()
-  await expect(page).toHaveURL("/admin/plugins")
+  await expect(page).toHaveURL("/admin/overview")
+  await page.getByRole("navigation", { name: "Platform admin" }).getByRole("link", { name: "Plugins" }).click()
   await page.getByRole("switch", { name: "Usage and billing" }).click()
   await page.getByRole("alertdialog", { name: "Switch off Usage and billing for every team?" }).getByRole("button", { name: "Switch off" }).click()
   await expect(page.getByText("Usage and billing is off. Its data is kept.")).toBeVisible()
@@ -106,3 +107,22 @@ test("a platform admin removes a plugin for everyone", async ({ page }) => {
   await expect(page.getByRole("switch", { name: "Mail" })).toBeVisible()
   await expect(page.getByRole("switch", { name: "Usage and billing" })).toHaveCount(0)
 })
+
+// Unit tests draw server and client parts together, so only a real server shows what can't pass between them.
+for (const [plugin, address, title] of [
+  ["uptime", "uptime", "Uptime checks"], ["cron", "cron-jobs", "Cron jobs"], ["storage", "storage", "Buckets"],
+  ["ai", "ai-access", "AI keys"],
+]) {
+  test(`team settings moves what belongs to no project: ${address}`, async ({ page, request }) => {
+    // Some start switched off.
+    expect((await request.put(`/api/proxy/plugins/${plugin}`, { data: { enabled: true } })).ok()).toBe(true)
+    await page.goto(`/settings/${address}`)
+    await expect(page.getByRole("heading", { level: 2, name: `${title} in no project` })).toBeVisible()
+    const rows = page.getByRole("list", { name: `${title} in no project` }).getByRole("listitem")
+    await expect(rows.first()).toBeVisible()
+    const before = await rows.count()
+    await rows.first().getByRole("button", { name: "Move" }).click()
+    await expect(page.getByText(/ is now in /)).toBeVisible()
+    await expect(rows).toHaveCount(before - 1)
+  })
+}

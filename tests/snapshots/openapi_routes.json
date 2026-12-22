@@ -53,6 +53,26 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/ai-access/{key_hash}": {
+    "operationId": "api_console_revoke_ai_key_api_v1_console_projects__slug__ai_access__key_hash__delete",
+    "parameters": [
+      "header:authorization",
+      "path:key_hash!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
+  "DELETE /api/v1/console/projects/{slug}/cron-jobs/{job_id}": {
+    "operationId": "api_console_delete_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/environments/{env}": {
     "operationId": "api_console_delete_environment_api_v1_console_projects__slug__environments__env__delete",
     "parameters": [
@@ -86,6 +106,27 @@
     ],
     "request": null,
     "response": "object"
+  },
+  "DELETE /api/v1/console/projects/{slug}/storage/{name}": {
+    "operationId": "api_console_delete_bucket_api_v1_console_projects__slug__storage__name__delete",
+    "parameters": [
+      "header:authorization",
+      "path:name!",
+      "path:slug!",
+      "query:confirm"
+    ],
+    "request": null,
+    "response": null
+  },
+  "DELETE /api/v1/console/projects/{slug}/uptime/{check_id}": {
+    "operationId": "api_console_delete_check_api_v1_console_projects__slug__uptime__check_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:check_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
   },
   "DELETE /api/v1/console/projects/{slug}/variables/{key}": {
     "operationId": "api_console_delete_variable_api_v1_console_projects__slug__variables__key__delete",
@@ -574,6 +615,14 @@
     "request": null,
     "response": "list[ResellableServiceSummary]"
   },
+  "GET /api/v1/cloudflare/zones": {
+    "operationId": "api_cf_zones_api_v1_cloudflare_zones_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "AddonZonesResponse"
+  },
   "GET /api/v1/cloudflare/zones/{zone_id}/plans": {
     "operationId": "api_cf_zone_plans_api_v1_cloudflare_zones__zone_id__plans_get",
     "parameters": [
@@ -623,6 +672,15 @@
     "request": null,
     "response": "ProjectDetailOut"
   },
+  "GET /api/v1/console/projects/{slug}/ai-access": {
+    "operationId": "api_console_ai_access_api_v1_console_projects__slug__ai_access_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "AiAccessOut"
+  },
   "GET /api/v1/console/projects/{slug}/analytics": {
     "operationId": "api_console_analytics_api_v1_console_projects__slug__analytics_get",
     "parameters": [
@@ -645,6 +703,25 @@
     "request": null,
     "response": "ErrorsCardOut"
   },
+  "GET /api/v1/console/projects/{slug}/cards/storage": {
+    "operationId": "api_console_storage_card_api_v1_console_projects__slug__cards_storage_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "StorageCard"
+  },
+  "GET /api/v1/console/projects/{slug}/cards/uptime": {
+    "operationId": "api_console_uptime_card_api_v1_console_projects__slug__cards_uptime_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "UptimeCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/cards/visitors": {
     "operationId": "api_console_visitors_card_api_v1_console_projects__slug__cards_visitors_get",
     "parameters": [
@@ -654,6 +731,25 @@
     ],
     "request": null,
     "response": "VisitorsCardOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cron-jobs": {
+    "operationId": "api_console_cron_jobs_api_v1_console_projects__slug__cron_jobs_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "JobsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/cron-jobs/{job_id}/runs": {
+    "operationId": "api_console_cron_job_runs_api_v1_console_projects__slug__cron_jobs__job_id__runs_get",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "list[RunOut]"
   },
   "GET /api/v1/console/projects/{slug}/deployments": {
     "operationId": "api_console_deployments_api_v1_console_projects__slug__deployments_get",
@@ -731,6 +827,24 @@
     ],
     "request": null,
     "response": "object"
+  },
+  "GET /api/v1/console/projects/{slug}/storage": {
+    "operationId": "api_console_storage_api_v1_console_projects__slug__storage_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "StorageOut"
+  },
+  "GET /api/v1/console/projects/{slug}/uptime": {
+    "operationId": "api_console_uptime_api_v1_console_projects__slug__uptime_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "UptimeOut"
   },
   "GET /api/v1/console/projects/{slug}/variables": {
     "operationId": "api_console_variables_api_v1_console_projects__slug__variables_get",
@@ -1356,6 +1470,26 @@
     "request": "AiKeyUpdateRequest",
     "response": "AiKeySummary"
   },
+  "PATCH /api/v1/console/projects/{slug}/ai-access/{key_hash}": {
+    "operationId": "api_console_change_ai_key_api_v1_console_projects__slug__ai_access__key_hash__patch",
+    "parameters": [
+      "header:authorization",
+      "path:key_hash!",
+      "path:slug!"
+    ],
+    "request": "KeyChange",
+    "response": "KeyOut"
+  },
+  "PATCH /api/v1/console/projects/{slug}/cron-jobs/{job_id}": {
+    "operationId": "api_console_change_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__patch",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": "JobChange",
+    "response": "JobOut"
+  },
   "PATCH /api/v1/console/projects/{slug}/settings/general": {
     "operationId": "api_console_change_general_api_v1_console_projects__slug__settings_general_patch",
     "parameters": [
@@ -1377,6 +1511,16 @@
     ],
     "request": "object",
     "response": "object"
+  },
+  "PATCH /api/v1/console/projects/{slug}/uptime/{check_id}": {
+    "operationId": "api_console_change_check_api_v1_console_projects__slug__uptime__check_id__patch",
+    "parameters": [
+      "header:authorization",
+      "path:check_id!",
+      "path:slug!"
+    ],
+    "request": "CheckChange",
+    "response": "CheckOut"
   },
   "PATCH /api/v1/console/team": {
     "operationId": "api_console_rename_team_api_v1_console_team_patch",
@@ -1706,6 +1850,25 @@
     "request": "NewApp",
     "response": "AppAddedOut"
   },
+  "POST /api/v1/console/projects/{slug}/ai-access": {
+    "operationId": "api_console_add_ai_key_api_v1_console_projects__slug__ai_access_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "KeyIn",
+    "response": "KeyMade"
+  },
+  "POST /api/v1/console/projects/{slug}/ai-access/{key_hash}/move": {
+    "operationId": "api_console_move_ai_key_api_v1_console_projects__slug__ai_access__key_hash__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:key_hash!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "KeyOut"
+  },
   "POST /api/v1/console/projects/{slug}/apps": {
     "operationId": "api_console_add_app_api_v1_console_projects__slug__apps_post",
     "parameters": [
@@ -1715,6 +1878,25 @@
     ],
     "request": "NewApp",
     "response": "AppAddedOut"
+  },
+  "POST /api/v1/console/projects/{slug}/cron-jobs": {
+    "operationId": "api_console_add_cron_job_api_v1_console_projects__slug__cron_jobs_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "JobIn",
+    "response": "JobOut"
+  },
+  "POST /api/v1/console/projects/{slug}/cron-jobs/{job_id}/move": {
+    "operationId": "api_console_move_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:job_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "JobOut"
   },
   "POST /api/v1/console/projects/{slug}/deploy": {
     "operationId": "api_console_deploy_api_v1_console_projects__slug__deploy_post",
@@ -1794,6 +1976,44 @@
     ],
     "request": "PushesIn",
     "response": "PushHookOut"
+  },
+  "POST /api/v1/console/projects/{slug}/storage": {
+    "operationId": "api_console_add_bucket_api_v1_console_projects__slug__storage_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "BucketIn",
+    "response": "BucketMade"
+  },
+  "POST /api/v1/console/projects/{slug}/storage/{name}/move": {
+    "operationId": "api_console_move_bucket_api_v1_console_projects__slug__storage__name__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:name!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "BucketOut"
+  },
+  "POST /api/v1/console/projects/{slug}/uptime": {
+    "operationId": "api_console_add_check_api_v1_console_projects__slug__uptime_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "CheckIn",
+    "response": "CheckOut"
+  },
+  "POST /api/v1/console/projects/{slug}/uptime/{check_id}/move": {
+    "operationId": "api_console_move_check_api_v1_console_projects__slug__uptime__check_id__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:check_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "CheckOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",

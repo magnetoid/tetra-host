@@ -77,12 +77,16 @@ class StorageService:
         )
         endpoint = self.client.s3_endpoint if self.client.is_configured() else ""
         return [
-            {"name": r.external_id, "display_name": r.display_name or r.external_id, "endpoint": endpoint}
+            {
+                "name": r.external_id, "display_name": r.display_name or r.external_id,
+                "endpoint": endpoint, "project_id": r.project_id,
+            }
             for r in rows
         ]
 
     async def provision_bucket_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, *, name: str
+        self, session: AsyncSession, tenant_id: str | None, *, name: str,
+        project_id: str | None = None,
     ) -> dict:
         self._require_actions()
         if not self.client.is_configured():
@@ -103,17 +107,22 @@ class StorageService:
             raise ResellerError(f"Bucket '{bucket}' already exists.", status_code=409)
 
         await self.client.create_bucket(bucket)
+        creds: dict[str, str] = {}
+        if self.client.can_issue_credentials():
+            try:
+                creds = await self.client.create_bucket_credentials(bucket, label=f"tetra-{bucket}")
+            except Exception:
+                # Without credentials nobody can use it, and a retry would find the name taken.
+                await self.client.delete_bucket(bucket)
+                raise
         session.add(
             TenantResource(
                 tenant_id=tenant_id, provider=PROVIDER_CLOUDFLARE,
                 resource_type=RESOURCE_TYPE_BUCKET, external_id=bucket, display_name=name.strip(),
+                project_id=project_id,
             )
         )
         await session.flush()
-
-        creds: dict[str, str] = {}
-        if self.client.can_issue_credentials():
-            creds = await self.client.create_bucket_credentials(bucket, label=f"tetra-{bucket}")
         return {
             "name": bucket,
             "endpoint": self.client.s3_endpoint,
