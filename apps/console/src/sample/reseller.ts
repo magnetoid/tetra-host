@@ -38,7 +38,10 @@ const viewKey = ({ project: _project, ...key }: SampleKey): AiKey => key
 export const teamBuckets = (store: SampleReseller): TeamBucket[] =>
   store.buckets.map(({ name, label, endpoint, project }) => ({ name, display_name: label, endpoint, project: project ?? "" }))
 export const teamAiKeys = (store: SampleReseller): TeamAiKey[] =>
-  store.aiKeys.map(({ hash, label, limit, used, disabled, project }) => ({ hash, label, limit, usage: used, disabled, project: project ?? "" }))
+  store.aiKeys.map(({ hash, label, limit, used, disabled, project }) => ({
+    // Lifetime use is more than this month's, as it is for any key older than a month.
+    hash, label, limit, usage: used + 25, usage_monthly: used, unknown: false, disabled, project: project ?? "",
+  }))
 
 export const storageCard = (store: SampleReseller, project: string): StorageCard => ({
   buckets: store.buckets.filter((b) => b.project === project).map((b) => b.label),

@@ -67,3 +67,13 @@ def test_a_member_is_not_offered_new_buckets_or_keys(shop):  # noqa: F811
 
     assert {"storage.storage", "ai.ai-access"} <= offered(shop.people.owner)
     assert not {"storage.storage", "ai.ai-access"} & offered(shop.people.member)
+
+
+def test_the_team_key_list_says_what_was_used_this_month(shop, providers):  # noqa: F811
+    made = shop.call_api("POST", "/ai/keys", {"label": "Old", "limit": 10}).json()
+    providers.keys[made["hash"]].update(usage=31.2, usage_monthly=4.5)
+    [key] = shop.call_api("GET", "/ai/keys").json()
+    assert key["usage"] == 31.2 and key["usage_monthly"] == 4.5 and key["unknown"] is False
+    providers.down = True
+    [key] = shop.call_api("GET", "/ai/keys").json()
+    assert key["unknown"] is True and key["label"] == "Old"

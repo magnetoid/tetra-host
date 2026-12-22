@@ -139,7 +139,20 @@ export type AiAccess = { keys: AiKey[]; unlinked: AiKey[]; configured: boolean }
 /** The secret is shown this once. Apps send it to `baseUrl`. */
 export type AiKeyMade = { key: AiKey; secret: string; baseUrl: string }
 /** `GET /ai/keys`: all the team's keys. */
-export type TeamAiKey = { hash: string; label: string; limit: number | null; usage: number; disabled: boolean; project: string }
+/**
+ * `GET /ai/keys`: all the team's AI keys. `usage` is since the key was made and `usage_monthly` this month's, when
+ * OpenRouter says; `unknown` when OpenRouter didn't answer for it.
+ */
+export type TeamAiKey = {
+  hash: string
+  label: string
+  limit: number | null
+  usage: number
+  usage_monthly: number | null
+  unknown: boolean
+  disabled: boolean
+  project: string
+}
 
 /** `GET /account/monitors`: all the team's checks. `project` is the address of its project, empty for none. */
 export type TeamCheck = { id: string; name: string; url: string; status: UptimeStatus; project: string }

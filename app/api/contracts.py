@@ -1014,7 +1014,9 @@ class AiKeySummary(BaseModel):
     label: str = ""
     name: str = ""
     limit: float | None = None
-    usage: float = 0.0
+    usage: float = 0.0  # since the key was made
+    usage_monthly: float | None = None  # this month, when OpenRouter says
+    unknown: bool = False  # OpenRouter didn't answer for it
     disabled: bool = False
     project: str = ""  # its project's address, empty for none
 

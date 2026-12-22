@@ -2967,6 +2967,10 @@ def _ai_key_summary(data: dict, projects: dict[str, str] | None = None) -> AiKey
         name=str(data.get("name") or ""),
         limit=data.get("limit"),
         usage=float(data.get("usage") or 0),
+        usage_monthly=(
+            float(data["usage_monthly"]) if data.get("usage_monthly") is not None else None
+        ),
+        unknown=bool(data.get("unknown")),
         disabled=bool(data.get("disabled")),
     )
 
