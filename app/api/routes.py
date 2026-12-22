@@ -3974,6 +3974,9 @@ async def api_create_invite(
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     record(session, current_admin, "team.invite", invite.email, invite.role)
+    # Saved now: the session commits only after the answer has gone out, and the link may be used
+    # at once.
+    await session.commit()
     # Relative path — the console prepends its own origin to build the share URL.
     return InviteCreateResponse(
         invite=_team_invite_summary(invite),
