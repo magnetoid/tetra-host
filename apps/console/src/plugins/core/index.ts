@@ -12,6 +12,7 @@ import { MembersScreen } from "./members-screen"
 import { NotificationsScreen } from "./notifications-screen"
 import { NewProjectScreen } from "./new-project-screen"
 import { OverviewScreen } from "./overview-screen"
+import { TeamsScreen } from "./platform/teams-screen"
 import { PlatformPluginsScreen } from "./platform-plugins-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
@@ -49,6 +50,7 @@ export const screens: Screens = {
     "core.plugins": PluginsScreen,
   },
   admin_sections: {
+    "core.teams": TeamsScreen,
     "core.plugins": PlatformPluginsScreen,
   },
   account_sections: {

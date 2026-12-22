@@ -81,7 +81,7 @@ it("can't change a plugin the server settings switched off", async () => {
 })
 
 it("opens at the first section", async () => {
-  await expect(AdminPage()).rejects.toThrow("Redirected to /admin/plugins")
+  await expect(AdminPage()).rejects.toThrow("Redirected to /admin/teams")
 })
 
 it("shows the section beside the list of sections", async () => {
