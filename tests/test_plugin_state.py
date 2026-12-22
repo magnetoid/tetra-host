@@ -334,3 +334,18 @@ def test_the_core_lists_teams_for_platform_admins():
     staff, owner = run(scenario)
     assert "core.teams" in staff
     assert owner == []
+
+
+def test_plans_leave_platform_admin_when_usage_is_off():
+    async def scenario(service, actor):
+        async def sections():
+            return [i.id for i in (await service.items(ACME, "platform_admin"))["admin_sections"]]
+
+        on = await sections()
+        await service.switch("usage", enabled=False, tenant_id=PLATFORM, actor=actor)
+        return on, await sections()
+
+    on, off = run(scenario)
+    assert "usage.plans" in on
+    assert "core.teams" in off
+    assert not [item for item in off if item.startswith("usage.")]

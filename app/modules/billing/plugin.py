@@ -4,6 +4,9 @@ from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
 plugin = DeclaredPlugin(
     PluginMeta(
         "usage", "Usage and billing", "Plans, limits and what you use",
-        contributes=Contributes(menu=(Item("usage.usage", "Usage", 40),)),
+        contributes=Contributes(
+            menu=(Item("usage.usage", "Usage", 40),),
+            admin_sections=(Item("usage.plans", "Plans", 40),),
+        ),
     )
 )

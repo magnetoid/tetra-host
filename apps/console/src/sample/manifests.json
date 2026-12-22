@@ -654,7 +654,17 @@
       "project_settings": [],
       "domain_tabs": [],
       "team_settings": [],
-      "admin_sections": [],
+      "admin_sections": [
+        {
+          "id": "usage.plans",
+          "label": "Plans",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "account_sections": [],
       "new_items": [],
       "service_pages": []

@@ -42,20 +42,15 @@ class PlanService:
         settings = get_settings()
         required_cpu = max_apps * settings.default_app_cpu_millicores
         required_mem = max_apps * settings.default_app_mem_mb
+        apps = "1 app needs" if max_apps == 1 else f"{max_apps} apps need"
         if required_cpu > cpu_millicores:
-            msg = (
-                f"Plan incoherent: max_apps={max_apps} × "
-                f"default_app_cpu_millicores={settings.default_app_cpu_millicores} "
-                f"({required_cpu}) exceeds cpu_millicores={cpu_millicores}."
+            raise ValueError(
+                f"{apps} {required_cpu / 1000:g} vCPU, and this plan has {cpu_millicores / 1000:g}."
             )
-            raise ValueError(msg)
         if required_mem > mem_mb:
-            msg = (
-                f"Plan incoherent: max_apps={max_apps} × "
-                f"default_app_mem_mb={settings.default_app_mem_mb} "
-                f"({required_mem}) exceeds mem_mb={mem_mb}."
+            raise ValueError(
+                f"{apps} {required_mem} MB of memory, and this plan has {mem_mb} MB."
             )
-            raise ValueError(msg)
 
     async def create(
         self,
@@ -75,8 +70,11 @@ class PlanService:
         mail_storage_mb: int = 0,
     ) -> Plan:
         self._validate_coherence(max_apps, cpu_millicores, mem_mb)
+        key = key.strip().lower()
+        if await self._session.scalar(select(Plan.id).where(Plan.key == key)) is not None:
+            raise ValueError(f"There is already a plan with the key {key}.")
         plan = Plan(
-            key=key.strip().lower(),
+            key=key,
             name=name.strip(),
             description=description.strip(),
             price_cents=price_cents,
