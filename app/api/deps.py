@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.security import read_api_token
 from app.config import Settings, get_settings
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
@@ -48,7 +48,7 @@ async def _enforce_api_token_rate_limit(request: Request, response: Response, to
 async def get_current_api_admin(
     request: Request,
     response: Response,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     authorization: str | None = Header(default=None),
 ) -> AdminUser:
     if not authorization or not authorization.startswith("Bearer "):
@@ -117,7 +117,7 @@ async def require_team_manager(current_admin: AdminUser = Depends(get_current_ap
 
 
 def get_plugin_state(
-    session: AsyncSession = Depends(get_db_session), settings: Settings = Depends(get_settings)
+    session: AsyncSession = DB_SESSION, settings: Settings = Depends(get_settings)
 ) -> PluginStateService:
     return PluginStateService(session, settings)
 

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.mail.service import MailService
 from app.routes import require_admin
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/mail", tags=["mail"])
 async def mail_index(
     request: Request,
     current_admin: AdminUser = Depends(require_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     refresh = request.query_params.get("refresh") == "1"
     service = MailService(request)

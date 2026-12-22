@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser, Tenant, TenantResource
 from app.models.tenant import TENANT_ACTIVE, TENANT_SUSPENDED
 from app.modules.auth.service import AuthService
@@ -74,7 +74,7 @@ async def _load_admin_page_data(request: Request, session: AsyncSession, current
 async def admin_index(
     request: Request,
     current_admin: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     payload = await _load_admin_page_data(request, session, current_admin)
     return templates.TemplateResponse(request, "admin/index.html", payload)
@@ -87,7 +87,7 @@ async def create_tenant(
     slug: str = Form(...),
     csrf_token: str = Form(...),
     _: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     auth_service = AuthService(session)
@@ -108,7 +108,7 @@ async def activate_tenant(
     tenant_slug: str,
     csrf_token: str = Form(...),
     _: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     tenant = await _load_tenant_by_slug(session, tenant_slug)
@@ -125,7 +125,7 @@ async def deactivate_tenant(
     tenant_slug: str,
     csrf_token: str = Form(...),
     _: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     tenant = await _load_tenant_by_slug(session, tenant_slug)
@@ -145,7 +145,7 @@ async def create_tenant_admin(
     password: str = Form(...),
     csrf_token: str = Form(...),
     _: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     auth_service = AuthService(session)
@@ -180,7 +180,7 @@ async def create_tenant_resource(
     display_name: str = Form(...),
     csrf_token: str = Form(...),
     _: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     auth_service = AuthService(session)
@@ -218,7 +218,7 @@ async def delete_tenant_resource(
     resource_id: str,
     csrf_token: str = Form(...),
     _: AdminUser = Depends(require_platform_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     resource = await session.get(TenantResource, resource_id)

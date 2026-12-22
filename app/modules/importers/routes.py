@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes import require_platform_admin
-from app.db.session import get_db_session
+from app.db.session import DB_SESSION
 from app.models.admin import AdminUser
 from app.models.import_run import ImportRun
 from app.modules.importers.coolify_source import CoolifyClient
@@ -73,7 +73,7 @@ def _importer(request: Request) -> CoolifyImporter:
 @router.get("/runs", response_model=list[ImportRunSummary])
 async def api_list_import_runs(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> list[ImportRunSummary]:
     runs = await _importer(request).list_runs(session, current_admin.tenant_id)
@@ -84,7 +84,7 @@ async def api_list_import_runs(
 async def api_get_import_run(
     run_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> ImportRunDetail:
     try:
@@ -98,7 +98,7 @@ async def api_get_import_run(
 async def api_plan_coolify_import(
     payload: CoolifyImportRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> ImportRunDetail:
     try:
@@ -120,7 +120,7 @@ async def api_import_action(
     run_id: str,
     action: Literal["stage", "cutover", "rollback", "finalize"],
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> ImportRunDetail:
     importer = _importer(request)

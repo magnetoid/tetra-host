@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.modules.auth.service import AuthService
@@ -44,7 +44,7 @@ async def update_profile(
     email: str = Form(...),
     csrf_token: str = Form(...),
     current_admin: AdminUser = Depends(require_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     try:
@@ -67,7 +67,7 @@ async def change_password(
     confirm_password: str = Form(...),
     csrf_token: str = Form(...),
     current_admin: AdminUser = Depends(require_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     if new_password != confirm_password:

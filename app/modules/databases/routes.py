@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_team_manager
 from app.api.routes import get_current_api_admin
-from app.db.session import get_db_session
+from app.db.session import DB_SESSION
 from app.models import AdminUser
 from app.models.database import DatabaseBackup
 from app.modules.databases.service import DatabasesService, DatabaseView
@@ -169,7 +169,7 @@ async def api_database_engines(
 
 @router.get("/databases", response_model=list[DatabaseOut])
 async def api_databases_list(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DatabaseOut]:
     views = await DatabasesService().list_for_tenant(session, current_admin.tenant_id)
@@ -179,7 +179,7 @@ async def api_databases_list(
 @router.post("/databases", response_model=DatabaseOut, status_code=status.HTTP_201_CREATED)
 async def api_databases_create(
     payload: DatabaseCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseOut:
     service = DatabasesService()
@@ -206,7 +206,7 @@ def _schedule_out(schedule) -> BackupScheduleOut:
 @router.get("/databases/schedule", response_model=BackupScheduleOut)
 async def api_databases_schedule(
     environment_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> BackupScheduleOut:
     """When the databases of one environment are backed up, and for how many days."""
@@ -223,7 +223,7 @@ async def api_databases_schedule(
 async def api_databases_schedule_set(
     environment_id: str,
     payload: BackupScheduleIn,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> BackupScheduleOut:
     try:
@@ -243,7 +243,7 @@ async def api_databases_schedule_set(
 @router.get("/databases/{database_id}", response_model=DatabaseOut)
 async def api_databases_get(
     database_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DatabaseOut:
     try:
@@ -259,7 +259,7 @@ async def api_databases_get(
 async def api_databases_update(
     database_id: str,
     payload: DatabaseUpdateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseOut:
     service = DatabasesService()
@@ -278,7 +278,7 @@ async def api_databases_update(
 @router.delete("/databases/{database_id}", response_model=DatabaseActionOut)
 async def api_databases_delete(
     database_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     try:
@@ -293,7 +293,7 @@ async def api_databases_delete(
 @router.get("/databases/{database_id}/connection", response_model=DatabaseConnectionOut)
 async def api_databases_connection(
     database_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DatabaseConnectionOut:
     """Credentials and URL for apps on the tenant network (the host is the database name)."""
@@ -309,7 +309,7 @@ async def api_databases_connection(
 async def api_databases_link(
     database_id: str,
     payload: DatabaseLinkRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     try:
@@ -330,7 +330,7 @@ async def api_databases_link(
 @router.get("/databases/{database_id}/backups", response_model=list[DatabaseBackupOut])
 async def api_database_backups(
     database_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DatabaseBackupOut]:
     try:
@@ -349,7 +349,7 @@ async def api_database_backups(
 )
 async def api_database_backup_start(
     database_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseBackupOut:
     try:
@@ -369,7 +369,7 @@ async def api_database_backup_start(
 async def api_database_backup_restore(
     database_id: str,
     backup_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseBackupOut:
     """Replace the database's current contents with this backup."""
@@ -388,7 +388,7 @@ async def api_database_backup_restore(
 async def api_database_backup_delete(
     database_id: str,
     backup_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     try:
@@ -409,7 +409,7 @@ async def api_database_backup_delete(
 async def api_databases_control(
     database_id: str,
     action: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DatabaseActionOut:
     if action not in {"start", "stop", "restart"}:

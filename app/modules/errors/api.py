@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models.workspace import ENV_PRODUCTION
 from app.modules.console.routes import get_console
 from app.modules.console.service import ConsoleService
@@ -68,7 +68,7 @@ def _http(exc: Exception) -> HTTPException:
 @router.get("/{slug}/cards/errors", response_model=ErrorsCardOut)
 async def api_console_errors_card(
     slug: str, request: Request, env: str = ENV_PRODUCTION,
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session),
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION,
 ) -> ErrorsCardOut:
     """The main app's crashes since its live version went live."""
     _, found = await console.find_app(slug, env, None)
@@ -96,7 +96,7 @@ async def api_console_errors_card(
 @router.get("/{slug}/errors/{issue_id}/explain", response_model=ExplanationOut)
 async def api_console_explain_error(
     slug: str, issue_id: str, request: Request, env: str = ENV_PRODUCTION, app: str | None = None,
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session),
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION,
 ) -> ExplanationOut:
     """What a crash likely means and how to fix it: AI when it is set up, else plain rules."""
     _, found = await console.find_app(slug, env, app)

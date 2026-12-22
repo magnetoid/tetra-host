@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.dns.service import DnsService
 from app.routes import require_admin
@@ -25,7 +25,7 @@ def _redirect(zone_id: str, **params: str) -> RedirectResponse:
 async def dns_index(
     request: Request,
     current_admin: AdminUser = Depends(require_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     refresh = request.query_params.get("refresh") == "1"
     zone_id = request.query_params.get("zone")
@@ -72,7 +72,7 @@ async def create_dns_record(
     proxied: bool = Form(False),
     csrf_token: str = Form(...),
     current_admin: AdminUser = Depends(require_manager),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     if not request.state.settings.enable_provider_actions:
@@ -107,7 +107,7 @@ async def edit_dns_record(
     proxied: bool = Form(False),
     csrf_token: str = Form(...),
     current_admin: AdminUser = Depends(require_manager),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     if not request.state.settings.enable_provider_actions:
@@ -138,7 +138,7 @@ async def delete_dns_record(
     zone_id: str = Form(...),
     csrf_token: str = Form(...),
     current_admin: AdminUser = Depends(require_manager),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
     if not request.state.settings.enable_provider_actions:

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import NotificationChannel, UptimeMonitor
 from app.models.uptime import HISTORY_DAYS, UPTIME_DOWN, UptimeChange
 from app.models.workspace import ENV_PRODUCTION
@@ -221,7 +221,7 @@ class Checks:
 
 
 def get_checks(
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session)
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION
 ) -> Checks:
     return Checks(console, session)
 

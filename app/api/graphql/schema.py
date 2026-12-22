@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import strawberry
-from fastapi import Depends, Request
+from fastapi import Request
 from graphql import GraphQLError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,7 @@ from strawberry.fastapi import GraphQLRouter
 from app.api import contracts
 from app.api.graphql import types
 from app.api.security import read_api_token
-from app.db.session import get_db_session
+from app.db.session import DB_SESSION
 from app.models import AdminUser
 from app.modules.apps.service import AppsService
 from app.modules.auth.service import AuthService
@@ -50,7 +50,7 @@ async def _optional_admin(request: Request, session: AsyncSession) -> AdminUser 
 
 async def get_context(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> dict[str, Any]:
     return {
         "request": request,

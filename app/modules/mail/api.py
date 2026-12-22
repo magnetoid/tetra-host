@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.contracts import MailAliasSummary, MailboxSummary
 from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.mail.service import MailService
 from app.services.audit import record
@@ -83,7 +83,7 @@ def _refusal(exc: ProviderAPIError) -> HTTPException:
 async def api_mail_domain(
     domain: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailDomainDetail:
     try:
@@ -110,7 +110,7 @@ async def api_mail_domain(
 async def api_mail_add_records(
     domain: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailRecordsAdded:
     try:
@@ -125,7 +125,7 @@ async def api_mail_add_records(
 @router.get("/mail/usage", response_model=MailUsageOut)
 async def api_mail_usage(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailUsageOut:
     try:
@@ -139,7 +139,7 @@ async def api_mail_usage(
 async def api_mail_setup(
     domain: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailSetup:
     try:

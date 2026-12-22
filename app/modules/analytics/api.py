@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models.workspace import ENV_PRODUCTION
 from app.modules.analytics.service import PERIOD_DAYS, AnalyticsService
 from app.modules.console.routes import get_console
@@ -91,8 +91,8 @@ async def _read(
 @router.get("/{slug}/analytics", response_model=AnalyticsOut)
 async def api_console_analytics(
     slug: str, request: Request, env: str = ENV_PRODUCTION, app: str | None = None,
-    period: str = CARD_PERIOD, console: ConsoleService = Depends(get_console),
-    session: AsyncSession = Depends(get_db_session),
+    period: str = CARD_PERIOD, console: ConsoleService = Depends(get_console, scope="function"),
+    session: AsyncSession = DB_SESSION,
 ) -> AnalyticsOut:
     """An app's visitors over ``period`` (24h, 7d, 30d or 90d; anything else is 7d)."""
     period = period if period in PERIOD_DAYS else CARD_PERIOD
@@ -102,7 +102,7 @@ async def api_console_analytics(
 @router.get("/{slug}/cards/visitors", response_model=VisitorsCardOut)
 async def api_console_visitors_card(
     slug: str, request: Request, env: str = ENV_PRODUCTION,
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session),
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION,
 ) -> VisitorsCardOut:
     """The last 7 days of the main app, for Overview."""
     seen = await _read(request, session, console, slug, env, None, CARD_PERIOD)

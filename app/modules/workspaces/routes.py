@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes import get_current_api_admin, require_platform_admin
-from app.db.session import get_db_session
+from app.db.session import DB_SESSION
 from app.models import AdminUser, Environment, Tenant, WorkspaceProject
 from app.modules.workspaces.service import AppRow, WorkspaceError, WorkspaceService
 
@@ -183,7 +183,7 @@ async def _team(
 
 @router.get("/teams", response_model=list[TeamRef])
 async def api_list_teams(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[TeamRef]:
     return [_team_ref(t) for t in await WorkspaceService(session).visible_teams(current_admin)]
@@ -192,7 +192,7 @@ async def api_list_teams(
 @router.get("/teams/{team}", response_model=TeamDetail)
 async def api_get_team(
     team: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> TeamDetail:
     service = await _synced(session)
@@ -214,7 +214,7 @@ async def api_get_team(
 @router.get("/teams/{team}/projects", response_model=list[ProjectOut])
 async def api_list_team_projects(
     team: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ProjectOut]:
     service = await _synced(session)
@@ -236,7 +236,7 @@ async def api_list_team_projects(
 async def api_create_team_project(
     team: str,
     payload: WorkspaceProjectCreate,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectOut:
     service = WorkspaceService(session)
@@ -263,7 +263,7 @@ async def api_create_team_project(
 async def api_get_team_project(
     team: str,
     project: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectOut:
     service = await _synced(session)
@@ -288,7 +288,7 @@ async def api_update_team_project(
     team: str,
     project: str,
     payload: WorkspaceProjectUpdate,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectRef:
     service = WorkspaceService(session)
@@ -307,7 +307,7 @@ async def api_update_team_project(
 async def api_delete_team_project(
     team: str,
     project: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> Response:
     service = WorkspaceService(session)
@@ -329,7 +329,7 @@ async def api_delete_team_project(
 async def api_list_project_environments(
     team: str,
     project: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[EnvironmentOut]:
     service = await _synced(session)
@@ -353,7 +353,7 @@ async def api_create_project_environment(
     team: str,
     project: str,
     payload: WorkspaceEnvironmentCreate,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> EnvironmentOut:
     service = WorkspaceService(session)
@@ -375,7 +375,7 @@ async def api_delete_project_environment(
     team: str,
     project: str,
     environment: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> Response:
     service = WorkspaceService(session)
@@ -399,7 +399,7 @@ async def api_list_team_apps(
     team: str,
     project: str | None = None,
     environment: str | None = None,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[WorkspaceAppOut]:
     """A team's apps, optionally narrowed to one project (and one of its environments)."""
@@ -425,7 +425,7 @@ async def api_move_team_app(
     team: str,
     app_id: str,
     payload: WorkspaceAppMove,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> WorkspaceAppOut:
     service = WorkspaceService(session)
@@ -444,7 +444,7 @@ async def api_move_team_app(
 
 @router.get("/platform/apps", response_model=list[WorkspaceAppOut])
 async def api_list_platform_apps(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> list[WorkspaceAppOut]:
     """Every app on the platform with its team — the super-admin view."""
