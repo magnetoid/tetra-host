@@ -1,0 +1,103 @@
+"""`/api/v1/console/projects/{slug}/storage` and `.../cards/storage`: a project's file storage."""
+
+import asyncio
+
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.db import session_scope
+from app.models import TenantResource
+from app.models.audit import AuditEvent
+from tests.deploy_fakes import host  # noqa: F401
+from tests.plugin_people import team_id
+from tests.reseller_fakes import providers  # noqa: F401
+from tests.test_console_projects import shop  # noqa: F401
+
+
+def test_a_bucket_is_made_and_its_credentials_are_shown_once(shop, providers):  # noqa: F811
+    made = shop.call("POST", "/storage", {"name": "Assets"})
+    assert made.status_code == 201, made.text
+    body = made.json()
+    bucket = body["bucket"]
+    assert bucket["label"] == "Assets" and bucket["name"].endswith("-assets")
+    assert bucket["endpoint"] == "https://acct123.r2.cloudflarestorage.com"
+    assert body["accessKeyId"] == f"AK-{bucket['name']}"
+    assert body["secretAccessKey"] == f"SK-{bucket['name']}"
+
+    listed = shop.call("GET", "/storage").json()
+    assert listed["configured"] is True and listed["unlinked"] == []
+    assert listed["buckets"] == [bucket]
+    assert "SK-" not in str(listed)
+
+    async def activity():
+        async with session_scope() as session:
+            return [(e.action, e.details) for e in await session.scalars(select(AuditEvent))]
+
+    logged = asyncio.run(activity())
+    assert ("storage.create", "Assets") in logged
+    assert "SK-" not in str(logged) and "AK-" not in str(logged)
+
+
+def test_a_bucket_is_deleted_only_with_its_name_typed(shop, providers):  # noqa: F811
+    name = shop.call("POST", "/storage", {"name": "Assets"}).json()["bucket"]["name"]
+    refused = shop.call("DELETE", f"/storage/{name}", confirm="assets please")
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == "Type the bucket's name, Assets, to delete it."
+    assert name in providers.buckets
+    assert shop.call("DELETE", f"/storage/{name}", confirm="Assets").status_code == 204
+    assert providers.buckets == {} and shop.call("GET", "/storage").json()["buckets"] == []
+
+
+def test_a_bucket_of_no_project_is_offered_and_moved_here(shop, providers):  # noqa: F811
+    old = shop.call_api("POST", "/storage/buckets", {"name": "old"}).json()["name"]
+    listed = shop.call("GET", "/storage").json()
+    assert listed["buckets"] == [] and [b["name"] for b in listed["unlinked"]] == [old]
+    assert shop.call("POST", f"/storage/{old}/move").status_code == 200
+    listed = shop.call("GET", "/storage").json()
+    assert [b["name"] for b in listed["buckets"]] == [old] and listed["unlinked"] == []
+
+
+def test_the_card_lists_the_projects_buckets(shop, providers):  # noqa: F811
+    shop.call("POST", "/storage", {"name": "Assets"})
+    shop.call("POST", "/storage", {"name": "Backups"})
+    shop.call_api("POST", "/storage/buckets", {"name": "old"})
+    assert shop.call("GET", "/cards/storage").json() == {"buckets": ["Assets", "Backups"]}
+
+
+def test_a_member_can_look_but_not_change(shop, providers):  # noqa: F811
+    member = shop.people.member
+    name = shop.call("POST", "/storage", {"name": "Assets"}).json()["bucket"]["name"]
+    assert shop.call("GET", "/storage", who=member).status_code == 200
+    assert shop.call("POST", "/storage", {"name": "x"}, who=member).status_code == 403
+    assert shop.call("DELETE", f"/storage/{name}", who=member, confirm="Assets").status_code == 403
+    assert name in providers.buckets
+
+
+def test_another_teams_bucket_is_not_found(shop, providers):  # noqa: F811
+    async def theirs():
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id=await team_id("other"), provider="cloudflare", resource_type="bucket",
+                external_id="their-bucket", display_name="Theirs",
+            ))
+
+    asyncio.run(theirs())
+    assert shop.call("GET", "/storage").json()["unlinked"] == []
+    assert shop.call("DELETE", "/storage/their-bucket", confirm="Theirs").status_code == 404
+    assert shop.call("POST", "/storage/their-bucket/move").status_code == 404
+
+
+def test_without_r2_it_says_so_and_makes_nothing(shop, providers, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "cloudflare_account_id", "")
+    listed = shop.call("GET", "/storage").json()
+    assert listed["configured"] is False and listed["buckets"] == []
+    refused = shop.call("POST", "/storage", {"name": "Assets"})
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "File storage isn't set up on this platform yet."
+
+
+def test_a_refusal_from_cloudflare_records_nothing(shop, providers):  # noqa: F811
+    providers.down = True
+    refused = shop.call("POST", "/storage", {"name": "Assets"})
+    assert refused.status_code == 502 and refused.json()["detail"] == "Cloudflare is not answering."
+    assert shop.call("GET", "/storage").json()["buckets"] == []

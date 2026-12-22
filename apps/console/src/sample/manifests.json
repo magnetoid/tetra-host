@@ -656,9 +656,29 @@
           "kind": ""
         }
       ],
-      "project_settings": [],
+      "project_settings": [
+        {
+          "id": "storage.storage",
+          "label": "File storage",
+          "order": 75,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "storage.storage",
+          "label": "File storage",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [

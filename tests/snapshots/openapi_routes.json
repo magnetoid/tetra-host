@@ -97,6 +97,17 @@
     "request": null,
     "response": "object"
   },
+  "DELETE /api/v1/console/projects/{slug}/storage/{name}": {
+    "operationId": "api_console_delete_bucket_api_v1_console_projects__slug__storage__name__delete",
+    "parameters": [
+      "header:authorization",
+      "path:name!",
+      "path:slug!",
+      "query:confirm"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/uptime/{check_id}": {
     "operationId": "api_console_delete_check_api_v1_console_projects__slug__uptime__check_id__delete",
     "parameters": [
@@ -665,6 +676,15 @@
     "request": null,
     "response": "ErrorsCardOut"
   },
+  "GET /api/v1/console/projects/{slug}/cards/storage": {
+    "operationId": "api_console_storage_card_api_v1_console_projects__slug__cards_storage_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "StorageCard"
+  },
   "GET /api/v1/console/projects/{slug}/cards/uptime": {
     "operationId": "api_console_uptime_card_api_v1_console_projects__slug__cards_uptime_get",
     "parameters": [
@@ -780,6 +800,15 @@
     ],
     "request": null,
     "response": "object"
+  },
+  "GET /api/v1/console/projects/{slug}/storage": {
+    "operationId": "api_console_storage_api_v1_console_projects__slug__storage_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "StorageOut"
   },
   "GET /api/v1/console/projects/{slug}/uptime": {
     "operationId": "api_console_uptime_api_v1_console_projects__slug__uptime_get",
@@ -1891,6 +1920,25 @@
     ],
     "request": "PushesIn",
     "response": "PushHookOut"
+  },
+  "POST /api/v1/console/projects/{slug}/storage": {
+    "operationId": "api_console_add_bucket_api_v1_console_projects__slug__storage_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "BucketIn",
+    "response": "BucketMade"
+  },
+  "POST /api/v1/console/projects/{slug}/storage/{name}/move": {
+    "operationId": "api_console_move_bucket_api_v1_console_projects__slug__storage__name__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:name!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "BucketOut"
   },
   "POST /api/v1/console/projects/{slug}/uptime": {
     "operationId": "api_console_add_check_api_v1_console_projects__slug__uptime_post",

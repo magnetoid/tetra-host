@@ -1,13 +1,33 @@
+from fastapi import APIRouter, FastAPI
+
+from app.modules.reseller.storage_api import router as storage_router
 from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
 
-storage = DeclaredPlugin(
+
+class Mounted:
+    """A plugin whose team endpoints live in ``app/api/routes.py`` and whose project endpoints,
+    for the new console, in a router of its own."""
+
+    def __init__(self, meta: PluginMeta, router: APIRouter) -> None:
+        self.meta = meta
+        self.router = router
+
+    def register(self, app: FastAPI) -> None:
+        app.include_router(self.router)
+
+
+storage = Mounted(
     PluginMeta(
         "storage", "File storage", "Space for uploads and large files",
         contributes=Contributes(
             overview_cards=(Item("storage.storage", "File storage", 40),),
+            project_settings=(Item("storage.storage", "File storage", 75),),
+            # The team's buckets of no project, made before projects had them.
+            team_settings=(Item("storage.storage", "File storage", 60),),
             new_items=(Item("storage.storage", "File storage", 60, "Space for uploads and media"),),
         ),
-    )
+    ),
+    storage_router,
 )
 
 ai = DeclaredPlugin(
