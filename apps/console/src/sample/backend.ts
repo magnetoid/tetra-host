@@ -12,6 +12,7 @@ import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } fro
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { mail } from "./mail"
+import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
@@ -235,7 +236,7 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
       return ok({ count: issues.length, note: "", app: project.mainApp, dsn: `https://key@errors.example/${project.slug}`, issues })
     }
     default:
-      return ok({ files: 0 })
+      return ok(storageCard(store, project.slug))
   }
 }
 
@@ -421,6 +422,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (own) return own
   if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
   if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")
+  if (at("GET storage/buckets")) return isPluginOn(store, "storage") ? ok(teamBuckets(store)) : refuse(404, "plugin_disabled")
+  if (at("GET ai/keys")) return isPluginOn(store, "ai") ? ok(teamAiKeys(store)) : refuse(404, "plugin_disabled")
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name },
@@ -478,8 +481,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
     const left = project.services.filter((s) => s.env === "production").map((s) => s.name)
     if (left.length) return refuse(409, "Remove everything in this project first.", { left })
     store.projects = store.projects.filter((p) => p !== project)
-    // Its cron jobs and uptime checks stay, in no project, as in the backend.
-    for (const kept of [...store.cronJobs, ...store.uptimeChecks]) if (kept.project === project.slug) kept.project = null
+    // Its cron jobs, uptime checks, buckets and keys stay, in no project, as in the backend.
+    for (const kept of [...store.cronJobs, ...store.uptimeChecks, ...store.buckets, ...store.aiKeys]) {
+      if (kept.project === project.slug) kept.project = null
+    }
     return ok(null, 204)
   }
   if (at("GET console/projects/*/deployments")) {
@@ -526,6 +531,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   const scheduled = schedules(store, project.slug, method, parts, data, (key) => isPluginOn(store, key))
   if (scheduled) return scheduled
+  const resold = reseller(store, project.slug, method, parts, data, query, (key) => isPluginOn(store, key))
+  if (resold) return resold
   if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
   if (at("GET console/projects/*/errors/*/explain")) {
     if (!isPluginOn(store, "errors")) return refuse(404, "plugin_disabled")

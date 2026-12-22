@@ -6,6 +6,7 @@ import { sampleAccount, type SampleAccount } from "./account"
 import { sampleTeam, type SampleTeam } from "./team"
 import { sampleDomains } from "./domains"
 import { sampleMail, type SampleMail } from "./mail"
+import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
 import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
 import { STARTS_OFF } from "./manifests"
 
@@ -81,6 +82,9 @@ export type Store = {
   /** The team's cron jobs and uptime checks, each in a project or in none. */
   cronJobs: SampleJob[]
   uptimeChecks: SampleCheck[]
+  /** The team's buckets and AI keys, in the same way. */
+  buckets: SampleBucket[]
+  aiKeys: SampleKey[]
   counter: number
 }
 
@@ -112,6 +116,7 @@ export function createStore(now: Date): Store {
     team: sampleTeam(now),
     account: sampleAccount(now),
     ...sampleSchedules(now),
+    ...sampleReseller(),
     counter: 0,
   }
   const past = (

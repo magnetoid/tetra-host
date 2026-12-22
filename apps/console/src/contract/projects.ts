@@ -121,7 +121,25 @@ export type Uptime = { checks: UptimeCheck[]; unlinked: UptimeCheck[]; alertsTo:
 export type VisitorsCard = { total: number; days: number[]; note: string }
 /** The checks that are on. `outages` are of the last 30 days; `since` is null before the first check. */
 export type UptimeCard = { checks: { name: string; status: UptimeStatus }[]; outages: number; since: string | null }
-export type StorageCard = { files: number }
+/** `…/cards/storage`: the labels of the project's buckets. */
+export type StorageCard = { buckets: string[] }
+
+/** A Cloudflare R2 bucket. `name` is its name at R2, `label` the one it was given here. */
+export type Bucket = { name: string; label: string; endpoint: string }
+/** `…/storage`: `unlinked` are the team's buckets of no project. `configured`: new ones can be made. */
+export type Storage = { buckets: Bucket[]; unlinked: Bucket[]; configured: boolean }
+/** The credentials are shown this once. */
+export type BucketMade = { bucket: Bucket; accessKeyId: string; secretAccessKey: string }
+/** `GET /storage/buckets`: all the team's buckets. */
+export type TeamBucket = { name: string; display_name: string; endpoint: string; project: string }
+
+/** An AI key. `used` is this month's spending in dollars; `known` is false when OpenRouter didn't answer. */
+export type AiKey = { hash: string; label: string; limit: number | null; used: number; disabled: boolean; known: boolean }
+export type AiAccess = { keys: AiKey[]; unlinked: AiKey[]; configured: boolean }
+/** The secret is shown this once. Apps send it to `baseUrl`. */
+export type AiKeyMade = { key: AiKey; secret: string; baseUrl: string }
+/** `GET /ai/keys`: all the team's keys. */
+export type TeamAiKey = { hash: string; label: string; limit: number | null; usage: number; disabled: boolean; project: string }
 
 /** `GET /account/monitors`: all the team's checks. `project` is the address of its project, empty for none. */
 export type TeamCheck = { id: string; name: string; url: string; status: UptimeStatus; project: string }
