@@ -53,6 +53,16 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/ai-access/{key_hash}": {
+    "operationId": "api_console_revoke_ai_key_api_v1_console_projects__slug__ai_access__key_hash__delete",
+    "parameters": [
+      "header:authorization",
+      "path:key_hash!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/cron-jobs/{job_id}": {
     "operationId": "api_console_delete_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__delete",
     "parameters": [
@@ -653,6 +663,15 @@
     ],
     "request": null,
     "response": "ProjectDetailOut"
+  },
+  "GET /api/v1/console/projects/{slug}/ai-access": {
+    "operationId": "api_console_ai_access_api_v1_console_projects__slug__ai_access_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "AiAccessOut"
   },
   "GET /api/v1/console/projects/{slug}/analytics": {
     "operationId": "api_console_analytics_api_v1_console_projects__slug__analytics_get",
@@ -1443,6 +1462,16 @@
     "request": "AiKeyUpdateRequest",
     "response": "AiKeySummary"
   },
+  "PATCH /api/v1/console/projects/{slug}/ai-access/{key_hash}": {
+    "operationId": "api_console_change_ai_key_api_v1_console_projects__slug__ai_access__key_hash__patch",
+    "parameters": [
+      "header:authorization",
+      "path:key_hash!",
+      "path:slug!"
+    ],
+    "request": "KeyChange",
+    "response": "KeyOut"
+  },
   "PATCH /api/v1/console/projects/{slug}/cron-jobs/{job_id}": {
     "operationId": "api_console_change_cron_job_api_v1_console_projects__slug__cron_jobs__job_id__patch",
     "parameters": [
@@ -1812,6 +1841,25 @@
     ],
     "request": "NewApp",
     "response": "AppAddedOut"
+  },
+  "POST /api/v1/console/projects/{slug}/ai-access": {
+    "operationId": "api_console_add_ai_key_api_v1_console_projects__slug__ai_access_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "KeyIn",
+    "response": "KeyMade"
+  },
+  "POST /api/v1/console/projects/{slug}/ai-access/{key_hash}/move": {
+    "operationId": "api_console_move_ai_key_api_v1_console_projects__slug__ai_access__key_hash__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:key_hash!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "KeyOut"
   },
   "POST /api/v1/console/projects/{slug}/apps": {
     "operationId": "api_console_add_app_api_v1_console_projects__slug__apps_post",

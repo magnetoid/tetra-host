@@ -720,7 +720,17 @@
         }
       ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "ai.ai-access",
+          "label": "AI access",
+          "order": 65,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [

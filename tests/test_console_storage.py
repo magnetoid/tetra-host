@@ -99,5 +99,5 @@ def test_without_r2_it_says_so_and_makes_nothing(shop, providers, monkeypatch): 
 def test_a_refusal_from_cloudflare_records_nothing(shop, providers):  # noqa: F811
     providers.down = True
     refused = shop.call("POST", "/storage", {"name": "Assets"})
-    assert refused.status_code == 502 and refused.json()["detail"] == "Cloudflare is not answering."
+    assert refused.status_code == 502 and refused.json()["detail"] == "The provider is not answering."
     assert shop.call("GET", "/storage").json()["buckets"] == []

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, FastAPI
 
+from app.modules.reseller.ai_api import router as ai_router
 from app.modules.reseller.storage_api import router as storage_router
 from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
 
@@ -30,17 +31,20 @@ storage = Mounted(
     storage_router,
 )
 
-ai = DeclaredPlugin(
+ai = Mounted(
     PluginMeta(
         "ai", "AI models", "Model access and spending limits for your apps",
         pauses="Existing keys keep working and costing money.",
         contributes=Contributes(
             project_settings=(Item("ai.ai-access", "AI access", 80),),
+            # The team's keys of no project, made before projects had them.
+            team_settings=(Item("ai.ai-access", "AI access", 65),),
             new_items=(
                 Item("ai.ai-access", "AI model access", 70, "Create a key with a spending limit"),
             ),
         ),
-    )
+    ),
+    ai_router,
 )
 
 addons = DeclaredPlugin(

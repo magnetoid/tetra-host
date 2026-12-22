@@ -27,7 +27,7 @@ def providers(monkeypatch):
     def refuse() -> None:
         if state.down:
             raise ProviderAPIError(
-                service="Cloudflare", message="Cloudflare is not answering.", status_code=502
+                service="Provider", message="The provider is not answering.", status_code=502
             )
 
     async def create_bucket(self, name):
