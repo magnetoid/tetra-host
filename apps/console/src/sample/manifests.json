@@ -478,7 +478,17 @@
         }
       ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "uptime.uptime",
+          "label": "Uptime",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [],
@@ -542,7 +552,17 @@
         }
       ],
       "domain_tabs": [],
-      "team_settings": [],
+      "team_settings": [
+        {
+          "id": "cron.cron-jobs",
+          "label": "Cron jobs",
+          "order": 55,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "admin_sections": [],
       "account_sections": [],
       "new_items": [],

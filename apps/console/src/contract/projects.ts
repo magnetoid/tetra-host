@@ -122,3 +122,8 @@ export type VisitorsCard = { total: number; days: number[]; note: string }
 /** The checks that are on. `outages` are of the last 30 days; `since` is null before the first check. */
 export type UptimeCard = { checks: { name: string; status: UptimeStatus }[]; outages: number; since: string | null }
 export type StorageCard = { files: number }
+
+/** `GET /account/monitors`: all the team's checks. `project` is the address of its project, empty for none. */
+export type TeamCheck = { id: string; name: string; url: string; status: UptimeStatus; project: string }
+/** `GET /jobs`: all the team's cron jobs, in the same way. */
+export type TeamJob = { id: string; name: string; cron: string; url: string; method: string; project: string }

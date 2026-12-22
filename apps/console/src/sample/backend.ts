@@ -12,7 +12,7 @@ import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } fro
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { mail } from "./mail"
-import { schedules, uptimeCard } from "./schedules"
+import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
@@ -419,6 +419,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (teams) return teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
+  if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
+  if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name },

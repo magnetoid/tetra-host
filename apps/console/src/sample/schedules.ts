@@ -1,4 +1,4 @@
-import type { CronJob, CronRun, UptimeCard, UptimeCheck } from "@/contract/projects"
+import type { CronJob, CronRun, TeamCheck, TeamJob, UptimeCard, UptimeCheck } from "@/contract/projects"
 
 import { ok, refuse, type Answer } from "./answer"
 import type { SampleAccount } from "./account"
@@ -65,6 +65,12 @@ const viewJob = ({ project: _project, runs: _runs, ...job }: SampleJob): CronJob
 const viewCheck = ({ project: _project, ...check }: SampleCheck): UptimeCheck => check
 
 const wantsAlerts = (events: string) => ["", "*"].includes(events.trim()) || events.split(",").map((e) => e.trim()).includes("app.down")
+
+/** `GET /account/monitors` and `GET /jobs`, as much of them as the console reads. */
+export const teamChecks = (store: SampleSchedules): TeamCheck[] =>
+  store.uptimeChecks.map(({ id, name, url, status, project }) => ({ id, name, url, status, project: project ?? "" }))
+export const teamJobs = (store: SampleSchedules): TeamJob[] =>
+  store.cronJobs.map(({ id, name, schedule, url, method, project }) => ({ id, name, cron: schedule, url, method, project: project ?? "" }))
 
 export function uptimeCard(store: SampleSchedules, project: string, now: Date): UptimeCard {
   const mine = store.uptimeChecks.filter((c) => c.project === project)

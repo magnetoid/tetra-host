@@ -10,7 +10,11 @@ class CronPlugin:
     meta = PluginMeta(
         "cron", "Cron jobs", "Runs tasks on a schedule",
         pauses="Scheduled jobs stop running until you switch it on again.",
-        contributes=Contributes(project_settings=(Item("cron.cron-jobs", "Cron jobs", 70),)),
+        contributes=Contributes(
+            project_settings=(Item("cron.cron-jobs", "Cron jobs", 70),),
+            # The team's jobs of no project, made before projects had them.
+            team_settings=(Item("cron.cron-jobs", "Cron jobs", 55),),
+        ),
     )
 
     def register(self, app: FastAPI) -> None:

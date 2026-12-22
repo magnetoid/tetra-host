@@ -13,6 +13,8 @@ class UptimePlugin:
         contributes=Contributes(
             overview_cards=(Item("uptime.uptime", "Uptime", 20),),
             project_settings=(Item("uptime.alerts", "Uptime", 60),),
+            # The team's checks of no project, made before projects had them.
+            team_settings=(Item("uptime.uptime", "Uptime", 50),),
         ),
     )
 
