@@ -66,6 +66,8 @@ test.describe("on a phone", () => {
   }
 
   test("a very long name fits too", async ({ page, request }) => {
+    // It opens every screen.
+    test.slow()
     for (const project of ["harbor-cafe", "field-notes"]) {
       const answer = await request.patch(`/api/proxy/console/projects/${project}/settings/general`, {
         data: { name: "x".repeat(120) },
