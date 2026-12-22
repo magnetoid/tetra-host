@@ -118,6 +118,25 @@ def cmd_cf_services(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cf_zones(args: argparse.Namespace) -> int:
+    answer = client_from_config().cf_zones()
+    if not answer.get("configured"):
+        print(c("Cloudflare isn't set up on this platform", "90"))
+        return 0
+    for z in answer.get("zones") or []:
+        plan = (
+            f"{z['plan']}, {z.get('price', 0):g} {z.get('currency', '')} {z.get('frequency', '')}".rstrip()
+            if z.get("plan") else "free plan"
+        )
+        services = ", ".join(z.get("services") or []) or "no services"
+        print(f"{c(z.get('id', ''), '1;36')}  {z.get('name', '')}  {plan}  {c(services, '90')}")
+    if not answer.get("zones"):
+        print(c("no zones", "90"))
+    if not answer.get("can_buy"):
+        print(c("plans can't be bought here on this platform yet", "90"))
+    return 0
+
+
 def cmd_cf_plans(args: argparse.Namespace) -> int:
     rows = client_from_config().cf_zone_plans(args.zone_id)
     if not isinstance(rows, list) or not rows:
@@ -2315,6 +2334,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="cf_cmd", required=True
     )
     cf.add_parser("services", help="list the resellable Cloudflare catalog").set_defaults(func=cmd_cf_services)
+    cf.add_parser("zones", help="your zones with their plan and services").set_defaults(func=cmd_cf_zones)
     sp = cf.add_parser("plans", help="list available plans for a zone")
     sp.add_argument("zone_id")
     sp.set_defaults(func=cmd_cf_plans)

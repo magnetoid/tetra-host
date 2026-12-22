@@ -615,6 +615,14 @@
     "request": null,
     "response": "list[ResellableServiceSummary]"
   },
+  "GET /api/v1/cloudflare/zones": {
+    "operationId": "api_cf_zones_api_v1_cloudflare_zones_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "AddonZonesResponse"
+  },
   "GET /api/v1/cloudflare/zones/{zone_id}/plans": {
     "operationId": "api_cf_zone_plans_api_v1_cloudflare_zones__zone_id__plans_get",
     "parameters": [

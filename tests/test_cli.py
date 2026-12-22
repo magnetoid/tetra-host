@@ -1777,3 +1777,23 @@ def test_monitors_and_jobs_belong_to_projects(monkeypatch, capsys):
     assert seen[-1][2] == {"name": "nightly", "cron": "0 3 * * *", "url": "https://a.test/n", "method": "GET", "project": "shop"}
     assert main(["jobs", "move", "j1", "--project", "shop"]) == 0
     assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/cron-jobs/j1/move")
+
+
+def test_cloudflare_zones_show_plan_and_services(monkeypatch, capsys):
+    answer = {"configured": True, "can_buy": False, "zones": [
+        {"id": "z1", "name": "shop.example", "plan": "Pro Plan", "price": 20, "currency": "USD",
+         "frequency": "monthly", "services": ["argo"]},
+        {"id": "z2", "name": "blog.example", "plan": "", "price": 0, "currency": "", "frequency": "",
+         "services": []},
+    ]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/cloudflare/zones")
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["cloudflare", "zones"]) == 0
+    out = capsys.readouterr().out
+    assert "shop.example" in out and "Pro Plan, 20 USD monthly" in out and "argo" in out
+    assert "blog.example" in out and "free plan" in out
+    assert "plans can't be bought here" in out

@@ -973,6 +973,22 @@ class ZoneSubscriptionSummary(BaseModel):
     rate_plan_id: str = ""
 
 
+class AddonZoneSummary(BaseModel):
+    id: str
+    name: str
+    plan: str = ""  # the plan's name, empty for the free plan
+    price: float = 0.0
+    currency: str = ""
+    frequency: str = ""
+    services: list[str] = []  # keys of the services turned on, from the catalog
+
+
+class AddonZonesResponse(BaseModel):
+    configured: bool  # Cloudflare is set up on the platform
+    can_buy: bool  # plans and paid services can be turned on from here
+    zones: list[AddonZoneSummary]
+
+
 class PlanActivateRequest(BaseModel):
     rate_plan_id: str
     frequency: str = "monthly"

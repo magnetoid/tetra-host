@@ -81,6 +81,9 @@ class TetraClient:
     def cf_services(self) -> Any:
         return self._request("GET", "/cloudflare/services")
 
+    def cf_zones(self) -> Any:
+        return self._request("GET", "/cloudflare/zones")
+
     def cf_zone_plans(self, zone_id: str) -> Any:
         return self._request("GET", f"/cloudflare/zones/{zone_id}/plans")
 

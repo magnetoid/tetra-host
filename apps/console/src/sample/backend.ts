@@ -12,6 +12,7 @@ import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } fro
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDomains } from "./domains"
 import { mail } from "./mail"
+import { cloudflare } from "./addons"
 import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
@@ -424,6 +425,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")
   if (at("GET storage/buckets")) return isPluginOn(store, "storage") ? ok(teamBuckets(store)) : refuse(404, "plugin_disabled")
   if (at("GET ai/keys")) return isPluginOn(store, "ai") ? ok(teamAiKeys(store)) : refuse(404, "plugin_disabled")
+  if (parts[0] === "cloudflare") return isPluginOn(store, "addons") ? cloudflare(store, method, parts, data) : refuse(404, "plugin_disabled")
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name },

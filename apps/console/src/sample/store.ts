@@ -6,6 +6,7 @@ import { sampleAccount, type SampleAccount } from "./account"
 import { sampleTeam, type SampleTeam } from "./team"
 import { sampleDomains } from "./domains"
 import { sampleMail, type SampleMail } from "./mail"
+import { sampleAddons, type SampleAddons } from "./addons"
 import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
 import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
 import { STARTS_OFF } from "./manifests"
@@ -85,6 +86,8 @@ export type Store = {
   /** The team's buckets and AI keys, in the same way. */
   buckets: SampleBucket[]
   aiKeys: SampleKey[]
+  /** The plan and services of each Cloudflare zone, for Add-ons. */
+  addons: SampleAddons
   counter: number
 }
 
@@ -117,6 +120,7 @@ export function createStore(now: Date): Store {
     account: sampleAccount(now),
     ...sampleSchedules(now),
     ...sampleReseller(),
+    addons: sampleAddons(),
     counter: 0,
   }
   const past = (

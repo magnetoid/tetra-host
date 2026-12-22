@@ -12,6 +12,8 @@ from app.api.contracts import (
     AcceptInviteRequest,
     AccountUpdateRequest,
     ActionResponse,
+    AddonZonesResponse,
+    AddonZoneSummary,
     AdminResponse,
     AdminSummary,
     AiChatRequest,
@@ -2828,6 +2830,25 @@ async def api_cf_services(
         for s in ResellerService(request).catalog()
     ]
     return _paginate(response, items, limit, offset)
+
+
+@router.get("/cloudflare/zones", response_model=AddonZonesResponse, dependencies=_ADDONS)
+async def api_cf_zones(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> AddonZonesResponse:
+    """The team's zones with their plan and the services turned on."""
+    service = ResellerService(request)
+    if not service.client.is_configured():
+        return AddonZonesResponse(configured=False, can_buy=False, zones=[])
+    try:
+        zones = await service.zones_for_tenant(session, current_admin.tenant_id)
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return AddonZonesResponse(
+        configured=True, can_buy=service.can_buy(), zones=[AddonZoneSummary(**z) for z in zones]
+    )
 
 
 @router.get(
