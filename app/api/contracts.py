@@ -1000,12 +1000,14 @@ class AiKeySummary(BaseModel):
     limit: float | None = None
     usage: float = 0.0
     disabled: bool = False
+    project: str = ""  # its project's address, empty for none
 
 
 class AiKeyProvisionRequest(BaseModel):
     label: str
     limit: float | None = None
     limit_reset: str = "monthly"
+    project: str = ""
 
 
 class AiKeyCreated(BaseModel):
@@ -1236,10 +1238,12 @@ class BucketSummary(BaseModel):
     name: str
     display_name: str = ""
     endpoint: str = ""
+    project: str = ""  # its project's address, empty for none
 
 
 class BucketProvisionRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=60)
+    project: str = ""
 
 
 class BucketCreated(BaseModel):

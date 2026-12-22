@@ -201,18 +201,31 @@ class AiResellerService:
             raise ResellerError("Key not found.", status_code=404)
 
     async def list_keys_for_tenant(self, session: AsyncSession, tenant_id: str | None) -> list[dict]:
+        """The team's keys as OpenRouter has them, with ``project_id`` and our ``label``."""
+        if not tenant_id:
+            return []
+        rows = (
+            await session.scalars(
+                select(TenantResource).where(
+                    TenantResource.tenant_id == tenant_id,
+                    TenantResource.provider == PROVIDER_OPENROUTER,
+                    TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
+                ).order_by(TenantResource.created_at)
+            )
+        ).all()
         keys: list[dict] = []
-        for key_hash in await self._owned_hashes(session, tenant_id):
+        for row in rows:
             try:
-                data = await self.client.get_key(key_hash)
+                data = await self.client.get_key(row.external_id)
             except ProviderAPIError:
-                data = {"hash": key_hash}
-            keys.append(data)
+                data = {"hash": row.external_id, "label": row.display_name, "unknown": True}
+            keys.append({**data, "hash": row.external_id, "project_id": row.project_id})
         return keys
 
     async def provision_key_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, *,
         label: str, limit: float | None = None, limit_reset: str = "monthly",
+        project_id: str | None = None,
     ) -> dict:
         self._require_actions()
         name = label.strip() or f"tenant-{tenant_id}"
@@ -225,6 +238,7 @@ class AiResellerService:
                 TenantResource(
                     tenant_id=tenant_id, provider=PROVIDER_OPENROUTER,
                     resource_type=RESOURCE_TYPE_AI_KEY, external_id=key_hash, display_name=name,
+                    project_id=project_id,
                 )
             )
             await session.flush()

@@ -2934,8 +2934,9 @@ def _ai_model_summary(model: dict) -> AiModelSummary:
     )
 
 
-def _ai_key_summary(data: dict) -> AiKeySummary:
+def _ai_key_summary(data: dict, projects: dict[str, str] | None = None) -> AiKeySummary:
     return AiKeySummary(
+        project=(projects or {}).get(data.get("project_id") or "", ""),
         hash=str(data.get("hash") or ""),
         label=str(data.get("label") or ""),
         name=str(data.get("name") or ""),
@@ -2971,7 +2972,8 @@ async def api_ai_keys(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AiKeySummary]:
     keys = await AiResellerService(request).list_keys_for_tenant(session, current_admin.tenant_id)
-    return _paginate(response, [_ai_key_summary(k) for k in keys], limit, offset)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return _paginate(response, [_ai_key_summary(k, projects) for k in keys], limit, offset)
 
 
 @router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_AI)
@@ -2983,10 +2985,12 @@ async def api_ai_provision_key(
 ) -> AiKeyCreated:
     """Provision a per-tenant OpenRouter runtime key (secret returned once)."""
     service = AiResellerService(request)
+    project_id = await _project_of(session, current_admin, payload.project)
     try:
         out = await service.provision_key_for_tenant(
             session, current_admin.tenant_id,
             label=payload.label, limit=payload.limit, limit_reset=payload.limit_reset,
+            project_id=project_id,
         )
     except ResellerError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
@@ -3736,7 +3740,15 @@ async def api_list_buckets(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[BucketSummary]:
     rows = await StorageService(request).list_buckets_for_tenant(session, current_admin.tenant_id)
-    return _paginate(response, [BucketSummary(**r) for r in rows], limit, offset)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    summaries = [
+        BucketSummary(
+            name=r["name"], display_name=r["display_name"], endpoint=r["endpoint"],
+            project=projects.get(r["project_id"] or "", ""),
+        )
+        for r in rows
+    ]
+    return _paginate(response, summaries, limit, offset)
 
 
 @router.post("/storage/buckets", response_model=BucketCreated, dependencies=_STORAGE)
@@ -3748,9 +3760,10 @@ async def api_provision_bucket(
 ) -> BucketCreated:
     """Provision a tenant R2 bucket; S3 credentials (if configured) are returned ONCE."""
     service = StorageService(request)
+    project_id = await _project_of(session, current_admin, payload.project)
     try:
         out = await service.provision_bucket_for_tenant(
-            session, current_admin.tenant_id, name=payload.name
+            session, current_admin.tenant_id, name=payload.name, project_id=project_id
         )
     except ResellerError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
