@@ -16,7 +16,7 @@ export async function TeamChecks() {
         label="Uptime checks in no project"
         items={checks.filter((c) => !c.project).map((c) => ({ id: c.id, name: c.name, detail: c.url }))}
         projects={projects.map(({ slug, name }) => ({ slug, name }))}
-        moveTo={(project, id) => `/console/projects/${encodeURIComponent(project)}/uptime/${encodeURIComponent(id)}/move`}
+        segment="uptime"
       />
     </section>
   )

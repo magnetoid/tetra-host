@@ -8,8 +8,11 @@ page="$(curl -fsS "$site/auth/login")"
 [[ "$page" == *"Other ways to sign in"* ]] || fail "$site/auth/login isn't the new console"
 page="$(curl -fsS "$site/classic/auth/login")"
 [[ "$page" == *"/classic/_next/"* ]] || fail "$site/classic isn't the classic dashboard"
+to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/monitors")"
+[[ "$to" == */classic/monitors ]] || fail "$site/monitors leads to '$to'"
+# Platform admin is in the new console now.
 to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/audit")"
-[[ "$to" == */classic/audit ]] || fail "$site/audit leads to '$to'"
+[[ "$to" == */admin/audit-log ]] || fail "$site/audit leads to '$to'"
 # A domain's mail is its Mail tab in the new console now.
 to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/mail")"
 [[ "$to" == */domains ]] || fail "$site/mail leads to '$to'"

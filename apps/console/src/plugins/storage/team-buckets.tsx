@@ -21,7 +21,7 @@ export async function TeamBuckets() {
         label="Buckets in no project"
         items={buckets.filter((b) => !b.project).map((b) => ({ id: b.name, name: b.display_name || b.name, detail: b.name }))}
         projects={projects.map(({ slug, name }) => ({ slug, name }))}
-        moveTo={(project, id) => `/console/projects/${encodeURIComponent(project)}/storage/${encodeURIComponent(id)}/move`}
+        segment="storage"
         canMove={person.role !== "member"}
       />
     </section>

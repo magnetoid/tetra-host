@@ -11,20 +11,21 @@ export type Unplaced = { id: string; name: string; detail: string }
 
 /**
  * Things of the team that belong to no project, each with a project to move it into.
- * `moveTo` is the address that moves one, such as `/console/projects/{slug}/uptime/{id}/move`.
+ * `segment` is their part of the address that moves one: `uptime` in `/console/projects/{slug}/uptime/{id}/move`.
+ * It is text because server components use this, and those can't pass a function.
  * Without `canMove` they are only listed, for people the move would be refused to.
  */
 export function MoveToProject({
   label,
   items: initial,
   projects,
-  moveTo,
+  segment,
   canMove = true,
 }: {
   label: string
   items: Unplaced[]
   projects: { slug: string; name: string }[]
-  moveTo: (project: string, id: string) => string
+  segment: string
   canMove?: boolean
 }) {
   const [items, setItems] = useState(initial)
@@ -36,7 +37,7 @@ export function MoveToProject({
     if (!project || busy) return
     setBusy(item.id)
     try {
-      await api(moveTo(project, item.id), { method: "POST" })
+      await api(`/console/projects/${encodeURIComponent(project)}/${segment}/${encodeURIComponent(item.id)}/move`, { method: "POST" })
       setItems((all) => all.filter((i) => i.id !== item.id))
       toast(`${item.name} is now in ${projects.find((p) => p.slug === project)?.name ?? project}.`)
     } catch (error) {

@@ -19,7 +19,7 @@ export async function TeamJobs() {
           id: j.id, name: j.name, detail: `${cronWords(j.cron) ?? j.cron}, ${j.method} ${j.url}`,
         }))}
         projects={projects.map(({ slug, name }) => ({ slug, name }))}
-        moveTo={(project, id) => `/console/projects/${encodeURIComponent(project)}/cron-jobs/${encodeURIComponent(id)}/move`}
+        segment="cron-jobs"
       />
     </section>
   )
