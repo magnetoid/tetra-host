@@ -18,6 +18,12 @@ const SCREENS = {
   "New project": "/new/project",
   "Project settings": "/projects/harbor-cafe/settings/general",
   Plugins: "/settings/plugins",
+  "Platform overview": "/admin/overview",
+  "Platform teams": "/admin/teams",
+  "Platform admins": "/admin/admins",
+  "Platform plans": "/admin/plans",
+  "Platform AI credits": "/admin/ai-credits",
+  "Platform audit log": "/admin/audit-log",
   "Platform plugins": "/admin/plugins",
 }
 

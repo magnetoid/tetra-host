@@ -1,0 +1,56 @@
+import { expect, PLATFORM_ADMIN, signIn, test } from "./start"
+
+test("a platform admin suspends a team and finds it in the audit log", async ({ page, team }) => {
+  await page.goto("/admin")
+  await signIn(page, PLATFORM_ADMIN)
+  await expect(page).toHaveURL("/admin/overview")
+  await expect(page.getByRole("region", { name: "Health" }).getByText("Control plane API")).toBeVisible()
+  await expect(page.getByRole("region", { name: "Providers" }).getByText("Cloudflare")).toBeVisible()
+
+  const sections = page.getByRole("navigation", { name: "Platform admin" })
+  await sections.getByRole("link", { name: "Teams" }).click()
+  // Every test's team is called Acme.
+  const row = page.getByRole("list", { name: "Teams" }).getByRole("listitem").filter({ hasText: team.slug })
+  await row.getByRole("button", { name: "Suspend Acme" }).click()
+  await page.getByRole("alertdialog", { name: "Suspend Acme?" }).getByRole("button", { name: "Suspend" }).click()
+  await expect(row.getByText("Suspended")).toBeVisible()
+
+  await sections.getByRole("link", { name: "Audit log" }).click()
+  await page.getByLabel("Action").fill("tenant.suspend")
+  await page.getByRole("button", { name: "Filter" }).click()
+  // The team's own events name it too, until the filter's answer is here.
+  const events = page.getByRole("list", { name: "Events" }).getByRole("listitem").filter({ hasText: team.slug })
+  await expect(events).toHaveCount(1)
+  await expect(events).toContainText("tenant.suspend")
+  const file = await page.request.get("/api/audit-export?action=tenant.suspend")
+  expect(file.headers()["content-type"]).toContain("text/csv")
+  expect(await file.text()).toContain(team.slug)
+})
+
+test("plans and credit are kept by the real backend", async ({ page, team }) => {
+  await page.goto("/admin/plans")
+  await signIn(page, PLATFORM_ADMIN)
+  await page.getByRole("button", { name: "New plan" }).click()
+  for (const [label, text] of [
+    ["Key", team.slug], ["Name", team.slug], ["Price", "9.5"], ["Apps", "2"], ["Domains", "3"], ["vCPU", "1"],
+    ["Memory (MB)", "1024"], ["Disk (MB)", "4096"],
+  ]) await page.getByLabel(label, { exact: true }).fill(text)
+  await page.getByRole("button", { name: "Save" }).click()
+  const plan = page.getByRole("list", { name: "Plans" }).getByRole("listitem").filter({ hasText: team.slug })
+  await expect(plan).toContainText("$9.50")
+  await expect(plan).toContainText("2 apps, 3 domains, no mailboxes")
+
+  await page.goto("/admin/ai-credits")
+  await page.getByLabel("Credit to add to Acme, in dollars").first().fill("12.5")
+  await page.getByRole("button", { name: "Add credit to Acme" }).first().click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Add credit" }).click()
+  await expect(page.getByText(/^Acme now has \$/)).toBeVisible()
+})
+
+test("a team's owner has no platform admin", async ({ page, team }) => {
+  await page.goto("/admin/teams")
+  await signIn(page, team.owner)
+  await expect(page.getByText("Only platform admins can open this page.")).toBeVisible()
+  await expect(page.getByRole("list", { name: "Teams" })).toHaveCount(0)
+  expect((await page.request.get("/api/audit-export")).status()).toBe(403)
+})

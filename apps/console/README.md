@@ -52,6 +52,9 @@ classic one, and old addresses lead there. `scripts/deploy.sh` sets this up, and
 When a screen is built here, take its address out of `SCREENS` in `src/lib/classic.ts`. If it has another address now, add
 the old one to `MOVED`.
 
+Platform admin (overview, teams, admins, plans, AI credits, the audit log and plugins) is here, at `/admin`. The classic
+dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead there.
+
 ## Plugins add everything
 
 The panel has fixed places: the menu, the project's tabs, the cards on Overview, a domain's tabs, "+ New", project
