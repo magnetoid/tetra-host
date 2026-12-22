@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/contract/domains"
 import type { MailboxChanged, MailDomainDetail, MailSetup } from "@/contract/mail"
 import type { Capabilities, PluginState } from "@/contract/plugins"
+import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
 import type { Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
+import type { Plan, PlanInput, TeamCredit } from "@/contract/usage"
 
 import { handle } from "./backend"
 import { addHardCase } from "./hard-case"
@@ -452,5 +454,60 @@ describe("mail", () => {
   it("is not there when Mail is off", () => {
     call("PUT", "/plugins/mail", { enabled: false })
     expect(call("GET", "/mail/usage").status).toBe(404)
+  })
+})
+
+describe("the platform", () => {
+  it("moves a team through its states, and refuses a step that doesn't fit", () => {
+    const teams = () => call("GET", "/tenants").body as PlatformTeam[]
+    expect(teams().map((t) => t.status)).toEqual(["active", "active", "pending", "pending", "suspended", "rejected"])
+    expect(call("POST", "/tenants/field-notes/approve")).toMatchObject({ status: 200, body: { status: "active" } })
+    expect(call("POST", "/tenants/field-notes/approve").status).toBe(409)
+    expect(call("POST", "/tenants/tin-drum/reactivate").status).toBe(409)
+    expect(call("POST", "/tenants/old-mill/reactivate").status).toBe(200)
+    expect(call("POST", "/tenants/no-such/approve").status).toBe(404)
+    expect((call("GET", "/admin/overview").body as PlatformOverview).tenant_status).toMatchObject({ active: 4, pending: 1 })
+    expect((call("GET", "/audit?action=tenant.approve").body as AuditPage).events[0]).toMatchObject({ target: "field-notes", team: "" })
+  })
+
+  it("keeps plans: new, changed, archived", () => {
+    const plan: PlanInput = {
+      key: "team", name: "Team", description: "", price_cents: 4900, currency: "usd", max_apps: 5, max_domains: 5,
+      max_mailboxes: 5, mail_storage_mb: 1024, cpu_millicores: 4000, mem_mb: 4096, disk_mb: 10240, sort_order: 40,
+    }
+    const made = call("POST", "/plans", plan)
+    expect(made).toMatchObject({ status: 200, body: { key: "team", is_archived: false } })
+    expect(call("POST", "/plans", plan).status).toBe(422)
+    const { id } = made.body as Plan
+    expect(call("PATCH", `/plans/${id}`, { max_apps: 7 }).body).toMatchObject({ max_apps: 7, name: "Team" })
+    expect(call("PATCH", `/plans/${id}`, { max_apps: 9 }).status).toBe(422)
+    expect((call("GET", "/plans").body as Plan[]).at(-1)).toMatchObject({ max_apps: 7 })
+    call("POST", `/plans/${id}/archive`)
+    const keys = (query: string) => (call("GET", `/plans${query}`).body as Plan[]).map((p) => p.key)
+    expect(keys("")).toEqual(["starter", "pro"])
+    expect(keys("?include_archived=true")).toEqual(["starter", "pro", "legacy", "team"])
+  })
+
+  it("adds credit to a team", () => {
+    const harbor = () => (call("GET", "/billing/credits/overview").body as TeamCredit[]).find((r) => r.tenant_name === "Harbor Cafe")!
+    const add = (amount_usd: number) => call("POST", "/billing/credits", { tenant_id: harbor().tenant_id, amount_usd })
+    expect(add(10)).toMatchObject({ status: 200, body: { balance_usd: 10 } })
+    expect(harbor().balance_usd).toBe(10)
+    expect(add(0).status).toBe(422)
+  })
+
+  it("pages and filters the audit log", () => {
+    const all = (call("GET", "/audit?limit=200").body as AuditPage).events
+    expect(call("GET", "/audit?limit=2&offset=2").body).toMatchObject({ total: 50, limit: 2, offset: 2, events: [all[2], all[3]] })
+    const adas = (call("GET", "/audit?actor=ada").body as AuditPage).events
+    expect(adas.length).toBeGreaterThan(0)
+    expect(adas.every((e) => e.actor_email === "ada@northlight.example")).toBe(true)
+  })
+
+  it("has no plans or credit when Usage is off for everyone", () => {
+    call("PUT", "/admin/plugins/usage", { enabled: false })
+    expect(call("GET", "/plans").status).toBe(404)
+    expect(call("GET", "/billing/credits/overview").status).toBe(404)
+    expect(call("GET", "/tenants").status).toBe(200)
   })
 })

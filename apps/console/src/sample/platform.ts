@@ -1,0 +1,207 @@
+import type { AuditEvent, AuditPage, Health, PlatformOverview, PlatformTeam, Staff, TeamChange, TeamState } from "@/contract/platform"
+import type { Plan, TeamCredit } from "@/contract/usage"
+
+import { ok, refuse, type Answer } from "./answer"
+import type { Store } from "./store"
+
+export type SamplePlatform = {
+  teams: PlatformTeam[]
+  plans: Plan[]
+  credit: Record<string, Omit<TeamCredit, "tenant_id" | "tenant_name">>
+  /** Changes made as a platform admin. They belong to no team. */
+  events: AuditEvent[]
+}
+
+const MINUTE = 60 * 1000
+const DAY = 24 * 60 * MINUTE
+const STAFF = "sam@northlight.example"
+/** What the backend sets aside for each app of a plan. */
+const PER_APP = { cpu_millicores: 500, mem_mb: 512 }
+
+const NEXT: Record<TeamChange, { from: TeamState; to: TeamState }> = {
+  approve: { from: "pending", to: "active" },
+  reject: { from: "pending", to: "rejected" },
+  suspend: { from: "active", to: "suspended" },
+  reactivate: { from: "suspended", to: "active" },
+}
+
+export function samplePlatform(now: Date): SamplePlatform {
+  const team = (slug: string, name: string, status: TeamState, plan_key: string): PlatformTeam => ({
+    id: `t-${slug}`, name, slug, is_active: true, status, plan_key,
+  })
+  const event = (action: string, target: string, ago: number): AuditEvent => ({
+    actor_email: STAFF, action, target, details: "", created_at: new Date(now.getTime() - ago).toISOString(), team: "",
+  })
+  return {
+    teams: [
+      team("northlight", "Northlight Studio", "active", "pro"),
+      team("harbor-cafe", "Harbor Cafe", "active", "starter"),
+      team("field-notes", "Field Notes", "pending", "starter"),
+      team("paper-kite", "Paper Kite", "pending", ""),
+      team("old-mill", "Old Mill", "suspended", "starter"),
+      team("tin-drum", "Tin Drum", "rejected", ""),
+    ],
+    plans: [
+      {
+        id: "p-starter", key: "starter", name: "Starter", description: "One small site", price_cents: 900, currency: "usd",
+        max_apps: 3, max_domains: 5, max_mailboxes: 5, mail_storage_mb: 5120,
+        cpu_millicores: 2500, mem_mb: 3072, disk_mb: 10240, is_archived: false, sort_order: 10,
+      },
+      {
+        id: "p-pro", key: "pro", name: "Pro", description: "Several sites and mail", price_cents: 2900, currency: "usd",
+        max_apps: 10, max_domains: 25, max_mailboxes: 25, mail_storage_mb: 25600,
+        cpu_millicores: 5000, mem_mb: 8192, disk_mb: 51200, is_archived: false, sort_order: 20,
+      },
+      {
+        id: "p-legacy", key: "legacy", name: "Legacy", description: "", price_cents: 500, currency: "usd",
+        max_apps: 1, max_domains: 1, max_mailboxes: 0, mail_storage_mb: 0,
+        cpu_millicores: 500, mem_mb: 512, disk_mb: 2048, is_archived: true, sort_order: 30,
+      },
+    ],
+    credit: {
+      "t-northlight": { balance_usd: 42.5, spend_30d_usd: 17.25, requests_30d: 1280 },
+      "t-old-mill": { balance_usd: 3.1, spend_30d_usd: 0, requests_30d: 0 },
+    },
+    events: [event("tenant.approve", "harbor-cafe", 5 * MINUTE), event("tenant.suspend", "old-mill", 3 * DAY)],
+  }
+}
+
+/** Everybody's events, newest first. */
+function auditEvents(store: Store, action: string, actor: string): AuditEvent[] {
+  const ofTeam = store.team.events.map((e): AuditEvent => ({
+    actor_email: e.actor, action: e.action, target: e.target, details: e.details, created_at: e.at, team: store.team.name,
+  }))
+  const holds = (text: string, part: string) => text.toLowerCase().includes(part.trim().toLowerCase())
+  return [...store.platform.events, ...ofTeam]
+    .filter((e) => holds(e.action, action) && holds(e.actor_email, actor))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+}
+
+function credits(p: SamplePlatform): TeamCredit[] {
+  const none = { balance_usd: 0, spend_30d_usd: 0, requests_30d: 0 }
+  return p.teams
+    .map((t) => ({ tenant_id: t.id, tenant_name: t.name, ...(p.credit[t.id] ?? none) }))
+    .sort((a, b) => b.spend_30d_usd - a.spend_30d_usd)
+}
+
+function overview(store: Store): PlatformOverview {
+  const { teams, plans } = store.platform
+  const count = (status: TeamState) => teams.filter((t) => t.status === status).length
+  const sum = (key: "balance_usd" | "spend_30d_usd" | "requests_30d") =>
+    credits(store.platform).reduce((n, row) => n + row[key], 0)
+  return {
+    tenant_status: {
+      active: count("active"), pending: count("pending"), suspended: count("suspended"), rejected: count("rejected"),
+      total: teams.length,
+    },
+    totals: { tenants: teams.length, admins: 9, apps: 14, databases: 4, plans: plans.filter((p) => !p.is_archived).length },
+    committed_resources: { cpu_millicores: 9000, mem_mb: 18432, disk_mb: 92160 },
+    revenue: { resale_total_usd: 0, margin_total_usd: 0, resale_30d_usd: 0, charges: 0 },
+    ai: { credit_float_usd: sum("balance_usd"), spend_30d_usd: sum("spend_30d_usd"), requests_30d: sum("requests_30d") },
+    pending_tenants: teams.filter((t) => t.status === "pending"),
+    recent_events: auditEvents(store, "", "").slice(0, 10),
+  }
+}
+
+/** The backend's words when a plan can't hold its own apps. */
+function tooSmall(plan: Plan): string | null {
+  const apps = plan.max_apps === 1 ? "1 app needs" : `${plan.max_apps} apps need`
+  const [cpu, mem] = [plan.max_apps * PER_APP.cpu_millicores, plan.max_apps * PER_APP.mem_mb]
+  if (cpu > plan.cpu_millicores) return `${apps} ${cpu / 1000} vCPU, and this plan has ${plan.cpu_millicores / 1000}.`
+  if (mem > plan.mem_mb) return `${apps} ${mem} MB of memory, and this plan has ${plan.mem_mb} MB.`
+  return null
+}
+
+/** Platform admins' pages, except for Plugins. `usageOn`: whether Usage is on for the platform. */
+export function platform(
+  store: Store, method: string, parts: string[], query: (name: string) => string | null,
+  data: Record<string, unknown>, now: Date, usageOn: boolean,
+): Answer | null {
+  const p = store.platform
+  const path = `${method} ${parts.join("/")}`
+
+  if (path === "GET admin/overview") return ok(overview(store))
+  if (path === "GET admin") {
+    return ok({
+      admins: [
+        { id: "m-sam", email: store.account.email, full_name: store.account.name, is_active: true, role: "platform_admin" },
+        { id: "m-ada", email: "ada@northlight.example", full_name: "Ada Lind", is_active: true, role: "admin" },
+      ],
+      providers: [
+        { name: "Mailcow", status: "connected", detail: "https://mail.example" },
+        { name: "Cloudflare", status: "not_configured", detail: "Missing API token" },
+      ],
+    } satisfies Staff)
+  }
+  if (path === "GET status") {
+    return ok({
+      overall: "degraded",
+      updated_at: now.toISOString(),
+      components: [
+        { name: "Control plane API", status: "operational", detail: "Responding" },
+        { name: "Applications", status: "operational", detail: "Reachable" },
+        { name: "DNS", status: "operational", detail: "Reachable" },
+        { name: "AI gateway", status: "degraded", detail: "No answer in 10 seconds" },
+      ],
+    } satisfies Health)
+  }
+  if (path === "GET audit") {
+    const limit = Math.max(1, Math.min(Number(query("limit") ?? 50) || 1, 200))
+    const offset = Math.max(0, Number(query("offset") ?? 0) || 0)
+    const events = auditEvents(store, query("action") ?? "", query("actor") ?? "")
+    return ok({ events: events.slice(offset, offset + limit), total: events.length, limit, offset } satisfies AuditPage)
+  }
+
+  if (path === "GET tenants") return ok(p.teams)
+  if (method === "POST" && parts[0] === "tenants" && parts.length === 3 && Object.hasOwn(NEXT, parts[2])) {
+    const change = parts[2] as TeamChange
+    const team = p.teams.find((t) => t.slug === parts[1])
+    if (!team) return refuse(404, "Tenant not found.")
+    if (team.status !== NEXT[change].from) return refuse(409, `Cannot ${change} a tenant in status '${team.status}'.`)
+    team.status = NEXT[change].to
+    p.events.push({
+      actor_email: store.account.email, action: `tenant.${change}`, target: team.slug, details: "", created_at: now.toISOString(), team: "",
+    })
+    return ok(team)
+  }
+
+  const billing = path === "GET billing/credits/overview" || path === "POST billing/credits"
+  if (parts[0] !== "plans" && !billing) return null
+  if (!usageOn) return refuse(404, "plugin_disabled")
+
+  if (path === "GET billing/credits/overview") return ok(credits(p))
+  if (path === "POST billing/credits") {
+    const [id, amount] = [String(data.tenant_id), Number(data.amount_usd)]
+    if (!(amount > 0)) return refuse(422, "Input should be greater than 0")
+    const before = p.credit[id] ?? { balance_usd: 0, spend_30d_usd: 0, requests_30d: 0 }
+    p.credit[id] = { ...before, balance_usd: before.balance_usd + amount }
+    return ok({ balance_usd: p.credit[id].balance_usd, transactions: [] })
+  }
+
+  if (path === "GET plans") {
+    const all = query("include_archived") === "true"
+    return ok(p.plans.filter((plan) => all || !plan.is_archived).sort((a, b) => a.sort_order - b.sort_order))
+  }
+  if (path === "POST plans") {
+    const plan = { ...data, id: `p-${++store.counter}`, is_archived: false } as Plan
+    if (p.plans.some((other) => other.key === plan.key)) return refuse(422, `There is already a plan with the key ${plan.key}.`)
+    const problem = tooSmall(plan)
+    if (problem) return refuse(422, problem)
+    p.plans.push(plan)
+    return ok(plan)
+  }
+  const plan = p.plans.find((one) => one.id === parts[1])
+  if (method === "PATCH" && parts.length === 2) {
+    if (!plan) return refuse(404, "Plan not found.")
+    const changed = { ...plan, ...data } as Plan
+    const problem = tooSmall(changed)
+    if (problem) return refuse(422, problem)
+    return ok(Object.assign(plan, changed))
+  }
+  if (method === "POST" && parts.length === 3 && parts[2] === "archive") {
+    if (!plan) return refuse(404, "Plan not found.")
+    plan.is_archived = true
+    return ok(plan)
+  }
+  return null
+}

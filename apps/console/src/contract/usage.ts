@@ -19,3 +19,27 @@ export type Usage = {
   /** What the plan stops at the limit. The rest is shown so you can see it coming. */
   enforced: string[]
 }
+
+/** One entry of `GET /plans`. */
+export type Plan = {
+  id: string
+  key: string
+  name: string
+  description: string
+  price_cents: number
+  currency: string
+  max_apps: number
+  max_domains: number
+  max_mailboxes: number
+  mail_storage_mb: number
+  cpu_millicores: number
+  mem_mb: number
+  disk_mb: number
+  is_archived: boolean
+  sort_order: number
+}
+/** `POST /plans`. `PATCH /plans/{id}` takes the same without `key`. */
+export type PlanInput = Omit<Plan, "id" | "is_archived">
+
+/** One entry of `GET /billing/credits/overview`, for every team. */
+export type TeamCredit = { tenant_id: string; tenant_name: string; balance_usd: number; spend_30d_usd: number; requests_30d: number }

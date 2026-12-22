@@ -16,6 +16,7 @@ import { cloudflare } from "./addons"
 import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
+import { platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
 import { account } from "./account"
@@ -421,6 +422,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (teams) return teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
+  const usageOn = MANIFESTS.some((m) => m.key === "usage" && isOn(m, MANIFESTS, store.offEverywhere))
+  const forStaff = platform(store, method, parts, query, data, now, usageOn)
+  if (forStaff) return forStaff
   if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
   if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")
   if (at("GET storage/buckets")) return isPluginOn(store, "storage") ? ok(teamBuckets(store)) : refuse(404, "plugin_disabled")

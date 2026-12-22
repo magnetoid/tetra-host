@@ -3,6 +3,7 @@ import type { Environment, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
 import { sampleAccount, type SampleAccount } from "./account"
+import { samplePlatform, type SamplePlatform } from "./platform"
 import { sampleTeam, type SampleTeam } from "./team"
 import { sampleDomains } from "./domains"
 import { sampleMail, type SampleMail } from "./mail"
@@ -80,6 +81,8 @@ export type Store = {
   databases: StoredDatabase[]
   team: SampleTeam
   account: SampleAccount
+  /** All teams, their plans and credit, for Platform admin. */
+  platform: SamplePlatform
   /** The team's cron jobs and uptime checks, each in a project or in none. */
   cronJobs: SampleJob[]
   uptimeChecks: SampleCheck[]
@@ -118,6 +121,7 @@ export function createStore(now: Date): Store {
     databases: sampleDatabases(now),
     team: sampleTeam(now),
     account: sampleAccount(now),
+    platform: samplePlatform(now),
     ...sampleSchedules(now),
     ...sampleReseller(),
     addons: sampleAddons(),
