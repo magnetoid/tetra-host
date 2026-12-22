@@ -320,14 +320,29 @@ def _tenant_resource_summary(resource: TenantResource) -> TenantResourceSummary:
     )
 
 
-def _audit_event_summary(event: AuditEvent) -> AuditEventSummary:
-    return AuditEventSummary(
-        actor_email=event.actor_email,
-        action=event.action,
-        target=event.target,
-        details=event.details,
-        created_at=event.created_at.isoformat() if event.created_at else "",
+async def _audit_event_summaries(
+    session: AsyncSession, events: list[AuditEvent]
+) -> list[AuditEventSummary]:
+    """The events with the names of their teams, which are read in one query."""
+    # A subquery and not a list of ids: an export can name more teams than SQLite
+    # takes parameters.
+    rows = await session.execute(
+        select(Tenant.id, Tenant.name).where(
+            Tenant.id.in_(select(AuditEvent.tenant_id).where(AuditEvent.tenant_id.is_not(None)))
+        )
     )
+    names: dict[str, str] = {row[0]: row[1] for row in rows}
+    return [
+        AuditEventSummary(
+            actor_email=event.actor_email,
+            action=event.action,
+            target=event.target,
+            details=event.details,
+            created_at=event.created_at.isoformat() if event.created_at else "",
+            team=names.get(event.tenant_id or "", ""),
+        )
+        for event in events
+    ]
 
 
 # Liveness/readiness live at the app root (/health, /ready in app/main.py) —
@@ -2697,7 +2712,7 @@ async def api_admin_overview(
         revenue=revenue,
         ai=ai_summary,
         pending_tenants=pending_tenants,
-        recent_events=[_audit_event_summary(e) for e in events],
+        recent_events=await _audit_event_summaries(session, list(events)),
     )
 
 
@@ -2740,7 +2755,7 @@ async def api_audit_log(
         ).all()
     )
     return AuditLogResponse(
-        events=[_audit_event_summary(event) for event in rows],
+        events=await _audit_event_summaries(session, rows),
         total=int(total),
         limit=limit,
         offset=offset,
@@ -2774,15 +2789,10 @@ async def api_audit_log_csv(
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["created_at", "actor_email", "action", "target", "details"])
-    for event in rows:
-        writer.writerow([
-            event.created_at.isoformat() if event.created_at else "",
-            event.actor_email,
-            event.action,
-            event.target,
-            event.details,
-        ])
+    columns = ["created_at", "actor_email", "action", "target", "details", "team"]
+    writer.writerow(columns)
+    for event in await _audit_event_summaries(session, rows):
+        writer.writerow([getattr(event, column) for column in columns])
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",

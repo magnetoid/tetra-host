@@ -933,6 +933,8 @@ class AuditEventSummary(BaseModel):
     target: str
     details: str = ""
     created_at: str = ""
+    # The name of the team it belongs to. Empty when it has none, or when the team is gone.
+    team: str = ""
 
 
 class AuditLogResponse(BaseModel):

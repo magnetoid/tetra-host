@@ -591,11 +591,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         import sys
 
         writer = csv.writer(sys.stdout)
-        writer.writerow(["created_at", "actor_email", "action", "target", "details"])
+        writer.writerow(["created_at", "actor_email", "action", "target", "details", "team"])
         for e in events:
             writer.writerow([
                 e.get("created_at", ""), e.get("actor_email", ""), e.get("action", ""),
-                e.get("target", ""), e.get("details", ""),
+                e.get("target", ""), e.get("details", ""), e.get("team", ""),
             ])
         return 0
     if not events:
@@ -605,7 +605,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
         ts = (e.get("created_at", "") or "")[:19].replace("T", " ")
         print(
             f"{c(ts, '90')}  {c(e.get('action', ''), '1;36')}  "
-            f"{e.get('actor_email', '')} → {e.get('target', '')}"
+            f"{e.get('actor_email', '')}"
+            + (f" ({e['team']})" if e.get("team") else "")
+            + f" → {e.get('target', '')}"
             + (f"  {c(e.get('details', ''), '90')}" if e.get("details") else "")
         )
     print(c(f"\n{len(events)} of {data.get('total', len(events))} events", "90"))

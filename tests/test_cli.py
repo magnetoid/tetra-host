@@ -818,8 +818,22 @@ def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
     code = main(["audit", "--csv"])
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[0] == "created_at,actor_email,action,target,details"
+    assert out.splitlines()[0] == "created_at,actor_email,action,target,details,team"
     assert "tenant.approve" in out
+
+
+def test_audit_shows_the_team(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"events": [
+            {"created_at": "2026-07-19T00:00:00", "actor_email": "a@b.c",
+             "action": "domain.add", "target": "www.b.c", "details": "", "team": "Acme"},
+        ], "total": 1})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["audit"]) == 0
+    assert "a@b.c (Acme)" in capsys.readouterr().out
+    assert main(["audit", "--csv"]) == 0
+    assert capsys.readouterr().out.splitlines()[1].endswith(",Acme")
 
 
 def test_client_create_token_read_only_flag():
