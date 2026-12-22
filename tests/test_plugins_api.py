@@ -117,7 +117,10 @@ def test_platform_endpoints_need_a_platform_admin(client, people):
 def test_only_platform_admins_get_admin_items(client, people):
     assert capabilities(client, people.owner)["items"]["admin_sections"] == []
     body = capabilities(client, people.platform)
-    assert [i["id"] for i in body["items"]["admin_sections"]] == ["core.plugins"]
+    assert [i["id"] for i in body["items"]["admin_sections"]] == [
+        "core.overview", "core.teams", "core.admins", "usage.plans", "usage.ai-credits", "core.audit-log",
+        "core.plugins",
+    ]
     assert "importers" in body["plugins"]
 
 
