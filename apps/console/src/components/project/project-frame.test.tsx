@@ -54,19 +54,20 @@ describe("tabs", () => {
   })
 })
 
-it("leaves out the cards that a real backend doesn't fill yet", async () => {
+it("shows the cards from a real backend", async () => {
   const [capabilities, project] = await Promise.all([backend("/meta/capabilities"), backend("/console/projects/harbor-cafe")])
   vi.stubEnv("TETRA_SAMPLE_DATA", "")
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url).pathname
     if (path.endsWith("cards/visitors")) return Response.json({ total: 12, days: [5, 7], note: "" })
     if (path.endsWith("cards/errors")) return Response.json({ count: 0, note: "", app: "web", dsn: "", issues: [] })
+    if (path.endsWith("cards/uptime")) return Response.json({ checks: [{ name: "Shop", status: "up" }], outages: 0, since: null })
     return Response.json(path.endsWith("capabilities") ? capabilities : path.endsWith("deployments") ? [] : project)
   }))
   await open("harbor-cafe", "overview")
   expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Visitors" })).toBeInTheDocument()
-  expect(screen.queryByRole("heading", { name: "Uptime" })).not.toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Uptime" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Errors" })).toBeInTheDocument()
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument()
 })

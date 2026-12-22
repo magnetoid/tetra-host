@@ -45,12 +45,6 @@ describe("with a real backend", () => {
     expect((await send(GET, "GET", "plugins")).status).toBe(401)
   })
 
-  it("answers 501 for what isn't built yet", async () => {
-    const answer = await send(GET, "GET", "console/projects/shop/cron-jobs")
-    expect(answer.status).toBe(501)
-    expect(await answer.json()).toEqual({ detail: "This screen isn't built yet." })
-  })
-
   it("refuses a change from another site", async () => {
     const fetch = vi.fn()
     vi.stubGlobal("fetch", fetch)

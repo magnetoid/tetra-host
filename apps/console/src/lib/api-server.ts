@@ -6,7 +6,7 @@ import { addHardCase } from "@/sample/hard-case"
 import { createStore, type Store } from "@/sample/store"
 
 import { callBackend } from "./backend"
-import { ApiError, NotBuiltError } from "./errors"
+import { ApiError } from "./errors"
 import { PATH_HEADER } from "./path-header"
 import { signInAddress } from "./safe-next"
 import { readToken } from "./session"
@@ -33,11 +33,7 @@ function fromSample(path: string, init: ApiInit) {
   return { status: answer.status, body: structuredClone(answer.body) }
 }
 
-/** What plugins show inside a project comes with stage 4. */
-const NOT_BUILT = /^\/console\/projects\/[^/]+\/(cards\/(?!(visitors|errors)\b)|cron-jobs|settings\/(alerts|ai-access))/
-
 async function fromBackend(path: string, init: ApiInit) {
-  if (NOT_BUILT.test(path)) throw new NotBuiltError()
   const token = await readToken()
   return token ? callBackend(path, init, token) : { status: 401, body: { detail: "Sign in to continue." } }
 }
