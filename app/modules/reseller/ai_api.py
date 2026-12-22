@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models.tenant_resource import PROVIDER_OPENROUTER, RESOURCE_TYPE_AI_KEY, TenantResource
 from app.modules.console.routes import get_console
 from app.modules.console.service import ConsoleService
@@ -242,7 +242,7 @@ class AiAccess:
 
 
 def get_ai_access(
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session)
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION
 ) -> AiAccess:
     return AiAccess(console, session)
 

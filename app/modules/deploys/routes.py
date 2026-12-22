@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.contracts import DeployStartResponse
 from app.api.deps import get_current_api_admin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser, PreviewEnv
 from app.modules.deploys.app_settings import AppSettingsService, shown
 from app.modules.deploys.service import DeploysService
@@ -75,7 +75,7 @@ async def api_redeploy(
 @router.get("/{project}/settings", response_model=AppSettingsOut)
 async def api_app_settings(
     project: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppSettingsOut:
     """Where the app's code is, how it is built, and how a new version is checked."""
@@ -90,7 +90,7 @@ async def api_app_settings(
 async def api_update_app_settings(
     project: str,
     payload: AppSettingsUpdate,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppSettingsOut:
     """Change some of them. They count from the next deployment."""

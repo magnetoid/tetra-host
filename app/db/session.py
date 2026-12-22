@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from fastapi import Depends
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -439,3 +440,8 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
 async def get_db_session() -> AsyncIterator[AsyncSession]:
     async with session_scope() as session:
         yield session
+
+
+# For `session: AsyncSession = DB_SESSION` in routes. "function" saves before the answer goes out; without it FastAPI
+# does so afterwards, when it's too late to say that it failed, and the next request can still get the old data.
+DB_SESSION = Depends(get_db_session, scope="function")

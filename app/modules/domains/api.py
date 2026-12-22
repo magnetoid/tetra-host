@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.contracts import DomainSummary, NewAddress, ProjectAddresses, RoutingStatus
 from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
 from app.config import get_settings
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser, WorkspaceApp
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.team import TEAM_MANAGERS
@@ -54,8 +54,8 @@ async def api_console_domains(
     request: Request,
     env: str = ENV_PRODUCTION,
     app: str | None = None,
-    console: ConsoleService = Depends(get_console),
-    session: AsyncSession = Depends(get_db_session),
+    console: ConsoleService = Depends(get_console, scope="function"),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectAddresses:
     """The addresses of an app, its main one if none is named."""
@@ -83,8 +83,8 @@ async def api_console_add_domain(
     payload: NewAddress,
     request: Request,
     env: str = ENV_PRODUCTION,
-    console: ConsoleService = Depends(get_console),
-    session: AsyncSession = Depends(get_db_session),
+    console: ConsoleService = Depends(get_console, scope="function"),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
     environment, found = await console.find_app(slug, env, payload.app)

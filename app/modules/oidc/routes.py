@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.mail.service import MailService
 from app.modules.oidc.service import OIDCError, OIDCService
@@ -56,7 +56,7 @@ async def jwks(request: Request) -> JSONResponse:
 async def launch(
     request: Request,
     mailbox: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_admin),
 ) -> RedirectResponse:
     """The console's "Open webmail" entrypoint. Verifies the tenant owns the
@@ -90,7 +90,7 @@ async def authorize(
     scope: str = "openid",
     state: str | None = None,
     nonce: str | None = None,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_admin),
 ) -> RedirectResponse | JSONResponse:
     service = OIDCService(request)

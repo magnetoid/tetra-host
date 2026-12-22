@@ -174,7 +174,7 @@ from app.api.deps import (
 )
 from app.api.security import create_api_token
 from app.config import get_settings
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser, ApiToken, Tenant, TenantResource
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.audit import AuditEvent
@@ -426,7 +426,7 @@ async def api_login(
 async def api_signup(
     request: Request,
     payload: SignupRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> AuthResponse:
     """Public self-serve signup — unauthenticated.
 
@@ -520,7 +520,7 @@ async def api_me(current_admin: AdminUser = Depends(get_current_api_admin)) -> A
 async def api_account_update(
     payload: AccountUpdateRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> AdminSummary:
     """Update the signed-in admin's own name/email."""
     try:
@@ -536,7 +536,7 @@ async def api_account_update(
 async def api_account_password(
     payload: PasswordChangeRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> dict[str, bool]:
     """Change the signed-in admin's own password (verifies the current one)."""
     try:
@@ -553,7 +553,7 @@ async def api_account_password(
 @router.get("/dashboard", response_model=DashboardResponse)
 async def api_dashboard(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
     plugins: PluginStateService = Depends(get_plugin_state),
 ) -> DashboardResponse:
@@ -666,7 +666,7 @@ async def api_app_analytics(
     project: str,
     request: Request,
     period: str = "7d",
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectAnalytics:
     service = AnalyticsService(request)
@@ -686,7 +686,7 @@ async def api_app_analytics(
 async def api_app_errors(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectErrors:
     service = ErrorsService(request)
@@ -709,7 +709,7 @@ async def api_explain_error(
     project: str,
     issue_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ErrorDiagnosis:
     """Diagnose a captured runtime error and suggest fixes (``tetra ai explain-error``).
@@ -757,7 +757,7 @@ def _api_token_summary(row: ApiToken) -> ApiTokenSummary:
 
 @router.get("/account/tokens", response_model=list[ApiTokenSummary])
 async def api_list_tokens(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ApiTokenSummary]:
     rows = await ApiTokenService(session).list_for_admin(current_admin)
@@ -767,7 +767,7 @@ async def api_list_tokens(
 @router.post("/account/tokens", response_model=ApiTokenCreated, status_code=status.HTTP_201_CREATED)
 async def api_create_token(
     body: CreateApiTokenRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ApiTokenCreated:
     """Mint a personal API token. The plaintext ``token`` is returned ONCE — store it now."""
@@ -790,7 +790,7 @@ async def api_create_token(
 @router.delete("/account/tokens/{token_id}")
 async def api_revoke_token(
     token_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     revoked = await ApiTokenService(session).revoke(current_admin, token_id)
@@ -828,7 +828,7 @@ async def api_two_factor_status(
 
 @router.post("/account/2fa/setup", response_model=TwoFactorSetupResponse)
 async def api_two_factor_setup(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> TwoFactorSetupResponse:
     """Provision a pending TOTP secret + otpauth URI. Not active until enabled."""
@@ -842,7 +842,7 @@ async def api_two_factor_setup(
 @router.post("/account/2fa/enable", response_model=TwoFactorEnableResponse)
 async def api_two_factor_enable(
     body: TwoFactorEnableRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> TwoFactorEnableResponse:
     """Activate 2FA after verifying a code. Returns one-time backup codes ONCE."""
@@ -860,7 +860,7 @@ async def api_two_factor_enable(
 @router.post("/account/2fa/disable", status_code=status.HTTP_204_NO_CONTENT)
 async def api_two_factor_disable(
     body: TwoFactorDisableRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> Response:
     """Turn 2FA off after re-verifying the account password."""
@@ -890,7 +890,7 @@ def _notification_summary(channel) -> NotificationChannelSummary:
 
 @router.get("/account/notifications", response_model=list[NotificationChannelSummary])
 async def api_list_notifications(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[NotificationChannelSummary]:
     rows = await NotificationService(session).list_for_tenant(current_admin.tenant_id)
@@ -904,7 +904,7 @@ async def api_list_notifications(
 )
 async def api_create_notification(
     body: CreateNotificationChannelRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> NotificationChannelCreated:
     """Register an outbound webhook. The signing ``secret`` is returned once."""
@@ -928,7 +928,7 @@ async def api_create_notification(
 @router.delete("/account/notifications/{channel_id}")
 async def api_delete_notification(
     channel_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     deleted = await NotificationService(session).delete(current_admin.tenant_id, channel_id)
@@ -944,7 +944,7 @@ async def api_delete_notification(
 @router.post("/account/notifications/{channel_id}/test", response_model=NotificationTestResult)
 async def api_test_notification(
     channel_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> NotificationTestResult:
     """Send a sample event to verify the endpoint + signature wiring."""
@@ -975,7 +975,7 @@ def _uptime_summary(monitor, projects: dict[str, str]) -> UptimeMonitorSummary:
 
 @router.get("/account/monitors", response_model=list[UptimeMonitorSummary], dependencies=_UPTIME)
 async def api_list_monitors(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[UptimeMonitorSummary]:
     rows = await UptimeService(session).list_for_tenant(current_admin.tenant_id)
@@ -991,7 +991,7 @@ async def api_list_monitors(
 )
 async def api_create_monitor(
     body: CreateUptimeMonitorRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UptimeMonitorSummary:
     url = body.url.strip()
@@ -1013,7 +1013,7 @@ async def api_create_monitor(
 @router.delete("/account/monitors/{monitor_id}", dependencies=_UPTIME)
 async def api_delete_monitor(
     monitor_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     deleted = await UptimeService(session).delete(current_admin.tenant_id, monitor_id)
@@ -1031,7 +1031,7 @@ async def api_delete_monitor(
 )
 async def api_check_monitor(
     monitor_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UptimeMonitorSummary:
     """Probe a monitor on demand (also fires alerts on a state transition)."""
@@ -1062,7 +1062,7 @@ def _mailbox_change(payload: MailboxEditRequest) -> str:
 @router.get("/mail", response_model=MailResponse, dependencies=_MAIL)
 async def api_mail(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailResponse:
     service = MailService(request)
@@ -1096,7 +1096,7 @@ async def api_mail(
 async def api_create_mail_domain(
     payload: MailDomainCreateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailDomainCreateResponse:
     service = MailService(request)
@@ -1124,7 +1124,7 @@ async def api_create_mail_domain(
 async def api_delete_mail_domain(
     domain: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1145,7 +1145,7 @@ async def api_delete_mail_domain(
 async def api_create_mailbox(
     payload: MailboxCreateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailboxChanged:
     service = MailService(request)
@@ -1169,7 +1169,7 @@ async def api_edit_mailbox(
     username: str,
     payload: MailboxEditRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailboxChanged:
     service = MailService(request)
@@ -1195,7 +1195,7 @@ async def api_edit_mailbox(
 async def api_delete_mailbox(
     username: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1219,7 +1219,7 @@ async def api_delete_mailbox(
 async def api_list_app_passwords(
     username: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[MailAppPasswordSummary]:
     service = MailService(request)
@@ -1243,7 +1243,7 @@ async def api_create_app_password(
     username: str,
     payload: MailAppPasswordCreateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailAppPasswordCreateResponse:
     service = MailService(request)
@@ -1268,7 +1268,7 @@ async def api_delete_app_password(
     username: str,
     app_passwd_id: int,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1293,7 +1293,7 @@ async def api_list_quarantine(
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     domain: str | None = Query(None, description="Only messages held for this domain."),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[MailQuarantineItem]:
     service = MailService(request)
@@ -1314,7 +1314,7 @@ async def api_list_quarantine(
 async def api_quarantine_action(
     payload: MailQuarantineActionRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1335,7 +1335,7 @@ async def api_quarantine_action(
 async def api_quarantine_delete(
     payload: MailQuarantineDeleteRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1357,7 +1357,7 @@ async def api_mail_aliases(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[MailAliasSummary]:
     service = MailService(request)
@@ -1378,7 +1378,7 @@ async def api_mail_aliases(
 async def api_create_mail_alias(
     payload: MailAliasCreateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1398,7 +1398,7 @@ async def api_create_mail_alias(
 async def api_delete_mail_alias(
     alias_id: int,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
@@ -1416,7 +1416,7 @@ async def api_delete_mail_alias(
 async def api_mail_dkim(
     domain: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailDkimResponse:
     service = MailService(request)
@@ -1470,7 +1470,7 @@ async def api_create_mail_relayhost(
 @router.get("/dns", response_model=DNSResponse, dependencies=_DOMAINS)
 async def api_dns(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DNSResponse:
     service = DnsService(request)
@@ -1507,7 +1507,7 @@ async def api_create_dns_record(
     zone_id: str,
     payload: DNSRecordCreateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1538,7 +1538,7 @@ async def api_update_dns_record(
     record_id: str,
     payload: DNSRecordUpdateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1570,7 +1570,7 @@ async def api_delete_dns_record(
     zone_id: str,
     record_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1588,7 +1588,7 @@ async def api_delete_dns_record(
 async def api_zone_settings(
     zone_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ZoneSettings:
     service = DnsService(request)
@@ -1611,7 +1611,7 @@ async def api_update_zone_setting(
     zone_id: str,
     payload: ZoneSettingUpdateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1631,7 +1631,7 @@ async def api_update_dnssec(
     zone_id: str,
     payload: DnssecUpdateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1649,7 +1649,7 @@ async def api_purge_cache(
     zone_id: str,
     payload: CachePurgeRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1669,7 +1669,7 @@ async def api_purge_cache(
 async def api_zone_analytics(
     zone_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ZoneAnalytics:
     service = DnsService(request)
@@ -1697,7 +1697,7 @@ async def api_zone_analytics(
 async def api_export_dns_records(
     zone_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DnsExportResponse:
     service = DnsService(request)
@@ -1714,7 +1714,7 @@ async def api_import_dns_records(
     zone_id: str,
     payload: DnsImportRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
@@ -1746,7 +1746,7 @@ async def api_apps_catalog(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AppTemplateSummary]:
     service = AppsService(request)
@@ -1773,7 +1773,7 @@ async def api_apps_installed(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[InstalledAppSummary]:
     service = AppsService(request)
@@ -1786,7 +1786,7 @@ async def api_apps_installed(
 async def api_apps_install(
     payload: AppInstallRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
@@ -1809,7 +1809,7 @@ async def api_apps_install(
 async def api_apps_start(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
@@ -1825,7 +1825,7 @@ async def api_apps_start(
 async def api_apps_stop(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
@@ -1841,7 +1841,7 @@ async def api_apps_stop(
 async def api_apps_restart(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
@@ -1857,7 +1857,7 @@ async def api_apps_restart(
 async def api_apps_volumes(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppVolumesResponse:
     """The app's volumes and bind mounts: service, volume name and container path."""
@@ -1873,7 +1873,7 @@ async def api_apps_volumes(
 async def api_apps_remove(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
@@ -1890,7 +1890,7 @@ async def api_apps_remove(
 async def api_apps_logs(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, str]:
     service = AppsService(request)
@@ -1905,7 +1905,7 @@ async def api_apps_logs(
 async def api_apps_compute(
     project: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppComputeResponse:
     """Live per-container CPU/mem/net snapshot for a tenant's app (Vercel-style compute)."""
@@ -1949,7 +1949,7 @@ def _deployment_status(deployment) -> DeploymentStatus:
 async def api_deploy_git(
     payload: GitDeployRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployStartResponse:
     service = DeploysService(request)
@@ -1973,7 +1973,7 @@ async def api_list_deploys(
     project: str | None = Query(None, description="The stack name of an app."),
     environment: str | None = Query(None, description="The id of an environment."),
     since: datetime | None = Query(None, description="Started at this time or later."),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DeploymentStatus]:
     """Newest first. ``X-Total-Count`` says how many there are in all."""
@@ -1989,7 +1989,7 @@ async def api_list_deploys(
 async def api_deploy_status(
     deployment_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeploymentStatus:
     service = DeploysService(request)
@@ -2003,7 +2003,7 @@ async def api_deploy_status(
 async def api_explain_deploy(
     deployment_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> BuildDiagnosis:
     """Diagnose why a deployment's build/run turned out the way it did.
@@ -2028,7 +2028,7 @@ async def api_explain_deploy(
 async def api_stream_deploy_logs(
     deployment_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> StreamingResponse:
     """Live SSE build-log stream for a native (Tetra Engine) deployment.
@@ -2055,7 +2055,7 @@ async def api_stream_deploy_logs(
 async def api_rollback_deploy(
     deployment_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployStartResponse:
     """Instant rollback: redeploy a prior successful deployment's image (no rebuild)."""
@@ -2204,7 +2204,7 @@ async def api_infra_destroy(
 @router.get("/domains/overview", response_model=DomainsOverviewResponse, dependencies=_DOMAINS)
 async def api_domains_overview(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DomainsOverviewResponse:
     """Every domain the account owns, joined by apex: DNS zone, mail and the
@@ -2220,7 +2220,7 @@ async def api_domains_overview(
 async def api_add_domain(
     payload: DomainRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
     service = DomainsService()
@@ -2246,7 +2246,7 @@ async def api_list_domains(
     under: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DomainSummary]:
     """``under`` leaves only this domain and the names below it."""
@@ -2262,7 +2262,7 @@ async def api_list_domains(
 async def api_verify_domain(
     domain_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> DomainSummary:
     service = DomainsService.for_request(request)
@@ -2282,7 +2282,7 @@ async def api_verify_domain(
 async def api_delete_domain(
     domain_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DomainsService.for_request(request)
@@ -2304,7 +2304,7 @@ async def api_delete_domain(
 @router.get("/edge/ask")
 async def api_edge_ask(
     domain: str = "",
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> dict[str, bool]:
     """Caddy On-Demand TLS 'ask' endpoint — unauthenticated by design (Caddy is the
     caller); answers 200 only for a verified tenant domain, else 404. No data leaks."""
@@ -2333,7 +2333,7 @@ async def api_list_deploy_env(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AppEnvVarSummary]:
     service = DeploysService(request)
@@ -2346,7 +2346,7 @@ async def api_set_deploy_env(
     project: str,
     payload: AppEnvVarRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AppEnvVarSummary]:
     key = payload.key.strip()
@@ -2368,7 +2368,7 @@ async def api_set_deploy_env(
 @router.get("/deploys/{project}/references", response_model=list[ServiceReferenceTarget])
 async def api_deploy_references(
     project: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ServiceReferenceTarget]:
     """Services in the app's environment that its variables can reference as
@@ -2387,7 +2387,7 @@ async def api_delete_deploy_env(
     project: str,
     key: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = DeploysService(request)
@@ -2404,7 +2404,7 @@ async def api_delete_deploy_env(
 async def api_create_deploy_hook(
     payload: DeployHookRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployHookCreated:
     service = DeploysService(request)
@@ -2428,7 +2428,7 @@ async def api_list_deploy_hooks(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DeployHookSummary]:
     service = DeploysService(request)
@@ -2447,7 +2447,7 @@ async def api_list_deploy_hooks(
 async def api_delete_deploy_hook(
     hook_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = DeploysService(request)
@@ -2461,7 +2461,7 @@ async def api_delete_deploy_hook(
 async def api_github_webhook(
     hook_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> JSONResponse:
     """Unauthenticated GitHub webhook receiver — authenticity is proven by the HMAC
     signature, not a session. A push to the hook's branch redeploys its app."""
@@ -2541,7 +2541,7 @@ async def api_list_previews(
     project: str | None = None,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[PreviewSummary]:
     service = DeploysService(request)
@@ -2576,7 +2576,7 @@ async def api_delete_preview(
 
 @router.get("/admin/overview", response_model=PlatformOverview)
 async def api_admin_overview(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> PlatformOverview:
     """Aggregate platform state for the super-admin command center.
@@ -2725,7 +2725,7 @@ async def api_audit_log(
     offset: int = 0,
     action: str = "",
     actor: str = "",
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> AuditLogResponse:
     """Filtered, paginated platform audit log (platform-admin only).
@@ -2768,7 +2768,7 @@ async def api_audit_log(
 async def api_audit_log_csv(
     action: str = "",
     actor: str = "",
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> Response:
     """Download the (filtered) audit log as CSV — a compliance/record-keeping export.
@@ -2851,7 +2851,7 @@ async def api_cf_services(
 @router.get("/cloudflare/zones", response_model=AddonZonesResponse, dependencies=_ADDONS)
 async def api_cf_zones(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AddonZonesResponse:
     """The team's zones with their plan and the services turned on."""
@@ -2876,7 +2876,7 @@ async def api_cf_zone_plans(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[CloudflarePlanSummary]:
     service = ResellerService(request)
@@ -2895,7 +2895,7 @@ async def api_cf_zone_plans(
 async def api_cf_zone_subscription(
     zone_id: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ZoneSubscriptionSummary:
     service = ResellerService(request)
@@ -2913,7 +2913,7 @@ async def api_cf_activate_plan(
     zone_id: str,
     payload: PlanActivateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ZoneSubscriptionSummary:
     """Activate/upgrade a tenant zone's paid Cloudflare plan (gated by provider actions)."""
@@ -2939,7 +2939,7 @@ async def api_cf_activate_service(
     zone_id: str,
     service_key: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ServiceActivateResponse:
     """Activate a resellable Cloudflare service on a tenant zone (gated by provider actions)."""
@@ -3009,7 +3009,7 @@ async def api_ai_keys(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AiKeySummary]:
     keys = await AiResellerService(request).list_keys_for_tenant(session, current_admin.tenant_id)
@@ -3021,7 +3021,7 @@ async def api_ai_keys(
 async def api_ai_provision_key(
     payload: AiKeyProvisionRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AiKeyCreated:
     """Provision a per-tenant OpenRouter runtime key (secret returned once)."""
@@ -3048,7 +3048,7 @@ async def api_ai_update_key(
     key_hash: str,
     payload: AiKeyUpdateRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AiKeySummary:
     service = AiResellerService(request)
@@ -3068,7 +3068,7 @@ async def api_ai_update_key(
 async def api_ai_revoke_key(
     key_hash: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = AiResellerService(request)
@@ -3104,7 +3104,7 @@ async def api_ai_status(
 async def api_ai_chat(
     payload: AiChatRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AiChatResponse:
     """Gateway chat completion, metered into the tenant's prepaid credit wallet."""
@@ -3127,7 +3127,7 @@ async def api_ai_chat(
 async def api_ai_usage(
     request: Request,
     days: int = 30,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AiUsageReport:
     """Per-tenant AI spend: totals, per-model breakdown, and recent metered calls."""
@@ -3158,7 +3158,7 @@ def _credit_balance_response(balance_micro: int, txns) -> CreditBalanceResponse:
 
 @router.get("/billing/credits", response_model=CreditBalanceResponse, dependencies=_USAGE)
 async def api_billing_credits(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> CreditBalanceResponse:
     """The caller tenant's prepaid AI credit balance + recent wallet transactions."""
@@ -3174,7 +3174,7 @@ async def api_billing_credits_overview(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> list[TenantCreditOverview]:
     """Platform-admin: every tenant's AI credit balance + 30-day spend."""
@@ -3185,7 +3185,7 @@ async def api_billing_credits_overview(
 @router.post("/billing/credits", response_model=CreditBalanceResponse, dependencies=_USAGE_PLATFORM)
 async def api_billing_topup(
     payload: CreditTopupRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> CreditBalanceResponse:
     """Platform-admin: add prepaid AI credit to a tenant's wallet (after payment)."""
@@ -3225,7 +3225,7 @@ async def api_billing_pricing(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> list[PricingRuleSummary]:
     service = BillingService(session, request.state.settings)
@@ -3240,7 +3240,7 @@ async def api_billing_set_pricing(
     offering_key: str,
     payload: PricingRuleRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> PricingRuleSummary:
     """Set/replace the pricing rule for an offering (platform-admin)."""
@@ -3258,7 +3258,7 @@ async def api_billing_quote(
     offering_key: str,
     request: Request,
     wholesale_cents: int | None = None,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(get_current_api_admin),
 ) -> PriceQuote:
     """Resolve the resale price for an offering (its rule, else the platform default markup)."""
@@ -3276,7 +3276,7 @@ async def api_billing_charges(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ResellerChargeSummary]:
     """The reseller charge ledger — platform-admins see all tenants; others see their own."""
@@ -3289,7 +3289,7 @@ async def api_billing_charges(
 @router.get("/admin", response_model=AdminResponse)
 async def api_admin(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> AdminResponse:
     admins = list(
@@ -3319,7 +3319,7 @@ async def api_admin(
 @router.post("/tenants", response_model=TenantSummary)
 async def api_create_tenant(
     payload: TenantCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3339,7 +3339,7 @@ async def api_list_tenants(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> list[TenantSummary]:
     tenants = list((await session.scalars(select(Tenant).order_by(Tenant.created_at))).all())
@@ -3358,7 +3358,7 @@ async def api_list_tenants(
 @router.post("/tenants/{tenant_slug}/activate", response_model=TenantSummary)
 async def api_activate_tenant(
     tenant_slug: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3373,7 +3373,7 @@ async def api_activate_tenant(
 @router.post("/tenants/{tenant_slug}/deactivate", response_model=TenantSummary)
 async def api_deactivate_tenant(
     tenant_slug: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3395,7 +3395,7 @@ async def _resolve_plan_key(session: AsyncSession, plan_id: str | None) -> str:
 @router.post("/tenants/{tenant_slug}/approve", response_model=TenantSummary)
 async def api_approve_tenant(
     tenant_slug: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3422,7 +3422,7 @@ async def api_approve_tenant(
 @router.post("/tenants/{tenant_slug}/reject", response_model=TenantSummary)
 async def api_reject_tenant(
     tenant_slug: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3449,7 +3449,7 @@ async def api_reject_tenant(
 @router.post("/tenants/{tenant_slug}/suspend", response_model=TenantSummary)
 async def api_suspend_tenant(
     tenant_slug: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3476,7 +3476,7 @@ async def api_suspend_tenant(
 @router.post("/tenants/{tenant_slug}/reactivate", response_model=TenantSummary)
 async def api_reactivate_tenant(
     tenant_slug: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
     auth_service = AuthService(session)
@@ -3503,7 +3503,7 @@ async def api_reactivate_tenant(
 @router.post("/tenant-admins", response_model=AdminSummary)
 async def api_create_tenant_admin(
     payload: TenantAdminCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> AdminSummary:
     auth_service = AuthService(session)
@@ -3533,7 +3533,7 @@ async def api_create_tenant_admin(
 @router.post("/tenant-resources", response_model=TenantResourceSummary)
 async def api_create_tenant_resource(
     payload: TenantResourceCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> TenantResourceSummary:
     auth_service = AuthService(session)
@@ -3599,7 +3599,7 @@ async def api_list_plans(
     include_archived: bool = False,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(get_current_api_admin),
 ) -> list[PlanSummary]:
     service = PlanService(session)
@@ -3610,7 +3610,7 @@ async def api_list_plans(
 @router.post("/plans", response_model=PlanSummary, dependencies=_USAGE_PLATFORM)
 async def api_create_plan(
     payload: PlanCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> PlanSummary:
     service = PlanService(session)
@@ -3639,7 +3639,7 @@ async def api_create_plan(
 async def api_update_plan(
     plan_id: str,
     payload: PlanUpdateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> PlanSummary:
     service = PlanService(session)
@@ -3656,7 +3656,7 @@ async def api_update_plan(
 @router.post("/plans/{plan_id}/archive", response_model=PlanSummary, dependencies=_USAGE_PLATFORM)
 async def api_archive_plan(
     plan_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> PlanSummary:
     service = PlanService(session)
@@ -3684,7 +3684,7 @@ async def _resolve_plan_for_tenant(session: AsyncSession, tenant_id: str) -> Pla
 @router.get("/usage", response_model=UsageResponse, dependencies=_USAGE)
 async def api_usage(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UsageResponse:
     """Return the calling tenant's quota usage versus their plan limits.
@@ -3777,7 +3777,7 @@ async def api_list_buckets(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[BucketSummary]:
     rows = await StorageService(request).list_buckets_for_tenant(session, current_admin.tenant_id)
@@ -3796,7 +3796,7 @@ async def api_list_buckets(
 async def api_provision_bucket(
     payload: BucketProvisionRequest,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> BucketCreated:
     """Provision a tenant R2 bucket; S3 credentials (if configured) are returned ONCE."""
@@ -3817,7 +3817,7 @@ async def api_provision_bucket(
 async def api_delete_bucket(
     name: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = StorageService(request)
@@ -3856,7 +3856,7 @@ async def api_list_jobs(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[ScheduledJobSummary]:
     jobs = await JobsService(session).list_for_tenant(current_admin.tenant_id)
@@ -3867,7 +3867,7 @@ async def api_list_jobs(
 @router.post("/jobs", response_model=ScheduledJobSummary, dependencies=_CRON)
 async def api_create_job(
     payload: JobCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ScheduledJobSummary:
     project_id = await _project_of(session, current_admin, payload.project)
@@ -3886,7 +3886,7 @@ async def api_create_job(
 async def api_update_job(
     job_id: str,
     payload: JobUpdateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ScheduledJobSummary:
     try:
@@ -3902,7 +3902,7 @@ async def api_update_job(
 @router.delete("/jobs/{job_id}", dependencies=_CRON)
 async def api_delete_job(
     job_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     try:
@@ -3918,7 +3918,7 @@ async def api_job_runs(
     response: Response,
     limit: int = Query(500, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[JobRunSummary]:
     try:
@@ -3961,7 +3961,7 @@ def _team_invite_summary(i) -> TeamInviteSummary:
 
 @router.get("/team", response_model=TeamResponse)
 async def api_team(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> TeamResponse:
     service = TeamService(session)
@@ -3976,7 +3976,7 @@ async def api_team(
 @router.post("/team/invites", response_model=InviteCreateResponse)
 async def api_create_invite(
     payload: InviteCreateRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> InviteCreateResponse:
     try:
@@ -4000,7 +4000,7 @@ async def api_create_invite(
 @router.delete("/team/invites/{invite_id}")
 async def api_revoke_invite(
     invite_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> dict[str, bool]:
     try:
@@ -4015,7 +4015,7 @@ async def api_revoke_invite(
 async def api_change_member_role(
     member_id: str,
     payload: RoleChangeRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> TeamMemberSummary:
     try:
@@ -4031,7 +4031,7 @@ async def api_change_member_role(
 @router.delete("/team/members/{member_id}", response_model=TeamMemberSummary)
 async def api_remove_member(
     member_id: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> TeamMemberSummary:
     try:
@@ -4047,7 +4047,7 @@ async def api_remove_member(
 @router.get("/auth/invite", response_model=InvitePreviewResponse)
 async def api_preview_invite(
     token: str,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> InvitePreviewResponse:
     """Public — resolve a redeemable invite so the accept page can show who/what
     it's for. 404 for unknown/expired/used tokens (no information leak)."""
@@ -4066,7 +4066,7 @@ async def api_preview_invite(
 async def api_accept_invite(
     request: Request,
     payload: AcceptInviteRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> AuthResponse:
     """Public — redeem an invite to create the teammate's login, then sign them in."""
     try:
@@ -4097,7 +4097,7 @@ def _sso_config_response(config) -> SSOConfigResponse:
 
 @router.get("/sso", response_model=SSOConfigResponse)
 async def api_get_sso(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> SSOConfigResponse:
     config = await SSOService(session).get_config(current_admin.tenant_id)
@@ -4107,7 +4107,7 @@ async def api_get_sso(
 @router.put("/sso", response_model=SSOConfigResponse)
 async def api_put_sso(
     payload: SSOConfigRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> SSOConfigResponse:
     try:
@@ -4128,7 +4128,7 @@ async def api_put_sso(
 
 @router.delete("/sso")
 async def api_delete_sso(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> dict[str, bool]:
     await SSOService(session).delete_config(current_admin.tenant_id)
@@ -4140,7 +4140,7 @@ async def api_sso_authorize(
     slug: str,
     redirect_uri: str,
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> SSOAuthorizeResponse:
     """Public — build the IdP authorize URL for a workspace's SSO login."""
     try:
@@ -4156,7 +4156,7 @@ async def api_sso_authorize(
 async def api_sso_callback(
     request: Request,
     payload: SSOCallbackRequest,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
 ) -> AuthResponse:
     """Public — exchange the IdP code, provision the member, sign them in."""
     try:

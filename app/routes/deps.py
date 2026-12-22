@@ -5,7 +5,7 @@ from urllib.parse import quote
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
@@ -14,7 +14,7 @@ from app.modules.auth.service import AuthService
 from app.services.plugin_state import PluginStateService
 
 
-async def get_auth_service(session: AsyncSession = Depends(get_db_session)) -> AuthService:
+async def get_auth_service(session: AsyncSession = DB_SESSION) -> AuthService:
     return AuthService(session)
 
 
@@ -97,7 +97,7 @@ def require_plugin_page(key: str) -> Callable[..., Awaitable[None]]:
     async def guard(
         request: Request,
         current_admin: AdminUser = Depends(require_admin),
-        session: AsyncSession = Depends(get_db_session),
+        session: AsyncSession = DB_SESSION,
     ) -> None:
         state = PluginStateService(session, request.state.settings)
         await state.ensure_on(key, current_admin.tenant_id)

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, ScheduledJob
 from app.modules.console.routes import get_console
 from app.modules.console.service import ConsoleService
@@ -187,7 +187,7 @@ class Jobs:
 
 
 def get_jobs(
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session)
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION
 ) -> Jobs:
     return Jobs(console, session)
 

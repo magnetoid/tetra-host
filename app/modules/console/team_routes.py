@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_api_admin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.console import view
 from app.modules.console.team import TeamConsoleService
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/v1/console", tags=["api"])
 
 
 async def get_team_console(
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AsyncIterator[TeamConsoleService]:
     try:
@@ -27,7 +27,7 @@ async def get_team_console(
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
 
-TeamConsole = Depends(get_team_console)
+TeamConsole = Depends(get_team_console, scope="function")
 
 
 class TeamIn(view.Out):

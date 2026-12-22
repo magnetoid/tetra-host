@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models.tenant_resource import PROVIDER_CLOUDFLARE, RESOURCE_TYPE_BUCKET, TenantResource
 from app.modules.console.routes import get_console
 from app.modules.console.service import ConsoleService
@@ -188,7 +188,7 @@ class Storage:
 
 
 def get_storage(
-    console: ConsoleService = Depends(get_console), session: AsyncSession = Depends(get_db_session)
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION
 ) -> Storage:
     return Storage(console, session)
 

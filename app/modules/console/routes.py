@@ -13,7 +13,7 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_api_admin
-from app.db import get_db_session
+from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION
 from app.modules.console import view
@@ -86,7 +86,7 @@ class VariablesIn(In):
 
 async def get_console(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AsyncIterator[ConsoleService]:
     """The service, with its refusals turned into answers."""
@@ -104,7 +104,7 @@ async def get_console(
         ) from exc
 
 
-Console = Depends(get_console)
+Console = Depends(get_console, scope="function")
 
 
 @router.get("", response_model=list[view.ProjectSummaryOut])

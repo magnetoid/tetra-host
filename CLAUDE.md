@@ -114,8 +114,8 @@ Health/readiness: `/health`, `/ready`.
 to async drivers (`sqlite+aiosqlite` / `postgresql+asyncpg`); production refuses to boot with a default
 `APP_SECRET`; provider write-actions are gated behind `ENABLE_PROVIDER_ACTIONS=false`.
 
-**Persistence.** Async SQLAlchemy 2.0. Engine/session in [app/db/session.py](app/db/session.py) — use the
-`get_db_session` FastAPI dependency in routes, or `session_scope()` for background/lifespan work. Models in
+**Persistence.** Async SQLAlchemy 2.0. Engine/session in [app/db/session.py](app/db/session.py) — use
+`session: AsyncSession = DB_SESSION` in routes (it saves before the answer goes out; a bare `Depends(get_db_session)` saves after), or `session_scope()` for background/lifespan work. Models in
 `app/models/` (tenancy: `AdminUser`, `Tenant`, `TenantResource`, `TenantInvite`, `ApiToken`, `Plan`; engine:
 `Deployment`, `Domain`, `AppEnvVar`, `DeployHook`, `PreviewEnv`; plus billing, jobs, uptime, notifications,
 SSO and `AuditEvent`; hierarchy: `WorkspaceProject`, `Environment`, `WorkspaceApp` — team → project →
