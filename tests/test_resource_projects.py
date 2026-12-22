@@ -43,3 +43,27 @@ def test_deleting_the_project_leaves_them_in_none(shop, providers):  # noqa: F81
     assert [b["project"] for b in shop.call_api("GET", "/storage/buckets").json()] == [""]
     assert [k["project"] for k in shop.call_api("GET", "/ai/keys").json()] == [""]
     assert len(providers.buckets) == 1 and len(providers.keys) == 1
+
+
+def test_a_member_cannot_make_change_or_buy_through_the_team_endpoints(shop, providers):  # noqa: F811
+    member = shop.people.member
+    for method, path, body in [
+        ("POST", "/storage/buckets", {"name": "x"}),
+        ("DELETE", "/storage/buckets/x", None),
+        ("POST", "/ai/keys", {"label": "x", "limit": 5}),
+        ("PATCH", "/ai/keys/h1", {"limit": 5}),
+        ("DELETE", "/ai/keys/h1", None),
+        ("POST", "/cloudflare/zones/z1/subscription", {"rate_plan_id": "pro"}),
+        ("POST", "/cloudflare/zones/z1/services/argo/activate", None),
+    ]:
+        assert shop.call_api(method, path, body, who=member).status_code == 403, (method, path)
+    assert providers.buckets == {} and providers.keys == {}
+
+
+def test_a_member_is_not_offered_new_buckets_or_keys(shop):  # noqa: F811
+    def offered(who):
+        items = shop.call_api("GET", "/meta/capabilities", who=who).json()["items"]["new_items"]
+        return {i["id"] for i in items}
+
+    assert {"storage.storage", "ai.ai-access"} <= offered(shop.people.owner)
+    assert not {"storage.storage", "ai.ai-access"} & offered(shop.people.member)

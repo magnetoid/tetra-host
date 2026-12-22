@@ -1,8 +1,11 @@
 from fastapi import APIRouter, FastAPI
 
+from app.models.team import TEAM_MANAGERS
 from app.modules.reseller.ai_api import router as ai_router
 from app.modules.reseller.storage_api import router as storage_router
 from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
+
+MANAGERS = tuple(sorted(TEAM_MANAGERS))
 
 
 class Mounted:
@@ -25,7 +28,7 @@ storage = Mounted(
             project_settings=(Item("storage.storage", "File storage", 75),),
             # The team's buckets of no project, made before projects had them.
             team_settings=(Item("storage.storage", "File storage", 60),),
-            new_items=(Item("storage.storage", "File storage", 60, "Space for uploads and media"),),
+            new_items=(Item("storage.storage", "File storage", 60, "Space for uploads and media", roles=MANAGERS),),
         ),
     ),
     storage_router,
@@ -40,7 +43,7 @@ ai = Mounted(
             # The team's keys of no project, made before projects had them.
             team_settings=(Item("ai.ai-access", "AI access", 65),),
             new_items=(
-                Item("ai.ai-access", "AI model access", 70, "Create a key with a spending limit"),
+                Item("ai.ai-access", "AI model access", 70, "Create a key with a spending limit", roles=MANAGERS),
             ),
         ),
     ),

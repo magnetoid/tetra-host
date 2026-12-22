@@ -12,17 +12,20 @@ export type Unplaced = { id: string; name: string; detail: string }
 /**
  * Things of the team that belong to no project, each with a project to move it into.
  * `moveTo` is the address that moves one, such as `/console/projects/{slug}/uptime/{id}/move`.
+ * Without `canMove` they are only listed, for people the move would be refused to.
  */
 export function MoveToProject({
   label,
   items: initial,
   projects,
   moveTo,
+  canMove = true,
 }: {
   label: string
   items: Unplaced[]
   projects: { slug: string; name: string }[]
   moveTo: (project: string, id: string) => string
+  canMove?: boolean
 }) {
   const [items, setItems] = useState(initial)
   const [picked, setPicked] = useState<Record<string, string>>({})
@@ -51,7 +54,7 @@ export function MoveToProject({
             <div className="font-medium wrap-anywhere">{item.name}</div>
             <div className="text-[13px] text-muted-foreground wrap-anywhere">{item.detail}</div>
           </div>
-          {projects.length > 0 && (
+          {canMove && projects.length > 0 && (
             <div className="flex gap-2">
               <Select
                 aria-label={`Project for ${item.name}`}

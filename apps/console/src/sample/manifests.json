@@ -687,7 +687,11 @@
           "label": "File storage",
           "order": 60,
           "description": "Space for uploads and media",
-          "roles": [],
+          "roles": [
+            "admin",
+            "owner",
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": ""
         }
@@ -739,7 +743,11 @@
           "label": "AI model access",
           "order": 70,
           "description": "Create a key with a spending limit",
-          "roles": [],
+          "roles": [
+            "admin",
+            "owner",
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": ""
         }

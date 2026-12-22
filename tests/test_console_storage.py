@@ -101,3 +101,16 @@ def test_a_refusal_from_cloudflare_records_nothing(shop, providers):  # noqa: F8
     refused = shop.call("POST", "/storage", {"name": "Assets"})
     assert refused.status_code == 502 and refused.json()["detail"] == "The provider is not answering."
     assert shop.call("GET", "/storage").json()["buckets"] == []
+
+
+def test_a_bucket_whose_credentials_fail_is_not_left_behind(shop, providers, monkeypatch):  # noqa: F811
+    from app.services.http import ProviderAPIError
+    from app.services.r2 import R2Client
+
+    async def refuse(self, bucket_name, *, label):
+        raise ProviderAPIError(service="Cloudflare", message="No token for you.", status_code=403)
+
+    monkeypatch.setattr(R2Client, "create_bucket_credentials", refuse)
+    refused = shop.call("POST", "/storage", {"name": "Assets"})
+    assert refused.status_code == 403 and refused.json()["detail"] == "No token for you."
+    assert providers.buckets == {} and shop.call("GET", "/storage").json()["buckets"] == []

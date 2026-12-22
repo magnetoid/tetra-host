@@ -1,12 +1,17 @@
 import { MoveToProject } from "@/components/settings/move-to-project"
 import type { ProjectSummary, TeamAiKey } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { getCapabilities } from "@/lib/capabilities"
 
 import { spendingOf } from "./words"
 
 /** Team Settings: the AI keys made before keys belonged to projects. */
 export async function TeamAiKeys() {
-  const [keys, projects] = await Promise.all([api<TeamAiKey[]>("/ai/keys"), api<ProjectSummary[]>("/console/projects")])
+  const [keys, projects, { person }] = await Promise.all([
+    api<TeamAiKey[]>("/ai/keys"),
+    api<ProjectSummary[]>("/console/projects"),
+    getCapabilities(),
+  ])
   return (
     <section>
       <h2 className="mb-1.5 text-base font-semibold">AI keys in no project</h2>
@@ -21,6 +26,7 @@ export async function TeamAiKeys() {
         }))}
         projects={projects.map(({ slug, name }) => ({ slug, name }))}
         moveTo={(project, id) => `/console/projects/${encodeURIComponent(project)}/ai-access/${encodeURIComponent(id)}/move`}
+        canMove={person.role !== "member"}
       />
     </section>
   )

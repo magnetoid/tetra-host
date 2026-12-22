@@ -131,3 +131,11 @@ it("moves a key of no project into a project from team Settings", async () => {
   expect(await screen.findByText("Experiments is now in Atlas Docs.")).toBeInTheDocument()
   expect(client).toHaveBeenCalledWith("/console/projects/atlas-docs/ai-access/key-experiments/move", { method: "POST" })
 })
+
+it("shows a member the team's keys of no project but no Move", async () => {
+  role = "member"
+  await renderServer(<>{await SettingsPage({ params: Promise.resolve({ section: "ai-access" }) })}<Toaster /></>)
+  const list = within(screen.getByRole("list", { name: "AI keys in no project" }))
+  expect(list.getByText("Experiments")).toBeInTheDocument()
+  expect(list.queryByRole("button")).toBeNull()
+})

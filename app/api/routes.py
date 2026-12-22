@@ -250,6 +250,10 @@ _TEMPLATES = [Depends(require_plugin("templates"))]
 _STORAGE = [Depends(require_plugin("storage"))]
 _AI = [Depends(require_plugin("ai"))]
 _ADDONS = [Depends(require_plugin("addons"))]
+# Making, changing or buying: owners and admins only, as in the console.
+_STORAGE_WRITE = [*_STORAGE, Depends(require_team_manager)]
+_AI_WRITE = [*_AI, Depends(require_team_manager)]
+_ADDONS_WRITE = [*_ADDONS, Depends(require_team_manager)]
 _USAGE = [Depends(require_plugin("usage"))]
 _USAGE_PLATFORM = [Depends(require_plugin("usage", level="platform"))]
 
@@ -2891,7 +2895,7 @@ async def api_cf_zone_subscription(
 
 
 @router.post(
-    "/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary, dependencies=_ADDONS
+    "/cloudflare/zones/{zone_id}/subscription", response_model=ZoneSubscriptionSummary, dependencies=_ADDONS_WRITE
 )
 async def api_cf_activate_plan(
     zone_id: str,
@@ -2917,7 +2921,7 @@ async def api_cf_activate_plan(
 @router.post(
     "/cloudflare/zones/{zone_id}/services/{service_key}/activate",
     response_model=ServiceActivateResponse,
-    dependencies=_ADDONS,
+    dependencies=_ADDONS_WRITE,
 )
 async def api_cf_activate_service(
     zone_id: str,
@@ -2997,7 +3001,7 @@ async def api_ai_keys(
     return _paginate(response, [_ai_key_summary(k, projects) for k in keys], limit, offset)
 
 
-@router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_AI)
+@router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_AI_WRITE)
 async def api_ai_provision_key(
     payload: AiKeyProvisionRequest,
     request: Request,
@@ -3023,7 +3027,7 @@ async def api_ai_provision_key(
     )
 
 
-@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary, dependencies=_AI)
+@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary, dependencies=_AI_WRITE)
 async def api_ai_update_key(
     key_hash: str,
     payload: AiKeyUpdateRequest,
@@ -3044,7 +3048,7 @@ async def api_ai_update_key(
     return _ai_key_summary(data)
 
 
-@router.delete("/ai/keys/{key_hash}", dependencies=_AI)
+@router.delete("/ai/keys/{key_hash}", dependencies=_AI_WRITE)
 async def api_ai_revoke_key(
     key_hash: str,
     request: Request,
@@ -3772,7 +3776,7 @@ async def api_list_buckets(
     return _paginate(response, summaries, limit, offset)
 
 
-@router.post("/storage/buckets", response_model=BucketCreated, dependencies=_STORAGE)
+@router.post("/storage/buckets", response_model=BucketCreated, dependencies=_STORAGE_WRITE)
 async def api_provision_bucket(
     payload: BucketProvisionRequest,
     request: Request,
@@ -3793,7 +3797,7 @@ async def api_provision_bucket(
     return BucketCreated(**out)
 
 
-@router.delete("/storage/buckets/{name}", dependencies=_STORAGE)
+@router.delete("/storage/buckets/{name}", dependencies=_STORAGE_WRITE)
 async def api_delete_bucket(
     name: str,
     request: Request,

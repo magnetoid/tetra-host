@@ -107,6 +107,14 @@ class StorageService:
             raise ResellerError(f"Bucket '{bucket}' already exists.", status_code=409)
 
         await self.client.create_bucket(bucket)
+        creds: dict[str, str] = {}
+        if self.client.can_issue_credentials():
+            try:
+                creds = await self.client.create_bucket_credentials(bucket, label=f"tetra-{bucket}")
+            except Exception:
+                # Without credentials nobody can use it, and a retry would find the name taken.
+                await self.client.delete_bucket(bucket)
+                raise
         session.add(
             TenantResource(
                 tenant_id=tenant_id, provider=PROVIDER_CLOUDFLARE,
@@ -115,10 +123,6 @@ class StorageService:
             )
         )
         await session.flush()
-
-        creds: dict[str, str] = {}
-        if self.client.can_issue_credentials():
-            creds = await self.client.create_bucket_credentials(bucket, label=f"tetra-{bucket}")
         return {
             "name": bucket,
             "endpoint": self.client.s3_endpoint,

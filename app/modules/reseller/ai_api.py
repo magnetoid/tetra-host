@@ -5,6 +5,8 @@ A new key is answered once and kept nowhere; only its hash is recorded. What a k
 limit are OpenRouter's, read on every listing.
 """
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -159,8 +161,9 @@ class AiAccess:
     async def listing(self, slug: str) -> AiAccessOut:
         project_id = await self.project_id(slug)
         return AiAccessOut(
-            keys=[await self._view(r) for r in await self._rows(project_id)],
-            unlinked=[await self._view(r) for r in await self._rows(None)],
+            # OpenRouter is asked about every key at once, so a slow answer costs one wait.
+            keys=list(await asyncio.gather(*(self._view(r) for r in await self._rows(project_id)))),
+            unlinked=list(await asyncio.gather(*(self._view(r) for r in await self._rows(None)))),
             configured=self.configured,
         )
 

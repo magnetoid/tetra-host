@@ -112,3 +112,24 @@ def test_a_refusal_from_openrouter_records_nothing_and_a_silent_one_shows_the_ke
     keys = shop.call("GET", "/ai-access").json()["keys"]
     assert keys == [{"hash": "h1", "label": "Chat", "limit": None, "used": 0.0, "disabled": False,
                      "known": False}]
+
+
+def test_openrouter_is_asked_about_every_key_at_once(shop, providers, monkeypatch):  # noqa: F811
+    import asyncio as aio
+
+    from app.services.openrouter import OpenRouterClient
+
+    for n in range(3):
+        shop.call("POST", "/ai-access", {"label": f"Key {n}", "limit": 5})
+    asking = {"now": 0, "most": 0}
+
+    async def slow(self, key_hash):
+        asking["now"] += 1
+        asking["most"] = max(asking["most"], asking["now"])
+        await aio.sleep(0.01)
+        asking["now"] -= 1
+        return dict(providers.keys[key_hash])
+
+    monkeypatch.setattr(OpenRouterClient, "get_key", slow)
+    assert len(shop.call("GET", "/ai-access").json()["keys"]) == 3
+    assert asking["most"] == 3

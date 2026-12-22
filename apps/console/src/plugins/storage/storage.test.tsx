@@ -120,3 +120,12 @@ it("moves a bucket of no project into a project from team Settings", async () =>
   expect(await screen.findByText("Old uploads is now in Atlas Docs.")).toBeInTheDocument()
   expect(client).toHaveBeenCalledWith("/console/projects/atlas-docs/storage/acme-old-uploads/move", { method: "POST" })
 })
+
+it("shows a member the team's buckets of no project but no Move", async () => {
+  role = "member"
+  await renderServer(<>{await SettingsPage({ params: Promise.resolve({ section: "storage" }) })}<Toaster /></>)
+  const list = within(screen.getByRole("list", { name: "Buckets in no project" }))
+  expect(list.getByText("Old uploads")).toBeInTheDocument()
+  expect(list.queryByRole("button")).toBeNull()
+  expect(list.queryByLabelText("Project for Old uploads")).toBeNull()
+})
