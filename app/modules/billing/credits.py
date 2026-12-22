@@ -92,6 +92,7 @@ class CreditService:
             out.append({
                 "tenant_id": t.id,
                 "tenant_name": t.name,
+                "tenant_slug": t.slug,
                 "balance_usd": wallets.get(t.id, 0) / MICRO_USD_PER_USD,
                 "spend_30d_usd": billed / MICRO_USD_PER_USD,
                 "requests_30d": count,

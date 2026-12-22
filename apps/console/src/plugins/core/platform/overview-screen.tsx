@@ -81,7 +81,10 @@ export async function PlatformOverviewScreen() {
           <ul className={ROWS}>
             {pending_tenants.map((team) => (
               <li key={team.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-                <span className="min-w-0 flex-1 basis-[180px] truncate font-medium">{team.name}</span>
+                <div className="min-w-0 flex-1 basis-[180px]">
+                  <p className="truncate font-medium">{team.name}</p>
+                  <p className="truncate text-[13px] text-muted-foreground">{team.slug}</p>
+                </div>
                 <TeamActions team={team} />
               </li>
             ))}

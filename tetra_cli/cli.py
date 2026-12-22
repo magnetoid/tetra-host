@@ -581,6 +581,11 @@ def cmd_billing_charges(args: argparse.Namespace) -> int:
     return 0
 
 
+def _plain_cell(text: str) -> str:
+    """Spreadsheets run a cell that starts like a formula. An apostrophe in front makes it text."""
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     data = client_from_config().audit(
         limit=args.limit, action=args.action or "", actor=args.actor or ""
@@ -594,8 +599,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         writer.writerow(["created_at", "actor_email", "action", "target", "details", "team"])
         for e in events:
             writer.writerow([
-                e.get("created_at", ""), e.get("actor_email", ""), e.get("action", ""),
-                e.get("target", ""), e.get("details", ""), e.get("team", ""),
+                _plain_cell(e.get(column) or "")
+                for column in ("created_at", "actor_email", "action", "target", "details", "team")
             ])
         return 0
     if not events:

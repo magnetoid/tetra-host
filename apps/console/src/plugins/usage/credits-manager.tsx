@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import type { TeamCredit } from "@/contract/usage"
 import { api, reasonOf } from "@/lib/api-client"
+import { ApiError } from "@/lib/errors"
 import { formatUsd } from "@/lib/format"
 
 import { dollarsOf } from "./numbers"
@@ -27,6 +28,8 @@ function Row({ team }: { team: TeamCredit }) {
   const [wrong, setWrong] = useState(false)
   const [asking, setAsking] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  // Names aren't unique, and credit can't be taken back.
+  const who = `${team.tenant_name} (${team.tenant_slug})`
   const problem = `credit-problem-${team.tenant_id}`
 
   function ask(event: FormEvent) {
@@ -44,10 +47,16 @@ function Row({ team }: { team: TeamCredit }) {
         method: "POST", body: { tenant_id: team.tenant_id, amount_usd },
       })
       setTyped("")
-      toast(`${team.tenant_name} now has ${formatUsd(balance_usd)}`)
+      toast(`${who} now has ${formatUsd(balance_usd)}`)
       router.refresh()
     } catch (error) {
-      toast.error(reasonOf(error))
+      if (error instanceof ApiError && error.status < 500) {
+        toast.error(reasonOf(error))
+      } else {
+        // Without an answer the credit may still be there, and trying again would add it twice.
+        toast.error("We don't know if the credit was added. Check the balance before you try again.")
+        router.refresh()
+      }
     } finally {
       setBusy(false)
     }
@@ -57,6 +66,7 @@ function Row({ team }: { team: TeamCredit }) {
     <li className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
       <div className="min-w-0 flex-1 basis-[240px]">
         <p className="truncate font-medium">{team.tenant_name}</p>
+        <p className="truncate text-[13px] text-muted-foreground">{team.tenant_slug}</p>
         <p className="flex flex-wrap gap-x-4 text-[13px] text-muted-foreground tabular-nums">
           <span>{`Balance ${formatUsd(team.balance_usd)}`}</span>
           <span>{`Spent in 30 days ${formatUsd(team.spend_30d_usd)}`}</span>
@@ -65,16 +75,16 @@ function Row({ team }: { team: TeamCredit }) {
       </div>
       <form onSubmit={ask} className="flex items-center gap-2">
         <span aria-hidden="true">$</span>
-        <Input className="w-24" inputMode="decimal" aria-label={`Credit to add to ${team.tenant_name}, in dollars`} value={typed}
+        <Input className="w-24" inputMode="decimal" aria-label={`Credit to add to ${who}, in dollars`} value={typed}
           aria-invalid={wrong || undefined} aria-describedby={wrong ? problem : undefined}
           onChange={(event) => { setTyped(event.target.value); setWrong(false) }} />
-        <Button type="submit" aria-label={`Add credit to ${team.tenant_name}`} disabled={busy}>Add credit</Button>
+        <Button type="submit" aria-label={`Add credit to ${who}`} disabled={busy}>Add credit</Button>
       </form>
       {wrong && (
         <p id={problem} role="alert" className="basis-full text-[13px] text-status-err">Type an amount above 0, in dollars and cents.</p>
       )}
       {asking !== null && (
-        <ConfirmDialog open title={`Add ${formatUsd(asking)} to ${team.tenant_name}?`}
+        <ConfirmDialog open title={`Add ${formatUsd(asking)} to ${who}?`}
           text="The team can spend it at once. It can't be taken back here." confirm="Add credit"
           onConfirm={() => add(asking)} onClose={() => setAsking(null)} />
       )}

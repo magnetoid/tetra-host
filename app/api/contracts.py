@@ -1109,6 +1109,8 @@ class CreditTopupRequest(BaseModel):
 class TenantCreditOverview(BaseModel):
     tenant_id: str
     tenant_name: str = ""
+    # Names aren't unique.
+    tenant_slug: str = ""
     balance_usd: float = 0.0
     spend_30d_usd: float = 0.0
     requests_30d: int = 0

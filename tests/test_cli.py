@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 
 import httpx
@@ -805,6 +807,20 @@ def test_client_create_token_posts_name_and_expiry():
 
     result = make_client(handler).create_token("ci", expires_in_days=30)
     assert result["token"] == "tetra_secret"
+
+
+@pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r"])
+def test_audit_csv_holds_no_formulas(monkeypatch, capsys, start):
+    event = {"created_at": "2026-12-01", "actor_email": "a@b.example", "action": "team.rename",
+             "target": "acme", "details": f"{start}1+1", "team": f"{start}SUM(A1)"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"events": [event], "total": 1})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["audit", "--csv"]) == 0
+    row = list(csv.reader(io.StringIO(capsys.readouterr().out, newline="")))[1]
+    assert row[-2:] == [f"'{start}1+1", f"'{start}SUM(A1)"]
 
 
 def test_main_audit_csv_outputs_csv(monkeypatch, capsys):

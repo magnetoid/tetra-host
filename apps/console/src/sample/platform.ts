@@ -7,7 +7,7 @@ import type { Store } from "./store"
 export type SamplePlatform = {
   teams: PlatformTeam[]
   plans: Plan[]
-  credit: Record<string, Omit<TeamCredit, "tenant_id" | "tenant_name">>
+  credit: Record<string, Omit<TeamCredit, "tenant_id" | "tenant_name" | "tenant_slug">>
   /** Changes made as a platform admin. They belong to no team. */
   events: AuditEvent[]
 }
@@ -77,17 +77,18 @@ function auditEvents(store: Store, action: string, actor: string): AuditEvent[] 
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
-/** The same as the backend's file, which Python's csv writes. */
+/** The same as the backend's file, which Python's csv writes. An apostrophe keeps a spreadsheet from running a cell. */
 function auditCsv(events: AuditEvent[]): string {
   const columns = ["created_at", "actor_email", "action", "target", "details", "team"] as const
+  const plain = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text)
   const cell = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)
-  return [columns.join(","), ...events.map((e) => columns.map((c) => cell(e[c])).join(","))].map((line) => `${line}\r\n`).join("")
+  return [columns.join(","), ...events.map((e) => columns.map((c) => cell(plain(e[c]))).join(","))].map((line) => `${line}\r\n`).join("")
 }
 
 function credits(p: SamplePlatform): TeamCredit[] {
   const none = { balance_usd: 0, spend_30d_usd: 0, requests_30d: 0 }
   return p.teams
-    .map((t) => ({ tenant_id: t.id, tenant_name: t.name, ...(p.credit[t.id] ?? none) }))
+    .map((t) => ({ tenant_id: t.id, tenant_name: t.name, tenant_slug: t.slug, ...(p.credit[t.id] ?? none) }))
     .sort((a, b) => b.spend_30d_usd - a.spend_30d_usd)
 }
 

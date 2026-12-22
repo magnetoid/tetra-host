@@ -40,11 +40,13 @@ test("plans and credit are kept by the real backend", async ({ page, team }) => 
   await expect(plan).toContainText("$9.50")
   await expect(plan).toContainText("2 apps, 3 domains, no mailboxes")
 
+  // Every test's team is called Acme.
+  const who = `Acme (${team.slug})`
   await page.goto("/admin/ai-credits")
-  await page.getByLabel("Credit to add to Acme, in dollars").first().fill("12.5")
-  await page.getByRole("button", { name: "Add credit to Acme" }).first().click()
+  await page.getByLabel(`Credit to add to ${who}, in dollars`).fill("12.5")
+  await page.getByRole("button", { name: `Add credit to ${who}` }).click()
   await page.getByRole("alertdialog").getByRole("button", { name: "Add credit" }).click()
-  await expect(page.getByText(/^Acme now has \$/)).toBeVisible()
+  await expect(page.getByText(`${who} now has $12.50`)).toBeVisible()
 })
 
 test("a team's owner has no platform admin", async ({ page, team }) => {

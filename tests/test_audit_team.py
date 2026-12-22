@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from alembic import command
 from app.db import session_scope
 from app.db.session import _REPO_ROOT, ALEMBIC_INI
-from app.models import TenantResource
+from app.models import Tenant, TenantResource
 from app.models.audit import AuditEvent
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
@@ -175,6 +175,33 @@ def test_the_overview_and_the_csv_name_the_team(client, people):
         client.get("/api/v1/audit/export.csv", headers=people.platform).text.splitlines()
     ))
     assert [row[-1] for row in rows] == ["team", name, ""]
+
+
+def test_times_say_that_they_are_utc(client, people):
+    """SQLite gives them back without a zone, which a browser takes for its own."""
+    asyncio.run(_record_two(asyncio.run(team_id("acme"))))
+    page = client.get("/api/v1/audit", headers=people.platform).json()
+    overview = client.get("/api/v1/admin/overview", headers=people.platform).json()
+    file = client.get("/api/v1/audit/export.csv", headers=people.platform).text
+    expected = ["2026-12-02T00:00:00+00:00", "2026-12-01T00:00:00+00:00"]
+    assert [e["created_at"] for e in page["events"]] == expected
+    assert [e["created_at"] for e in overview["recent_events"]] == expected
+    assert [row[0] for row in csv.reader(file.splitlines())][1:] == expected
+
+
+def test_the_csv_holds_no_formulas(client, people):
+    """A team picks its own name, and a platform admin opens the file in a spreadsheet."""
+    async def rename() -> None:
+        async with session_scope() as session:
+            team = await session.get(Tenant, await team_id("acme"))
+            team.name = '=HYPERLINK("https://evil.example","Open")'
+
+    asyncio.run(_record_two(asyncio.run(team_id("acme"))))
+    asyncio.run(rename())
+    file = client.get("/api/v1/audit/export.csv", headers=people.platform).text
+    assert next(row for row in csv.reader(file.splitlines()) if row[2] == "domain.add")[-1] == (
+        """'=HYPERLINK("https://evil.example","Open")"""
+    )
 
 
 def test_an_event_of_a_team_that_is_gone_has_no_name(client, people):

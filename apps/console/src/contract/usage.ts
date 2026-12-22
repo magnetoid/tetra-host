@@ -42,4 +42,4 @@ export type Plan = {
 export type PlanInput = Omit<Plan, "id" | "is_archived">
 
 /** One entry of `GET /billing/credits/overview`, for every team. */
-export type TeamCredit = { tenant_id: string; tenant_name: string; balance_usd: number; spend_30d_usd: number; requests_30d: number }
+export type TeamCredit = { tenant_id: string; tenant_name: string; tenant_slug: string; balance_usd: number; spend_30d_usd: number; requests_30d: number }

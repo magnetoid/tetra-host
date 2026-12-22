@@ -22,6 +22,8 @@ it("shows who is waiting, what works and what is connected", async () => {
   await openAdmin("overview")
   const waiting = within(part("Waiting for approval"))
   expect(waiting.getAllByRole("listitem")).toHaveLength(2)
+  // Anybody can sign up under another team's name.
+  expect(waiting.getByText("Paper Kite").closest("li")).toHaveTextContent("paper-kite")
   await userEvent.click(waiting.getByRole("button", { name: "Approve Paper Kite" }))
   expect(client).toHaveBeenCalledWith("/tenants/paper-kite/approve", { method: "POST" })
   expect(within(part("Health")).getByText("AI gateway").closest("li")).toHaveTextContent("Slow or failing")

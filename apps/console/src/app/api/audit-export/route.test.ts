@@ -27,6 +27,13 @@ it("gives the sample's log as a file, filtered", async () => {
   expect(lines.every((line) => line.includes("ada@northlight.example"))).toBe(true)
 })
 
+it("holds no formulas, like the backend's file", async () => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "1")
+  const { send } = await import("@/lib/api-server")
+  await send("/console/team", { method: "PATCH", body: { name: "=1+1" } })
+  expect(await (await ask()).text()).toContain(",'=1+1\r\n")
+})
+
 it("passes only the filter on to the backend, as the person signed in", async () => {
   token.value = "a-token"
   vi.stubEnv("BACKEND_API_BASE_URL", "http://backend.test/api/v1")

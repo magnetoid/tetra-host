@@ -197,6 +197,7 @@ from app.modules.apps.service import AppsService
 from app.modules.auth.service import AuthService
 from app.modules.billing.credits import CreditService
 from app.modules.billing.service import BillingError, BillingService, compute_resale_cents
+from app.modules.console.view import aware
 from app.modules.deploys.service import DeploysService
 from app.modules.dns.service import DnsService
 from app.modules.domains.overview import DomainsOverviewService
@@ -217,6 +218,7 @@ from app.services.api_tokens import ApiTokenService
 from app.services.audit import record
 from app.services.builder import BuildError
 from app.services.cloudflare import CloudflareClient, count_bind_records
+from app.services.csv_cells import plain_cell
 from app.services.docker_engine import DockerEngineError
 from app.services.engine_apps import EngineAppNotFound
 from app.services.github_webhook import branch_from_ref, push_ref, verify_signature
@@ -338,7 +340,7 @@ async def _audit_event_summaries(
             action=event.action,
             target=event.target,
             details=event.details,
-            created_at=event.created_at.isoformat() if event.created_at else "",
+            created_at=aware(event.created_at).isoformat() if event.created_at else "",
             team=names.get(event.tenant_id or "", ""),
         )
         for event in events
@@ -2792,7 +2794,7 @@ async def api_audit_log_csv(
     columns = ["created_at", "actor_email", "action", "target", "details", "team"]
     writer.writerow(columns)
     for event in await _audit_event_summaries(session, rows):
-        writer.writerow([getattr(event, column) for column in columns])
+        writer.writerow([plain_cell(getattr(event, column)) for column in columns])
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
