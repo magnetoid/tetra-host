@@ -1,0 +1,140 @@
+import Link from "next/link"
+import { unstable_rethrow } from "next/navigation"
+import type { ReactNode } from "react"
+
+import type { Health, PlatformOverview, Staff } from "@/contract/platform"
+import { api } from "@/lib/api-server"
+import { formatUsd } from "@/lib/format"
+
+import { TeamActions } from "./team-actions"
+import { HEALTH, PROVIDER } from "./words"
+
+const ROWS = "max-w-[760px] divide-y divide-border border-y border-border"
+
+function Part({ id, title, more, children }: { id: string; title: string; more?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id}>
+      <div className="mb-2 flex max-w-[760px] items-baseline justify-between gap-4">
+        <h2 id={id} className="text-base font-semibold">{title}</h2>
+        {more}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Numbers({ of }: { of: [string, string | number][] }) {
+  return (
+    <dl className="flex flex-wrap gap-x-10 gap-y-3">
+      {of.map(([term, value]) => (
+        <div key={term}>
+          <dt className="text-[13px] text-muted-foreground">{term}</dt>
+          <dd className="text-lg font-medium tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** Things with a state in words. Null when they couldn't be asked. */
+function States({ what, of }: { what: string; of: { name: string; state: string; good: boolean; detail: string }[] | null }) {
+  if (!of) return <p className="text-muted-foreground">{`${what} couldn't be loaded.`}</p>
+  return (
+    <ul className={ROWS}>
+      {of.map(({ name, state, good, detail }) => (
+        <li key={name} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5">
+          <span className="font-medium">{name}</span>
+          <span className="min-w-0 flex-1 text-[13px] wrap-anywhere text-muted-foreground">{detail}</span>
+          <span className={good ? "text-status-ok" : "text-status-warn"}>{state}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The answer, or null when it failed. The page still shows without it. */
+function answerOf<T>(result: PromiseSettledResult<T>): T | null {
+  if (result.status === "fulfilled") return result.value
+  // Leading to the sign-in is not a failure.
+  unstable_rethrow(result.reason)
+  console.error(result.reason)
+  return null
+}
+
+const short = (n: number) => String(Math.round(n * 10) / 10)
+
+export async function PlatformOverviewScreen() {
+  const [first, second, third] = await Promise.allSettled([
+    api<PlatformOverview>("/admin/overview"), api<Health>("/status"), api<Staff>("/admin"),
+  ])
+  // Without this one there is nothing to show.
+  if (first.status === "rejected") throw first.reason
+  const { tenant_status: teams, totals, committed_resources: promised, revenue, ai, pending_tenants, recent_events } = first.value
+  const [health, staff] = [answerOf(second), answerOf(third)]
+  const sold = [revenue.resale_total_usd, revenue.margin_total_usd, revenue.resale_30d_usd]
+  const spent = [ai.credit_float_usd, ai.spend_30d_usd, ai.requests_30d]
+
+  return (
+    <div className="grid gap-8">
+      {pending_tenants.length > 0 && (
+        <Part id="waiting" title="Waiting for approval">
+          <ul className={ROWS}>
+            {pending_tenants.map((team) => (
+              <li key={team.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                <span className="min-w-0 flex-1 basis-[180px] truncate font-medium">{team.name}</span>
+                <TeamActions team={team} />
+              </li>
+            ))}
+          </ul>
+        </Part>
+      )}
+      <Part id="health" title="Health">
+        <States what="Health" of={health && health.components.map((c) => ({
+          name: c.name, detail: c.detail, state: HEALTH[c.status] ?? c.status, good: c.status === "operational",
+        }))} />
+      </Part>
+      <Part id="providers" title="Providers">
+        <States what="Providers" of={staff && staff.providers.map((p) => ({
+          name: p.name, detail: p.detail, state: PROVIDER[p.status] ?? p.status, good: p.status === "connected",
+        }))} />
+      </Part>
+      <Part id="teams" title="Teams" more={<Link href="/admin/teams" className="text-link hover:underline">All teams</Link>}>
+        <Numbers of={[["Active", teams.active], ["Waiting", teams.pending], ["Suspended", teams.suspended], ["Rejected", teams.rejected]]} />
+      </Part>
+      <Part id="total" title="In total">
+        <Numbers of={[["People", totals.admins], ["Apps", totals.apps], ["Databases", totals.databases], ["Plans", totals.plans]]} />
+      </Part>
+      <Part id="promised" title="Promised to teams">
+        <Numbers of={[
+          ["vCPU", short(promised.cpu_millicores / 1000)],
+          ["Memory", `${short(promised.mem_mb / 1024)} GB`],
+          ["Disk", `${short(promised.disk_mb / 1024)} GB`],
+        ]} />
+      </Part>
+      {sold.some(Boolean) && (
+        <Part id="sales" title="Sales">
+          <Numbers of={[["All time", formatUsd(sold[0])], ["Margin", formatUsd(sold[1])], ["Last 30 days", formatUsd(sold[2])]]} />
+        </Part>
+      )}
+      {spent.some(Boolean) && (
+        <Part id="ai" title="AI">
+          <Numbers of={[
+            ["Credit held for teams", formatUsd(spent[0])], ["Spent in 30 days", formatUsd(spent[1])],
+            ["Calls in 30 days", spent[2].toLocaleString("en-US")],
+          ]} />
+        </Part>
+      )}
+      <Part id="latest" title="Latest changes" more={<Link href="/admin/audit-log" className="text-link hover:underline">Audit log</Link>}>
+        {recent_events.length === 0 ? (
+          <p className="text-muted-foreground">Nothing has been recorded yet.</p>
+        ) : (
+          <ul className={ROWS}>
+            {recent_events.slice(0, 5).map((e, i) => (
+              <li key={`${e.created_at} ${i}`} className="py-2.5 wrap-anywhere">{`${e.actor_email} · ${e.action} · ${e.target}`}</li>
+            ))}
+          </ul>
+        )}
+      </Part>
+    </div>
+  )
+}

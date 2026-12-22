@@ -96,7 +96,7 @@ test("shows on Projects and Overview that a version is on its way, until it is l
 test("a platform admin removes a plugin for everyone", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("link", { name: "Platform admin" }).click()
-  await expect(page).toHaveURL("/admin/plugins")
+  await expect(page).toHaveURL("/admin/overview")
   await page.getByRole("switch", { name: "Usage and billing" }).click()
   await page.getByRole("alertdialog", { name: "Switch off Usage and billing for every team?" }).getByRole("button", { name: "Switch off" }).click()
   await expect(page.getByText("Usage and billing is off. Its data is kept.")).toBeVisible()

@@ -44,7 +44,7 @@ it("links the classic dashboard from the menu", async () => {
   vi.stubEnv("NEXT_PUBLIC_CLASSIC", "1")
   const { rerender } = render(<Rail capabilities={capabilities} />)
   const link = () => screen.getByRole("link", { name: "Classic dashboard" })
-  expect(link()).toHaveAttribute("href", "/classic/super-admin")
+  expect(link()).toHaveAttribute("href", "/classic/dashboard")
   rerender(<Rail capabilities={{ ...capabilities, person: { ...capabilities.person, role: "owner" } }} />)
   expect(link()).toHaveAttribute("href", "/classic/dashboard")
   await userEvent.click(screen.getByRole("button", { name: /Sam Reed/ }))

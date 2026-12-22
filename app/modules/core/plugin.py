@@ -37,7 +37,9 @@ class CorePlugin:
                 Item("core.notifications", "Notifications", 40),
             ),
             admin_sections=(
+                Item("core.overview", "Overview", 10),
                 Item("core.teams", "Teams", 20),
+                Item("core.admins", "Admins", 30),
                 Item("core.plugins", "Plugins", 90),
             ),
             account_sections=(

@@ -174,9 +174,27 @@
       ],
       "admin_sections": [
         {
+          "id": "core.overview",
+          "label": "Overview",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
           "id": "core.teams",
           "label": "Teams",
           "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "core.admins",
+          "label": "Admins",
+          "order": 30,
           "description": "",
           "roles": [],
           "for_git_apps": false,
