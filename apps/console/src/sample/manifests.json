@@ -663,6 +663,15 @@
           "roles": [],
           "for_git_apps": false,
           "kind": ""
+        },
+        {
+          "id": "usage.ai-credits",
+          "label": "AI credits",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
         }
       ],
       "account_sections": [],

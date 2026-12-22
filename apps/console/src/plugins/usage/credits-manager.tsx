@@ -1,0 +1,83 @@
+"use client"
+
+import { useRouter } from "next/navigation"
+import { useState, type FormEvent } from "react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Input } from "@/components/ui/input"
+import type { TeamCredit } from "@/contract/usage"
+import { api, reasonOf } from "@/lib/api-client"
+import { formatUsd } from "@/lib/format"
+
+import { dollarsOf } from "./numbers"
+
+export function CreditsManager({ teams }: { teams: TeamCredit[] }) {
+  return (
+    <ul aria-label="Teams' credit" className="max-w-[760px] divide-y divide-border border-y border-border">
+      {teams.map((team) => <Row key={team.tenant_id} team={team} />)}
+    </ul>
+  )
+}
+
+function Row({ team }: { team: TeamCredit }) {
+  const router = useRouter()
+  const [typed, setTyped] = useState("")
+  const [wrong, setWrong] = useState(false)
+  const [asking, setAsking] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const problem = `credit-problem-${team.tenant_id}`
+
+  function ask(event: FormEvent) {
+    event.preventDefault()
+    const amount = dollarsOf(typed)
+    setWrong(amount === null)
+    setAsking(amount)
+  }
+
+  async function add(amount_usd: number) {
+    setAsking(null)
+    setBusy(true)
+    try {
+      const { balance_usd } = await api<{ balance_usd: number }>("/billing/credits", {
+        method: "POST", body: { tenant_id: team.tenant_id, amount_usd },
+      })
+      setTyped("")
+      toast(`${team.tenant_name} now has ${formatUsd(balance_usd)}`)
+      router.refresh()
+    } catch (error) {
+      toast.error(reasonOf(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
+      <div className="min-w-0 flex-1 basis-[240px]">
+        <p className="truncate font-medium">{team.tenant_name}</p>
+        <p className="flex flex-wrap gap-x-4 text-[13px] text-muted-foreground tabular-nums">
+          <span>{`Balance ${formatUsd(team.balance_usd)}`}</span>
+          <span>{`Spent in 30 days ${formatUsd(team.spend_30d_usd)}`}</span>
+          <span>{`${team.requests_30d.toLocaleString("en-US")} ${team.requests_30d === 1 ? "call" : "calls"}`}</span>
+        </p>
+      </div>
+      <form onSubmit={ask} className="flex items-center gap-2">
+        <span aria-hidden="true">$</span>
+        <Input className="w-24" inputMode="decimal" aria-label={`Credit to add to ${team.tenant_name}, in dollars`} value={typed}
+          aria-invalid={wrong || undefined} aria-describedby={wrong ? problem : undefined}
+          onChange={(event) => { setTyped(event.target.value); setWrong(false) }} />
+        <Button type="submit" aria-label={`Add credit to ${team.tenant_name}`} disabled={busy}>Add credit</Button>
+      </form>
+      {wrong && (
+        <p id={problem} role="alert" className="basis-full text-[13px] text-status-err">Type an amount above 0, in dollars and cents.</p>
+      )}
+      {asking !== null && (
+        <ConfirmDialog open title={`Add ${formatUsd(asking)} to ${team.tenant_name}?`}
+          text="The team can spend it at once. It can't be taken back here." confirm="Add credit"
+          onConfirm={() => add(asking)} onClose={() => setAsking(null)} />
+      )}
+    </li>
+  )
+}

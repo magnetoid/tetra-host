@@ -2,7 +2,7 @@ import { expect, it } from "vitest"
 
 import type { Plan } from "@/contract/usage"
 
-import { fromPlan, toInput } from "./numbers"
+import { dollarsOf, fromPlan, toInput } from "./numbers"
 
 const STARTER: Plan = {
   id: "p1", key: "starter", name: "Starter", description: "One small site", price_cents: 900, currency: "usd",
@@ -32,4 +32,9 @@ it.each([
   [{ name: " " }, "Give the plan a name."],
 ])("refuses %o", (change, sentence) => {
   expect(toInput({ ...fromPlan(STARTER), ...change })).toBe(sentence)
+})
+
+it("takes dollars and cents above 0, and nothing else", () => {
+  expect(["25", "12.34", " 0.5 "].map(dollarsOf)).toEqual([25, 12.34, 0.5])
+  expect(["0", "0.00", "-5", "abc", "", "12.345", "1e3"].map(dollarsOf)).toEqual(Array(7).fill(null))
 })

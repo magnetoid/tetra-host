@@ -56,3 +56,9 @@ export const NEW_PLAN: PlanForm = {
   key: "", name: "", description: "", price: "0", currency: "usd", apps: "", domains: "", mailboxes: "0",
   mailStorageMb: "0", vcpu: "", memoryMb: "", diskMb: "", order: "0",
 }
+
+/** An amount above 0 in dollars and cents, or null. */
+export function dollarsOf(typed: string): number | null {
+  const amount = /^\d+(\.\d{1,2})?$/.test(typed.trim()) ? Number(typed) : 0
+  return amount > 0 ? amount : null
+}
