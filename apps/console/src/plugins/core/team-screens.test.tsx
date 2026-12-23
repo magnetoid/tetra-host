@@ -13,6 +13,7 @@ import { renderServer } from "@/test/render-server"
 import { ActivityList } from "./activity-list"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ Host: "console.example", "X-Forwarded-Proto": "https" }) }))
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 
@@ -66,6 +67,42 @@ describe("Members", () => {
     await userEvent.click(within(await screen.findByRole("alertdialog", { name: "Remove Ada Lind?" })).getByRole("button", { name: "Remove" }))
     await waitFor(() => expect(router.refresh).toHaveBeenCalled())
     expect((await backend<Team>("/team")).members.find((m) => m.id === "m-ada")?.is_active).toBe(false)
+  })
+})
+
+describe("Single sign-on", () => {
+  const save = () => userEvent.click(screen.getByRole("button", { name: "Save single sign-on" }))
+
+  it("is set up by an owner, with the addresses the identity provider and the team need", async () => {
+    const { unmount } = await settings("members")
+    await userEvent.click(screen.getByRole("button", { name: "Set up single sign-on" }))
+    expect(screen.getByText("https://console.example/auth/sso/callback")).toBeInTheDocument()
+    expect(screen.queryByText("Sign-in link for your team")).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText("Issuer"), "https://id.example")
+    await userEvent.type(screen.getByLabelText("Client ID"), "tetra")
+    await userEvent.click(screen.getByRole("switch", { name: "People can sign in this way" }))
+    // Switched on without a secret, nobody could sign in.
+    await save()
+    expect(screen.getByRole("alert")).toHaveTextContent("Fill in the issuer, the client ID and the client secret")
+    expect(api).not.toHaveBeenCalledWith("/sso", expect.objectContaining({ method: "PUT" }))
+    await userEvent.type(screen.getByLabelText("Client secret"), "made-up")
+    await save()
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+    expect(api).toHaveBeenCalledWith("/sso", { method: "PUT", body: {
+      provider_label: "OpenID Connect", issuer: "https://id.example", client_id: "tetra", client_secret: "made-up",
+      allowed_domains: "", default_role: "member", enabled: true,
+    } })
+    // Not kept on the page.
+    expect(screen.getByLabelText("Client secret")).toHaveValue("")
+    unmount()
+
+    await settings("members")
+    expect(screen.getByText("https://console.example/auth/sso/northlight/login")).toBeInTheDocument()
+    expect(screen.getByText("One is stored. Leave this empty to keep it.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }))
+    await userEvent.click(within(await screen.findByRole("alertdialog", { name: "Remove single sign-on?" })).getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/sso", { method: "DELETE" }))
+    expect(await screen.findByRole("button", { name: "Set up single sign-on" })).toBeInTheDocument()
   })
 })
 

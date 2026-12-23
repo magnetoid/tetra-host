@@ -65,9 +65,9 @@ sudo /opt/tetra-host/scripts/deploy.sh --rollback-console # back to the previous
   - If it isn't ready, it prints the commit and backup to go back to.
 - **Console:** two Next.js apps at one address.
   - `tetra-console` (`apps/console`, port 8099) is the console. It passes `/classic` on to
-    `tetra-classic` (`apps/web`, port 8097), the dashboard from before it, for the screens the
-    console doesn't have yet. One sign-in counts for both. Old addresses such as `/mail` lead to
-    the classic dashboard.
+    `tetra-classic` (`apps/web`, port 8097), the dashboard from before it, as a way back.
+    One sign-in counts for both. Old addresses such as `/mail` lead to their new place in the
+    console, also once the classic dashboard is gone. `/api/health` is the console's own.
   - Each app builds into its idle slot (`.next-a` or `.next-b`) while the current build keeps
     serving, and is switched only after a successful build. If the new build doesn't answer, the
     old one comes back.
@@ -117,7 +117,8 @@ systemctl restart tetra-host
   volumes unless "Also delete its data" is ticked (`tetra project rm-service --data`).
 - The classic dashboard's `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` now lead
   into the new console; `/databases/<id>` finds the database's page through
-  `/go/database/<id>`. An app's own classic pages (`/apps/<name>/…`) stay in classic for now.
+  `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
+  `/go/app/<name>` to its project.
 
 ## Deployments
 

@@ -25,6 +25,13 @@ const SCREENS = {
   "Platform AI credits": "/admin/ai-credits",
   "Platform audit log": "/admin/audit-log",
   "Platform plugins": "/admin/plugins",
+  Members: "/settings/members",
+  Register: "/auth/register",
+  "An invitation": "/auth/accept-invite?token=sample-i-lee",
+  "An old invitation": "/auth/accept-invite?token=gone",
+  Status: "/status",
+  Docs: "/docs",
+  "A page of the docs": "/docs/deployment",
 }
 
 async function open(page: Page, path: string) {

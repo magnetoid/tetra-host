@@ -79,6 +79,8 @@ class PluginSwitchIn(BaseModel):
 class CapabilitiesTeam(BaseModel):
     slug: str
     name: str
+    # pending | active | suspended | rejected. Only an active team can change anything.
+    status: str
 
 
 class CapabilitiesPerson(BaseModel):
@@ -140,7 +142,7 @@ async def api_capabilities(
     """Who is asking, and everything the panel shows them."""
     tenant, role = current_admin.tenant, current_admin.role
     return CapabilitiesOut(
-        team=CapabilitiesTeam(slug=tenant.slug, name=tenant.name),
+        team=CapabilitiesTeam(slug=tenant.slug, name=tenant.name, status=tenant.status),
         person=CapabilitiesPerson(
             name=current_admin.full_name, email=current_admin.email, role=role
         ),
