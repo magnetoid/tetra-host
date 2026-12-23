@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, JobRun, ScheduledJob
 from app.services.cron import cron_matches
+from app.services.docker_engine import DockerEngine
 from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger("tetra.scheduler")
@@ -97,6 +98,16 @@ async def scheduler_loop(app) -> None:
         await mark_interrupted_operations()
     except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
         logger.exception("could not close interrupted database backups")
+    try:
+        from app.modules.apps.upkeep import keep_installed_templates_up
+
+        await keep_installed_templates_up()
+    except Exception:  # noqa: BLE001 — Docker may be down, and the panel must start anyway
+        logger.exception("installed templates couldn't be given a restart rule")
+    try:
+        await DockerEngine(docker_bin=get_settings().docker_bin).let_router_in_everywhere()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("the router couldn't be connected to the apps")
     while True:
         now = datetime.now(UTC)
         await asyncio.sleep(max(1.0, 60 - now.second - now.microsecond / 1_000_000))

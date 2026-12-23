@@ -1,0 +1,109 @@
+import pytest
+import yaml
+
+from app.services.app_catalog import refused_templates
+from app.services.compose_guard import why_refused
+
+
+def compose(service: dict | None = None, **top) -> str:
+    return yaml.safe_dump({"services": {"app": {"image": "nginx", **(service or {})}}, **top})
+
+
+@pytest.mark.parametrize(
+    "service",
+    [
+        {},
+        {"volumes": ["data:/data", "/etc/localtime:/etc/localtime:ro"]},
+        {"volumes": [{"type": "tmpfs", "target": "/tmp"}, "/var/cache"]},
+        {"cap_drop": ["ALL"], "cap_add": ["CHOWN", "CAP_SYS_NICE"]},
+        {"security_opt": ["no-new-privileges:true"], "read_only": True},
+        {"network_mode": "service:db"},
+        {"privileged": False},
+    ],
+)
+def test_an_ordinary_app_may_run(service):
+    assert why_refused(compose(service)) is None
+
+
+@pytest.mark.parametrize(
+    ("service", "says"),
+    [
+        ({"volumes": ["/var/run/docker.sock:/var/run/docker.sock:ro"]}, "Docker"),
+        ({"volumes": [{"type": "bind", "source": "/run/docker.sock", "target": "/s"}]}, "Docker"),
+        ({"volumes": ["/tmp:/tmp"]}, "folder of the server"),
+        ({"volumes": ["/etc/localtime/../../root:/x:ro"]}, "folder of the server"),
+        ({"volumes": ["~/x:/x"]}, "folder of the server"),
+        ({"volumes": ["./../../x:/x"]}, "folder of the server"),
+        ({"volumes": ["./data:/x"]}, "folder of the server"),
+        ({"volumes": [".:/x"]}, "folder of the server"),
+        ({"volumes": [{"type": "bind", "source": "./a", "target": "/a", "content": "x"}]}, "file"),
+        ({"volumes": ["${DATA:-/data}:/x"]}, "folder of the server"),
+        ({"volumes": ["${DATA}:/x"]}, "folder of the server"),
+        ({"volumes": [{"type": "bind", "source": "${DATA:-/data}", "target": "/x"}]}, "folder of the server"),
+        ({"volumes": [{"source": "/data", "target": "/x"}]}, "folder of the server"),
+        ({"privileged": True}, "full access"),
+        ({"privileged": "${P:-true}"}, "full access"),
+        ({"cap_add": ["SYS_ADMIN"]}, "SYS_ADMIN"),
+        ({"cap_add": ["cap_sys_module"]}, "SYS_MODULE"),
+        ({"cap_add": ["ALL"]}, "ALL"),
+        ({"security_opt": ["seccomp=unconfined"]}, "protection"),
+        ({"security_opt": ["label:disable"]}, "protection"),
+        ({"devices": ["/dev/sda:/dev/sda"]}, "devices"),
+        ({"network_mode": "host"}, "network"),
+        ({"network_mode": "container:other"}, "network"),
+        ({"pid": "host"}, "pid"),
+        ({"volumes_from": ["container:other"]}, "volumes_from"),
+        ({"labels": {"tetra": "http://bank.example"}}, "address"),
+        ({"labels": ["tetra.reverse_proxy=evil:80"]}, "address"),
+        ({"labels": ["tetra_1=http://bank.example"]}, "address"),
+        # What isn't known is refused, so a new option of Compose can't open the server by itself.
+        ({"something_new": 1}, "something_new"),
+    ],
+)
+def test_an_app_that_could_reach_the_server_is_refused(service, says):
+    assert says in (why_refused(compose(service)) or "")
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        {"networks": {"edge": {"external": True}}},
+        {"networks": {"x": {"name": "tetra-edge"}}},
+        {"volumes": {"data": {"external": True}}},
+        {"volumes": {"data": {"name": "other_data"}}},
+        {"volumes": {"data": {"driver_opts": {"type": "none", "o": "bind", "device": "/"}}}},
+        {"secrets": {"s": {"file": "/etc/shadow"}}},
+        {"include": ["/x.yml"]},
+    ],
+)
+def test_nothing_of_others_is_joined(top):
+    assert why_refused(compose(**top))
+
+
+@pytest.mark.parametrize("text", ["", "[]", "services: []", "services: {app: 1}", "a: [", "services: {}"])
+def test_what_cannot_be_read_is_refused(text):
+    assert why_refused(text)
+
+
+# Those that need the server itself. Adding a template that lands here needs a decision.
+NEEDS_THE_SERVER = {
+    "anythingllm", "apprise-api", "appwrite", "authentik", "autobase", "beszel", "beszel-agent",
+    "changedetection", "cloudflare-ddns", "cloudflared", "deno-kv", "diun", "dozzle",
+    "dozzle-with-auth", "esphome", "forgejo-with-runner", "forgejo-with-runner-with-mariadb",
+    "forgejo-with-runner-with-mysql", "forgejo-with-runner-with-postgresql", "foundryvtt",
+    "gitea-runner", "github-runner", "glances", "homarr", "home-assistant", "jenkins",
+    "jupyter-notebook-python", "kuzzle", "netbird-client", "obsidian", "pi-hole", "portainer",
+    "spacebot", "tailscale-client", "trigger", "wings", "wireguard-easy",
+}  # fmt: skip
+# Compose refuses these already: they bring files in a way that only Coolify knows.
+BRINGS_A_FILE = {
+    "appflowy", "chaskiq", "chibisafe", "docker-registry", "filebrowser", "firefly", "garage",
+    "glance", "homepage", "invoice-ninja", "librechat", "litellm", "mailpit", "mixpost",
+    "obsidian-livesync", "openpanel", "opnform", "pterodactyl-panel", "pterodactyl-with-wings",
+    "rybbit", "searxng", "seaweedfs", "signoz", "soju", "supabase", "superset-with-postgresql",
+    "swetrix", "traccar",
+}  # fmt: skip
+
+
+def test_the_catalog_has_no_other_templates_that_need_the_server():
+    assert set(refused_templates()) == NEEDS_THE_SERVER | BRINGS_A_FILE

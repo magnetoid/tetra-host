@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.config import get_settings
 from app.services.child_env import child_env
 
 logger = logging.getLogger(__name__)
@@ -256,6 +257,46 @@ class DockerEngine:
         )
         return {"ok": True, "project": project}
 
+    async def deploy_public_stack(
+        self, project: str, compose_yaml: str, env: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        """One that visitors open: the router joins the app's own network. Before too, so that a
+        new version of an app that runs has no moment without it."""
+        await self.let_router_in(project)
+        result = await self.deploy_stack(project, compose_yaml, env)
+        if not await self.let_router_in(project):
+            logger.warning("the router isn't on the network of '%s'", project)
+        return result
+
+    async def let_router_in(self, project: str) -> bool:
+        """Whether the router is on the app's network now."""
+        return await self._router("connect", project)
+
+    async def let_router_in_everywhere(self) -> None:
+        """A router that was set up anew is on no app's network."""
+        settings = get_settings()
+        if not (settings.edge_network and settings.apps_base_domain and settings.enable_provider_actions):
+            return
+        # The stack that holds an app's own domains has no network.
+        stacks = {c.stack for c in await self.edge_containers() if c.stack and not c.stack.endswith("_domains")}
+        for stack in sorted(stacks):
+            await self.let_router_in(stack)
+
+    async def _router(self, action: str, project: str) -> bool:
+        settings = get_settings()
+        if not (settings.edge_network and settings.apps_base_domain):
+            return True
+        network = f"{sanitize_project_name(project)}_default"
+        force = ["--force"] if action == "disconnect" else []
+        try:
+            await self._docker("network", action, *force, network, settings.edge_container)
+        except DockerEngineError as exc:
+            if "already exists" in exc.message:
+                return True
+            logger.debug("router: %s %s: %s", action, network, exc)
+            return False
+        return True
+
     async def list_stacks(self) -> list[dict[str, Any]]:
         try:
             out = await asyncio.wait_for(
@@ -330,6 +371,24 @@ class DockerEngine:
         await self._docker("compose", "-p", project, "restart")
         return {"ok": True, "project": project}
 
+    async def keep_up(self, stacks: dict[str, set[str]]) -> list[str]:
+        """Give the running containers of these services (by stack) a restart rule if they have none.
+        Docker changes it in place: nothing stops. Returns the names of those it changed."""
+        out = await self._docker("ps", "--quiet", "--filter", "label=com.docker.compose.project")
+        ids = out.split()
+        if not ids:
+            return []
+        without: dict[str, str] = {}
+        for container in _parse_json_objects(await self._docker("inspect", *ids)):
+            labels = (container.get("Config") or {}).get("Labels") or {}
+            rule = ((container.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name")
+            services = stacks.get(labels.get("com.docker.compose.project"), set())
+            if labels.get("com.docker.compose.service") in services and rule in ("", "no", None):
+                without[container["Id"]] = str(container.get("Name") or "").lstrip("/")
+        if without:
+            await self._docker("update", "--restart", "unless-stopped", *without)
+        return sorted(without.values())
+
     async def stack_mounts(self, project: str) -> list[dict[str, Any]]:
         """Volumes and bind mounts of a stack's containers, one entry per mount.
 
@@ -371,7 +430,13 @@ class DockerEngine:
             # under that name, and Compose then keeps it as if it were somebody else's.
             names = {mount["name"] for mount in await self.stack_mounts(project)}
             unnamed = sorted(name for name in names if _UNNAMED_VOLUME.fullmatch(name))
-        await self._docker(*args)
+        # Docker keeps a network that somebody is still on.
+        await self._router("disconnect", project)
+        try:
+            await self._docker(*args)
+        except DockerEngineError:
+            await self.let_router_in(project)
+            raise
         for name in unnamed:
             try:
                 await self._docker("volume", "rm", name)

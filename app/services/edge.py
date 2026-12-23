@@ -1,8 +1,9 @@
 """Edge service — publishes Tetra-managed app containers through Caddy.
 
 caddy-docker-proxy watches the Docker socket and turns container **labels** into routes, so to
-expose an installed app we attach Caddy labels to its public service and join it to a shared
-external network that the Caddy container is also on. TLS for ``*.<apps_base_domain>`` is
+expose an installed app we attach Caddy labels to its public service. Caddy joins the app's own
+network (``DockerEngine.deploy_public_stack``): on one that all apps share, each could reach the
+apps of other teams. TLS for ``*.<apps_base_domain>`` is
 terminated upstream by nginx (this box's public edge); Caddy routes by Host header to the app.
 
 This is **opt-in**: only active when ``edge_network`` + ``apps_base_domain`` are configured, so
@@ -15,6 +16,7 @@ from typing import Any
 import yaml
 
 from app.config import get_settings
+from app.services.docker_engine import sanitize_project_name
 
 logger = logging.getLogger(__name__)
 
@@ -41,23 +43,13 @@ def _labels_to_dict(labels: Any) -> dict[str, str]:
     return result
 
 
-def _networks_with(networks: Any, name: str) -> list[str] | dict[str, Any]:
-    """Add ``name`` to a service's networks, preserving existing connectivity.
-
-    Crucial: a service with no ``networks:`` key is implicitly on the compose ``default``
-    network (how it reaches sibling services like its DB). Once we add an explicit network we
-    must re-list ``default`` too, or the service silently loses access to its siblings.
-    """
-    if isinstance(networks, dict):
-        networks.setdefault(name, {})
-        return networks
-    if isinstance(networks, list) and networks:
-        items = list(networks)
-    else:
-        items = ["default"]
-    if name not in items:
-        items.append(name)
-    return items
+def _join_default(svc: dict[str, Any]) -> None:
+    """The network of the app where the router is. A service that names none is on it already."""
+    networks = svc.get("networks")
+    if isinstance(networks, dict) and networks:
+        networks.setdefault("default", {})
+    elif isinstance(networks, list) and networks and "default" not in networks:
+        svc["networks"] = [*networks, "default"]
 
 
 def _public_service(services: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
@@ -77,8 +69,8 @@ def _public_service(services: dict[str, Any]) -> tuple[str, dict[str, Any]] | No
 
 
 def apply_edge(compose_yaml: str, *, project: str, port: str) -> str:
-    """Attach Caddy routing labels + the shared edge network to a compose stack's public
-    service. No-op (returns input unchanged) when the edge is not configured.
+    """Attach Caddy routing labels to a compose stack's public service. No-op (returns
+    input unchanged) when the edge is not configured.
 
     Only the address from the panel goes here. The app's own domains have a route beside the app
     (``app/modules/domains/routes_stack.py``): an address must never be in two places."""
@@ -96,26 +88,20 @@ def apply_edge(compose_yaml: str, *, project: str, port: str) -> str:
     chosen = _public_service(services)
     if not chosen:
         return compose_yaml
-    _name, svc = chosen
+    name, svc = chosen
 
-    network = get_settings().edge_network
     host = app_hostname(project)
-    upstream = f"{{{{upstreams {port}}}}}" if port else "{{upstreams}}"
+    # The name Compose gives the container. It stays when a new version replaces the old one.
+    container = svc.get("container_name") or f"{sanitize_project_name(project)}-{name}-1"
 
     labels = _labels_to_dict(svc.get("labels"))
     # We run caddy-docker-proxy with a CUSTOM label prefix ("tetra") so it ONLY ever reads
     # our labels — never the `caddy.*` labels other tenants' containers carry on this shared
     # box. http:// => Caddy serves HTTP-only (no ACME); nginx terminates the wildcard TLS.
     labels["tetra"] = f"http://{host}"
-    labels["tetra.reverse_proxy"] = upstream
+    labels["tetra.reverse_proxy"] = f"{container}:{port or 80}"
     svc["labels"] = labels
 
     logger.info("edge route attached for project %s: %s", project, host)
-    svc["networks"] = _networks_with(svc.get("networks"), network)
-    top_networks = doc.get("networks")
-    if not isinstance(top_networks, dict):
-        top_networks = {}
-    top_networks[network] = {"external": True}
-    doc["networks"] = top_networks
-
+    _join_default(svc)
     return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)

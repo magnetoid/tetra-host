@@ -90,6 +90,9 @@ def host(monkeypatch):
     async def ensure_network(self, name, *, labels=None):
         return None
 
+    async def let_router_in(self, project):
+        return True
+
     async def look_at(self, container):
         return SingleContainer("running", frozenset({get_settings().edge_network}))
 
@@ -101,6 +104,7 @@ def host(monkeypatch):
     for name, fake in {
         "deploy_stack": up, "remove_stack": down, "container_state": look, "logs": logs, "list_stacks": stacks,
         "edge_containers": edge_containers, "ensure_network": ensure_network, "look_at": look_at,
+        "let_router_in": let_router_in,
     }.items():
         monkeypatch.setattr(engine + name, fake)
     monkeypatch.setattr("app.services.health.HealthCheck.__init__.__kwdefaults__", {

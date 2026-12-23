@@ -218,6 +218,8 @@ class FakeEngine:
         self.composes.append(compose)
         return {"ok": True}
 
+    deploy_public_stack = deploy_stack
+
 
 class FakeHealth:
     async def run(self, stack, compose, **kwargs):

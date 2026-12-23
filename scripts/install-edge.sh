@@ -23,16 +23,20 @@ if ! docker network inspect "$NETWORK" >/dev/null 2>&1; then
   echo "✓ created the network $NETWORK"
 fi
 
-now=$(docker network inspect -f '{{.Id}}' "$NETWORK")
+# Which network of this name a container is on, if any.
+network_of() {
+  docker container inspect -f "{{with index .NetworkSettings.Networks \"$2\"}}{{.NetworkID}}{{end}}" "$1"
+}
 
-# Put a container on the network, unless it is on it already.
+# Put a container on a network, unless it is on it already.
 join() {
-  local had
-  had=$(docker container inspect -f "{{with index .NetworkSettings.Networks \"$NETWORK\"}}{{.NetworkID}}{{end}}" "$1")
+  local network="${2:-$NETWORK}" had now
+  now=$(docker network inspect -f '{{.Id}}' "$network") || return 1
+  had=$(network_of "$1" "$network")
   if [[ "$had" == "$now" ]]; then return; fi
-  if [[ -n "$had" ]]; then docker network disconnect -f "$NETWORK" "$1" 2>/dev/null || true; fi
-  docker network connect "$NETWORK" "$1" || return 1
-  echo "✓ connected $1 to $NETWORK"
+  if [[ -n "$had" ]]; then docker network disconnect -f "$network" "$1" 2>/dev/null || true; fi
+  docker network connect "$network" "$1" || return 1
+  echo "✓ connected $1 to $network"
 }
 
 if docker container inspect "$NAME" >/dev/null 2>&1; then
@@ -65,8 +69,16 @@ failed=0
 for app in $(docker ps --all --filter label=tetra --format '{{.Names}}'); do
   # One that only carries the addresses of an app has no network.
   if [[ "$(docker container inspect -f '{{.HostConfig.NetworkMode}}' "$app")" == "none" ]]; then continue; fi
-  if ! join "$app"; then
-    echo "✗ $app couldn't be connected to $NETWORK" >&2
+  # Each app has a network of its own, and the router joins it. Apps deployed before that are on
+  # the shared one until their next deployment.
+  own="$(docker container inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$app")_default"
+  if [[ -n "$(network_of "$app" "$NETWORK")" ]]; then
+    joined() { join "$app"; }
+  else
+    joined() { join "$NAME" "$own"; }
+  fi
+  if ! joined; then
+    echo "✗ the router and $app couldn't be connected" >&2
     failed=1
     continue
   fi

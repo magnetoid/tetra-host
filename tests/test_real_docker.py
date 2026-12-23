@@ -254,6 +254,22 @@ def test_own_domains_come_and_go_without_touching_the_app(router, dns, tmp_path)
             subprocess.run(["docker", "compose", "-p", stack, "down", "--volumes"], check=False)
 
 
+def alone(app: dict) -> None:
+    """A container of another app can't open this one, by name or by address."""
+    address = app["NetworkSettings"]["Networks"][f"{APP}_default"]["IPAddress"]
+    subprocess.run(["docker", "network", "create", "tetra-other-test"], check=True)
+    try:
+        for target in (app["Name"].lstrip("/"), address):
+            tried = subprocess.run(
+                ["docker", "run", "--rm", "--network", "tetra-other-test", "--entrypoint", "wget",
+                 "caddy:2-alpine", "-q", "-T", "5", "-O", "-", f"http://{target}:8000/"],
+                capture_output=True, text=True, check=False,
+            )
+            assert tried.returncode not in (0, 125, 126, 127), (target, tried.stdout, tried.stderr)
+    finally:
+        subprocess.run(["docker", "network", "rm", "tetra-other-test"], check=False)
+
+
 def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
     def connect(hostname: str) -> str:
         added = panel.send("POST", "/domains", json={"project": APP, "hostname": hostname})
@@ -268,6 +284,11 @@ def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
     assert row["status"] == "ready", row
     assert "visitors can't" not in row["log"]
     opens(f"{APP}.apps.example", "one")
+
+    # No app is on a network that other apps are on.
+    (app,) = containers(APP)
+    assert set(app["NetworkSettings"]["Networks"]) == {f"{APP}_default"}
+    alone(app)
 
     (before,) = containers(APP)
     first = connect("www.acme.example")
@@ -292,11 +313,14 @@ def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
     assert panel.send("GET", "/domains/routing")["works"] is True
     docker("stop", ROUTER["EDGE_CONTAINER"])
     assert panel.send("GET", "/domains/routing")["works"] is False
-    for container in containers(APP):
-        docker("network", "disconnect", "--force", ROUTER["EDGE_NETWORK"], container["Id"])
     docker("network", "disconnect", "--force", ROUTER["EDGE_NETWORK"], ROUTER["EDGE_CONTAINER"])
     docker("network", "rm", ROUTER["EDGE_NETWORK"])
     install_router()
+    opens("acme.example", "two")
+    # A router made anew is on no app's network until the script connects it.
+    docker("rm", "--force", ROUTER["EDGE_CONTAINER"])
+    install_router()
+    opens("acme.example", "two")
     assert panel.send("GET", "/domains/routing")["works"] is True
     commit(folder, "three")
     row = panel.wait(panel.send("POST", f"/deploys/{APP}/redeploy", json={})["deployment_id"])

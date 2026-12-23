@@ -5,6 +5,7 @@ catalog (``app/services/app_catalog.py``), which ships with the panel. Installed
 ``TenantResource`` rows (provider=docker, resource_type=app) so visibility/control is tenant-isolated.
 """
 
+import asyncio
 import logging
 
 from fastapi import Request
@@ -23,12 +24,14 @@ from app.services.app_catalog import (
     AppCatalog,
     AppTemplate,
     normalize_compose_for_engine,
+    refused_templates,
     render_service_vars,
 )
+from app.services.compose_guard import why_refused
 from app.services.compute import ComputeSample, parse_compute_samples
 from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
-from app.services.edge import apply_edge, edge_enabled
+from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
 from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
@@ -75,6 +78,8 @@ class AppsService:
         self, *, search: str | None = None, category: str | None = None
     ) -> list[AppTemplate]:
         templates = await self.catalog.list_templates()
+        refused = await asyncio.to_thread(refused_templates)
+        templates = [t for t in templates if t.slug not in refused]
         if category:
             templates = [t for t in templates if t.category == category]
         if search:
@@ -143,6 +148,10 @@ class AppsService:
         compose = normalize_compose_for_engine(template.decoded_compose())
         if not compose:
             raise DockerEngineError(message="Template has no compose definition.", code=422)
+        if reason := why_refused(compose):
+            raise DockerEngineError(
+                message=f"{template.name} can't be installed on a shared server: {reason}.", code=422
+            )
 
         project = sanitize_project_name(name or slug)
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
@@ -166,9 +175,7 @@ class AppsService:
 
         logger.info("installing app '%s' from template '%s' (tenant %s)", project, slug, tenant_id)
         try:
-            if edge_enabled():
-                await self.engine.ensure_network(get_settings().edge_network)
-            await self.engine.deploy_stack(project, compose, env)
+            await self.engine.deploy_public_stack(project, compose, env)
         except Exception:
             # Release the reservation so a failed install leaves no orphan slot.
             # Catch ALL exceptions (not just DockerEngineError) to prevent quota leaks

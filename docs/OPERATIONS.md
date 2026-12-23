@@ -172,9 +172,20 @@ systemctl restart tetra-host
   Give it the values of `EDGE_NETWORK`, `EDGE_CONTAINER` and `EDGE_LISTEN` if they differ from the defaults.
 - After a restart of Docker the router can stay stopped, or remember a network that is gone. Apps run on
   but nobody can open them. Run `scripts/install-edge.sh` again: it creates the network, connects the
-  router and every app to it, and starts the router and the apps that failed because of the network. Apps
+  router and the apps, and starts the router and the apps that failed because of the network. Apps
   that somebody stopped stay stopped. It names each container it connected and fails if one couldn't be.
   Running it when nothing is wrong changes nothing.
+- Each app has a network of its own, `<app>_default`, and the router joins it. So an app can't reach
+  one of another team past the router. Apps deployed before that stay on the shared `EDGE_NETWORK`, where
+  they reach each other, until their next deployment; one from a template until it is installed anew. The
+  panel connects the router again each time it starts.
+- Apps come back by themselves when the server restarts, those from templates too. Templates installed
+  before 2026-12-23 had no rule for it. The panel gives it to those that run each time it starts, without
+  stopping them, and names them in its log.
+- A template may only ask for what stays inside its app. One that wants the Docker socket, full access, a
+  folder or the network of the server is not in the list, and installing it is refused with the reason
+  (`app/services/compose_guard.py`). Folders written as `./data` become volumes of the app. Apps installed
+  before are not touched.
 - The panel creates a missing network at the next deployment, but never starts the router. A deployment's
   log, the console's Domains page, `tetra domains list` and `scripts/check-production.sh` say when
   it doesn't run.
