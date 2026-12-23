@@ -1,6 +1,6 @@
 # AI apps: MCP for each person
 
-Status: waiting for the owner's approval. Not built yet.
+Status: approved by the owner on 2026-12-23. Step 1 is being built; step 2 comes after backups.
 
 ## Why
 
