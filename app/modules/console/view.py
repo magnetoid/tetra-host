@@ -233,6 +233,8 @@ class EventOut(Out):
     target: str
     details: str
     at: datetime
+    # The AI app that did it for them. Empty when they did it themselves.
+    through: str = ""
 
 
 class ActivityOut(Out):

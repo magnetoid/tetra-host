@@ -34,6 +34,7 @@ describe("Activity", () => {
     expect(screen.getByRole("heading", { name: "Activity", level: 1 })).toBeInTheDocument()
     expect(screen.getByText("turned on deploys on push for harbor-cafe-web")).toBeInTheDocument()
     expect(screen.getByText("turned on deploys on push for harbor-cafe-web").closest("p")).toHaveTextContent(/^Ada Lind turned on/)
+    expect(screen.getByText(/^changed variables of atlas-docs-api/).closest("p")).toHaveTextContent(/^Ada Lind through Claude Code changed/)
     // 48 events in the sample, 50 to a page: all of them at once.
     expect(screen.getAllByRole("listitem")).toHaveLength(48)
     expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument()
@@ -50,6 +51,17 @@ describe("Members", () => {
     await userEvent.selectOptions(people.getByRole("combobox", { name: "Role of Jon Park" }), "admin")
     expect(api).toHaveBeenCalledWith("/team/members/m-jon/role", { method: "POST", body: { role: "admin" } })
     await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+  })
+
+  it("shows how many AI apps people have and disconnects them after asking", async () => {
+    await settings("members")
+    expect(screen.queryByRole("button", { name: "Disconnect the AI apps of Jon Park" })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect the AI apps of Ada Lind" }))
+    const ask = within(screen.getByRole("alertdialog", { name: "Disconnect 2 AI apps of Ada Lind?" }))
+    await userEvent.click(ask.getByRole("button", { name: "Disconnect" }))
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+    const team = await backend<Team>("/team")
+    expect(team.members.map((m) => m.ai_apps)).toEqual([2, 0, 0])
   })
 
   it("makes an invitation link and shows it once", async () => {

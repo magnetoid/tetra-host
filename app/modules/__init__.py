@@ -14,6 +14,7 @@ from app.modules.errors.plugin import plugin as errors
 from app.modules.importers.plugin import ImportersPlugin
 from app.modules.jobs.plugin import plugin as cron
 from app.modules.mail.plugin import MailPlugin
+from app.modules.mcp.plugin import McpPlugin
 from app.modules.oidc.plugin import OIDCPlugin
 from app.modules.public.plugin import PublicPlugin
 from app.modules.reseller.plugins import addons, ai, storage
@@ -41,3 +42,4 @@ def load_plugins() -> None:
     for plugin in (analytics, uptime, errors, cron, templates, usage, storage, ai, addons):
         registry.add(plugin)
     registry.add(ImportersPlugin())
+    registry.add(McpPlugin())

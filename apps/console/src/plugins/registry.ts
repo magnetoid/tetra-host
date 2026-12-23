@@ -14,6 +14,7 @@ import * as databases from "./databases"
 import * as domains from "./domains"
 import * as errors from "./errors"
 import * as mail from "./mail"
+import * as mcp from "./mcp"
 import * as storage from "./storage"
 import * as templates from "./templates"
 import * as uptime from "./uptime"
@@ -64,7 +65,7 @@ export type Screens = {
 
 /** The only file that knows which plugin folders exist. */
 const PLUGINS: Record<string, { screens: Screens; icons?: Record<string, LucideIcon> }> = {
-  addons, ai, analytics, core, cron, databases, domains, errors, mail, storage, templates, uptime, usage,
+  addons, ai, analytics, core, cron, databases, domains, errors, mail, mcp, storage, templates, uptime, usage,
 }
 
 /** The icon beside an item of the menu, from its plugin's `icons`. */

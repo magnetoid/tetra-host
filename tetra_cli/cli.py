@@ -420,6 +420,11 @@ def cmd_plugins_switch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ai_apps_note(member: dict) -> str:
+    count = member.get("ai_apps") or 0
+    return c(f"  {count} AI app{'' if count == 1 else 's'}", "90") if count else ""
+
+
 def cmd_team_list(args: argparse.Namespace) -> int:
     data = client_from_config().team()
     if not isinstance(data, dict):
@@ -432,7 +437,7 @@ def cmd_team_list(args: argparse.Namespace) -> int:
         tint = {"owner": "32", "platform_admin": "33", "admin": "36"}.get(role, "90")
         state = "" if m.get("is_active") else c("  (deactivated)", "31")
         print(f"  {c(m.get('id', '')[:8], '1;36')}  {m.get('email', '')}  "
-              f"{c(role, tint)}{state}")
+              f"{c(role, tint)}{state}{_ai_apps_note(m)}")
     if invites:
         print(c("pending invites", "1"))
         for i in invites:
@@ -473,6 +478,12 @@ def cmd_team_remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_team_disconnect_ai(args: argparse.Namespace) -> int:
+    count = client_from_config().team_disconnect_ai(args.member_id).get("disconnected", 0)
+    print(c("✓", "32") + f" disconnected {count} AI app{'' if count == 1 else 's'}")
+    return 0
+
+
 def cmd_team_activity(args: argparse.Namespace) -> int:
     data = client_from_config().team_activity(
         limit=args.limit, before=args.before or "", project=args.project or ""
@@ -483,8 +494,9 @@ def cmd_team_activity(args: argparse.Namespace) -> int:
         return 0
     for e in events:
         ts = (e.get("at", "") or "")[:19].replace("T", " ")
+        through = f" through {e['through']}" if e.get("through") else ""
         print(
-            f"{c(ts, '90')}  {e.get('actor', '')}  {c(e.get('action', ''), '1;36')}  "
+            f"{c(ts, '90')}  {e.get('actor', '')}{through}  {c(e.get('action', ''), '1;36')}  "
             f"{e.get('target', '')}  {c(e.get('details', ''), '90')}".rstrip()
         )
     if data.get("more"):
@@ -603,11 +615,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
         import sys
 
         writer = csv.writer(sys.stdout)
-        writer.writerow(["created_at", "actor_email", "action", "target", "details", "team"])
+        writer.writerow(["created_at", "actor_email", "action", "target", "details", "team", "through"])
         for e in events:
             writer.writerow([
                 _plain_cell(e.get(column) or "")
-                for column in ("created_at", "actor_email", "action", "target", "details", "team")
+                for column in (
+                    "created_at", "actor_email", "action", "target", "details", "team", "through"
+                )
             ])
         return 0
     if not events:
@@ -619,6 +633,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             f"{c(ts, '90')}  {c(e.get('action', ''), '1;36')}  "
             f"{e.get('actor_email', '')}"
             + (f" ({e['team']})" if e.get("team") else "")
+            + (f" through {e['through']}" if e.get("through") else "")
             + f" → {e.get('target', '')}"
             + (f"  {c(e.get('details', ''), '90')}" if e.get("details") else "")
         )
@@ -1610,6 +1625,43 @@ def cmd_mcp_serve(args: argparse.Namespace) -> int:
     from tetra_cli.mcp import serve_stdio
 
     serve_stdio(client_from_config(), allow_writes=args.allow_writes)
+    return 0
+
+
+def cmd_mcp_keys(args: argparse.Namespace) -> int:
+    data = client_from_config().ai_apps()
+    print(f"address  {c(data.get('address', ''), '36')}")
+    keys = data.get("keys") or []
+    if not keys:
+        print(c("no AI apps connected", "90"))
+    for key in keys:
+        used = f"used {key['lastUsedAt'][:10]}" if key.get("lastUsedAt") else "never used"
+        may = c("may change", "33") if key.get("changes") else "only looks"
+        until = (key.get("expiresAt") or "")[:10]
+        print(f"{c(key.get('name', ''), '1;36')}  {may}  {c(f'{used}, until {until}', '90')}")
+    return 0
+
+
+def cmd_mcp_connect(args: argparse.Namespace) -> int:
+    made = client_from_config().ai_app_connect(
+        args.name, changes=args.allow_changes, days=args.days
+    )
+    print(c("✓", "32") + f" made a key for {made['name']}")
+    print(f"  address  {c(made['address'], '36')}")
+    print(f"  key      {c(made['secret'], '1;36')}")
+    print(c("  save the key now: it is shown only once, and works only at this address", "1;33"))
+    return 0
+
+
+def cmd_mcp_disconnect(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    wanted = args.name.casefold()
+    keys = client.ai_apps().get("keys") or []
+    found = next((key for key in keys if key["name"].casefold() == wanted), None)
+    if found is None:
+        return die(f"no AI app called {args.name}. See them with: tetra mcp keys")
+    client.ai_app_disconnect(found["id"])
+    print(c("✓", "32") + f" {found['name']} is disconnected")
     return 0
 
 
@@ -2858,12 +2910,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_deploys_hook_rm)
 
     mcp = sub.add_parser(
-        "mcp", help="Model Context Protocol server (AI-operable panel)"
+        "mcp", help="AI apps that look at projects and act for you (MCP)"
     ).add_subparsers(dest="mcp_cmd", required=True)
     sp = mcp.add_parser("serve", help="serve MCP over stdio (reads open; writes gated)")
     sp.add_argument("--allow-writes", dest="allow_writes", action="store_true",
                     help="expose write tools (each call still requires confirm=true)")
     sp.set_defaults(func=cmd_mcp_serve)
+    mcp.add_parser("keys", help="your connected AI apps").set_defaults(func=cmd_mcp_keys)
+    sp = mcp.add_parser("connect", help="make a key for one AI app (shown once)")
+    sp.add_argument("name", help='what to call it, such as "Claude on my laptop"')
+    sp.add_argument("--allow-changes", dest="allow_changes", action="store_true",
+                    help="it may change things too (each call still requires confirm=true)")
+    sp.add_argument("--days", type=int, default=90, choices=[30, 90, 365])
+    sp.set_defaults(func=cmd_mcp_connect)
+    sp = mcp.add_parser("disconnect", help="disconnect an AI app at once")
+    sp.add_argument("name")
+    sp.set_defaults(func=cmd_mcp_disconnect)
 
     tokens = sub.add_parser(
         "tokens", help="personal API tokens (create/list/revoke) for CLI + CI"
@@ -3043,6 +3105,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = team.add_parser("remove", help="deactivate a member")
     sp.add_argument("member_id")
     sp.set_defaults(func=cmd_team_remove)
+    sp = team.add_parser("disconnect-ai", help="disconnect every AI app of a member (owners)")
+    sp.add_argument("member_id")
+    sp.set_defaults(func=cmd_team_disconnect_ai)
     sp = team.add_parser("activity", help="what happened in the team, newest first")
     sp.add_argument("--limit", type=int, default=50)
     sp.add_argument("--before", default="", help="the time of the last event seen, for older ones")

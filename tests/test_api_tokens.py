@@ -176,3 +176,27 @@ def test_create_and_revoke_are_audited(client: TestClient):
     actions = asyncio.run(_actions())
     assert "api_token.create" in actions
     assert "api_token.revoke" in actions
+
+
+def test_last_use_is_saved_at_once_and_not_at_every_use(client: TestClient):
+    """SQLite lets one session write at a time: a request that keeps the write open blocks all."""
+    async def _run():
+        async with session_scope() as session:
+            secret = (await ApiTokenService(session).create(admin=await _admin(session), name="ci")).secret
+        async with session_scope() as asking:
+            first = (await ApiTokenService(asking).authenticate(secret)).last_used_at
+            # The request goes on. Meanwhile somebody else writes, and doesn't have to wait.
+            async with session_scope() as other:
+                await asyncio.wait_for(
+                    ApiTokenService(other).create(admin=await _admin(other), name="b"), 2
+                )
+        async with session_scope() as session:
+            row = await ApiTokenService(session).authenticate(secret)
+            soon = row.last_used_at
+            row.last_used_at = datetime.now(UTC) - timedelta(minutes=2)
+            await session.flush()
+            return first, soon, (await ApiTokenService(session).authenticate(secret)).last_used_at
+
+    first, soon, later = asyncio.run(_run())
+    assert soon.replace(tzinfo=None) == first.replace(tzinfo=None)
+    assert datetime.now(UTC) - later < timedelta(minutes=1)

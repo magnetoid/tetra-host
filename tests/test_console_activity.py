@@ -44,7 +44,7 @@ def test_the_team_sees_its_own_events_newest_first(client, shop):  # noqa: F811
     assert "other.example" not in targets and "tth_2" not in targets and "x" not in targets
     assert targets.index("tth_1") < targets.index("www.acme.example")
     first = next(e for e in events if e["target"] == "www.acme.example")
-    assert set(first) == {"id", "actor", "action", "target", "details", "at"}
+    assert set(first) == {"id", "actor", "action", "target", "details", "at", "through"}
     assert first["actor"] == "admin@acme.example" and first["action"] == "domain.add"
 
 

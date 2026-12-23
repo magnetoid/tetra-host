@@ -38,13 +38,19 @@ it("leads to the profile", async () => {
 })
 
 describe("Profile", () => {
-  it("has everything about the person on one page", async () => {
+  it("needs no list beside it when it is the only page", async () => {
+    await backend("/plugins/mcp", { method: "PUT", body: { enabled: false } })
     await open("profile")
     expect(screen.getByRole("heading", { name: "Your profile", level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Your account" })).not.toBeInTheDocument()
+  })
+
+  it("has everything about the person on one page", async () => {
+    await open("profile")
+    expect(screen.getByRole("heading", { name: "Your account", level: 1 })).toBeInTheDocument()
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Your details", "Password", "Two-step sign-in", "API keys",
     ])
-    expect(screen.queryByRole("navigation", { name: "Your account" })).not.toBeInTheDocument()
     expect(part("Your details").getByText("Northlight Studio")).toBeInTheDocument()
     expect(part("Your details").getByText("Platform staff")).toBeInTheDocument()
     expect(part("Your details").getByText(/^Last sign-in/)).toBeInTheDocument()

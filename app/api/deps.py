@@ -9,16 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.security import read_api_token
 from app.config import Settings, get_settings
 from app.db import DB_SESSION
-from app.models import AdminUser
+from app.models import AdminUser, ApiToken
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.api_token import KIND_MCP
 from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService, looks_like_personal_token
 from app.services.plugin_state import PLATFORM, PluginStateService
 
+# Set in the scope of a request that the panel makes to itself for an AI app, to the id of the
+# app's key. A scope isn't part of what comes over the network, so nobody outside can set it.
+AI_APP = "tetra.ai_app"
 
-async def _enforce_api_token_rate_limit(request: Request, response: Response, token_id: str) -> None:
+NOT_VALID = "Invalid session token."
+
+
+async def enforce_key_limit(request: Request, response: Response, token_id: str) -> None:
     """Sliding-window request cap per personal API token (never touches session auth).
 
     Sets standard ``X-RateLimit-*`` headers and raises 429 (with ``Retry-After``)
@@ -51,6 +58,8 @@ async def get_current_api_admin(
     session: AsyncSession = DB_SESSION,
     authorization: str | None = Header(default=None),
 ) -> AdminUser:
+    if AI_APP in request.scope:
+        return await _person_of_ai_app(request, session)
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
 
@@ -61,13 +70,8 @@ async def get_current_api_admin(
     if looks_like_personal_token(token):
         api_token = await ApiTokenService(session).authenticate(token)
         if api_token is not None:
-            await _enforce_api_token_rate_limit(request, response, api_token.id)
-            # Least-privilege: a read-only token may not perform state changes.
-            if api_token.scope == "read" and request.method not in {"GET", "HEAD", "OPTIONS"}:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="This API token is read-only.",
-                )
+            await enforce_key_limit(request, response, api_token.id)
+            _refuse_changes_if_read_only(request, api_token)
             admin_id = api_token.admin_user_id
     else:
         payload = read_api_token(
@@ -77,19 +81,53 @@ async def get_current_api_admin(
         )
         admin_id = payload.get("admin_user_id") if payload else None
     if not admin_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_VALID)
 
     auth_service = AuthService(session)
     admin = await auth_service.get_admin_by_id(admin_id)
     if admin is None or not admin.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin session is no longer valid.")
+    _refuse_changes_of_a_stopped_team(request, admin)
+    return admin
+
+
+async def _person_of_ai_app(request: Request, session: AsyncSession) -> AdminUser:
+    """The person an AI app acts for. Its key and its person are checked again for every request
+    it leads to, so what was true a moment ago doesn't count."""
+    key = await ApiTokenService(session, KIND_MCP).valid(request.scope[AI_APP])
+    person = await ai_app_person(session, key)
+    if key is None or person is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_VALID)
+    _refuse_changes_if_read_only(request, key)
+    _refuse_changes_of_a_stopped_team(request, person)
+    return person
+
+
+async def ai_app_person(session: AsyncSession, key: ApiToken | None) -> AdminUser | None:
+    """Whose key it is, while they are in the team they made it in."""
+    if key is None:
+        return None
+    person = await AuthService(session).get_admin_by_id(key.admin_user_id)
+    if person is None or not person.is_active or person.tenant_id != key.tenant_id:
+        return None
+    return person
+
+
+def _refuse_changes_if_read_only(request: Request, key: ApiToken) -> None:
+    """Least privilege: a read-only token may not perform state changes."""
+    if key.scope == "read" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="This API token is read-only."
+        )
+
+
+def _refuse_changes_of_a_stopped_team(request: Request, admin: AdminUser) -> None:
     if (
         admin.role != ROLE_PLATFORM_ADMIN
         and request.method in {"POST", "PUT", "PATCH", "DELETE"}
         and not (admin.tenant is not None and admin.tenant.status == TENANT_ACTIVE)
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant is not active.")
-    return admin
 
 
 async def require_platform_admin(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:

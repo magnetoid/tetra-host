@@ -1,5 +1,8 @@
-/** `GET /console/activity`: what happened in the team, or in `?project=`, newest first. */
-export type ActivityEvent = { id: string; actor: string; action: string; target: string; details: string; at: string }
+/**
+ * `GET /console/activity`: what happened in the team, or in `?project=`, newest first. `through` names the AI app
+ * that did it for the person, "" when they did it themselves.
+ */
+export type ActivityEvent = { id: string; actor: string; action: string; target: string; details: string; at: string; through: string }
 export type Activity = { events: ActivityEvent[]; more: boolean }
 
 /** `GET` and `PATCH /console/team`. */
@@ -16,6 +19,8 @@ export type TeamMember = {
   created_at: string
   /** A `data:` address, "" for none. */
   photo: string
+  /** How many AI apps they have connected. 0 for those who can't disconnect them. */
+  ai_apps: number
 }
 export type TeamInvite = { id: string; email: string; role: string; status: string; created_at: string; expires_at: string }
 export type Team = { members: TeamMember[]; invites: TeamInvite[] }

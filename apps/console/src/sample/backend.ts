@@ -21,6 +21,7 @@ import { platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
 import { account } from "./account"
+import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
 import { newcomers, team } from "./team"
 import { templates } from "./templates"
@@ -427,6 +428,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
 
   const joined = newcomers(store.team, method, parts, query, data)
   if (joined) return joined
+  const me = store.team.members.find((m) => m.email === PERSON.email)
+  if (me) me.ai_apps = store.aiApps.length
+  if (me && at(`DELETE team/members/${me.id}/ai-apps`)) store.aiApps = []
   const teams = team(store.team, method, parts, query, data, (slug) => aboutProject(store, slug))
   if (teams) return teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
@@ -434,6 +438,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
   const usageOn = MANIFESTS.some((m) => m.key === "usage" && isOn(m, MANIFESTS, store.offEverywhere))
   const forStaff = platform(store, method, parts, query, data, now, usageOn)
   if (forStaff) return forStaff
+  if (parts[0] === "console" && parts[1] === "ai-apps") {
+    return isPluginOn(store, "mcp") ? aiApps(store, method, parts, data, now) : refuse(404, "plugin_disabled")
+  }
   if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
   if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")
   if (at("GET storage/buckets")) return isPluginOn(store, "storage") ? ok(teamBuckets(store)) : refuse(404, "plugin_disabled")

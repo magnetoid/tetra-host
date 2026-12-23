@@ -178,7 +178,8 @@ from app.api.security import create_api_token
 from app.config import get_settings
 from app.db import DB_SESSION
 from app.models import AdminUser, ApiToken, Tenant, TenantResource
-from app.models.admin import ROLE_PLATFORM_ADMIN
+from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.api_token import KIND_MCP
 from app.models.audit import AuditEvent
 from app.models.billing import (
     MICRO_USD_PER_USD,
@@ -354,6 +355,7 @@ async def _audit_event_summaries(
             details=event.details,
             created_at=aware(event.created_at).isoformat() if event.created_at else "",
             team=names.get(event.tenant_id or "", ""),
+            through=event.through,
         )
         for event in events
     ]
@@ -2825,7 +2827,7 @@ async def api_audit_log_csv(
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    columns = ["created_at", "actor_email", "action", "target", "details", "team"]
+    columns = ["created_at", "actor_email", "action", "target", "details", "team", "through"]
     writer.writerow(columns)
     for event in await _audit_event_summaries(session, rows):
         writer.writerow([plain_cell(getattr(event, column)) for column in columns])
@@ -3984,7 +3986,7 @@ async def api_job_runs(
 
 
 # ── Team / RBAC ──────────────────────────────────────────────────────────────
-def _team_member_summary(m: AdminUser) -> TeamMemberSummary:
+def _team_member_summary(m: AdminUser, ai_apps: int = 0) -> TeamMemberSummary:
     return TeamMemberSummary(
         id=m.id,
         email=m.email,
@@ -3994,6 +3996,7 @@ def _team_member_summary(m: AdminUser) -> TeamMemberSummary:
         last_login_at=m.last_login_at.isoformat() if m.last_login_at else "",
         created_at=m.created_at.isoformat() if m.created_at else "",
         photo=m.photo or "",
+        ai_apps=ai_apps,
     )
 
 
@@ -4016,8 +4019,11 @@ async def api_team(
     service = TeamService(session)
     members = await service.list_members(current_admin.tenant_id)
     invites = await service.list_invites(current_admin.tenant_id)
+    ai_apps: dict[str, int] = {}
+    if current_admin.role in {ROLE_OWNER, ROLE_PLATFORM_ADMIN}:
+        ai_apps = await ApiTokenService(session, KIND_MCP).count_by_person(current_admin.tenant_id)
     return TeamResponse(
-        members=[_team_member_summary(m) for m in members],
+        members=[_team_member_summary(m, ai_apps.get(m.id, 0)) for m in members],
         invites=[_team_invite_summary(i) for i in invites],
     )
 
@@ -4091,6 +4097,23 @@ async def api_remove_member(
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     record(session, current_admin, "team.remove", member.email)
     return _team_member_summary(member)
+
+
+@router.delete("/team/members/{member_id}/ai-apps")
+async def api_disconnect_member_ai_apps(
+    member_id: str,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_tenant_owner),
+) -> dict[str, int]:
+    """Disconnect every AI app of one person. They stay in the team and can connect again."""
+    try:
+        member = await TeamService(session).member(current_admin.tenant_id, member_id)
+    except TeamError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    disconnected = await ApiTokenService(session, KIND_MCP).revoke_all(member)
+    if disconnected:
+        record(session, current_admin, "team.ai_apps", member.email, str(disconnected))
+    return {"disconnected": disconnected}
 
 
 @router.get("/auth/invite", response_model=InvitePreviewResponse)

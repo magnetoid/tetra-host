@@ -225,6 +225,9 @@ class TetraClient:
     def team_remove(self, member_id: str) -> Any:
         return self._request("DELETE", f"/team/members/{member_id}")
 
+    def team_disconnect_ai(self, member_id: str) -> Any:
+        return self._request("DELETE", f"/team/members/{member_id}/ai-apps")
+
     def team_activity(self, *, limit: int = 50, before: str = "", project: str = "") -> Any:
         params: dict[str, Any] = {"limit": limit}
         if project:
@@ -545,6 +548,17 @@ class TetraClient:
 
     def revoke_token(self, token_id: str) -> Any:
         return self._request("DELETE", f"/account/tokens/{token_id}")
+
+    # --- AI apps: keys that only open the panel's /mcp ---
+    def ai_apps(self) -> Any:
+        return self._request("GET", "/console/ai-apps")
+
+    def ai_app_connect(self, name: str, *, changes: bool = False, days: int = 90) -> Any:
+        body = {"name": name, "changes": changes, "days": days}
+        return self._request("POST", "/console/ai-apps", json_body=body)
+
+    def ai_app_disconnect(self, key_id: str) -> Any:
+        return self._request("DELETE", f"/console/ai-apps/{key_id}")
 
     # --- Two-factor auth ---
     def two_factor_status(self) -> Any:

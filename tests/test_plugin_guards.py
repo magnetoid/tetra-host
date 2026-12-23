@@ -28,6 +28,7 @@ PLUGIN_ROUTES = [
     (r"\w+ /console/projects/\{slug\}/cron-jobs(/.*)?$", "cron", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/storage|storage(/.*)?)$", "storage", "team"),
     (r"\w+ /console/projects/\{slug\}/ai-access(/.*)?$", "ai", "team"),
+    (r"\w+ /console/ai-apps(/|$)", "mcp", "team"),
     (r"\w+ /mail(/|$)", "mail", "team"),
     (r"\w+ /databases(/|$)", "databases", "team"),
     (r"GET /apps/\{project\}/analytics$", "analytics", "team"),

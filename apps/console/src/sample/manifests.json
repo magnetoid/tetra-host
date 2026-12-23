@@ -855,5 +855,37 @@
       "new_items": [],
       "service_pages": []
     }
+  },
+  {
+    "key": "mcp",
+    "label": "AI apps",
+    "description": "Connect Claude and other AI apps that look at projects and act for you",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "Every connected AI app stops at once. The keys work again when you switch it on.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "domain_tabs": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "account_sections": [
+        {
+          "id": "mcp.ai-apps",
+          "label": "AI apps",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "new_items": [],
+      "service_pages": []
+    }
   }
 ]

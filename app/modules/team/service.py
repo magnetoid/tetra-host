@@ -77,7 +77,7 @@ class TeamService:
         )
         return len(list(result.scalars().all()))
 
-    async def _member_in_tenant(self, tenant_id: str, member_id: str) -> AdminUser:
+    async def member(self, tenant_id: str, member_id: str) -> AdminUser:
         result = await self.session.execute(
             select(AdminUser).where(
                 AdminUser.id == member_id,
@@ -223,7 +223,7 @@ class TeamService:
         role = (role or "").strip().lower()
         if role not in INVITABLE_ROLES:
             raise TeamError("Role must be 'admin' or 'member'.")
-        member = await self._member_in_tenant(tenant_id, member_id)
+        member = await self.member(tenant_id, member_id)
         if member.role == ROLE_PLATFORM_ADMIN:
             raise TeamError("Platform staff roles are managed separately.", status_code=403)
         if member.role == ROLE_OWNER and await self._active_owner_count(tenant_id) <= 1:
@@ -236,7 +236,7 @@ class TeamService:
     async def remove_member(
         self, tenant_id: str, member_id: str, acting_admin: AdminUser
     ) -> AdminUser:
-        member = await self._member_in_tenant(tenant_id, member_id)
+        member = await self.member(tenant_id, member_id)
         if member.id == acting_admin.id:
             raise TeamError("You cannot remove yourself.")
         if member.role == ROLE_PLATFORM_ADMIN:

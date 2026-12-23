@@ -21,6 +21,8 @@ import re
 import sys
 from typing import Any, TextIO
 
+import httpx
+
 from tetra_cli.client import TetraClient, TetraError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -558,12 +560,23 @@ def _tool_error(message: str) -> dict:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
-class MCPServer:
-    """Protocol-pure MCP message handler; transport lives in :func:`serve_stdio`."""
+_READS_ONLY = (
+    "Write tools are disabled on this server — the operator must restart it "
+    "with `tetra mcp serve --allow-writes` to enable them."
+)
 
-    def __init__(self, client: TetraClient, *, allow_writes: bool = False) -> None:
+
+class MCPServer:
+    """Protocol-pure MCP message handler. Transports: :func:`serve_stdio`, and the panel's
+    ``/mcp`` in ``app/modules/mcp/address.py``. ``refusal`` is what a tool that changes something
+    answers when changes aren't allowed."""
+
+    def __init__(
+        self, client: TetraClient, *, allow_writes: bool = False, refusal: str = _READS_ONLY
+    ) -> None:
         self.client = client
         self.allow_writes = allow_writes
+        self.refusal = refusal
 
     def visible_tools(self) -> list[dict]:
         return [tool for tool in _TOOLS if self.allow_writes or not tool["write"]]
@@ -616,10 +629,7 @@ class MCPServer:
             return _tool_error("Arguments must be an object.")
         if tool["write"]:
             if not self.allow_writes:
-                return _tool_error(
-                    "Write tools are disabled on this server — the operator must restart it "
-                    "with `tetra mcp serve --allow-writes` to enable them."
-                )
+                return _tool_error(self.refusal)
             if arguments.get("confirm") is not True:
                 return _tool_error(
                     "This tool changes live infrastructure. Get the human operator's approval, "
@@ -631,6 +641,13 @@ class MCPServer:
             payload = tool["handler"](self.client, arguments)
         except TetraError as exc:
             return _tool_error(str(exc))
+        except httpx.TimeoutException:
+            return _tool_error(
+                "No answer yet. The work may still be going on, so look at the result before "
+                "trying again."
+            )
+        except httpx.HTTPError as exc:
+            return _tool_error(f"Tetra can't be reached: {exc}")
         except KeyError as exc:
             return _tool_error(f"Missing required argument: {exc.args[0]}")
         except (ValueError, TypeError) as exc:

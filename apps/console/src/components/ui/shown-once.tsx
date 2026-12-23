@@ -2,6 +2,8 @@
 
 import * as Dialog from "@radix-ui/react-dialog"
 
+import type { ReactNode } from "react"
+
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 
@@ -12,6 +14,7 @@ export function ShownOnce({
   value,
   what,
   onDone,
+  children,
 }: {
   title: string
   text: string
@@ -19,6 +22,8 @@ export function ShownOnce({
   /** What the copy button copies, as in "{what} copied." */
   what: string
   onDone: () => void
+  /** What to do with it. */
+  children?: ReactNode
 }) {
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onDone()}>
@@ -26,7 +31,7 @@ export function ShownOnce({
         <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim fade-in-out" />
         <Dialog.Content
           role="alertdialog"
-          className="pop-in-out fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none"
+          className="pop-in-out fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] overflow-y-auto w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none"
         >
           <Dialog.Title className="text-base font-semibold wrap-anywhere">{title}</Dialog.Title>
           <Dialog.Description className="mt-1.5 text-muted-foreground">{text}</Dialog.Description>
@@ -34,6 +39,7 @@ export function ShownOnce({
             <code className="min-w-0 flex-1 font-mono text-[12px] whitespace-pre-wrap wrap-anywhere">{value}</code>
             <CopyButton text={value} what={what} />
           </div>
+          {children}
           <div className="mt-5 flex justify-end">
             <Button variant="primary" onClick={onDone}>Done</Button>
           </div>

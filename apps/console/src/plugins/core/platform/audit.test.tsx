@@ -61,7 +61,7 @@ it("says why there is no file", async () => {
 })
 
 it("writes the year and the time zone", () => {
-  const one = { actor_email: "a@b.example", action: "plan.update", target: "pro", details: "", created_at: "2026-12-14T03:00:00Z", team: "" }
+  const one = { actor_email: "a@b.example", action: "plan.update", target: "pro", details: "", created_at: "2026-12-14T03:00:00Z", team: "", through: "" }
   render(<AuditList first={{ events: [one], total: 1, limit: 50, offset: 0 }} />)
   expect(screen.getByText("14 Dec 2026, 03:00 UTC")).toBeInTheDocument()
   expect(screen.queryByText(/newest/)).not.toBeInTheDocument()

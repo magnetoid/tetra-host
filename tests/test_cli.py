@@ -870,7 +870,7 @@ def test_audit_csv_holds_no_formulas(monkeypatch, capsys, start):
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     assert main(["audit", "--csv"]) == 0
     row = list(csv.reader(io.StringIO(capsys.readouterr().out, newline="")))[1]
-    assert row[-2:] == [f"'{start}1+1", f"'{start}SUM(A1)"]
+    assert row[-3:-1] == [f"'{start}1+1", f"'{start}SUM(A1)"]
 
 
 def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
@@ -884,7 +884,7 @@ def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
     code = main(["audit", "--csv"])
     out = capsys.readouterr().out
     assert code == 0
-    assert out.splitlines()[0] == "created_at,actor_email,action,target,details,team"
+    assert out.splitlines()[0] == "created_at,actor_email,action,target,details,team,through"
     assert "tenant.approve" in out
 
 
@@ -899,7 +899,7 @@ def test_audit_shows_the_team(monkeypatch, capsys):
     assert main(["audit"]) == 0
     assert "a@b.c (Acme)" in capsys.readouterr().out
     assert main(["audit", "--csv"]) == 0
-    assert capsys.readouterr().out.splitlines()[1].endswith(",Acme")
+    assert capsys.readouterr().out.splitlines()[1].endswith(",Acme,")
 
 
 def test_client_create_token_read_only_flag():
@@ -1937,3 +1937,79 @@ def test_client_apps_logs_asks_only_for_what_was_given():
     make_client(handler).apps_logs("blog", lines=50, period="1h", times=True)
     path = "/api/v1/apps/blog/logs"
     assert asked == [(path, {}), (path, {"lines": "50", "period": "1h", "times": "true"})]
+
+
+# ── AI apps ────────────────────────────────────────────────────────────────
+
+_AI_APPS = {
+    "address": "https://panel.test/mcp",
+    "keys": [
+        {"id": "k1", "name": "Claude", "changes": False, "prefix": "tetra_a1",
+         "createdAt": "2026-12-01T10:00:00Z", "lastUsedAt": None, "expiresAt": "2027-03-01T10:00:00Z"},
+        {"id": "k2", "name": "Claude Code", "changes": True, "prefix": "tetra_b2",
+         "createdAt": "2026-12-01T10:00:00Z", "lastUsedAt": "2026-12-20T10:00:00Z",
+         "expiresAt": "2027-03-01T10:00:00Z"},
+    ],
+}
+
+
+def _ai_apps(monkeypatch) -> list[tuple]:
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        asked.append((request.method, request.url.path.removeprefix("/api/v1"), body))
+        if request.method == "POST":
+            made = {**_AI_APPS["keys"][0], "address": _AI_APPS["address"], "secret": "tetra_once"}
+            return httpx.Response(201, json=made)
+        if request.method == "DELETE":
+            return httpx.Response(200, json={"ok": True, "disconnected": 2})
+        return httpx.Response(200, json=_AI_APPS)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return asked
+
+
+def test_main_mcp_keys_lists_ai_apps(monkeypatch, capsys):
+    _ai_apps(monkeypatch)
+    assert main(["mcp", "keys"]) == 0
+    out = capsys.readouterr().out
+    assert "https://panel.test/mcp" in out
+    assert "only looks" in out and "may change" in out and "never used" in out
+
+
+def test_main_mcp_connect_shows_the_key_once(monkeypatch, capsys):
+    asked = _ai_apps(monkeypatch)
+    assert main(["mcp", "connect", "Claude"]) == 0
+    assert asked == [("POST", "/console/ai-apps", {"name": "Claude", "changes": False, "days": 90})]
+    out = capsys.readouterr().out
+    assert "tetra_once" in out and "https://panel.test/mcp" in out
+    assert main(["mcp", "connect", "Claude", "--allow-changes", "--days", "30"]) == 0
+    assert asked[-1][2] == {"name": "Claude", "changes": True, "days": 30}
+
+
+def test_main_mcp_disconnect_finds_the_ai_app_by_name(monkeypatch, capsys):
+    asked = _ai_apps(monkeypatch)
+    assert main(["mcp", "disconnect", "claude code"]) == 0
+    assert asked[-1][:2] == ("DELETE", "/console/ai-apps/k2")
+    assert main(["mcp", "disconnect", "Cursor"]) == 1
+    assert "Cursor" in capsys.readouterr().err
+    assert len(asked) == 3
+
+
+def test_main_team_disconnect_ai(monkeypatch, capsys):
+    asked = _ai_apps(monkeypatch)
+    assert main(["team", "disconnect-ai", "m1"]) == 0
+    assert asked == [("DELETE", "/team/members/m1/ai-apps", None)]
+    assert "2" in capsys.readouterr().out
+
+
+def test_main_team_activity_names_the_ai_app(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        event = {"at": "2026-12-20T10:00:00Z", "actor": "a@b.test", "action": "app.restart",
+                 "target": "x", "details": "", "through": "Claude Code"}
+        return httpx.Response(200, json={"events": [event], "more": False})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["team", "activity"]) == 0
+    assert "through Claude Code" in capsys.readouterr().out

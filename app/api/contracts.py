@@ -952,6 +952,8 @@ class AuditEventSummary(BaseModel):
     created_at: str = ""
     # The name of the team it belongs to. Empty when it has none, or when the team is gone.
     team: str = ""
+    # The AI app that did it for the person. Empty when they did it themselves.
+    through: str = ""
 
 
 class AuditLogResponse(BaseModel):
@@ -1339,6 +1341,8 @@ class TeamMemberSummary(BaseModel):
     last_login_at: str = ""
     created_at: str = ""
     photo: str = ""
+    # How many AI apps they have connected. Only told to those who can disconnect them.
+    ai_apps: int = 0
 
 
 class TeamInviteSummary(BaseModel):

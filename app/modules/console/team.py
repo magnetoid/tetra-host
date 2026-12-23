@@ -71,7 +71,7 @@ class TeamConsoleService:
             events=[
                 view.EventOut(
                     id=e.id, actor=e.actor_email, action=e.action, target=e.target,
-                    details=e.details, at=e.created_at,
+                    details=e.details, at=e.created_at, through=e.through,
                 )
                 for e in rows[:limit]
             ],
