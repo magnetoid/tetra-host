@@ -1,9 +1,15 @@
 "use client"
 
 import * as Dialog from "@radix-ui/react-dialog"
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 
 import { Button } from "./button"
+
+/** What to go back to. A menu's item is gone by then, so its menu's button stands in for it. */
+function openerOf(element: Element | null): HTMLElement | null {
+  const button = element?.closest("[role=menu]")?.getAttribute("aria-labelledby")
+  return button ? document.getElementById(button) : (element as HTMLElement | null)
+}
 
 /** Asks before something that stops, removes or changes more than was clicked. */
 export function ConfirmDialog({
@@ -27,12 +33,22 @@ export function ConfirmDialog({
   onClose: () => void
   children?: ReactNode
 }) {
+  const opener = useRef<HTMLElement | null>(null)
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim" />
         <Dialog.Content
           role="alertdialog"
+          onOpenAutoFocus={() => { opener.current = openerOf(document.activeElement) }}
+          // Radix only goes back to a trigger of its own, and this dialog has none.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            opener.current?.focus()
+            if (document.activeElement === document.body || document.activeElement === null) {
+              document.getElementById("content")?.focus({ preventScroll: true })
+            }
+          }}
           {...(text ? {} : { "aria-describedby": undefined })}
           className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none"
         >

@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { unstable_rethrow } from "next/navigation"
-import type { ReactNode } from "react"
+import { Suspense, type ReactNode } from "react"
 
 import type { Health, PlatformOverview, Staff } from "@/contract/platform"
 import { api } from "@/lib/api-server"
@@ -53,24 +53,42 @@ function States({ what, of }: { what: string; of: { name: string; state: string;
 }
 
 /** The answer, or null when it failed. The page still shows without it. */
-function answerOf<T>(result: PromiseSettledResult<T>): T | null {
-  if (result.status === "fulfilled") return result.value
-  // Leading to the sign-in is not a failure.
-  unstable_rethrow(result.reason)
-  console.error(result.reason)
-  return null
+async function answerTo<T>(path: string): Promise<T | null> {
+  try {
+    return await api<T>(path)
+  } catch (error) {
+    // Leading to the sign-in is not a failure.
+    unstable_rethrow(error)
+    console.error(error)
+    return null
+  }
 }
+
+async function HealthStates() {
+  const health = await answerTo<Health>("/status")
+  return (
+    <States what="Health" of={health && health.components.map((c) => ({
+      name: c.name, detail: c.detail, state: HEALTH[c.status] ?? c.status, good: c.status === "operational",
+    }))} />
+  )
+}
+
+async function ProviderStates() {
+  const staff = await answerTo<Staff>("/admin")
+  return (
+    <States what="Providers" of={staff && staff.providers.map((p) => ({
+      name: p.name, detail: p.detail, state: PROVIDER[p.status] ?? p.status, good: p.status === "connected",
+    }))} />
+  )
+}
+
+const checking = <p className="text-muted-foreground">Checking…</p>
 
 const short = (n: number) => String(Math.round(n * 10) / 10)
 
 export async function PlatformOverviewScreen() {
-  const [first, second, third] = await Promise.allSettled([
-    api<PlatformOverview>("/admin/overview"), api<Health>("/status"), api<Staff>("/admin"),
-  ])
-  // Without this one there is nothing to show.
-  if (first.status === "rejected") throw first.reason
-  const { tenant_status: teams, totals, committed_resources: promised, revenue, ai, pending_tenants, recent_events } = first.value
-  const [health, staff] = [answerOf(second), answerOf(third)]
+  const { tenant_status: teams, totals, committed_resources: promised, revenue, ai, pending_tenants, recent_events } =
+    await api<PlatformOverview>("/admin/overview")
   const sold = [revenue.resale_total_usd, revenue.margin_total_usd, revenue.resale_30d_usd]
   const spent = [ai.credit_float_usd, ai.spend_30d_usd, ai.requests_30d]
 
@@ -92,14 +110,11 @@ export async function PlatformOverviewScreen() {
         </Part>
       )}
       <Part id="health" title="Health">
-        <States what="Health" of={health && health.components.map((c) => ({
-          name: c.name, detail: c.detail, state: HEALTH[c.status] ?? c.status, good: c.status === "operational",
-        }))} />
+        {/* These two ask other servers, which can take a while. */}
+        <Suspense fallback={checking}><HealthStates /></Suspense>
       </Part>
       <Part id="providers" title="Providers">
-        <States what="Providers" of={staff && staff.providers.map((p) => ({
-          name: p.name, detail: p.detail, state: PROVIDER[p.status] ?? p.status, good: p.status === "connected",
-        }))} />
+        <Suspense fallback={checking}><ProviderStates /></Suspense>
       </Part>
       <Part id="teams" title="Teams" more={<Link href="/admin/teams" className="text-link hover:underline">All teams</Link>}>
         <Numbers of={[["Active", teams.active], ["Waiting", teams.pending], ["Suspended", teams.suspended], ["Rejected", teams.rejected]]} />

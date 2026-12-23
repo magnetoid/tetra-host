@@ -36,10 +36,12 @@ export type Plan = {
   mem_mb: number
   disk_mb: number
   is_archived: boolean
+  /** New teams start on it, so it can't be archived. */
+  is_default: boolean
   sort_order: number
 }
 /** `POST /plans`. `PATCH /plans/{id}` takes the same without `key`. */
-export type PlanInput = Omit<Plan, "id" | "is_archived">
+export type PlanInput = Omit<Plan, "id" | "is_archived" | "is_default">
 
 /** One entry of `GET /billing/credits/overview`, for every team. */
 export type TeamCredit = { tenant_id: string; tenant_name: string; tenant_slug: string; balance_usd: number; spend_30d_usd: number; requests_30d: number }

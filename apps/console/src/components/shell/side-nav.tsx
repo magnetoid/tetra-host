@@ -3,6 +3,8 @@ import type { ReactNode } from "react"
 
 import { segmentOf, type Item } from "@/contract/plugins"
 
+import { ShowCurrent } from "./show-current"
+
 /** A list of sections beside the chosen one. */
 export function Sections({
   label,
@@ -30,6 +32,7 @@ export function Sections({
             {item.label}
           </Link>
         ))}
+        <ShowCurrent current={current} />
       </nav>
       <div className="min-w-0">{children}</div>
     </div>

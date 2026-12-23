@@ -126,3 +126,37 @@ for (const [plugin, address, title] of [
     await expect(rows).toHaveCount(before - 1)
   })
 }
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 740 } })
+
+  test("a menu that scrolls shows the page you are on", async ({ page }) => {
+    await page.goto("/admin/audit-log")
+    const menu = page.getByRole("navigation", { name: "Platform admin" })
+    await expect(menu.getByRole("link", { name: "Audit log" })).toBeInViewport({ ratio: 1 })
+    await menu.getByRole("link", { name: "Plugins" }).click()
+    await expect(page).toHaveURL("/admin/plugins")
+    await expect(menu.getByRole("link", { name: "Plugins" })).toBeInViewport({ ratio: 1 })
+  })
+})
+
+test("the audit log is saved as a file, and a refusal is said on the page", async ({ page }) => {
+  await page.goto("/admin/audit-log")
+  const button = page.getByRole("button", { name: "Download as CSV" })
+  const started = page.waitForEvent("download")
+  await button.click()
+  expect((await started).suggestedFilename()).toBe("audit-log.csv")
+  await page.route("**/api/audit-export", (route) => route.fulfill({ status: 503, json: { detail: "The server is down." } }))
+  await button.click()
+  await expect(page.getByText("The server is down.")).toBeVisible()
+  await expect(page).toHaveURL("/admin/audit-log")
+})
+
+test("a closed dialog gives the keyboard back to its button", async ({ page }) => {
+  await page.goto("/admin/plans")
+  const archive = page.getByRole("button", { name: "Archive Pro" })
+  await archive.press("Enter")
+  await expect(page.getByRole("alertdialog", { name: "Archive Pro?" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(archive).toBeFocused()
+})

@@ -130,6 +130,19 @@ def test_topup_is_platform_admin_only(client, monkeypatch):
     bal = client.get("/api/v1/billing/credits", headers=owner).json()
     assert round(bal["balance_usd"], 2) == 10.0
 
+    slug = next(t["slug"] for t in client.get("/api/v1/tenants", headers=root).json() if t["id"] == tenant_id)
+    event = client.get("/api/v1/audit", headers=root).json()["events"][0]
+    assert (event["action"], event["target"], event["details"]) == ("credit.add", slug, "$10.00")
+    assert event["actor_email"] == "root@ai.test"
+
+
+def test_credit_for_a_team_that_does_not_exist_is_refused(client):
+    asyncio.run(_seed())
+    root = _login(client, "root@ai.test", "root-password")
+    answer = client.post("/api/v1/billing/credits", headers=root,
+                         json={"tenant_id": "no-such-team", "amount_usd": 10})
+    assert (answer.status_code, answer.json()["detail"]) == (404, "Team not found.")
+
 
 def test_credits_overview_is_platform_admin_only(client, monkeypatch):
     tenant_id = asyncio.run(_seed(credit_usd=3.0))

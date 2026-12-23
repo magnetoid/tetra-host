@@ -4,6 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import { openAdmin, setStage, stage } from "@/test/admin"
 
+import { PlatformOverviewScreen } from "./overview-screen"
+
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const client = vi.hoisted(() => vi.fn())
 const server = vi.hoisted(() => vi.fn())
@@ -69,6 +71,12 @@ it.each([
   expect(screen.getByText(sentence)).toBeInTheDocument()
   expect(within(part(other)).getAllByRole("listitem").length).toBeGreaterThan(0)
   expect(part("Latest changes")).toBeInTheDocument()
+})
+
+it.each(["/status", "/admin"])("doesn't wait for %s, which asks other servers", async (path) => {
+  const answer = server.getMockImplementation()!
+  server.mockImplementation((asked: string, init?: object) => (asked === path ? new Promise(() => {}) : answer(asked, init)))
+  expect(await PlatformOverviewScreen()).toBeTruthy()
 })
 
 it("lists platform admins only", async () => {

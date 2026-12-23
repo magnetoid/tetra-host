@@ -821,6 +821,8 @@ class PlanSummary(BaseModel):
     mem_mb: int
     disk_mb: int
     is_archived: bool
+    # New teams start on it, so it can't be archived.
+    is_default: bool = False
     sort_order: int
 
 

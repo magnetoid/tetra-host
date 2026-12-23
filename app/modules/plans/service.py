@@ -10,6 +10,24 @@ from app.models import Plan
 
 logger = logging.getLogger(__name__)
 
+# The plan a team gets when it signs up.
+DEFAULT_PLAN_KEY = "free"
+
+
+class PlanInUse(ValueError):
+    """The plan can't be archived, because new teams start on it."""
+
+
+def describe_changes(plan: Plan, fields: dict[str, object]) -> str:
+    """What ``fields`` would change on ``plan``, for the audit log. Empty when nothing would."""
+    changes = []
+    for field, value in fields.items():
+        before = getattr(plan, field)
+        if value is None or value == before:
+            continue
+        changes.append(field if field == "description" else f"{field} {before} to {value}")
+    return ", ".join(changes)
+
 
 class PlanService:
     def __init__(self, session: AsyncSession) -> None:
@@ -30,8 +48,8 @@ class PlanService:
         return await self._session.get(Plan, plan_id)
 
     async def get_default(self) -> Plan | None:
-        """Return the plan keyed 'free' (the default subscription tier)."""
-        return await self._session.scalar(select(Plan).where(Plan.key == "free"))
+        """Return the plan new teams start on."""
+        return await self._session.scalar(select(Plan).where(Plan.key == DEFAULT_PLAN_KEY))
 
     # ------------------------------------------------------------------
     # Mutations
@@ -116,6 +134,8 @@ class PlanService:
         plan = await self.get_by_id(plan_id)
         if plan is None:
             return None
+        if plan.key == DEFAULT_PLAN_KEY:
+            raise PlanInUse("New teams start on this plan, so it can't be archived.")
         plan.is_archived = True
         await self._session.flush()
         await self._session.refresh(plan)

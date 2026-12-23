@@ -10,7 +10,7 @@ export async function PlansScreen() {
     <section>
       <h2 className="mb-1.5 text-base font-semibold">Plans</h2>
       <p className="mb-5 text-muted-foreground">
-        What a team gets and what it costs. Apps and mail stop at the limit. The rest is shown to the team.
+        What teams get, and what it costs. A team can't go over its limits for apps and mail. The other limits are only shown to it.
       </p>
       <PlansManager plans={plans} />
     </section>
