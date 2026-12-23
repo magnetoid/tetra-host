@@ -186,3 +186,16 @@ def test_exec_to_gzip_raises_on_failure():
     with pytest.raises(DockerEngineError) as exc:
         asyncio.run(engine.exec_to_gzip("tdb-x", "db", "pg_dump", "/tmp/never"))
     assert "connection refused" in exc.value.message and exc.value.code == 502
+
+
+def test_logs_are_plain_unless_times_are_asked_for():
+    calls: list[list[str]] = []
+
+    async def runner(argv, stdin, env):
+        calls.append(argv)
+        return (0, "app-1  | hi\n", "")
+
+    assert asyncio.run(_engine(runner).logs("blog", tail=40)) == "app-1  | hi\n"
+    asyncio.run(_engine(runner).logs("blog", tail=9, since="15m", timestamps=True))
+    plain = ["docker", "compose", "-p", "blog", "logs", "--no-color", "--tail"]
+    assert calls == [[*plain, "40"], [*plain, "9", "--since", "15m", "--timestamps"]]

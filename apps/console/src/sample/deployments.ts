@@ -80,34 +80,43 @@ function stepsOf(d: StoredDeployment, now: Date): Step[] {
   })
 }
 
-function logOf(d: StoredDeployment, steps: Step[]): string {
-  if (d.outcome === "imported") return "Imported from another server."
-  const lines = steps.flatMap(({ name, state }) => {
-    if (state === "waiting") return []
-    const failed = state === "failed"
-    switch (name) {
-      case "code":
-        return [`Getting commit ${d.commit} from ${d.branch}`, ...(state === "done" ? ["Got 412 files"] : [])]
-      case "build":
-        if (failed && !d.cancelledAt)
-          return ["Installing packages", "Building the app", "Error: Cannot find module 'csv-parse'", "The build stopped"]
-        return ["Installing packages", "842 packages installed", "Building the app", ...(state === "done" ? ["Image saved"] : [])]
-      case "health":
-        return [
-          "Starting the new version beside the old one",
-          ...(state === "done" ? ["The health check page answered 200"] : []),
-          ...(failed ? ["No answer from the health check page", "Stopped the new version. The old one is still live."] : []),
-        ]
-      case "live":
-        return ["Sending visitors to the new version", "Live"]
-    }
+/** The log, and each step with the line it began at. */
+function logOf(d: StoredDeployment, steps: Step[]): { log: string; steps: Step[] } {
+  if (d.outcome === "imported") return { log: "Imported from another server.", steps }
+  const lines: string[] = []
+  const placed = steps.map((step) => {
+    if (step.state === "waiting") return { ...step, line: null }
+    const line = lines.length
+    lines.push(...saidBy(d, step))
+    return { ...step, line }
   })
-  return [...lines, ...(d.cancelledAt ? ["Cancelled. The old version is still live."] : [])].join("\n")
+  if (d.cancelledAt) lines.push("Cancelled. The old version is still live.")
+  return { log: lines.join("\n"), steps: placed }
+}
+
+function saidBy(d: StoredDeployment, { name, state }: Step): string[] {
+  const failed = state === "failed"
+  switch (name) {
+    case "code":
+      return [`Getting commit ${d.commit} from ${d.branch}`, ...(state === "done" ? ["Got 412 files"] : [])]
+    case "build":
+      if (failed && !d.cancelledAt)
+        return ["Installing packages", "Building the app", "Error: Cannot find module 'csv-parse'", "The build stopped"]
+      return ["Installing packages", "842 packages installed", "Building the app", ...(state === "done" ? ["Image saved"] : [])]
+    case "health":
+      return [
+        "Starting the new version beside the old one",
+        ...(state === "done" ? ["The health check page answered 200"] : []),
+        ...(failed ? ["Error: no answer from the health check page", "Stopped the new version. The old one is still live."] : []),
+      ]
+    case "live":
+      return ["Sending visitors to the new version", "Live"]
+  }
 }
 
 export function viewDeployment(d: StoredDeployment, all: StoredDeployment[], now: Date): Deployment {
   const status = statusOf(d, now)
-  const steps = stepsOf(d, now)
+  const { log, steps } = logOf(d, stepsOf(d, now))
   const finished = status === "ready" || status === "error"
   const failure = status === "error" && d.outcome in FAILURES ? FAILURES[d.outcome as keyof typeof FAILURES] : null
   return {
@@ -123,7 +132,7 @@ export function viewDeployment(d: StoredDeployment, all: StoredDeployment[], now
     liveAt: liveAt(d, now)?.toISOString() ?? null,
     seconds: finished && d.outcome !== "imported" ? steps.reduce((sum, s) => sum + (s.seconds ?? 0), 0) : null,
     steps,
-    log: logOf(d, steps),
+    log,
     failure: failure && { title: failure.title, advice: failure.advice },
     canRollBack: canRollBackTo(d, all, now),
   }

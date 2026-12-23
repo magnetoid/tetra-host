@@ -379,11 +379,17 @@ class DockerEngine:
                 logger.info("volume %s of %s was not removed: %s", name, project, exc)
         return {"ok": True, "project": project}
 
-    async def logs(self, project: str, *, tail: int = 200) -> str:
+    async def logs(
+        self, project: str, *, tail: int = 200, since: str = "", timestamps: bool = False
+    ) -> str:
+        """The newest ``tail`` lines of each container, no older than ``since`` ("15m", "24h")."""
         project = sanitize_project_name(project)
-        return await self._docker(
-            "compose", "-p", project, "logs", "--no-color", "--tail", str(tail)
-        )
+        args = ["compose", "-p", project, "logs", "--no-color", "--tail", str(tail)]
+        if since:
+            args += ["--since", since]
+        if timestamps:
+            args.append("--timestamps")
+        return await self._docker(*args)
 
     async def container_stats(self, container_ids: list[str]) -> list[dict[str, Any]]:
         """A one-shot `docker stats` snapshot (JSON) for specific containers."""

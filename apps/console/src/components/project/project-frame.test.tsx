@@ -62,6 +62,7 @@ it("shows the cards from a real backend", async () => {
     if (path.endsWith("cards/visitors")) return Response.json({ total: 12, days: [5, 7], note: "" })
     if (path.endsWith("cards/errors")) return Response.json({ count: 0, note: "", app: "web", dsn: "", issues: [] })
     if (path.endsWith("cards/uptime")) return Response.json({ checks: [{ name: "Shop", status: "up" }], outages: 0, since: null })
+    if (path.endsWith("cards/logs")) return Response.json({ app: "web", note: "The app hasn't been live yet.", lines: [], errors: 0, checked: 0 })
     return Response.json(path.endsWith("capabilities") ? capabilities : path.endsWith("deployments") ? [] : project)
   }))
   await open("harbor-cafe", "overview")
@@ -69,6 +70,7 @@ it("shows the cards from a real backend", async () => {
   expect(screen.getByRole("heading", { name: "Visitors" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Uptime" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Errors" })).toBeInTheDocument()
+  expect(screen.getByText("The app hasn't been live yet.")).toBeInTheDocument()
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument()
 })
 

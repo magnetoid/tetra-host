@@ -20,6 +20,7 @@ router = APIRouter(
 )
 
 NO_APP = "Add an app first. Crashes are collected per app."
+NEVER_LIVE = "Crashes are collected once the app has been live."
 NOT_SET_UP = "Crash reports aren't set up on this server."
 SHOWN = 3
 
@@ -77,7 +78,10 @@ async def api_console_errors_card(
     stack = found.external_id
     try:
         data = await ErrorsService(request).get_errors_for_project(session, console.team, stack)
-    except (EngineAppNotFound, ProviderAPIError) as exc:
+    except EngineAppNotFound:
+        # The project has it, but only a first deployment that works puts an app on record.
+        return ErrorsCardOut(note=NEVER_LIVE, app=stack)
+    except ProviderAPIError as exc:
         raise _http(exc) from exc
     if not data.get("configured"):
         return ErrorsCardOut(note=NOT_SET_UP, app=stack)

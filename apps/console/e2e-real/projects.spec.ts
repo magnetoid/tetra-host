@@ -54,7 +54,7 @@ test("a project from Git: online, a broken version, back to an older one", async
   await expect(page.getByText("Visitors still see the old version.")).toBeVisible()
   await expect(page.getByRole("region", { name: "Build log" })).toContainText("Error: no such table")
   await tab(page, "Logs").click()
-  await expect(page.getByRole("region", { name: "Output" })).toHaveText("First version is running")
+  await expect(page.getByRole("region", { name: "Output" })).toContainText("First version is running")
 
   code.commit("Prices in euro, fixed", { remove: ["broken"] })
   await page.getByRole("button", { name: "Deploy", exact: true }).click()
@@ -65,7 +65,7 @@ test("a project from Git: online, a broken version, back to an older one", async
   await page.getByRole("button", { name: "Roll back to this version" }).click()
   await expect(state(page)).toContainText("Rollback, live since")
   await tab(page, "Logs").click()
-  await expect(page.getByRole("region", { name: "Output" })).toHaveText("First version is running")
+  await expect(page.getByRole("region", { name: "Output" })).toContainText("First version is running")
 
   // A build that fails says why.
   code.commit("Import prices", { add: ["unbuildable"] })

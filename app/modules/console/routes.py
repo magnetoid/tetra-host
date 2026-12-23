@@ -6,7 +6,7 @@ the name of an app in it; left out, they mean production and its main app.
 
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -24,6 +24,7 @@ from app.modules.console.service import (
     Variable,
 )
 from app.modules.workspaces.service import WorkspaceError
+from app.services.app_logs import DEFAULT_LINES, MOST_LINES, Period
 from app.services.docker_engine import DockerEngineError
 from app.services.quota import QuotaExceeded
 
@@ -226,10 +227,18 @@ async def api_console_make_live(
 
 @router.get("/{slug}/logs", response_model=view.LogsOut)
 async def api_console_logs(
-    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None, period: Period | None = None,
+    lines: int = Query(DEFAULT_LINES, ge=1, le=MOST_LINES), console: ConsoleService = Console,
 ) -> view.LogsOut:
-    """The newest lines an app wrote, oldest first."""
-    return await console.logs(slug, env, app)
+    """The newest ``lines`` an app wrote, oldest first. ``period`` leaves out what is older."""
+    return await console.logs(slug, env, app, period=period, lines=lines)
+
+
+@router.get("/{slug}/cards/logs", response_model=view.LogsCardOut)
+async def api_console_logs_card(
+    slug: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> view.LogsCardOut:
+    return await console.logs_card(slug, env)
 
 
 @router.get("/{slug}/volumes", response_model=view.VolumesOut)

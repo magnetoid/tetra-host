@@ -172,9 +172,16 @@ it("says when a new version is on its way", async () => {
 it("shows a card for each plugin that is on, in order", async () => {
   await open("harbor-cafe")
   const cards = within(screen.getByRole("region", { name: "From plugins" }))
-  expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Errors"])
+  expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Errors", "Latest log lines"])
   expect(cards.getByText("All 2 up")).toBeInTheDocument()
   expect(cards.getByText("2 seen since the last deployment")).toBeInTheDocument()
+})
+
+it("shows the newest log lines, and leads to the errors", async () => {
+  await open("harbor-cafe")
+  expect(within(screen.getByRole("list", { name: "Newest lines" })).getAllByRole("listitem")).toHaveLength(5)
+  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/logs?level=error")
+  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/logs")
 })
 
 it("still shows the other cards when one fails", async () => {

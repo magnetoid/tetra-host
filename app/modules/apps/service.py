@@ -250,10 +250,11 @@ class AppsService:
         return result
 
     async def logs_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, project: str, *, tail: int = 200
+        self, session: AsyncSession, tenant_id: str | None, project: str, *, tail: int = 200,
+        since: str = "", timestamps: bool = False,
     ) -> str:
         await self._ensure_app_access(session, tenant_id, project)
-        return await self.engine.logs(project, tail=tail)
+        return await self.engine.logs(project, tail=tail, since=since, timestamps=timestamps)
 
     async def compute_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str

@@ -27,6 +27,10 @@ def host(monkeypatch):
     monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.example")
     state = SimpleNamespace(
         next=FIRST, broken=set(), unbuildable=set(), did=[], built=[], gate=None, images={}, down=False,
+        asked=None, writes=[
+            "app-1  | 2026-12-23T10:00:00.120000000Z started",
+            "app-1  | 2026-12-23T10:00:01.000000000Z Error: no such table",
+        ],
     )
 
     async def build(self, git_url, ref, *, project, commit="", options=None, on_line=None, on_source=None, panel_access=False):
@@ -58,7 +62,12 @@ def host(monkeypatch):
     async def answer(address, port, path, host_name):
         return None
 
-    async def logs(self, project, *, tail=200):
+    async def logs(self, project, *, tail=200, since="", timestamps=False):
+        state.asked = (project, tail, since)
+        if state.down:
+            raise deploys.DockerEngineError(message="docker not available", code=503)
+        if timestamps:
+            return "".join(f"{line}\n" for line in state.writes[-tail:])
         return "app-1  | started\napp-1  | Error: no such table"
 
     async def stacks(self):

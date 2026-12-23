@@ -2,7 +2,7 @@ import type { Analytics } from "@/contract/analytics"
 import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
-import type { AppAdded, Logs, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import type { AppAdded, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import type { TeamApp } from "@/contract/team-apps"
 import type { Usage } from "@/contract/usage"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
@@ -20,6 +20,7 @@ import { platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
 import { account } from "./account"
+import { logs, logsCard } from "./logs"
 import { newcomers, team } from "./team"
 import { templates } from "./templates"
 
@@ -222,6 +223,8 @@ function settings(project: StoredProject, section: string, app: string, change: 
 }
 
 function card(store: Store, project: StoredProject, segment: string, now: Date): Answer {
+  // The core's own, which is never off.
+  if (segment === "logs") return ok(logsCard(project.slug, project.mainApp, now))
   const owner = CARD_OWNER[segment]
   if (!owner) return refuse(404, "Not found.")
   if (!isPluginOn(store, owner)) return refuse(404, "plugin_disabled")
@@ -392,20 +395,6 @@ function variables(project: StoredProject, env: string, app: string, method: str
   } satisfies Variables)
 }
 
-/** A visit every few seconds, and an error now and then. */
-function logs(app: string, now: Date): Answer {
-  const seconds = Math.floor(now.getTime() / 4000) * 4
-  return ok({
-    lines: Array.from({ length: 60 }, (_, i) => {
-      const at = seconds - (59 - i) * 4
-      const time = new Date(at * 1000).toISOString().slice(11, 19)
-      return (at / 4) % 23 === 0
-        ? `${time} Error: the mail server didn't answer`
-        : `${time} GET ${["/", "/menu", "/contact"][(at / 4) % 3]} 200 in ${8 + ((at / 4) % 31)} ms (${app})`
-    }),
-  } satisfies Logs)
-}
-
 /** Answers one request the way the real backend will. `path` may carry a query. */
 export function handle(store: Store, method: string, path: string, body: unknown, now: Date): Answer {
   const url = new URL(path, "http://sample")
@@ -529,7 +518,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
   if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
-  if (at("GET console/projects/*/logs")) return logs(query("app") ?? project.mainApp ?? "", now)
+  if (at("GET console/projects/*/logs")) return logs(project.slug, query("app") ?? project.mainApp ?? "", now, query("lines"), query("period"))
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
     return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body)
   }

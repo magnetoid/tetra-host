@@ -18,6 +18,7 @@ router = APIRouter(
 )
 
 NO_APP = "Add an app first. Visitors are counted per app."
+NEVER_LIVE = "Visitors are counted once the app has been live."
 NOT_SET_UP = "Visitor counting isn't set up on this server."
 CARD_PERIOD = "7d"
 
@@ -68,8 +69,9 @@ async def _read(
         data = await AnalyticsService(request).get_analytics_for_project(
             session, console.team, stack, period=period
         )
-    except EngineAppNotFound as exc:
-        raise HTTPException(status_code=404, detail="App not found.") from exc
+    except EngineAppNotFound:
+        # The project has it, but only a first deployment that works puts an app on record.
+        return AnalyticsOut(note=NEVER_LIVE, period=period, app=stack)
     except ProviderAPIError as exc:
         raise HTTPException(status_code=502, detail="Visitor counts couldn't be read just now.") from exc
     if not data.get("configured"):

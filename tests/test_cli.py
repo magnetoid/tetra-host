@@ -1874,3 +1874,16 @@ def test_buckets_and_ai_keys_belong_to_projects(monkeypatch, capsys):
     assert main(["ai", "move", "h2", "--project", "shop"]) == 0
     assert seen[-1][:2] == ("POST", "/api/v1/console/projects/shop/ai-access/h2/move")
     assert "key 'Old key' is now in shop" in capsys.readouterr().out
+
+
+def test_client_apps_logs_asks_only_for_what_was_given():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.url.path, dict(request.url.params)))
+        return httpx.Response(200, json={"logs": "hi"})
+
+    make_client(handler).apps_logs("blog")
+    make_client(handler).apps_logs("blog", lines=50, period="1h", times=True)
+    path = "/api/v1/apps/blog/logs"
+    assert asked == [(path, {}), (path, {"lines": "50", "period": "1h", "times": "true"})]

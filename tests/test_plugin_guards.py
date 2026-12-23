@@ -61,7 +61,7 @@ CORE_ROUTES = [
     r"GET /apps/\{project\}/(compute|logs|volumes)$",
     r"POST /apps/\{project\}/(start|stop|restart)$",
     r"\w+ /(deploys|deploy-hooks|previews)(/|$)",
-    r"\w+ /console/projects(?!/\{slug\}/(domains|analytics|cards/\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|ai-access.*)$)(/|$)",
+    r"\w+ /console/projects(?!/\{slug\}/(domains|analytics|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|ai-access.*)$)(/|$)",
     r"\w+ /console/(activity|team)$",
     r"\w+ /(team|teams|sso)(/|$)",
     r"\w+ /(tenants|tenant-admins|tenant-resources)(/|$)",

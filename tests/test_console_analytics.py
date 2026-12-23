@@ -6,7 +6,7 @@ import pytest
 from app.cache import TTLCache
 from app.services.umami import UmamiClient
 from tests.deploy_fakes import host  # noqa: F401
-from tests.test_console_projects import shop  # noqa: F401
+from tests.test_console_projects import API, never_live, shop  # noqa: F401
 
 STATS = {"pageviews": 40, "visitors": 12, "visits": 16, "bounces": 4, "totaltime": 480}
 PAGEVIEWS = {
@@ -97,3 +97,13 @@ def test_another_team_gets_404(shop, umami):  # noqa: F811
     assert shop.call("GET", "/analytics", who=shop.people.other).status_code == 404
     assert shop.call("GET", "/cards/visitors", who=shop.people.other).status_code == 404
 
+
+
+def test_an_app_that_was_never_live_says_so(client, shop, umami):  # noqa: F811
+    slug = never_live(client, shop)
+    note = "Visitors are counted once the app has been live."
+    tab = client.get(f"{API}/{slug}/analytics", headers=shop.people.owner)
+    assert tab.status_code == 200, tab.text
+    assert (tab.json()["note"], tab.json()["app"], umami) == (note, slug, [])
+    card = client.get(f"{API}/{slug}/cards/visitors", headers=shop.people.owner)
+    assert card.json() == {"total": 0, "days": [], "note": note}

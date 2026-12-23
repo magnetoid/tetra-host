@@ -896,7 +896,9 @@ def cmd_apps_rm(args: argparse.Namespace) -> int:
 
 
 def cmd_apps_logs(args: argparse.Namespace) -> int:
-    result = client_from_config().apps_logs(args.project)
+    result = client_from_config().apps_logs(
+        args.project, lines=args.lines, period=args.period, times=args.times
+    )
     print(result.get("logs", "") if isinstance(result, dict) else result)
     return 0
 
@@ -2634,6 +2636,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_apps_rm)
     sp = apps.add_parser("logs", help="show an app's logs")
     sp.add_argument("project")
+    sp.add_argument("--lines", type=int, help="how many of the newest lines of each container (200, at most 5000)")
+    sp.add_argument("--period", choices=("15m", "1h", "24h"), help="leave out what is older")
+    sp.add_argument("--times", action="store_true", help="show when each line was written")
     sp.set_defaults(func=cmd_apps_logs)
 
     sp = apps.add_parser("compute", help="live CPU/mem/net stats for an app")

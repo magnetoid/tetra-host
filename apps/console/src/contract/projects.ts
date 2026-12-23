@@ -5,6 +5,8 @@ export type Step = {
   name: StepName
   state: "done" | "running" | "failed" | "waiting"
   seconds: number | null
+  /** The line of the log it began at, from 0. Null or missing when that isn't known. */
+  line?: number | null
 }
 
 export type Deployment = {
@@ -68,8 +70,21 @@ export type ProjectDetail = {
 
 export type AppAdded = { slug: string; app: string; deploymentId: string }
 
-/** Oldest first. */
-export type Logs = { lines: string[] }
+export type LogLevel = "error" | "warning" | "info"
+export type LogLine = {
+  /** Null for a line that Docker added itself. */
+  time: string | null
+  /** Empty when the app has only one. */
+  container: string
+  level: LogLevel
+  text: string
+  /** Part of the error or warning above it, such as a line of a stack trace. */
+  follows: boolean
+}
+/** Oldest first. `more` says that older lines are left out. */
+export type Logs = { lines: LogLine[]; more: boolean }
+/** `errors` counts those in the newest `checked` lines. `note` says why there are no lines. */
+export type LogsCard = { app: string | null; note: string; lines: LogLine[]; errors: number; checked: number }
 
 /** A null value is a secret, which the backend never gives back. */
 export type Variable = { key: string; value: string | null; secret: boolean }

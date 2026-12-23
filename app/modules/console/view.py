@@ -9,6 +9,7 @@ from pydantic.alias_generators import to_camel
 
 from app.models import Deployment
 from app.models.deployment import STATUS_ERROR, STATUS_READY
+from app.services.app_logs import Level
 from app.services.app_origin import Origin
 from app.services.build_diagnostics import analyze_build_log
 
@@ -21,6 +22,8 @@ class StepOut(Out):
     name: Literal["code", "build", "health", "live"]
     state: Literal["done", "running", "failed", "waiting"]
     seconds: float | None
+    # The line of the log it began at, counted from 0. None when it never began, or from before this was kept.
+    line: int | None = None
 
 
 class FailureOut(Out):
@@ -94,8 +97,34 @@ class AppAddedOut(Out):
     deployment_id: str
 
 
+class LogLineOut(Out):
+    model_config = ConfigDict(from_attributes=True)
+
+    # None for a line that Docker added itself.
+    time: datetime | None
+    # Empty when the app has only one.
+    container: str
+    level: Level
+    text: str
+    # Part of the error or warning above it, such as a line of a stack trace.
+    follows: bool
+
+
 class LogsOut(Out):
-    lines: list[str]
+    """Oldest first. ``more`` says that older lines are left out."""
+
+    lines: list[LogLineOut]
+    more: bool
+
+
+class LogsCardOut(Out):
+    """``errors`` counts those in the newest ``checked`` lines. ``note`` says why there are no lines."""
+
+    app: str | None
+    note: str = ""
+    lines: list[LogLineOut] = []
+    errors: int = 0
+    checked: int = 0
 
 
 class VariableOut(Out):

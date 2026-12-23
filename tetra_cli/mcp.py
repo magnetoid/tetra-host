@@ -193,9 +193,20 @@ _TOOLS: list[dict[str, Any]] = [
     {
         "name": "app_logs",
         "description": "Runtime container logs for an app.",
-        "inputSchema": _schema(_project_arg("App/project name"), ["project"]),
+        "inputSchema": _schema(
+            {
+                **_project_arg("App/project name"),
+                "lines": {"type": "integer", "minimum": 1, "maximum": 5000,
+                          "description": "How many of the newest lines of each container (default 200)"},
+                "period": {"type": "string", "enum": ["15m", "1h", "24h"], "description": "Leave out what is older"},
+                "times": {"type": "boolean", "description": "Show when each line was written"},
+            },
+            ["project"],
+        ),
         "write": False,
-        "handler": lambda c, a: c.apps_logs(a["project"]),
+        "handler": lambda c, a: c.apps_logs(
+            a["project"], lines=a.get("lines"), period=a.get("period"), times=bool(a.get("times"))
+        ),
     },
     {
         "name": "app_compute",

@@ -120,6 +120,9 @@ def test_a_build_that_fails_says_why(client, shop):
     shop.host.next, shop.host.unbuildable = SECOND, {SECOND}
     failed = wait(client, shop.people.owner, "shop", shop.call("POST", "/deploy", {}).json()["id"])
     assert [s["state"] for s in failed["steps"]] == ["done", "failed", "waiting", "waiting"]
+    # Where each step begins in the log.
+    assert [s["line"] for s in failed["steps"]] == [0, 1, None, None]
+    assert failed["log"].split("\n")[1:] == ["✗ npm err! missing module"]
     assert failed["failure"]["title"] and failed["failure"]["advice"]
 
 
@@ -200,7 +203,12 @@ def test_variables(client, shop):
 
 
 def test_logs_and_a_silent_docker(client, shop):
-    assert shop.call("GET", "/logs").json() == {"lines": ["started", "Error: no such table"]}
+    assert shop.call("GET", "/logs").json() == {"more": False, "lines": [
+        {"time": "2026-12-23T10:00:00.120000Z", "container": "", "level": "info", "text": "started", "follows": False},
+        {"time": "2026-12-23T10:00:01Z", "container": "", "level": "error", "text": "Error: no such table",
+         "follows": False},
+    ]}
+    assert shop.host.asked == ("shop", 500, "")
     shop.host.down = True
     assert shop.call("GET").json()["services"][0]["state"] == "unknown"
     assert client.get(API, headers=shop.people.owner).json()[0]["state"] == "unknown"
@@ -208,6 +216,40 @@ def test_logs_and_a_silent_docker(client, shop):
     shop.host.images.clear()
     assert shop.call("GET").json()["services"][0]["state"] == "stopped"
     assert client.get(API, headers=shop.people.owner).json()[0]["state"] == "stopped"
+
+
+def test_older_lines_and_a_period(shop):
+    assert shop.call("GET", "/logs", lines=1).json()["more"] is True
+    assert [n["text"] for n in shop.call("GET", "/logs", lines=1).json()["lines"]] == ["Error: no such table"]
+    shop.host.writes.append("worker-1  | 2026-12-23T10:00:00.500000000Z busy")
+    seen = shop.call("GET", "/logs", lines=5000, period="15m").json()
+    assert [(n["container"], n["text"]) for n in seen["lines"]] == [
+        ("app-1", "started"), ("worker-1", "busy"), ("app-1", "Error: no such table"),
+    ]
+    assert seen["more"] is False and shop.host.asked == ("shop", 5000, "15m")
+    for wrong in ({"lines": 0}, {"lines": 5001}, {"period": "2m; ls"}):
+        assert shop.call("GET", "/logs", **wrong).status_code == 422
+
+
+def test_the_newest_lines_on_overview(client, shop):
+    at = "app-1  | 2026-12-23T10:00:0{}Z "
+    said = ["Error: old", "one", "two", "Error: new", "    at a.js", "three"]
+    shop.host.writes[:] = [at.format(i) + text for i, text in enumerate(said)]
+    card = shop.call("GET", "/cards/logs").json()
+    assert [n["text"] for n in card.pop("lines")] == said[1:]
+    # The line of the stack trace isn't an error of its own.
+    assert card == {"app": "shop", "note": "", "errors": 2, "checked": 6}
+    shop.host.writes.clear()
+    assert shop.call("GET", "/cards/logs").json()["note"] == "The app hasn't written anything yet."
+    shop.host.down = True
+    down = shop.call("GET", "/cards/logs")
+    assert (down.status_code, down.json()["lines"]) == (200, [])
+    assert down.json()["note"] == "The server couldn't be asked for the logs just now."
+    shop.host.down = False
+    slug = never_live(client, shop)
+    new = client.get(f"{API}/{slug}/cards/logs", headers=shop.people.owner).json()
+    assert (new["app"], new["note"]) == (slug, "The app hasn't been live yet.")
+    assert shop.call("GET", "/cards/logs", who=shop.people.other).status_code == 404
 
 
 def test_more_than_one_app(client, shop):
@@ -242,10 +284,16 @@ def test_names_without_latin_letters(client, shop):
     assert slugs == ["project", "project-2"]
 
 
-def test_a_project_whose_first_deployment_failed(client, shop):
+def never_live(client, shop) -> str:
+    """The project "New", whose only deployment failed. Its app has no record on the server yet."""
     shop.host.next, shop.host.unbuildable = SECOND, {SECOND}
     made = client.post(API, headers=shop.people.owner, json={"name": "New", "repository": GIT, "branch": "main"}).json()
     wait(client, shop.people.owner, "new", made["deploymentId"])
+    return "new"
+
+
+def test_a_project_whose_first_deployment_failed(client, shop):
+    never_live(client, shop)
     detail = client.get(f"{API}/new", headers=shop.people.owner).json()
     assert (detail["mainApp"], detail["live"], detail["address"]) == ("new", None, None)
     assert detail["services"][0]["everRan"] is False
