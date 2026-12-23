@@ -25,7 +25,7 @@ export async function AnalyticsPage({ searchParams }: MenuScreenProps) {
       {seen.projects.length === 0 ? (
         <Empty icon={ChartLine} title="No apps yet">Visitors are counted for each app in production.</Empty>
       ) : (
-        <div className="grid gap-9">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-9">
           <Totals label="All apps" values={[
             ["Visitors", number.format(seen.visitors)], ["Page views", number.format(seen.pageviews)],
           ]} />
