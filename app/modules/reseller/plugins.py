@@ -25,7 +25,7 @@ storage = Mounted(
         "storage", "File storage", "Space for uploads and large files",
         contributes=Contributes(
             overview_cards=(Item("storage.storage", "File storage", 40),),
-            project_settings=(Item("storage.storage", "File storage", 75),),
+            project_tabs=(Item("storage.storage", "Storage", 58),),
             # The team's buckets of no project, made before projects had them.
             team_settings=(Item("storage.storage", "File storage", 60),),
             new_items=(Item("storage.storage", "File storage", 60, "Space for uploads and media", roles=MANAGERS),),

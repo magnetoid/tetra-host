@@ -5,7 +5,7 @@ import { getCapabilities } from "@/lib/capabilities"
 import type { ProjectScreenProps } from "../registry"
 import { Buckets } from "./buckets"
 
-export async function StorageSection({ project }: ProjectScreenProps) {
+export async function StorageTab({ project }: ProjectScreenProps) {
   const [storage, { person }] = await Promise.all([
     api<Storage>(`/console/projects/${encodeURIComponent(project.slug)}/storage`),
     getCapabilities(),

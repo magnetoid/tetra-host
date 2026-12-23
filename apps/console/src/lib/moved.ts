@@ -1,6 +1,7 @@
 /** Screens of this console that got another address. What comes after the ? goes along by itself. */
 const MOVED: Record<string, string> = {
   "/projects/:project/logs": "/projects/:project/activity",
+  "/projects/:project/settings/storage": "/projects/:project/storage",
   "/account/security": "/account/profile",
   "/account/api-keys": "/account/profile",
 }

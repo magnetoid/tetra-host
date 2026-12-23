@@ -4,7 +4,6 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import NewPage from "@/app/(console)/new/[item]/page"
 import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
-import SectionPage from "@/app/(console)/projects/[project]/settings/[section]/page"
 import SettingsPage from "@/app/(console)/settings/[section]/page"
 import { Toaster } from "@/components/ui/toaster"
 import type { Capabilities, Role } from "@/contract/plugins"
@@ -46,7 +45,7 @@ beforeEach(() => {
 })
 
 const settings = async (project: string) => {
-  await renderServer(await SectionPage({ params: Promise.resolve({ project, section: "storage" }), searchParams: Promise.resolve({}) }))
+  await renderServer(await TabPage({ params: Promise.resolve({ project, tab: "storage" }), searchParams: Promise.resolve({}) }))
   render(<Toaster />)
 }
 const buckets = () => within(screen.getByRole("list", { name: "File storage" })).getAllByRole("listitem")
@@ -63,7 +62,7 @@ it("makes a bucket from + New and shows its credentials once", async () => {
   expect(within(shown).getByText(/Secret access key: sample-secret-for-acme-screenshots/)).toBeInTheDocument()
   expect(client).toHaveBeenCalledWith("/console/projects/atlas-docs/storage", { method: "POST", body: { name: "Screenshots" } })
   await userEvent.click(within(shown).getByRole("button", { name: "Done" }))
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/atlas-docs/settings/storage"))
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/atlas-docs/storage"))
 })
 
 it("says so when file storage isn't set up, and offers no form", async () => {
@@ -110,6 +109,7 @@ it("lists the project's buckets on Overview", async () => {
   await renderServer(await TabPage({ params: Promise.resolve({ project: "harbor-cafe", tab: "overview" }), searchParams: Promise.resolve({}) }))
   const card = screen.getByRole("heading", { name: "File storage" }).closest("section") as HTMLElement
   expect(within(card).getByText("Menu photos")).toBeInTheDocument()
+  expect(within(card).getByRole("link", { name: "See storage" })).toHaveAttribute("href", "/projects/harbor-cafe/storage")
 })
 
 it("moves a bucket of no project into a project from team Settings", async () => {

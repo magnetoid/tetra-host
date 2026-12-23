@@ -26,7 +26,7 @@ it("builds the menu in order", () => {
 
 it("builds the tabs in order", () => {
   expect(labels([], "project_tabs")).toEqual([
-    "Overview", "Deployments", "Activity", "Analytics", "Domains", "Variables", "Settings",
+    "Overview", "Deployments", "Activity", "Analytics", "Domains", "Storage", "Variables", "Settings",
   ])
 })
 

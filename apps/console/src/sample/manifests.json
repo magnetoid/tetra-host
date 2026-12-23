@@ -701,7 +701,17 @@
     "pauses": "",
     "contributes": {
       "menu": [],
-      "project_tabs": [],
+      "project_tabs": [
+        {
+          "id": "storage.storage",
+          "label": "Storage",
+          "order": 58,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "overview_cards": [
         {
           "id": "storage.storage",
@@ -713,17 +723,7 @@
           "kind": ""
         }
       ],
-      "project_settings": [
-        {
-          "id": "storage.storage",
-          "label": "File storage",
-          "order": 75,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        }
-      ],
+      "project_settings": [],
       "domain_tabs": [],
       "team_settings": [
         {
