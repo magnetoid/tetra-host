@@ -21,6 +21,11 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+# Where a key works: the API and the command line, or only the address of AI apps.
+KIND_API = "api"
+KIND_MCP = "mcp"
+
+
 class ApiToken(Base):
     __tablename__ = "api_tokens"
 
@@ -30,6 +35,7 @@ class ApiToken(Base):
     name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     # Least-privilege scope: "full" (default) or "read" (rejects unsafe methods).
     scope: Mapped[str] = mapped_column(String(10), default="full", nullable=False, server_default="full")
+    kind: Mapped[str] = mapped_column(String(10), default=KIND_API, nullable=False, server_default=KIND_API)
     # Non-secret display prefix, e.g. "tetra_a1b2c3d4"; lets a user identify a token.
     prefix: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     # SHA-256 hex of the full secret. Unique so authentication is a single indexed lookup.

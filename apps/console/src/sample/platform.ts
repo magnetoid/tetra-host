@@ -30,7 +30,7 @@ export function samplePlatform(now: Date): SamplePlatform {
     id: `t-${slug}`, name, slug, is_active: true, status, plan_key,
   })
   const event = (action: string, target: string, ago: number): AuditEvent => ({
-    actor_email: STAFF, action, target, details: "", created_at: new Date(now.getTime() - ago).toISOString(), team: "",
+    actor_email: STAFF, action, target, details: "", created_at: new Date(now.getTime() - ago).toISOString(), team: "", through: "",
   })
   return {
     teams: [
@@ -69,7 +69,7 @@ export function samplePlatform(now: Date): SamplePlatform {
 /** Everybody's events, newest first. */
 function auditEvents(store: Store, action: string, actor: string): AuditEvent[] {
   const ofTeam = store.team.events.map((e): AuditEvent => ({
-    actor_email: e.actor, action: e.action, target: e.target, details: e.details, created_at: e.at, team: store.team.name,
+    actor_email: e.actor, action: e.action, target: e.target, details: e.details, created_at: e.at, team: store.team.name, through: e.through,
   }))
   const holds = (text: string, part: string) => text.toLowerCase().includes(part.trim().toLowerCase())
   return [...store.platform.events, ...ofTeam]
@@ -128,7 +128,7 @@ export function platform(
   const p = store.platform
   const path = `${method} ${parts.join("/")}`
   const note = (action: string, target: string, details = "") => p.events.push({
-    actor_email: store.account.email, action, target, details, created_at: now.toISOString(), team: "",
+    actor_email: store.account.email, action, target, details, created_at: now.toISOString(), team: "", through: "",
   })
   const paged = <T,>(all: T[]) => {
     const offset = Number(query("offset") ?? 0)

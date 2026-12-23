@@ -104,6 +104,7 @@ export function AuditList({ first }: { first: AuditPage }) {
               </Cell>
               <Cell>
                 {e.actor_email}
+                {e.through && <span className="block text-muted-foreground">{`Through ${e.through}`}</span>}
                 <span className="block text-muted-foreground">{e.team || "No team"}</span>
               </Cell>
               <Cell className="basis-full">

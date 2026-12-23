@@ -44,7 +44,7 @@ describe("main menu", () => {
   })
 
   it("marks Projects while inside a project", () => {
-    render(<MainMenu items={capabilities.items.menu} pathname="/projects/harbor-cafe/logs" />)
+    render(<MainMenu items={capabilities.items.menu} pathname="/projects/harbor-cafe/activity" />)
     expect(screen.getAllByRole("link", { current: "page" }).map((l) => l.textContent)).toEqual(["Projects"])
   })
 })

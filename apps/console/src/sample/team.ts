@@ -23,13 +23,13 @@ const HOUR = 60 * MINUTE
 
 export function sampleTeam(now: Date): SampleTeam {
   const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
-  const member = (id: string, full_name: string, email: string, role: string, seen: number): TeamMember => ({
-    id, full_name, email, role, is_active: true, last_login_at: ago(seen), created_at: ago(90 * 24 * HOUR),
+  const member = (id: string, full_name: string, email: string, role: string, seen: number, ai_apps = 0): TeamMember => ({
+    id, full_name, email, role, is_active: true, last_login_at: ago(seen), created_at: ago(90 * 24 * HOUR), photo: "", ai_apps,
   })
-  const actions: [string, string, string, string, number][] = [
+  const actions: [string, string, string, string, number, string?][] = [
     ["ada@northlight.example", "app.pushes.on", "northlight/harbor-cafe-web", "previews", 12 * MINUTE],
     ["sam@northlight.example", "domain.add", "harbor-cafe.example", "", 2 * HOUR],
-    ["ada@northlight.example", "app.variables.set", "northlight/atlas-docs-api", "SEARCH_URL", 5 * HOUR],
+    ["ada@northlight.example", "app.variables.set", "northlight/atlas-docs-api", "SEARCH_URL", 5 * HOUR, "Claude Code"],
     ["jon@northlight.example", "environment.create", "northlight/atlas-docs/staging", "", 26 * HOUR],
     ["sam@northlight.example", "mail.mailbox_add", "hello@harbor-cafe.example", "", 30 * HOUR],
     ["ada@northlight.example", "database.backup", "db-atlas", "", 50 * HOUR],
@@ -42,27 +42,31 @@ export function sampleTeam(now: Date): SampleTeam {
     slug: "northlight",
     members: [
       member("m-sam", "Sam Reed", "sam@northlight.example", "owner", 5 * MINUTE),
-      member("m-ada", "Ada Lind", "ada@northlight.example", "admin", 3 * HOUR),
+      member("m-ada", "Ada Lind", "ada@northlight.example", "admin", 3 * HOUR, 2),
       member("m-jon", "Jon Park", "jon@northlight.example", "member", 4 * 24 * HOUR),
     ],
     invites: [
       { id: "i-lee", email: "lee@northlight.example", role: "member", status: "pending", created_at: ago(24 * HOUR), expires_at: ago(-13 * 24 * HOUR) },
     ],
     sso: { ...NO_SSO },
-    events: actions.map(([actor, action, target, details, ms], i) => ({ id: `e${i}`, actor, action, target, details, at: ago(ms) })),
+    events: actions.map(([actor, action, target, details, ms, through = ""], i) => ({ id: `e${i}`, actor, action, target, details, at: ago(ms), through })),
   }
 }
 
 /** The team's own pages, as `/console/activity`, `/console/team` and `/team*` answer them. */
 export function team(
   t: SampleTeam, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>,
+  aboutProject: (slug: string) => ((event: ActivityEvent) => boolean) | null,
 ): Answer | null {
   const path = `${method} ${parts.join("/")}`
   if (path === "GET console/activity") {
     const before = query("before")
     const limit = Math.max(1, Math.min(Number(query("limit") ?? 50) || 50, 200))
     const action = query("action") ?? ""
-    const fitting = t.events.filter((e) => (!before || e.at < before) && e.action.startsWith(action))
+    const project = query("project")
+    const about = project ? aboutProject(project) : () => true
+    if (!about) return refuse(404, "Project not found.")
+    const fitting = t.events.filter((e) => about(e) && (!before || e.at < before) && e.action.startsWith(action))
     return ok({ events: fitting.slice(0, limit), more: fitting.length > limit })
   }
   if (path === "GET console/team") return ok({ name: t.name, slug: t.slug })
@@ -114,6 +118,11 @@ export function team(
       member.role = role
       return ok(member)
     }
+    if (method === "DELETE" && parts[3] === "ai-apps") {
+      const disconnected = member.ai_apps
+      member.ai_apps = 0
+      return ok({ disconnected })
+    }
     if (method === "DELETE" && parts.length === 3) {
       if (member.email === "sam@northlight.example") return refuse(400, "You cannot remove yourself.")
       if (member.role === "owner" && owners <= 1) return refuse(400, "A tenant must keep at least one owner.")
@@ -143,7 +152,7 @@ export function newcomers(
     invite.status = "accepted"
     t.members.push({
       id: `m-${invite.id}`, email: invite.email, full_name: String(data.full_name), role: invite.role,
-      is_active: true, last_login_at: now, created_at: now,
+      is_active: true, last_login_at: now, created_at: now, photo: "", ai_apps: 0,
     })
     return ok({ token: "sample" })
   }
@@ -152,5 +161,5 @@ export function newcomers(
 }
 
 function event(actor: string, action: string, target: string, details: string): ActivityEvent {
-  return { id: crypto.randomUUID(), actor, action, target, details, at: new Date().toISOString() }
+  return { id: crypto.randomUUID(), actor, action, target, details, at: new Date().toISOString(), through: "" }
 }

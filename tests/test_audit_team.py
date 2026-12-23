@@ -174,7 +174,7 @@ def test_the_overview_and_the_csv_name_the_team(client, people):
     rows = list(csv.reader(
         client.get("/api/v1/audit/export.csv", headers=people.platform).text.splitlines()
     ))
-    assert [row[-1] for row in rows] == ["team", name, ""]
+    assert [row[-2] for row in rows] == ["team", name, ""]
 
 
 def test_times_say_that_they_are_utc(client, people):
@@ -199,7 +199,7 @@ def test_the_csv_holds_no_formulas(client, people):
     asyncio.run(_record_two(asyncio.run(team_id("acme"))))
     asyncio.run(rename())
     file = client.get("/api/v1/audit/export.csv", headers=people.platform).text
-    assert next(row for row in csv.reader(file.splitlines()) if row[2] == "domain.add")[-1] == (
+    assert next(row for row in csv.reader(file.splitlines()) if row[2] == "domain.add")[-2] == (
         """'=HYPERLINK("https://evil.example","Open")"""
     )
 

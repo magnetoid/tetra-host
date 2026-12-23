@@ -26,7 +26,7 @@ from sqlalchemy.orm import defer
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AppEnvVar, DeployHook, PreviewEnv, TenantResource, WorkspaceApp
+from app.models import AppEnvVar, DeployHook, PreviewEnv, Tenant, TenantResource, WorkspaceApp
 from app.models.deployment import (
     KIND_DEPLOYMENT,
     KIND_MADE_LIVE,
@@ -58,7 +58,6 @@ from app.services.quota import QuotaService
 from app.services.registry import ImageRegistry, is_registry_qualified
 from app.services.secrets import decrypt, encrypt
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
-from app.services.tenant_resources import TenantResourceFilter
 
 if TYPE_CHECKING:
     from app.services.build_diagnostics import BuildDiagnoser
@@ -425,7 +424,8 @@ class DeploysService:
                 async with session_scope() as session:
                     config = await AppSettingsService(session).get(tenant_id, env_project or project)
                     # Whose app it is counts, not who started it: its team reads what is built.
-                    platform = await TenantResourceFilter(session, tenant_id).is_platform()
+                    owner = await session.get(Tenant, tenant_id) if tenant_id else None
+                    platform = owner is not None and owner.is_platform_scope
                 await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
                 async def on_source(source: Source) -> None:

@@ -105,10 +105,12 @@ from app.api.contracts import (
     MailRelayhostCreateResponse,
     MailRelayhostSummary,
     MailResponse,
+    MeSummary,
     NotificationChannelCreated,
     NotificationChannelSummary,
     NotificationTestResult,
     PasswordChangeRequest,
+    PhotoRequest,
     PlanActivateRequest,
     PlanCreateRequest,
     PlanSummary,
@@ -176,7 +178,8 @@ from app.api.security import create_api_token
 from app.config import get_settings
 from app.db import DB_SESSION
 from app.models import AdminUser, ApiToken, Tenant, TenantResource
-from app.models.admin import ROLE_PLATFORM_ADMIN
+from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.api_token import KIND_MCP
 from app.models.audit import AuditEvent
 from app.models.billing import (
     MICRO_USD_PER_USD,
@@ -198,6 +201,7 @@ from app.modules.auth.service import AuthService
 from app.modules.billing.credits import CreditService
 from app.modules.billing.service import BillingError, BillingService, compute_resale_cents
 from app.modules.console.view import aware
+from app.modules.deploys.app_settings import without_password
 from app.modules.deploys.service import DeploysService
 from app.modules.dns.service import DnsService
 from app.modules.domains.overview import DomainsOverviewService
@@ -231,6 +235,7 @@ from app.services.hetzner import (
 )
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
+from app.services.photos import checked_photo
 from app.services.plugin_state import PLATFORM, PluginStateService
 from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
 from app.services.quota import QuotaService
@@ -296,6 +301,14 @@ def _admin_summary(admin: AdminUser) -> AdminSummary:
     )
 
 
+def _me_summary(admin: AdminUser) -> MeSummary:
+    return MeSummary(
+        **_admin_summary(admin).model_dump(),
+        photo=admin.photo or "",
+        last_login_at=admin.last_login_at.isoformat() if admin.last_login_at else "",
+    )
+
+
 def _tenant_summary(tenant: Tenant, plan_key: str | None = "") -> TenantSummary:
     # Coerce nullable/absent values to "" — a tenant with no plan (plan_key None)
     # or a legacy row with a null status must not 500 the endpoint on a str-type
@@ -343,6 +356,7 @@ async def _audit_event_summaries(
             details=event.details,
             created_at=aware(event.created_at).isoformat() if event.created_at else "",
             team=names.get(event.tenant_id or "", ""),
+            through=event.through,
         )
         for event in events
     ]
@@ -512,25 +526,41 @@ async def api_signup(
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
 
-@router.get("/auth/me", response_model=AdminSummary)
-async def api_me(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminSummary:
-    return _admin_summary(current_admin)
+@router.get("/auth/me", response_model=MeSummary)
+async def api_me(current_admin: AdminUser = Depends(get_current_api_admin)) -> MeSummary:
+    return _me_summary(current_admin)
 
 
-@router.patch("/account", response_model=AdminSummary)
+@router.patch("/account", response_model=MeSummary)
 async def api_account_update(
     payload: AccountUpdateRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
-) -> AdminSummary:
-    """Update the signed-in admin's own name/email."""
+) -> MeSummary:
+    """Update the signed-in admin's own name/email. Another email needs the current password."""
     try:
         admin = await AuthService(session).update_profile(
-            current_admin, full_name=payload.full_name, email=payload.email
+            current_admin, full_name=payload.full_name, email=payload.email,
+            current_password=payload.current_password,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return _admin_summary(admin)
+    return _me_summary(admin)
+
+
+@router.put("/account/photo", response_model=MeSummary)
+async def api_account_photo(
+    payload: PhotoRequest,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+    session: AsyncSession = DB_SESSION,
+) -> MeSummary:
+    """Set the signed-in admin's own photo, or remove it with an empty one."""
+    try:
+        current_admin.photo = checked_photo(payload.photo)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await session.flush()
+    return _me_summary(current_admin)
 
 
 @router.post("/account/password")
@@ -1941,7 +1971,7 @@ def _deployment_status(deployment) -> DeploymentStatus:
     return DeploymentStatus(
         id=deployment.id, project=deployment.project, status=deployment.status,
         source="app" if deployment.builder == "app" else "git",
-        git_url=deployment.git_url, ref=deployment.ref, builder=deployment.builder,
+        git_url=without_password(deployment.git_url), ref=deployment.ref, builder=deployment.builder,
         image=deployment.image, commit=deployment.commit, port=deployment.port,
         domain=deployment.domain, log=deployment.log, error=deployment.error,
         created_at=deployment.created_at.isoformat() if deployment.created_at else "",
@@ -2798,7 +2828,7 @@ async def api_audit_log_csv(
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    columns = ["created_at", "actor_email", "action", "target", "details", "team"]
+    columns = ["created_at", "actor_email", "action", "target", "details", "team", "through"]
     writer.writerow(columns)
     for event in await _audit_event_summaries(session, rows):
         writer.writerow([plain_cell(getattr(event, column)) for column in columns])
@@ -3957,7 +3987,7 @@ async def api_job_runs(
 
 
 # ── Team / RBAC ──────────────────────────────────────────────────────────────
-def _team_member_summary(m: AdminUser) -> TeamMemberSummary:
+def _team_member_summary(m: AdminUser, ai_apps: int = 0) -> TeamMemberSummary:
     return TeamMemberSummary(
         id=m.id,
         email=m.email,
@@ -3966,6 +3996,8 @@ def _team_member_summary(m: AdminUser) -> TeamMemberSummary:
         is_active=m.is_active,
         last_login_at=m.last_login_at.isoformat() if m.last_login_at else "",
         created_at=m.created_at.isoformat() if m.created_at else "",
+        photo=m.photo or "",
+        ai_apps=ai_apps,
     )
 
 
@@ -3988,8 +4020,11 @@ async def api_team(
     service = TeamService(session)
     members = await service.list_members(current_admin.tenant_id)
     invites = await service.list_invites(current_admin.tenant_id)
+    ai_apps: dict[str, int] = {}
+    if current_admin.role in {ROLE_OWNER, ROLE_PLATFORM_ADMIN}:
+        ai_apps = await ApiTokenService(session, KIND_MCP).count_by_person(current_admin.tenant_id)
     return TeamResponse(
-        members=[_team_member_summary(m) for m in members],
+        members=[_team_member_summary(m, ai_apps.get(m.id, 0)) for m in members],
         invites=[_team_invite_summary(i) for i in invites],
     )
 
@@ -4063,6 +4098,23 @@ async def api_remove_member(
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     record(session, current_admin, "team.remove", member.email)
     return _team_member_summary(member)
+
+
+@router.delete("/team/members/{member_id}/ai-apps")
+async def api_disconnect_member_ai_apps(
+    member_id: str,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_tenant_owner),
+) -> dict[str, int]:
+    """Disconnect every AI app of one person. They stay in the team and can connect again."""
+    try:
+        member = await TeamService(session).member(current_admin.tenant_id, member_id)
+    except TeamError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    disconnected = await ApiTokenService(session, KIND_MCP).revoke_all(member)
+    if disconnected:
+        record(session, current_admin, "team.ai_apps", member.email, str(disconnected))
+    return {"disconnected": disconnected}
 
 
 @router.get("/auth/invite", response_model=InvitePreviewResponse)

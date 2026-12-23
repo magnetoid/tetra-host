@@ -167,9 +167,10 @@ class AuthService:
             raise ValueError("Password must be at least 10 characters long.")
 
     async def update_profile(
-        self, admin: AdminUser, *, full_name: str, email: str
+        self, admin: AdminUser, *, full_name: str, email: str, current_password: str = ""
     ) -> AdminUser:
-        """Update the admin's own name/email. Raises ValueError on a blank name or an
+        """Update the admin's own name/email. Another email needs the current password, because
+        whoever holds it can sign in. Raises ValueError on a blank name, a wrong password or an
         email already taken by another admin. Returns the reloaded admin."""
         new_name = full_name.strip()
         if not new_name:
@@ -178,6 +179,10 @@ class AuthService:
         if not new_email or "@" not in new_email:
             raise ValueError("A valid email address is required.")
         if new_email != admin.email:
+            if not current_password:
+                raise ValueError("Enter your current password to change your email.")
+            if not self.verify_password(current_password, admin.password_hash):
+                raise ValueError("Current password is incorrect.")
             existing = await self.get_admin_by_email(new_email)
             reserved = self.is_reserved_email(new_email) and admin.role != ROLE_PLATFORM_ADMIN
             if reserved or (existing is not None and existing.id != admin.id):

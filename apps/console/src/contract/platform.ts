@@ -15,7 +15,7 @@ export type PlatformTeam = {
 }
 
 /** `team` is a name, empty when the event has no team or the team is gone. */
-export type AuditEvent = { actor_email: string; action: string; target: string; details: string; created_at: string; team: string }
+export type AuditEvent = { actor_email: string; action: string; target: string; details: string; created_at: string; team: string; through: string }
 /** `GET /audit`, newest first. `total` counts everything that fits the filter. */
 export type AuditPage = { events: AuditEvent[]; total: number; limit: number; offset: number }
 

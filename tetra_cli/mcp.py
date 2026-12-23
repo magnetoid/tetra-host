@@ -17,12 +17,17 @@ Safety model (writes are human-gated):
 from __future__ import annotations
 
 import json
+import re
 import sys
 from typing import Any, TextIO
+from urllib.parse import urlsplit
+
+import httpx
 
 from tetra_cli.client import TetraClient, TetraError
 
-PROTOCOL_VERSION = "2025-06-18"
+PROTOCOL_VERSION = "2025-11-25"
+PROTOCOL_VERSIONS = (PROTOCOL_VERSION, "2025-06-18", "2025-03-26")
 _SERVER_INFO = {"name": "tetra-mcp", "version": "1.0.0"}
 
 _CONFIRM = {
@@ -39,6 +44,23 @@ def _schema(properties: dict[str, dict] | None = None, required: list[str] | Non
 
 def _project_arg(description: str) -> dict[str, dict]:
     return {"project": {"type": "string", "description": description}}
+
+
+def _without_addresses(channels: list[dict]) -> list[dict]:
+    """Whoever knows a webhook's whole address can write to its channel."""
+    return [
+        {**{k: v for k, v in channel.items() if k != "url"},
+         "host": urlsplit(channel.get("url") or "").hostname}
+        for channel in channels
+    ]
+
+
+def _set_env_var(client: TetraClient, a: dict) -> dict:
+    # The panel answers with all of the app's variables, also those nobody marked as secret.
+    client.deploy_env_set(
+        a["project"], a["key"], a["value"], is_secret=bool(a.get("is_secret", False))
+    )
+    return {"project": a["project"], "key": a["key"], "saved": True, "applies": "on the next deploy"}
 
 
 _TOOLS: list[dict[str, Any]] = [
@@ -165,12 +187,12 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_notification_channels",
-        "description": "List the tenant's outbound webhook notification channels (name, url, "
+        "description": "List the tenant's outbound webhook notification channels (name, host, "
                        "subscribed events, last delivery status — no secrets). Creating/deleting "
                        "and test-sends are human-only.",
         "inputSchema": _schema(),
         "write": False,
-        "handler": lambda c, a: c.list_notifications(),
+        "handler": lambda c, a: _without_addresses(c.list_notifications()),
     },
     {
         "name": "list_uptime_monitors",
@@ -427,9 +449,7 @@ _TOOLS: list[dict[str, Any]] = [
             ["project", "key", "value", "confirm"],
         ),
         "write": True,
-        "handler": lambda c, a: c.deploy_env_set(
-            a["project"], a["key"], a["value"], is_secret=bool(a.get("is_secret", False))
-        ),
+        "handler": _set_env_var,
     },
     {
         "name": "mail_overview",
@@ -533,16 +553,46 @@ _TOOLS: list[dict[str, Any]] = [
 ]
 
 
+# Everything else a tool is given becomes part of an address of the API, where a slash or a
+# question mark would lead somewhere the tool was never meant to go, such as a password.
+_FREE_TEXT = frozenset({
+    "address", "commit", "confirm", "description", "engine", "environment_id", "git_url", "goto",
+    "key", "name", "period", "ref", "value", "version",
+})
+_IN_ADDRESS = re.compile(r"[A-Za-z0-9@][\w.@:+-]*", re.ASCII)
+
+
+def _unfit(arguments: dict, required: list[str]) -> str | None:
+    """The first argument that can't be part of an address."""
+    for name, value in arguments.items():
+        if name in _FREE_TEXT or (value in (None, "") and name not in required):
+            continue
+        if not value and value != 0 or not _IN_ADDRESS.fullmatch(str(value)):
+            return name
+    return None
+
+
 def _tool_error(message: str) -> dict:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
-class MCPServer:
-    """Protocol-pure MCP message handler; transport lives in :func:`serve_stdio`."""
+_READS_ONLY = (
+    "Write tools are disabled on this server — the operator must restart it "
+    "with `tetra mcp serve --allow-writes` to enable them."
+)
 
-    def __init__(self, client: TetraClient, *, allow_writes: bool = False) -> None:
+
+class MCPServer:
+    """Protocol-pure MCP message handler. Transports: :func:`serve_stdio`, and the panel's
+    ``/mcp`` in ``app/modules/mcp/address.py``. ``refusal`` is what a tool that changes something
+    answers when changes aren't allowed."""
+
+    def __init__(
+        self, client: TetraClient, *, allow_writes: bool = False, refusal: str = _READS_ONLY
+    ) -> None:
         self.client = client
         self.allow_writes = allow_writes
+        self.refusal = refusal
 
     def visible_tools(self) -> list[dict]:
         return [tool for tool in _TOOLS if self.allow_writes or not tool["write"]]
@@ -553,11 +603,13 @@ class MCPServer:
         message_id = message.get("id")
         if message_id is None:  # notifications (e.g. notifications/initialized) get no reply
             return None
+        params = message.get("params")
+        if not isinstance(params, dict):
+            params = {}
         if method == "initialize":
-            params = message.get("params") or {}
             requested = params.get("protocolVersion")
             return self._result(message_id, {
-                "protocolVersion": requested if isinstance(requested, str) and requested else PROTOCOL_VERSION,
+                "protocolVersion": requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": _SERVER_INFO,
             })
@@ -567,12 +619,12 @@ class MCPServer:
             return self._result(message_id, {
                 "tools": [
                     {"name": t["name"], "description": t["description"],
-                     "inputSchema": t["inputSchema"]}
+                     "inputSchema": t["inputSchema"],
+                     "annotations": {"readOnlyHint": not t["write"]}}
                     for t in self.visible_tools()
                 ]
             })
         if method == "tools/call":
-            params = message.get("params") or {}
             return self._result(
                 message_id, self._call(params.get("name", ""), params.get("arguments") or {})
             )
@@ -589,21 +641,29 @@ class MCPServer:
         tool = next((t for t in _TOOLS if t["name"] == name), None)
         if tool is None:
             return _tool_error(f"Unknown tool: {name}")
+        if not isinstance(arguments, dict):
+            return _tool_error("Arguments must be an object.")
         if tool["write"]:
             if not self.allow_writes:
-                return _tool_error(
-                    "Write tools are disabled on this server — the operator must restart it "
-                    "with `tetra mcp serve --allow-writes` to enable them."
-                )
+                return _tool_error(self.refusal)
             if arguments.get("confirm") is not True:
                 return _tool_error(
                     "This tool changes live infrastructure. Get the human operator's approval, "
                     "then re-call it with confirm=true."
                 )
+        if unfit := _unfit(arguments, tool["inputSchema"].get("required", [])):
+            return _tool_error(f"Invalid argument: {unfit} is not an id or a name.")
         try:
             payload = tool["handler"](self.client, arguments)
         except TetraError as exc:
             return _tool_error(str(exc))
+        except httpx.TimeoutException:
+            return _tool_error(
+                "No answer yet. The work may still be going on, so look at the result before "
+                "trying again."
+            )
+        except httpx.HTTPError as exc:
+            return _tool_error(f"Tetra can't be reached: {exc}")
         except KeyError as exc:
             return _tool_error(f"Missing required argument: {exc.args[0]}")
         except (ValueError, TypeError) as exc:

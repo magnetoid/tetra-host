@@ -44,6 +44,15 @@
     "request": null,
     "response": "AppActionResponse"
   },
+  "DELETE /api/v1/console/ai-apps/{key_id}": {
+    "operationId": "api_disconnect_ai_app_api_v1_console_ai_apps__key_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:key_id!"
+    ],
+    "request": null,
+    "response": "object"
+  },
   "DELETE /api/v1/console/projects/{slug}": {
     "operationId": "api_console_delete_project_api_v1_console_projects__slug__delete",
     "parameters": [
@@ -295,6 +304,15 @@
     ],
     "request": null,
     "response": "TeamMemberSummary"
+  },
+  "DELETE /api/v1/team/members/{member_id}/ai-apps": {
+    "operationId": "api_disconnect_member_ai_apps_api_v1_team_members__member_id__ai_apps_delete",
+    "parameters": [
+      "header:authorization",
+      "path:member_id!"
+    ],
+    "request": null,
+    "response": "object"
   },
   "DELETE /api/v1/teams/{team}/projects/{project}": {
     "operationId": "api_delete_team_project_api_v1_teams__team__projects__project__delete",
@@ -549,7 +567,7 @@
       "header:authorization"
     ],
     "request": null,
-    "response": "AdminSummary"
+    "response": "MeSummary"
   },
   "GET /api/v1/auth/sso/{slug}/authorize": {
     "operationId": "api_sso_authorize_api_v1_auth_sso__slug__authorize_get",
@@ -652,10 +670,19 @@
       "header:authorization",
       "query:action",
       "query:before",
-      "query:limit"
+      "query:limit",
+      "query:project"
     ],
     "request": null,
     "response": "ActivityOut"
+  },
+  "GET /api/v1/console/ai-apps": {
+    "operationId": "api_ai_apps_api_v1_console_ai_apps_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "AiAppsOut"
   },
   "GET /api/v1/console/projects": {
     "operationId": "api_console_projects_api_v1_console_projects_get",
@@ -1474,7 +1501,7 @@
       "header:authorization"
     ],
     "request": "AccountUpdateRequest",
-    "response": "AdminSummary"
+    "response": "MeSummary"
   },
   "PATCH /api/v1/ai/keys/{key_hash}": {
     "operationId": "api_ai_update_key_api_v1_ai_keys__key_hash__patch",
@@ -1856,6 +1883,14 @@
     ],
     "request": "PlanActivateRequest",
     "response": "ZoneSubscriptionSummary"
+  },
+  "POST /api/v1/console/ai-apps": {
+    "operationId": "api_connect_ai_app_api_v1_console_ai_apps_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "AiAppIn",
+    "response": "AiAppMadeOut"
   },
   "POST /api/v1/console/projects": {
     "operationId": "api_console_create_project_api_v1_console_projects_post",
@@ -2474,6 +2509,14 @@
     "parameters": [],
     "request": "Body_token_oidc_token_post",
     "response": null
+  },
+  "PUT /api/v1/account/photo": {
+    "operationId": "api_account_photo_api_v1_account_photo_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "PhotoRequest",
+    "response": "MeSummary"
   },
   "PUT /api/v1/admin/plugins/{key}": {
     "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",

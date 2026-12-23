@@ -33,16 +33,16 @@ const tabs = () =>
 
 describe("tabs", () => {
   it("shows all seven and marks the open one", async () => {
-    await open("harbor-cafe", "logs")
+    await open("harbor-cafe", "activity")
     const nav = within(screen.getByRole("navigation", { name: "Project" }))
     expect(nav.getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Overview", "Deployments", "Logs", "Analytics", "Domains", "Variables", "Settings",
+      "Overview", "Deployments", "Activity", "Analytics", "Domains", "Variables", "Settings",
     ])
-    expect(nav.getByRole("link", { current: "page" })).toHaveTextContent("Logs")
+    expect(nav.getByRole("link", { current: "page" })).toHaveTextContent("Activity")
   })
 
   it("keeps the environment and the app", async () => {
-    await open("atlas-docs", "logs", { env: "staging", app: "api" })
+    await open("atlas-docs", "activity", { env: "staging", app: "api" })
     expect(tabs()[1]).toBe("/projects/atlas-docs/deployments?env=staging&app=api")
   })
 
@@ -76,17 +76,17 @@ it("shows the cards from a real backend", async () => {
 
 describe("environment and app", () => {
   it("lists production, others, then previews, and keeps the tab", async () => {
-    await open("harbor-cafe", "logs")
+    await open("harbor-cafe", "activity")
     await userEvent.click(screen.getByRole("button", { name: "Environment: Production" }))
     const items = screen.getAllByRole("menuitem")
     expect(items.map((i) => [i.textContent, i.getAttribute("href")])).toEqual([
-      ["Production", "/projects/harbor-cafe/logs"],
-      ["new-menu (preview)", "/projects/harbor-cafe/logs?env=new-menu"],
+      ["Production", "/projects/harbor-cafe/activity"],
+      ["new-menu (preview)", "/projects/harbor-cafe/activity?env=new-menu"],
     ])
     expect(items[0]).toHaveAttribute("aria-current", "true")
   })
 
-  it.each(["deployments", "logs", "variables"])("offers a choice of app on %s", async (tab) => {
+  it.each(["deployments", "activity", "variables"])("offers a choice of app on %s", async (tab) => {
     await open("atlas-docs", tab, { app: "api" })
     expect(screen.getByRole("button", { name: "App: api" })).toBeInTheDocument()
   })
@@ -95,19 +95,19 @@ describe("environment and app", () => {
     const { unmount } = await open("atlas-docs", "overview")
     expect(screen.queryByRole("button", { name: /^App:/ })).not.toBeInTheDocument()
     unmount()
-    await open("harbor-cafe", "logs")
+    await open("harbor-cafe", "activity")
     expect(screen.queryByRole("button", { name: /^App:/ })).not.toBeInTheDocument()
   })
 
   it("uses the main app when the one in the address doesn't exist", async () => {
-    await open("atlas-docs", "logs", { app: "gone" })
+    await open("atlas-docs", "activity", { app: "gone" })
     expect(screen.getByRole("button", { name: "App: web" })).toBeInTheDocument()
   })
 })
 
 describe("Visit site and Deploy", () => {
   it("opens the address of the environment in a new tab", async () => {
-    await open("harbor-cafe", "logs", { env: "new-menu" })
+    await open("harbor-cafe", "activity", { env: "new-menu" })
     const link = screen.getByRole("link", { name: /Visit site/ })
     expect(link).toHaveAttribute("href", "https://new-menu.harbor-cafe.example")
     expect(link).toHaveAttribute("target", "_blank")
@@ -146,7 +146,7 @@ describe("Visit site and Deploy", () => {
 
   it("says why when it is refused", async () => {
     await backend("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
-    await open("harbor-cafe", "logs")
+    await open("harbor-cafe", "activity")
     await userEvent.click(screen.getByRole("button", { name: "Deploy" }))
     expect(await screen.findByText("A deployment is already running.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled()
@@ -155,19 +155,19 @@ describe("Visit site and Deploy", () => {
 
 describe("addresses that lead nowhere", () => {
   it("links to Projects for an unknown project", async () => {
-    await open("nope", "logs", { env: "staging" })
+    await open("nope", "activity", { env: "staging" })
     expect(screen.getByText("Project not found.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Go to Projects" })).toHaveAttribute("href", "/projects")
   })
 
   it("links to Production for an environment that is gone", async () => {
-    await open("harbor-cafe", "logs", { env: "gone" })
+    await open("harbor-cafe", "activity", { env: "gone" })
     expect(screen.getByText("This environment no longer exists.")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Go to Production" })).toHaveAttribute("href", "/projects/harbor-cafe/logs")
+    expect(screen.getByRole("link", { name: "Go to Production" })).toHaveAttribute("href", "/projects/harbor-cafe/activity")
   })
 
   it("asks for an app where a tab needs one", async () => {
-    await open("spring-campaign", "logs")
+    await open("spring-campaign", "deployments")
     expect(screen.getByText("Add an app to put this project online.")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "+ New" }))
     expect(screen.getByRole("menuitem", { name: /Database/ })).toHaveAttribute(

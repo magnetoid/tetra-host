@@ -237,6 +237,23 @@ systemctl restart tetra-host
 - What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
 - Migration `0009_plugin_state` adds the table. It starts empty, and no row means on.
 
+## AI apps (MCP)
+
+Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: Your account → AI apps, or
+`tetra mcp connect NAME`. The address must be reachable from the internet over HTTPS on port 443, because Claude
+connects from Anthropic's servers. Nothing has to be set up on the server beyond `BASE_URL`.
+
+- **Switch it off** for everybody under Platform → Plugins → AI apps, or with `PLUGINS_DISABLED=mcp`. An owner
+  switches it off for one team under Settings → Plugins. Every key stops at once and works again when it is on.
+- **Cut one person off**: Settings → Members → Disconnect, or `tetra team disconnect-ai MEMBER_ID`. Removing the
+  person from the team does it too.
+- **See what an AI app did**: Activity and the audit log say "through" and the app's name.
+- **Limit**: `API_RATE_LIMIT_PER_MINUTE` counts for each key, as it does for API keys.
+- At most 16 tools run at a time, 4 for each person; more wait their turn.
+- **Platform admins**: their AI apps work in their own team only, never in other teams or in platform admin.
+- **Going back to a version from before AI apps**: restore the database backup too, as `scripts/deploy.sh` says.
+  That version doesn't know the two kinds of keys and would accept an AI app's key for the whole API.
+
 ## Trying Hugging Face
 
 Before the Hugging Face plugin is built, its owner runs one paid try (expected cost under $1) to

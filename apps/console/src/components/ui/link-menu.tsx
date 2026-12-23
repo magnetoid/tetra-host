@@ -8,8 +8,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 type Option = { label: string; href: string; current: boolean }
 
 /** A choice whose options are addresses, such as the environment of a project. */
-export function LinkMenu({ label, options }: { label: string; options: Option[] }) {
-  const current = options.find((o) => o.current)?.label
+export function LinkMenu({ label, options, none = "" }: { label: string; options: Option[]; /** Said while nothing is chosen. */ none?: string }) {
+  const current = options.find((o) => o.current)?.label ?? none
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

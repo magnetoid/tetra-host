@@ -28,6 +28,7 @@ PLUGIN_ROUTES = [
     (r"\w+ /console/projects/\{slug\}/cron-jobs(/.*)?$", "cron", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/storage|storage(/.*)?)$", "storage", "team"),
     (r"\w+ /console/projects/\{slug\}/ai-access(/.*)?$", "ai", "team"),
+    (r"\w+ /console/ai-apps(/|$)", "mcp", "team"),
     (r"\w+ /mail(/|$)", "mail", "team"),
     (r"\w+ /databases(/|$)", "databases", "team"),
     (r"GET /apps/\{project\}/analytics$", "analytics", "team"),
@@ -50,7 +51,7 @@ PLUGIN_ROUTES = [
 ]
 
 CORE_ROUTES = [
-    r"\w+ /(auth|account/(2fa|tokens|notifications|password))(/|$)",
+    r"\w+ /(auth|account/(2fa|tokens|notifications|password|photo))(/|$)",
     r"PATCH /account$",
     r"GET /(dashboard|status|meta/capabilities)$",
     r"\w+ /plugins(/|$)",

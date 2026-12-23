@@ -3,6 +3,7 @@ import path from "node:path"
 import type { NextConfig } from "next"
 
 import { classicRedirects, classicRewrites } from "./src/lib/classic"
+import { movedRedirects } from "./src/lib/moved"
 import { assertSampleDataAllowed } from "./src/lib/sample-guard"
 
 export default function config(phase: string): NextConfig {
@@ -18,7 +19,7 @@ export default function config(phase: string): NextConfig {
     // The dashboard from before this one, under /classic. See src/lib/classic.ts.
     env: { NEXT_PUBLIC_CLASSIC: classic ? "1" : "" },
     rewrites: async () => classicRewrites(classic),
-    redirects: async () => classicRedirects(classic),
+    redirects: async () => [...movedRedirects(), ...classicRedirects(classic)],
     // Build logs there stay open, and can be quiet for longer than the usual 30 seconds.
     experimental: { proxyTimeout: 60 * 60 * 1000 },
   }

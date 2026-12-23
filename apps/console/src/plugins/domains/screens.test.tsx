@@ -58,7 +58,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 const search = (values: Record<string, string> = {}) => Promise.resolve(values)
-const openMenu = async () => renderServer(await MenuPage({ params: Promise.resolve({ menu: "domains" }) }))
+const openMenu = async () => renderServer(await MenuPage({ params: Promise.resolve({ menu: "domains" }), searchParams: Promise.resolve({}) }))
 const openDomain = async (name: string, tab: string) =>
   renderServer(await DomainPage({ params: Promise.resolve({ name, tab }), searchParams: search() }))
 const openProject = async (project: string, values = {}) =>

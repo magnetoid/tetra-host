@@ -15,14 +15,15 @@ import { Cell, Row, Table } from "@/components/ui/table"
 import { ROLES, type InviteCreated, type Team, type TeamMember } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
+import { roleOf } from "./role-words"
 
-const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member", platform_admin: "Platform staff" }
-const roleOf = (role: string) => ROLE[role] ?? role
+const aiApps = (count: number) => `${count} AI ${count === 1 ? "app" : "apps"}`
 
 export function MembersManager({ team, me, canManage }: { team: Team; me: string; canManage: boolean }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<TeamMember | null>(null)
+  const [cutting, setCutting] = useState<TeamMember | null>(null)
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<string>("member")
   const [link, setLink] = useState<{ email: string; url: string } | null>(null)
@@ -66,10 +67,18 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
             <Row key={m.id}>
               <Cell className="basis-full">
                 <div className="flex items-center gap-3">
-                  <Avatar name={name} />
+                  <Avatar name={name} photo={m.photo} />
                   <div className="min-w-0">
                     <p className="font-medium">{name}{m.email === me && " (you)"}</p>
                     <p className="text-[13px] text-muted-foreground">{m.email}</p>
+                    {m.ai_apps > 0 && (
+                      <p className="text-[13px] text-muted-foreground">
+                        {aiApps(m.ai_apps)}{" "}
+                        <Button variant="link" aria-label={`Disconnect the AI apps of ${name}`} disabled={busy} onClick={() => setCutting(m)}>
+                          Disconnect
+                        </Button>
+                      </p>
+                    )}
                   </div>
                 </div>
               </Cell>
@@ -154,6 +163,19 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
           if (m) send(`/team/members/${m.id}`, { method: "DELETE" }, `${m.full_name || m.email} is removed.`)
         }}
         onClose={() => setRemoving(null)}
+      />
+      <ConfirmDialog
+        open={cutting !== null}
+        title={`Disconnect ${aiApps(cutting?.ai_apps ?? 0)} of ${cutting?.full_name || cutting?.email}?`}
+        text="They stop working at once. The person stays in the team and can connect them again."
+        confirm="Disconnect"
+        danger
+        onConfirm={() => {
+          const m = cutting
+          setCutting(null)
+          if (m) send(`/team/members/${m.id}/ai-apps`, { method: "DELETE" }, `The AI apps of ${m.full_name || m.email} are disconnected.`)
+        }}
+        onClose={() => setCutting(null)}
       />
       {link && (
         <ShownOnce

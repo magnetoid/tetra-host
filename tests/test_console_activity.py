@@ -3,7 +3,10 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
 from app.db import session_scope
+from app.models import Domain, ManagedDatabase, WorkspaceApp
 from app.models.audit import AuditEvent
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
@@ -41,7 +44,7 @@ def test_the_team_sees_its_own_events_newest_first(client, shop):  # noqa: F811
     assert "other.example" not in targets and "tth_2" not in targets and "x" not in targets
     assert targets.index("tth_1") < targets.index("www.acme.example")
     first = next(e for e in events if e["target"] == "www.acme.example")
-    assert set(first) == {"id", "actor", "action", "target", "details", "at"}
+    assert set(first) == {"id", "actor", "action", "target", "details", "at", "through"}
     assert first["actor"] == "admin@acme.example" and first["action"] == "domain.add"
 
 
@@ -105,3 +108,56 @@ def test_a_project_made_for_another_team_is_that_teams(client, shop):  # noqa: F
                 if e["action"] == "project.create"]
     assert any(t.endswith("/staff-made") for t in projects(shop.people.other))
     assert not any(t.endswith("/staff-made") for t in projects(shop.people.owner))
+
+
+def _targets(client, headers, **params) -> list[str]:
+    answer = client.get(ACTIVITY, headers=headers, params={"limit": 200, **params})
+    assert answer.status_code == 200, answer.text
+    return [f"{e['action']} {e['target']}" for e in answer.json()["events"]]
+
+
+def test_a_projects_changes_leave_out_the_rest_of_the_team(client, shop):  # noqa: F811
+    acme = asyncio.run(team_id("acme"))
+
+    async def add():
+        async with session_scope() as session:
+            environment = await session.scalar(select(WorkspaceApp.environment_id).where(WorkspaceApp.external_id == "shop"))
+            session.add(Domain(tenant_id=acme, project="shop", hostname="shop.acme.example"))
+            session.add(Domain(tenant_id=acme, project="blog", hostname="blog.acme.example"))
+            session.add(ManagedDatabase(tenant_id=acme, name="orders", engine="postgres", project="db-orders"))
+            session.add(ManagedDatabase(tenant_id=acme, name="posts", engine="postgres", project="db-posts"))
+            session.add(WorkspaceApp(
+                tenant_id=acme, environment_id=environment, name="orders", external_id="db-orders", kind="database", driver="",
+            ))
+
+    asyncio.run(add())
+    ours = [
+        ("app.restart", "shop"), ("app.variables.set", f"{acme}/shop"), ("domain.add", "shop.acme.example"),
+        ("database.backup", "orders"), ("project.rename", f"{acme}/shop"),
+        ("environment.create", f"{acme}/shop/staging"), ("uptime.create", f"{acme}/shop"),
+    ]
+    theirs = [
+        ("app.restart", "blog"), ("app.restart", "shop-two"), ("app.variables.set", f"{acme}/shop-two"),
+        ("domain.add", "blog.acme.example"), ("database.backup", "posts"), ("project.rename", f"{acme}/shop-two"),
+        ("environment.create", f"{acme}/shop_two/staging"), ("team.rename", "shop"), ("mail.mailbox_add", "shop"),
+    ]
+    for action, target in ours + theirs:
+        _add(tenant_id=acme, actor_email="owner@acme.example", action=action, target=target)
+
+    seen = _targets(client, shop.people.member, project="shop")
+    assert {f"{a} {t}" for a, t in ours} <= set(seen)
+    assert not {f"{a} {t}" for a, t in theirs} & set(seen)
+    assert {f"{a} {t}" for a, t in ours + theirs} <= set(_targets(client, shop.people.member))
+
+
+def test_another_teams_project_is_not_found(client, shop):  # noqa: F811
+    for slug in ("shop", "nope"):
+        answer = client.get(ACTIVITY, headers=shop.people.other, params={"project": slug})
+        assert answer.status_code == 404, answer.text
+
+
+def test_a_name_from_another_team_shows_nothing_of_it(client, shop):  # noqa: F811
+    other = asyncio.run(team_id("other"))
+    _add(tenant_id=other, actor_email="owner@other.example", action="app.restart", target="shop", details="secret")
+    answer = client.get(ACTIVITY, headers=shop.people.owner, params={"project": "shop"})
+    assert "secret" not in answer.text

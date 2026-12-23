@@ -1,11 +1,12 @@
 import { AddApp } from "@/components/project/add-app"
 import { OriginNote } from "@/components/project/origin-note"
-import { ProjectFrame, type Search } from "@/components/project/project-frame"
+import { ProjectFrame } from "@/components/project/project-frame"
 import { SwitchedOff } from "@/components/shell/not-available"
 import { Sections } from "@/components/shell/side-nav"
 import { segmentOf, type Item } from "@/contract/plugins"
 import { openScreen } from "@/lib/open-screen"
 import { projectLink } from "@/lib/project-link"
+import type { Search } from "@/lib/search"
 
 type Props = { params: Promise<{ project: string; section: string }>; searchParams: Promise<Search> }
 

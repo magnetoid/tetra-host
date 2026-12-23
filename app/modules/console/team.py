@@ -4,11 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import ColumnElement, and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.models import AdminUser, Tenant
+from app.models import (
+    AdminUser,
+    Domain,
+    Environment,
+    ManagedDatabase,
+    Tenant,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.models.audit import AuditEvent
 from app.models.team import ROLE_PLATFORM_ADMIN
 from app.modules.console import view
@@ -25,7 +33,7 @@ class TeamConsoleService:
         self.team = admin.tenant_id or ""
 
     async def activity(
-        self, *, limit: int = 50, before: datetime | None = None, action: str = ""
+        self, *, limit: int = 50, before: datetime | None = None, action: str = "", project: str = ""
     ) -> view.ActivityOut:
         """Newest first. An event is the team's when it says so, or, for writers that leave the team
         out, when one of its people made it.
@@ -53,6 +61,8 @@ class TeamConsoleService:
             query = query.where(AuditEvent.created_at < before)
         if action.strip():
             query = query.where(AuditEvent.action.startswith(action.strip(), autoescape=True))
+        if project:
+            query = query.where(await self._about_project(project))
         limit = max(1, min(limit, LONGEST_PAGE))
         rows = list(
             await self.session.scalars(query.order_by(AuditEvent.created_at.desc()).limit(limit + 1))
@@ -61,11 +71,52 @@ class TeamConsoleService:
             events=[
                 view.EventOut(
                     id=e.id, actor=e.actor_email, action=e.action, target=e.target,
-                    details=e.details, at=e.created_at,
+                    details=e.details, at=e.created_at, through=e.through,
                 )
                 for e in rows[:limit]
             ],
             more=len(rows) > limit,
+        )
+
+    async def _about_project(self, slug: str) -> ColumnElement[bool]:
+        """Events about the project, its environments, and the apps, databases and domains it has
+        now. An event only names its target, so its kind says what that name is: an app and a
+        project may be called the same."""
+        project = await self.session.scalar(
+            select(WorkspaceProject).where(
+                WorkspaceProject.tenant_id == self.team, WorkspaceProject.slug == slug
+            )
+        )
+        if project is None:
+            raise WorkspaceError("Project not found.", 404)
+        stacks = list(
+            await self.session.scalars(
+                select(WorkspaceApp.external_id)
+                .join(Environment, Environment.id == WorkspaceApp.environment_id)
+                .where(Environment.project_id == project.id, WorkspaceApp.tenant_id == self.team)
+            )
+        )
+        databases = select(ManagedDatabase.name).where(
+            ManagedDatabase.tenant_id == self.team, ManagedDatabase.project.in_(stacks)
+        )
+        hostnames = select(Domain.hostname).where(
+            Domain.tenant_id == self.team, Domain.project.in_(stacks)
+        )
+        target = AuditEvent.target
+
+        def kind(*names: str) -> ColumnElement[bool]:
+            return or_(*(AuditEvent.action.startswith(f"{name}.", autoescape=True) for name in names))
+
+        # An environment that was deleted is written with the project's id.
+        itself = [f"{self.team}/{known}" for known in (project.slug, project.id)]
+        return or_(
+            and_(
+                kind("project", "environment", "uptime"),
+                or_(target.in_(itself), *(target.startswith(f"{t}/", autoescape=True) for t in itself)),
+            ),
+            and_(kind("app", "import"), target.in_([*stacks, *(f"{self.team}/{s}" for s in stacks)])),
+            and_(kind("database"), target.in_(databases)),
+            and_(kind("domain"), target.in_(hostnames)),
         )
 
     async def about(self) -> view.TeamOut:

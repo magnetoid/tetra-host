@@ -15,6 +15,7 @@ Neither promotion may ever select a self-serve tenant.
 """
 
 import asyncio
+import os
 
 import pytest
 from sqlalchemy import select
@@ -25,7 +26,7 @@ from app.models import AdminUser, Tenant, TenantInvite, TenantSSOConfig
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.modules.sso.service import SSOError, SSOService
 from app.modules.team.service import TeamError, TeamService, _hash_token
-from tests.plugin_people import seed_people
+from tests.plugin_people import PASSWORD, seed_people
 
 
 def _signup(client, email: str, org: str) -> None:
@@ -181,7 +182,7 @@ def test_the_admins_address_cannot_be_taken_over(client):
     asyncio.run(free_it())
     renamed = client.patch(
         "/api/v1/account", headers=people.member,
-        json={"full_name": "Me", "email": _bootstrap_email().upper()},
+        json={"full_name": "Me", "email": _bootstrap_email().upper(), "current_password": PASSWORD},
     )
     assert renamed.status_code in (400, 409, 422), renamed.text
     invited = client.post(
@@ -216,7 +217,8 @@ def test_the_platform_admin_can_take_their_address_back(client):
     people = seed_people(client)
     for email in ("moved@example.com", _bootstrap_email()):
         answer = client.patch(
-            "/api/v1/account", headers=people.platform, json={"full_name": "Admin", "email": email}
+            "/api/v1/account", headers=people.platform,
+            json={"full_name": "Admin", "email": email, "current_password": os.environ["ADMIN_BOOTSTRAP_PASSWORD"]},
         )
         assert answer.status_code == 200, answer.text
 

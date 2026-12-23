@@ -30,6 +30,14 @@ class AdminSummary(BaseModel):
     tenant_status: str = ""
 
 
+class MeSummary(AdminSummary):
+    """The signed-in person's own account."""
+
+    # A data: address, empty for none.
+    photo: str = ""
+    last_login_at: str = ""
+
+
 class AuthResponse(BaseModel):
     token: str
     admin: AdminSummary
@@ -38,6 +46,13 @@ class AuthResponse(BaseModel):
 class AccountUpdateRequest(BaseModel):
     full_name: str
     email: str
+    # Only needed for another email.
+    current_password: str = ""
+
+
+class PhotoRequest(BaseModel):
+    # A small PNG, JPEG or WebP as a data: address. Empty removes the photo.
+    photo: str
 
 
 class PasswordChangeRequest(BaseModel):
@@ -937,6 +952,8 @@ class AuditEventSummary(BaseModel):
     created_at: str = ""
     # The name of the team it belongs to. Empty when it has none, or when the team is gone.
     team: str = ""
+    # The AI app that did it for the person. Empty when they did it themselves.
+    through: str = ""
 
 
 class AuditLogResponse(BaseModel):
@@ -1323,6 +1340,9 @@ class TeamMemberSummary(BaseModel):
     is_active: bool
     last_login_at: str = ""
     created_at: str = ""
+    photo: str = ""
+    # How many AI apps they have connected. Only told to those who can disconnect them.
+    ai_apps: int = 0
 
 
 class TeamInviteSummary(BaseModel):

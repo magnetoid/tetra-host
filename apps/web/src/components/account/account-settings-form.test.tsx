@@ -32,6 +32,21 @@ describe("AccountSettingsForm", () => {
     expect(JSON.parse(init.body)).toMatchObject({ full_name: "Ada B", email: "ada@example.com" })
   })
 
+  it("asks for the password only for another email", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+    vi.stubGlobal("fetch", fetchMock)
+    render(<AccountSettingsForm fullName="Ada" email="ada@example.com" />)
+    const password = "Current password, to change your email"
+    expect(screen.queryByLabelText(password)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@new.example" } })
+    fireEvent.change(screen.getByLabelText(password), { target: { value: "oldsecret12" } })
+    fireEvent.click(screen.getByRole("button", { name: /Save profile/i }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      full_name: "Ada", email: "ada@new.example", current_password: "oldsecret12",
+    })
+  })
+
   it("blocks the password change when confirmation does not match", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
     vi.stubGlobal("fetch", fetchMock)

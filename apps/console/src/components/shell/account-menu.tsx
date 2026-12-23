@@ -27,7 +27,7 @@ export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "tea
           <span className="block truncate text-[13px] text-muted-foreground">{team.name}</span>{" "}
           <span className="block truncate">{person.name}</span>
         </span>
-        <Avatar name={person.name || person.email} />
+        <Avatar name={person.name || person.email} photo={person.photo} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>
@@ -38,7 +38,7 @@ export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "tea
         <ThemeItem />
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/account">Profile and security</Link>
+          <Link href="/account">Your profile</Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => signOut((reason) => toast.error(reason))}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>

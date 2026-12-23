@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Tenant, TenantResource
+from app.models.audit import through
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
     PROVIDER_MAILCOW,
@@ -24,8 +25,10 @@ class TenantResourceFilter:
         """Return True only if this tenant's row has is_platform_scope=True.
 
         Deny by default: missing tenant_id, empty string, or a missing/non-
-        platform-scope row all return False.
+        platform-scope row all return False. An AI app is never let into other teams.
         """
+        if through.get():
+            return False
         if self._platform_scope_cache is not None:
             return self._platform_scope_cache
 

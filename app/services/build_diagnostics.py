@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from secrets import token_hex
 
 from app.config import get_settings
+from app.models.audit import through
 
 # (log, status, error) -> Diagnosis, or None when the enricher can't run (→ heuristic).
 BuildDiagnoser = Callable[[str, str, str], Awaitable["Diagnosis | None"]]
@@ -234,7 +235,8 @@ async def anthropic_diagnoser(log: str, status: str, error: str) -> Diagnosis | 
     """
     settings = get_settings()
     api_key = getattr(settings, "anthropic_api_key", "")
-    if not api_key:
+    # An AI app gets the heuristic: it can think for itself, and this costs the platform money.
+    if not api_key or through.get():
         return None
     try:
         import anthropic  # optional dependency

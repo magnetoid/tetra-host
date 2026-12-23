@@ -1,6 +1,7 @@
 """tetra — command-line client for Tetra Host (dashboard parity for the terminal)."""
 
 import argparse
+import base64
 import getpass
 import json
 import os
@@ -61,6 +62,9 @@ def _plain(text: str) -> str:
 
 def _pad(cell: str, width: int) -> str:
     return cell + " " * max(0, width - len(_plain(cell)))
+
+
+_PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 
 
 def die(message: str) -> int:
@@ -416,6 +420,11 @@ def cmd_plugins_switch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ai_apps_note(member: dict) -> str:
+    count = member.get("ai_apps") or 0
+    return c(f"  {count} AI app{'' if count == 1 else 's'}", "90") if count else ""
+
+
 def cmd_team_list(args: argparse.Namespace) -> int:
     data = client_from_config().team()
     if not isinstance(data, dict):
@@ -428,7 +437,7 @@ def cmd_team_list(args: argparse.Namespace) -> int:
         tint = {"owner": "32", "platform_admin": "33", "admin": "36"}.get(role, "90")
         state = "" if m.get("is_active") else c("  (deactivated)", "31")
         print(f"  {c(m.get('id', '')[:8], '1;36')}  {m.get('email', '')}  "
-              f"{c(role, tint)}{state}")
+              f"{c(role, tint)}{state}{_ai_apps_note(m)}")
     if invites:
         print(c("pending invites", "1"))
         for i in invites:
@@ -469,20 +478,30 @@ def cmd_team_remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_team_disconnect_ai(args: argparse.Namespace) -> int:
+    count = client_from_config().team_disconnect_ai(args.member_id).get("disconnected", 0)
+    print(c("✓", "32") + f" disconnected {count} AI app{'' if count == 1 else 's'}")
+    return 0
+
+
 def cmd_team_activity(args: argparse.Namespace) -> int:
-    data = client_from_config().team_activity(limit=args.limit, before=args.before or "")
+    data = client_from_config().team_activity(
+        limit=args.limit, before=args.before or "", project=args.project or ""
+    )
     events = data.get("events", []) if isinstance(data, dict) else []
     if not events:
         print(c("nothing has happened yet", "90"))
         return 0
     for e in events:
         ts = (e.get("at", "") or "")[:19].replace("T", " ")
+        through = f" through {e['through']}" if e.get("through") else ""
         print(
-            f"{c(ts, '90')}  {e.get('actor', '')}  {c(e.get('action', ''), '1;36')}  "
+            f"{c(ts, '90')}  {e.get('actor', '')}{through}  {c(e.get('action', ''), '1;36')}  "
             f"{e.get('target', '')}  {c(e.get('details', ''), '90')}".rstrip()
         )
     if data.get("more"):
-        print(c(f"older: tetra team activity --before {events[-1].get('at', '')}", "90"))
+        of = f" --project {args.project}" if args.project else ""
+        print(c(f"older: tetra team activity{of} --before {events[-1].get('at', '')}", "90"))
     return 0
 
 
@@ -596,11 +615,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
         import sys
 
         writer = csv.writer(sys.stdout)
-        writer.writerow(["created_at", "actor_email", "action", "target", "details", "team"])
+        writer.writerow(["created_at", "actor_email", "action", "target", "details", "team", "through"])
         for e in events:
             writer.writerow([
                 _plain_cell(e.get(column) or "")
-                for column in ("created_at", "actor_email", "action", "target", "details", "team")
+                for column in (
+                    "created_at", "actor_email", "action", "target", "details", "team", "through"
+                )
             ])
         return 0
     if not events:
@@ -612,6 +633,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             f"{c(ts, '90')}  {c(e.get('action', ''), '1;36')}  "
             f"{e.get('actor_email', '')}"
             + (f" ({e['team']})" if e.get("team") else "")
+            + (f" through {e['through']}" if e.get("through") else "")
             + f" → {e.get('target', '')}"
             + (f"  {c(e.get('details', ''), '90')}" if e.get("details") else "")
         )
@@ -625,6 +647,8 @@ def cmd_account(args: argparse.Namespace) -> int:
     print(f"{c('email', '90')}   {a.get('email', '')}")
     print(f"{c('role', '90')}    {a.get('role', '')}")
     print(f"{c('tenant', '90')}  {a.get('tenant_name', '')} ({a.get('tenant_slug', '')})")
+    if a.get("last_login_at"):
+        print(f"{c('last sign-in', '90')}  {a['last_login_at'][:16].replace('T', ' ')}")
     return 0
 
 
@@ -632,8 +656,31 @@ def cmd_account_update(args: argparse.Namespace) -> int:
     current = client_from_config().me()
     full_name = args.name if args.name is not None else current.get("full_name", "")
     email = args.email if args.email is not None else current.get("email", "")
-    a = client_from_config().account_update(full_name, email)
+    # You sign in with it, so another one needs your password.
+    other = email.strip().lower() != current.get("email", "")
+    password = getpass.getpass("Current password: ") if other else ""
+    a = client_from_config().account_update(full_name, email, password)
     print(c("✓", "32") + f" account updated: {a.get('full_name', '')} <{a.get('email', '')}>")
+    return 0
+
+
+def cmd_account_photo(args: argparse.Namespace) -> int:
+    if args.remove:
+        client_from_config().account_photo("")
+        print(c("✓", "32") + " photo removed")
+        return 0
+    if not args.file:
+        return die("name a picture, or use --remove")
+    kind = _PICTURES.get(os.path.splitext(args.file)[1].lower())
+    if kind is None:
+        return die("use a PNG, JPEG or WebP picture")
+    try:
+        with open(args.file, "rb") as picture:
+            data = base64.b64encode(picture.read()).decode()
+    except OSError as exc:
+        return die(f"{args.file} can't be read: {exc.strerror}")
+    client_from_config().account_photo(f"data:image/{kind};base64,{data}")
+    print(c("✓", "32") + " photo changed")
     return 0
 
 
@@ -1581,6 +1628,43 @@ def cmd_mcp_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp_keys(args: argparse.Namespace) -> int:
+    data = client_from_config().ai_apps()
+    print(f"address  {c(data.get('address', ''), '36')}")
+    keys = data.get("keys") or []
+    if not keys:
+        print(c("no AI apps connected", "90"))
+    for key in keys:
+        used = f"used {key['lastUsedAt'][:10]}" if key.get("lastUsedAt") else "never used"
+        may = c("may change", "33") if key.get("changes") else "only looks"
+        until = (key.get("expiresAt") or "")[:10]
+        print(f"{c(key.get('name', ''), '1;36')}  {may}  {c(f'{used}, until {until}', '90')}")
+    return 0
+
+
+def cmd_mcp_connect(args: argparse.Namespace) -> int:
+    made = client_from_config().ai_app_connect(
+        args.name, changes=args.allow_changes, days=args.days
+    )
+    print(c("✓", "32") + f" made a key for {made['name']}")
+    print(f"  address  {c(made['address'], '36')}")
+    print(f"  key      {c(made['secret'], '1;36')}")
+    print(c("  save the key now: it is shown only once, and works only at this address", "1;33"))
+    return 0
+
+
+def cmd_mcp_disconnect(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    wanted = args.name.casefold()
+    keys = client.ai_apps().get("keys") or []
+    found = next((key for key in keys if key["name"].casefold() == wanted), None)
+    if found is None:
+        return die(f"no AI app called {args.name}. See them with: tetra mcp keys")
+    client.ai_app_disconnect(found["id"])
+    print(c("✓", "32") + f" {found['name']} is disconnected")
+    return 0
+
+
 def _print_diagnosis(d: dict) -> None:
     tint = {"high": "32", "medium": "33", "low": "90"}.get(d.get("confidence", ""), "90")
     print(c(f"◆ {d.get('summary', '')}", "1;36"))
@@ -2406,10 +2490,14 @@ def build_parser() -> argparse.ArgumentParser:
         dest="account_cmd", required=True
     )
     account.add_parser("show", help="show your account").set_defaults(func=cmd_account)
-    sp = account.add_parser("update", help="update your name/email")
+    sp = account.add_parser("update", help="update your name or email (a new email asks for your password)")
     sp.add_argument("--name", help="new full name")
     sp.add_argument("--email", help="new email address")
     sp.set_defaults(func=cmd_account_update)
+    sp = account.add_parser("photo", help="set your photo (PNG, JPEG or WebP, at most 29 KB)")
+    sp.add_argument("file", nargs="?", help="the picture")
+    sp.add_argument("--remove", action="store_true", help="remove the photo you have")
+    sp.set_defaults(func=cmd_account_photo)
     account.add_parser("password", help="change your password (prompts, never argv)").set_defaults(
         func=cmd_account_password
     )
@@ -2822,12 +2910,22 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_deploys_hook_rm)
 
     mcp = sub.add_parser(
-        "mcp", help="Model Context Protocol server (AI-operable panel)"
+        "mcp", help="AI apps that look at projects and act for you (MCP)"
     ).add_subparsers(dest="mcp_cmd", required=True)
     sp = mcp.add_parser("serve", help="serve MCP over stdio (reads open; writes gated)")
     sp.add_argument("--allow-writes", dest="allow_writes", action="store_true",
                     help="expose write tools (each call still requires confirm=true)")
     sp.set_defaults(func=cmd_mcp_serve)
+    mcp.add_parser("keys", help="your connected AI apps").set_defaults(func=cmd_mcp_keys)
+    sp = mcp.add_parser("connect", help="make a key for one AI app (shown once)")
+    sp.add_argument("name", help='what to call it, such as "Claude on my laptop"')
+    sp.add_argument("--allow-changes", dest="allow_changes", action="store_true",
+                    help="it may change things too (each call still requires confirm=true)")
+    sp.add_argument("--days", type=int, default=90, choices=[30, 90, 365])
+    sp.set_defaults(func=cmd_mcp_connect)
+    sp = mcp.add_parser("disconnect", help="disconnect an AI app at once")
+    sp.add_argument("name")
+    sp.set_defaults(func=cmd_mcp_disconnect)
 
     tokens = sub.add_parser(
         "tokens", help="personal API tokens (create/list/revoke) for CLI + CI"
@@ -3007,9 +3105,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp = team.add_parser("remove", help="deactivate a member")
     sp.add_argument("member_id")
     sp.set_defaults(func=cmd_team_remove)
+    sp = team.add_parser("disconnect-ai", help="disconnect every AI app of a member (owners)")
+    sp.add_argument("member_id")
+    sp.set_defaults(func=cmd_team_disconnect_ai)
     sp = team.add_parser("activity", help="what happened in the team, newest first")
     sp.add_argument("--limit", type=int, default=50)
     sp.add_argument("--before", default="", help="the time of the last event seen, for older ones")
+    sp.add_argument("--project", default="", help="only what changed in this project")
     sp.set_defaults(func=cmd_team_activity)
     sp = team.add_parser("rename", help="rename the team (owners and admins)")
     sp.add_argument("name")

@@ -87,6 +87,8 @@ class CapabilitiesPerson(BaseModel):
     name: str
     email: str
     role: str
+    # A data: address, empty for none.
+    photo: str = ""
 
 
 class CapabilitiesOut(BaseModel):
@@ -144,7 +146,8 @@ async def api_capabilities(
     return CapabilitiesOut(
         team=CapabilitiesTeam(slug=tenant.slug, name=tenant.name, status=tenant.status),
         person=CapabilitiesPerson(
-            name=current_admin.full_name, email=current_admin.email, role=role
+            name=current_admin.full_name, email=current_admin.email, role=role,
+            photo=current_admin.photo or "",
         ),
         plugins=await state.keys_on(tenant.id, role),
         items=_items_out(await state.items(tenant.id, role)),

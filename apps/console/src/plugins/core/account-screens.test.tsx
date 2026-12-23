@@ -16,6 +16,10 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 
+const small = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/small-picture", () => ({ smallPicture: small }))
+const PHOTO = "data:image/jpeg;base64,/9j/4AAQ"
+
 beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
@@ -27,26 +31,88 @@ afterEach(() => vi.unstubAllEnvs())
 const open = async (section: string) =>
   renderServer(<>{await AccountSectionPage({ params: Promise.resolve({ section }) })}<Toaster /></>)
 
-it("leads to the first section", async () => {
+const part = (name: string) => within(screen.getByRole("region", { name }))
+
+it("leads to the profile", async () => {
   await expect(AccountPage()).rejects.toThrow(/REDIRECT|\/account\/profile/)
 })
 
 describe("Profile", () => {
-  it("sends the name and the email together", async () => {
+  it("needs no list beside it when it is the only page", async () => {
+    await backend("/plugins/mcp", { method: "PUT", body: { enabled: false } })
+    await open("profile")
+    expect(screen.getByRole("heading", { name: "Your profile", level: 1 })).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Your account" })).not.toBeInTheDocument()
+  })
+
+  it("has everything about the person on one page", async () => {
     await open("profile")
     expect(screen.getByRole("heading", { name: "Your account", level: 1 })).toBeInTheDocument()
-    const name = screen.getByLabelText("Name")
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Your details", "Password", "Two-step sign-in", "API keys",
+    ])
+    expect(part("Your details").getByText("Northlight Studio")).toBeInTheDocument()
+    expect(part("Your details").getByText("Platform staff")).toBeInTheDocument()
+    expect(part("Your details").getByText(/^Last sign-in/)).toBeInTheDocument()
+  })
+
+  it("changes the name without asking for the password", async () => {
+    await open("profile")
+    const name = part("Your details").getByLabelText("Name")
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     await userEvent.clear(name)
     await userEvent.type(name, "Sam Rivera")
+    expect(screen.queryByLabelText("Your current password")).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }))
     expect(api).toHaveBeenCalledWith("/account", { method: "PATCH", body: { full_name: "Sam Rivera", email: "sam@northlight.example" } })
     await waitFor(async () => expect((await backend<Me>("/auth/me")).full_name).toBe("Sam Rivera"))
+    expect(router.refresh).toHaveBeenCalled()
+  })
+
+  it("asks for the password before changing the email", async () => {
+    await open("profile")
+    const email = screen.getByLabelText("Email")
+    await userEvent.clear(email)
+    await userEvent.type(email, "sam@new.example")
+    const save = screen.getByRole("button", { name: "Save changes" })
+    expect(save).toBeDisabled()
+    await userEvent.type(screen.getByLabelText("Your current password"), "wrong")
+    await userEvent.click(save)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Current password is incorrect.")
+    expect((await backend<Me>("/auth/me")).email).toBe("sam@northlight.example")
+    await userEvent.clear(screen.getByLabelText("Your current password"))
+    await userEvent.type(screen.getByLabelText("Your current password"), "sample-password")
+    await userEvent.click(save)
+    await screen.findByText("Changes saved")
+    expect((await backend<Me>("/auth/me")).email).toBe("sam@new.example")
+    expect(screen.queryByLabelText("Your current password")).not.toBeInTheDocument()
+  })
+
+  it("sets a photo, made small first, and removes it", async () => {
+    small.mockResolvedValue(PHOTO)
+    await open("profile")
+    const file = new File(["x"], "me.heic", { type: "image/heic" })
+    await userEvent.upload(screen.getByLabelText("Choose a photo"), file, { applyAccept: false })
+    await screen.findByText("Photo changed")
+    expect(small).toHaveBeenCalledWith(file)
+    expect((await backend<Me>("/auth/me")).photo).toBe(PHOTO)
+    await userEvent.click(screen.getByRole("button", { name: "Remove photo" }))
+    await screen.findByText("Photo removed")
+    expect((await backend<Me>("/auth/me")).photo).toBe("")
+  })
+
+  it("says so when a file isn't a picture", async () => {
+    small.mockRejectedValue(new Error("no"))
+    await open("profile")
+    await userEvent.upload(screen.getByLabelText("Choose a photo"), new File(["x"], "a.txt"), { applyAccept: false })
+    expect(await screen.findByRole("alert")).toHaveTextContent("That file can't be read as a picture.")
+    expect(api).not.toHaveBeenCalled()
   })
 })
 
 describe("Security", () => {
   it("changes the password, and says when the two don't match", async () => {
-    await open("security")
+    await open("profile")
     await userEvent.type(screen.getByLabelText("Current password"), "sample-password")
     await userEvent.type(screen.getByLabelText("New password"), "a-new-long-password")
     await userEvent.type(screen.getByLabelText("New password again"), "a-new-long-passwor")
@@ -60,7 +126,7 @@ describe("Security", () => {
   })
 
   it("turns two-step sign-in on with a code, and shows the backup codes once", async () => {
-    await open("security")
+    await open("profile")
     await userEvent.click(screen.getByRole("button", { name: "Set up two-step sign-in" }))
     expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "open it in the app" })).toHaveAttribute("href", expect.stringMatching(/^otpauth:\/\/totp\//))
@@ -80,7 +146,7 @@ describe("Security", () => {
   it("turns it off with the password", async () => {
     await backend("/account/2fa/setup", { method: "POST" })
     await backend("/account/2fa/enable", { method: "POST", body: { code: SAMPLE_CODE } })
-    await open("security")
+    await open("profile")
     expect(screen.getByText("10 backup codes left.")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Turn off" }))
     await userEvent.type(screen.getByLabelText("Your password"), "sample-password")
@@ -92,10 +158,10 @@ describe("Security", () => {
 
 describe("API keys", () => {
   it("makes a key that only looks, shows it once, and revokes one", async () => {
-    await open("api-keys")
+    await open("profile")
     const list = within(screen.getByRole("list", { name: "Your API keys" }))
     expect(list.getAllByRole("listitem")).toHaveLength(2)
-    await userEvent.type(screen.getByLabelText("Name"), "Status page")
+    await userEvent.type(part("API keys").getByLabelText("Name"), "Status page")
     await userEvent.selectOptions(screen.getByLabelText("Expires"), "90 days")
     await userEvent.click(screen.getByLabelText(/Only looks/))
     await userEvent.click(screen.getByRole("button", { name: "Make key" }))

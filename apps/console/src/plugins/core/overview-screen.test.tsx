@@ -180,8 +180,8 @@ it("shows a card for each plugin that is on, in order", async () => {
 it("shows the newest log lines, and leads to the errors", async () => {
   await open("harbor-cafe")
   expect(within(screen.getByRole("list", { name: "Newest lines" })).getAllByRole("listitem")).toHaveLength(5)
-  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/logs?level=error")
-  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/logs")
+  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/activity?level=error")
+  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/activity")
 })
 
 it("still shows the other cards when one fails", async () => {

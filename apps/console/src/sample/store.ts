@@ -1,7 +1,9 @@
+import type { AiApp } from "@/contract/ai-apps"
 import type { DnsRecord, ZoneSettings } from "@/contract/domains"
 import type { Environment, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
+import { sampleAiApps } from "./ai-apps"
 import { sampleAccount, type SampleAccount } from "./account"
 import { samplePlatform, type SamplePlatform } from "./platform"
 import { sampleTeam, type SampleTeam } from "./team"
@@ -81,6 +83,7 @@ export type Store = {
   databases: StoredDatabase[]
   team: SampleTeam
   account: SampleAccount
+  aiApps: AiApp[]
   /** All teams, their plans and credit, for Platform admin. */
   platform: SamplePlatform
   /** The team's cron jobs and uptime checks, each in a project or in none. */
@@ -121,6 +124,7 @@ export function createStore(now: Date): Store {
     databases: sampleDatabases(now),
     team: sampleTeam(now),
     account: sampleAccount(now),
+    aiApps: sampleAiApps(now),
     platform: samplePlatform(now),
     ...sampleSchedules(now),
     ...sampleReseller(),

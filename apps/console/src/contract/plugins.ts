@@ -55,7 +55,7 @@ export type PluginManifest = {
 export type Capabilities = {
   /** `status` says whether the platform lets the team work. Only an active one can change anything. */
   team: { slug: string; name: string; status: "active" | "pending" | "suspended" | "rejected" }
-  person: { name: string; email: string; role: Role }
+  person: { name: string; email: string; role: Role; /** A `data:` address, "" for none. */ photo: string }
   /** Keys of the plugins that are on, without the core. */
   plugins: string[]
   items: Record<Place, Item[]>

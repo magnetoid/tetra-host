@@ -1,6 +1,7 @@
-import { ProjectFrame, type Search } from "@/components/project/project-frame"
+import { ProjectFrame } from "@/components/project/project-frame"
 import { SwitchedOff } from "@/components/shell/not-available"
 import { openScreen } from "@/lib/open-screen"
+import type { Search } from "@/lib/search"
 
 type Props = { params: Promise<{ project: string; tab: string; id: string }>; searchParams: Promise<Search> }
 

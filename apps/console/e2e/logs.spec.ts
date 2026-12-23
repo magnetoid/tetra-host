@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 
 import { expect, test } from "./start"
 
-const LOGS = "/projects/harbor-cafe/logs"
+const LOGS = "/projects/harbor-cafe/activity"
 const output = (page: Page) => page.getByRole("region", { name: "Output" })
 const lines = (page: Page) => output(page).locator("[data-line]")
 

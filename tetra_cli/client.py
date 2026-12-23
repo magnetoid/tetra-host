@@ -225,8 +225,13 @@ class TetraClient:
     def team_remove(self, member_id: str) -> Any:
         return self._request("DELETE", f"/team/members/{member_id}")
 
-    def team_activity(self, *, limit: int = 50, before: str = "") -> Any:
+    def team_disconnect_ai(self, member_id: str) -> Any:
+        return self._request("DELETE", f"/team/members/{member_id}/ai-apps")
+
+    def team_activity(self, *, limit: int = 50, before: str = "", project: str = "") -> Any:
         params: dict[str, Any] = {"limit": limit}
+        if project:
+            params["project"] = project
         if before:
             params["before"] = before
         return self._request("GET", "/console/activity", params=params)
@@ -277,10 +282,16 @@ class TetraClient:
             params["actor"] = actor
         return self._request("GET", "/audit", params=params)
 
-    def account_update(self, full_name: str, email: str) -> Any:
-        return self._request(
-            "PATCH", "/account", json_body={"full_name": full_name, "email": email}
-        )
+    def account_update(self, full_name: str, email: str, current_password: str = "") -> Any:
+        """Another email needs the current password."""
+        body = {"full_name": full_name, "email": email}
+        if current_password:
+            body["current_password"] = current_password
+        return self._request("PATCH", "/account", json_body=body)
+
+    def account_photo(self, photo: str) -> Any:
+        """``photo`` is a data: address, or empty to remove it."""
+        return self._request("PUT", "/account/photo", json_body={"photo": photo})
 
     def account_password(self, current_password: str, new_password: str) -> Any:
         return self._request(
@@ -537,6 +548,17 @@ class TetraClient:
 
     def revoke_token(self, token_id: str) -> Any:
         return self._request("DELETE", f"/account/tokens/{token_id}")
+
+    # --- AI apps: keys that only open the panel's /mcp ---
+    def ai_apps(self) -> Any:
+        return self._request("GET", "/console/ai-apps")
+
+    def ai_app_connect(self, name: str, *, changes: bool = False, days: int = 90) -> Any:
+        body = {"name": name, "changes": changes, "days": days}
+        return self._request("POST", "/console/ai-apps", json_body=body)
+
+    def ai_app_disconnect(self, key_id: str) -> Any:
+        return self._request("DELETE", f"/console/ai-apps/{key_id}")
 
     # --- Two-factor auth ---
     def two_factor_status(self) -> Any:

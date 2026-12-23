@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 
-import type { Search } from "@/components/project/project-frame"
+import type { Search } from "@/lib/search"
 import { projectLink } from "@/lib/project-link"
 
 type Props = { params: Promise<{ project: string }>; searchParams: Promise<Search> }

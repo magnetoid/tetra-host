@@ -13,7 +13,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 
-const open = async () => renderServer(await MenuPage({ params: Promise.resolve({ menu: "usage" }) }))
+const open = async () => renderServer(await MenuPage({ params: Promise.resolve({ menu: "usage" }), searchParams: Promise.resolve({}) }))
 
 it("shows what the team uses against its plan", async () => {
   await open()

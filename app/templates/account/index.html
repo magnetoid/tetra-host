@@ -73,6 +73,11 @@
         <input name="email" type="email" value="{{ admin.email }}" required
                class="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none" />
       </label>
+      <label class="block sm:col-span-2">
+        <span class="text-xs uppercase tracking-wide text-zinc-500">Current password, only to change your email</span>
+        <input name="current_password" type="password" autocomplete="current-password"
+               class="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:border-primary focus:outline-none" />
+      </label>
     </div>
     <div class="mt-4">
       <button type="submit"
