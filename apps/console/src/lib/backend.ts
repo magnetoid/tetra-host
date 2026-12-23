@@ -3,12 +3,13 @@ import { UnreachableError } from "./errors"
 
 const TIME_LIMIT_MS = 30_000
 
-async function ask(path: string, init: ApiInit, accept: string, token?: string): Promise<{ status: number; text: string }> {
+async function ask(path: string, init: ApiInit, accept: string, token?: string, forwardedFor?: string | null): Promise<{ status: number; text: string }> {
   const base = (process.env.BACKEND_API_BASE_URL || "http://127.0.0.1:8088/api/v1").replace(/\/+$/, "")
   // In production the backend sends plain http to https. Nothing between here and there says
   // that the person did come over https.
   const headers: Record<string, string> = { Accept: accept, "X-Forwarded-Proto": "https" }
   if (token) headers.Authorization = `Bearer ${token}`
+  if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor
   if (init.body !== undefined) headers["Content-Type"] = "application/json"
   try {
     const response = await fetch(new URL(base + path), {
@@ -34,13 +35,19 @@ function parsed(text: string): unknown {
   return body
 }
 
-/** One call to the real backend. `body` of the answer is null when it isn't JSON. */
+/**
+ * One call to the real backend. `body` of the answer is null when it isn't JSON.
+ *
+ * `forwardedFor` is what the web server in front says about where the person is. The backend counts new accounts
+ * per address, and would otherwise take everybody for this server.
+ */
 export async function callBackend(
   path: string,
   init: ApiInit,
   token?: string,
+  forwardedFor?: string | null,
 ): Promise<{ status: number; body: unknown }> {
-  const { status, text } = await ask(path, init, "application/json", token)
+  const { status, text } = await ask(path, init, "application/json", token, forwardedFor)
   return { status, body: parsed(text) }
 }
 

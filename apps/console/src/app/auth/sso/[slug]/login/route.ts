@@ -1,0 +1,22 @@
+import { askWithoutSession, usesSampleData } from "@/lib/api-server"
+import { UnreachableError } from "@/lib/errors"
+import { backToSignIn, callbackAddress, goTo, noteState, publicOrigin } from "@/lib/sso"
+import { textIn } from "@/lib/start-from"
+
+/** Starts single sign-on for a team. People also open this address from a link their team gave them. */
+export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }): Promise<Response> {
+  if (usesSampleData()) return goTo("/projects")
+  const { slug } = await params
+  const back = new URLSearchParams({ redirect_uri: callbackAddress(publicOrigin(request.headers)) })
+  try {
+    const { status, body } = await askWithoutSession(`/auth/sso/${encodeURIComponent(slug)}/authorize?${back}`)
+    const address = textIn(body, "authorize_url")
+    const state = URL.canParse(address) ? new URL(address).searchParams.get("state") : null
+    if (status >= 400 || !state) return backToSignIn("unavailable")
+    await noteState(state)
+    return goTo(address)
+  } catch (error) {
+    if (error instanceof UnreachableError) return backToSignIn("unreachable")
+    throw error
+  }
+}

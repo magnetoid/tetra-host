@@ -380,6 +380,8 @@ Not discussed with the owner, so worth a look while reading:
   "New team" and no moving a team to another plan. Pricing rules stay in the CLI. Plans and AI credits belong to the
   Usage plugin and go when it is off for everyone. A rejected team can't be brought back in the
   console; the server's own `/admin` page still can.
+- Before the switch-over: a team that isn't active sees why instead of the panel. The public status page doesn't give
+  the reasons for a problem. The classic dashboard's AI playground, where a model could be tried, has no place here.
 
 ## Left to the builder
 

@@ -53,7 +53,8 @@ export type PluginManifest = {
 
 /** Answer of `GET /meta/capabilities`: only what is on, and only what this person may see. */
 export type Capabilities = {
-  team: { slug: string; name: string }
+  /** `status` says whether the platform lets the team work. Only an active one can change anything. */
+  team: { slug: string; name: string; status: "active" | "pending" | "suspended" | "rejected" }
   person: { name: string; email: string; role: Role }
   /** Keys of the plugins that are on, without the core. */
   plugins: string[]

@@ -20,7 +20,7 @@ import { platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
 import { account } from "./account"
-import { team } from "./team"
+import { newcomers, team } from "./team"
 import { templates } from "./templates"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
@@ -418,6 +418,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return wanted.length === given.length && given.every((g, i) => g === "*" || g === wanted[i])
   }
 
+  const joined = newcomers(store.team, method, parts, query, data)
+  if (joined) return joined
   const teams = team(store.team, method, parts, query, data)
   if (teams) return teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
@@ -432,7 +434,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "cloudflare") return isPluginOn(store, "addons") ? cloudflare(store, method, parts, data) : refuse(404, "plugin_disabled")
   if (at("GET meta/capabilities")) {
     return ok({
-      team: { slug: store.team.slug, name: store.team.name },
+      team: { slug: store.team.slug, name: store.team.name, status: "active" },
       person: { ...PERSON, name: store.account.name, email: store.account.email },
       plugins: [
         ...pluginStates(store, "team"),

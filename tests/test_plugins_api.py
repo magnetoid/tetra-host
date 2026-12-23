@@ -39,7 +39,7 @@ def switch(client, who, key: str, enabled: bool, *together: str, path: str = "/p
 
 def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     body = capabilities(client, people.owner)
-    assert body["team"] == {"slug": "acme", "name": "Acme"}
+    assert body["team"] == {"slug": "acme", "name": "Acme", "status": "active"}
     assert body["person"] == {"name": "Acme Owner", "email": "owner@acme.example", "role": "owner"}
     assert "mail" in body["plugins"] and "importers" not in body["plugins"]
     assert [item["id"] for item in body["items"]["menu"]] == [
@@ -142,3 +142,15 @@ def test_everyone_gets_their_own_account_sections(client, people):
 def test_all_five_need_a_sign_in(client, method, path):
     body = {"enabled": False} if method == "PUT" else None
     assert client.request(method, f"{API}{path}", json=body).status_code == 401
+
+
+def test_a_team_that_waits_for_approval_is_told_so(client):
+    answer = client.post(
+        f"{API}/auth/signup",
+        json={"org_name": "Newcomers", "email": "new@newcomers.example", "password": "a-long-password"},
+    )
+    assert answer.status_code == 200, answer.text
+    who = {"Authorization": f"Bearer {answer.json()['token']}"}
+    assert capabilities(client, who)["team"] == {
+        "slug": "newcomers", "name": "Newcomers", "status": "pending",
+    }

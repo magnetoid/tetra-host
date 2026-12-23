@@ -5,7 +5,7 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
   page.on("response", (r) => {
     if (r.status() === 404 || r.status() >= 500) failed.push(`${r.status()} ${new URL(r.url()).pathname}`)
   })
-  // Signed in here, a screen this console doesn't have opens in the classic one.
+  // Signed in here, the classic one is open too.
   await page.goto("/settings/add-ons")
   await signIn(page, team.owner)
   await expect(page.getByRole("heading", { name: "Add-ons" })).toBeVisible()
@@ -28,38 +28,25 @@ test("one sign-in for both dashboards, and the way there and back", async ({ pag
 
 test("old addresses still lead somewhere", async ({ page, team }) => {
   await page.goto("/monitors")
-  await expect(page).toHaveURL(/\/classic\/auth\/login/)
-  // The address an identity provider has on file.
-  await page.goto("/auth/sso/callback?error=denied")
-  await expect(page).toHaveURL(/^http:\/\/localhost:3101\/classic\/auth\/login\?sso_error=/)
-  await page.goto("/projects")
+  await expect(page).toHaveURL("/auth/login?next=%2Fsettings%2Fuptime")
   await signIn(page, team.owner)
-  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  await page.goto("/monitors")
-  await expect(page).toHaveURL("/classic/monitors")
-  // Screens this console has now.
-  await page.goto("/account")
-  await expect(page).toHaveURL("/account/profile")
-  for (const address of ["databases", "dashboard", "deploys", "logs"]) {
-    await page.goto(`/${address}`)
-    await expect(page, address).toHaveURL("/projects")
+  await expect(page).toHaveURL("/settings/uptime")
+  const now = {
+    "/ai": "/settings/ai-access", "/jobs": "/settings/cron-jobs", "/marketplace": "/settings/add-ons",
+    "/storage": "/settings/storage", "/team": "/settings/members", "/account": "/account/profile",
+    "/databases": "/projects", "/dashboard": "/projects", "/deploys": "/projects", "/logs": "/projects",
+    "/tenants": "/admin/teams", "/apps": "/new/template", "/mail": "/domains", "/mail/mailboxes": "/domains",
+    "/dns/records": "/domains",
+    // Nobody knows these, so their pages can't be found.
+    "/databases/not-a-database": "/projects", "/apps/not-an-app/metrics": "/projects",
+    // A domain's mail is its Mail tab here now.
+    "/domains/acme.example/mail": "/domains/acme.example/mail",
   }
-  await page.goto("/tenants")
-  await expect(page).toHaveURL("/admin/teams")
-  await page.goto("/apps")
-  await expect(page).toHaveURL("/new/template")
-  // A database nobody knows: its page can't be found, so Projects.
-  await page.goto("/databases/not-a-database")
-  await expect(page).toHaveURL("/projects")
-  // A domain's mail is its Mail tab here now.
-  await page.goto("/domains/acme.example/mail")
-  await expect(page).toHaveURL("/domains/acme.example/mail")
-  await page.goto("/mail/mailboxes")
-  await expect(page).toHaveURL("/domains")
-  await page.goto("/dns/records")
-  await expect(page).toHaveURL("/domains")
-  await page.goto("/auth/accept-invite?token=nothing")
-  await expect(page).toHaveURL("/classic/auth/accept-invite?token=nothing")
+  for (const [old, address] of Object.entries(now)) {
+    await page.goto(old)
+    await expect(page, old).toHaveURL(address)
+  }
+  expect((await page.request.get("/api/health")).status()).toBe(200)
 })
 
 test("signing out of the classic dashboard signs out of both", async ({ page, team }) => {

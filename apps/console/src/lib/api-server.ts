@@ -45,6 +45,13 @@ export async function send<T>(path: string, init: ApiInit = {}): Promise<T> {
   return (body === null ? undefined : body) as T
 }
 
+/** For what needs no session, such as an invitation. Answers refusals instead of throwing them. */
+export async function askWithoutSession(
+  path: string, init: ApiInit = {}, forwardedFor?: string | null,
+): Promise<{ status: number; body: unknown }> {
+  return usesSampleData() ? fromSample(path, init) : callBackend(path, init, undefined, forwardedFor)
+}
+
 /** Reads a CSV file as the person signed in. For route handlers, like `send`. */
 export async function sendText(path: string): Promise<string> {
   const token = usesSampleData() ? "" : await readToken()

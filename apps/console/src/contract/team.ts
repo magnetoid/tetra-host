@@ -19,6 +19,8 @@ export type TeamInvite = { id: string; email: string; role: string; status: stri
 export type Team = { members: TeamMember[]; invites: TeamInvite[] }
 /** `POST /team/invites`. `accept_url` has no origin, and is answered only this once. */
 export type InviteCreated = { invite: TeamInvite; token: string; accept_url: string }
+/** `GET /auth/invite?token=`, for somebody who isn't signed in. */
+export type InvitePreview = { tenant_name: string; email: string; role: string }
 
 /** What can be given in an invitation, or changed to. */
 export const ROLES = ["admin", "member"] as const

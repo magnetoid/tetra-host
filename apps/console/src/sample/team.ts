@@ -1,4 +1,5 @@
-import type { ActivityEvent, Team, TeamInvite, TeamMember } from "@/contract/team"
+import type { SsoChange, SsoConfig } from "@/contract/sso"
+import type { ActivityEvent, InvitePreview, Team, TeamInvite, TeamMember } from "@/contract/team"
 
 import { ok, refuse, type Answer } from "./answer"
 
@@ -7,8 +8,14 @@ export type SampleTeam = {
   slug: string
   members: TeamMember[]
   invites: TeamInvite[]
+  sso: SsoConfig
   /** Newest first. */
   events: ActivityEvent[]
+}
+
+const NO_SSO: SsoConfig = {
+  configured: false, enabled: false, provider_label: "OpenID Connect", issuer: "", client_id: "", has_secret: false,
+  allowed_domains: "", default_role: "member",
 }
 
 const MINUTE = 60 * 1000
@@ -41,6 +48,7 @@ export function sampleTeam(now: Date): SampleTeam {
     invites: [
       { id: "i-lee", email: "lee@northlight.example", role: "member", status: "pending", created_at: ago(24 * HOUR), expires_at: ago(-13 * 24 * HOUR) },
     ],
+    sso: { ...NO_SSO },
     events: actions.map(([actor, action, target, details, ms], i) => ({ id: `e${i}`, actor, action, target, details, at: ago(ms) })),
   }
 }
@@ -66,6 +74,17 @@ export function team(
     return ok({ name: t.name, slug: t.slug })
   }
   if (path === "GET team") return ok({ members: t.members, invites: t.invites.filter((i) => i.status === "pending") } satisfies Team)
+  if (path === "GET sso") return ok(t.sso)
+  if (path === "PUT sso") {
+    const { client_secret, ...given } = data as unknown as SsoChange
+    if (given.enabled && (!given.issuer || !given.client_id)) return refuse(400, "Issuer and client ID are required to enable SSO.")
+    t.sso = { ...given, configured: true, has_secret: t.sso.has_secret || !!client_secret }
+    return ok(t.sso)
+  }
+  if (path === "DELETE sso") {
+    t.sso = { ...NO_SSO }
+    return ok({ ok: true })
+  }
   if (path === "POST team/invites") {
     const email = String(data.email ?? "").trim().toLowerCase()
     const role = String(data.role ?? "member")
@@ -103,6 +122,32 @@ export function team(
       return ok(member)
     }
   }
+  return null
+}
+
+/** Invitations and new accounts, which nobody is signed in for. */
+export function newcomers(
+  t: SampleTeam, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>,
+): Answer | null {
+  const path = `${method} ${parts.join("/")}`
+  const invited = (token: unknown) => t.invites.find((i) => `sample-${i.id}` === token && i.status === "pending")
+  if (path === "GET auth/invite") {
+    const invite = invited(query("token"))
+    if (!invite) return refuse(404, "Invite is invalid or expired.")
+    return ok({ tenant_name: t.name, email: invite.email, role: invite.role } satisfies InvitePreview)
+  }
+  if (path === "POST auth/accept-invite") {
+    const invite = invited(data.token)
+    if (!invite) return refuse(404, "This invite link is invalid or has expired.")
+    const now = new Date().toISOString()
+    invite.status = "accepted"
+    t.members.push({
+      id: `m-${invite.id}`, email: invite.email, full_name: String(data.full_name), role: invite.role,
+      is_active: true, last_login_at: now, created_at: now,
+    })
+    return ok({ token: "sample" })
+  }
+  if (path === "POST auth/signup") return ok({ token: "sample" })
   return null
 }
 

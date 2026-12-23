@@ -2,14 +2,13 @@ import { callBackend } from "@/lib/backend"
 import { ApiError, UnreachableError } from "@/lib/errors"
 import { isSameOrigin, refuseOtherSites } from "@/lib/same-origin"
 import { endSession, startSession } from "@/lib/session"
-
-const refuse = (status: number, detail: string, more: object = {}) => Response.json({ detail, ...more }, { status })
+import { refuse, textIn } from "@/lib/start-from"
 
 /** Sign in. The token goes into a cookie that scripts can't read, never into the answer. */
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return refuseOtherSites()
-  const given = (await request.json().catch(() => null)) as Record<string, unknown> | null
-  const text = (name: string) => (typeof given?.[name] === "string" ? given[name] : "")
+  const given: unknown = await request.json().catch(() => null)
+  const text = (name: string) => textIn(given, name)
   const email = text("email").trim()
   const password = text("password")
   const code = text("code").replace(/\s/g, "")

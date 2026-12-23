@@ -46,11 +46,12 @@ console's server keeps the session in a cookie that scripts can't read, and pass
 ## Beside the classic dashboard
 
 Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that was built with
-`NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. Screens that aren't built here yet then link to the
-classic one, and old addresses lead there. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
+`NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. It is only there as a way back: no address leads
+there by itself. The one thing it has that isn't here is the AI playground. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
 
-When a screen is built here, take its address out of `SCREENS` in `src/lib/classic.ts`. If it has another address now, add
-the old one to `MOVED`.
+Old addresses lead to their new place through `MOVED` in `src/lib/classic.ts`, with or without the classic dashboard.
+Registering, invitations (`/auth/accept-invite`), single sign-on (`/auth/sso/...`), `/docs` and `/status` have the same
+addresses as before, because they are in e-mails and at identity providers.
 
 Platform admin (overview, teams, admins, plans, AI credits, the audit log and plugins) is here, at `/admin`. The classic
 dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead there.

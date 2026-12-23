@@ -5,9 +5,10 @@ import { Suspense, type ReactNode } from "react"
 import type { Health, PlatformOverview, Staff } from "@/contract/platform"
 import { api } from "@/lib/api-server"
 import { formatUsd } from "@/lib/format"
+import { HEALTH } from "@/lib/health-words"
 
 import { TeamActions } from "./team-actions"
-import { HEALTH, PROVIDER } from "./words"
+import { PROVIDER } from "./words"
 
 const ROWS = "max-w-[760px] divide-y divide-border border-y border-border"
 

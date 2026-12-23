@@ -13,7 +13,7 @@ import {
 import type { Capabilities } from "@/contract/plugins"
 import Link from "next/link"
 
-import { leaveFor } from "@/lib/leave-for"
+import { signOut } from "@/lib/sign-out"
 import { applyTheme, getTheme } from "@/lib/theme"
 
 export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "team">) {
@@ -30,16 +30,10 @@ export function AccountMenu({ person, team }: Pick<Capabilities, "person" | "tea
         <DropdownMenuItem asChild>
           <Link href="/account">Profile and security</Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={signOut}>Sign out</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => signOut((reason) => toast.error(reason))}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
-
-async function signOut() {
-  const answer = await fetch("/api/session", { method: "DELETE" }).catch(() => null)
-  if (answer?.ok) leaveFor("/auth/login")
-  else toast.error("You're still signed in. The server didn't answer.")
 }
 
 /** Its own component so that it reads the theme each time the menu opens. */
