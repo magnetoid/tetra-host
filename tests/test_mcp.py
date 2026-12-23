@@ -4,9 +4,10 @@ import io
 import json
 
 import httpx
+import pytest
 
 from tetra_cli.client import TetraClient
-from tetra_cli.mcp import PROTOCOL_VERSION, MCPServer, serve_stdio
+from tetra_cli.mcp import _TOOLS, PROTOCOL_VERSION, MCPServer, serve_stdio
 
 
 def make_client(handler) -> TetraClient:
@@ -522,3 +523,83 @@ def test_app_logs_can_be_narrowed_down():
     for more in ({}, {"lines": 20, "period": "15m", "times": True}):
         server.handle_message(_rpc("tools/call", {"name": "app_logs", "arguments": {"project": "blog", **more}}))
     assert asked == [{}, {"lines": "20", "period": "15m", "times": "true"}]
+
+
+# ── What an argument can't do ──────────────────────────────────────────────
+
+
+def _filled(tool: dict, text: str) -> dict:
+    """Arguments for a tool, with ``text`` wherever text goes."""
+    given = {}
+    for name, about in tool["inputSchema"]["properties"].items():
+        kind = about.get("type")
+        given[name] = (
+            True if name == "confirm" else about["enum"][0] if "enum" in about
+            else 1 if kind == "integer" else False if kind == "boolean" else text
+        )
+    return given
+
+
+def _addresses(tool: dict, arguments: dict) -> list[tuple[str, str]]:
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.method, request.url.path))
+        return httpx.Response(200, json={})
+
+    MCPServer(make_client(handler), allow_writes=True).handle_message(
+        _rpc("tools/call", {"name": tool["name"], "arguments": arguments})
+    )
+    return asked
+
+
+@pytest.mark.parametrize("tool", _TOOLS, ids=lambda tool: tool["name"])
+def test_no_argument_leads_a_tool_to_another_address(tool):
+    """`GET /databases/{id}/backups` with the id `x/connection?y=` would read the password."""
+    texts = [
+        name for name, about in tool["inputSchema"]["properties"].items()
+        if about.get("type") == "string" and "enum" not in about
+    ]
+    for name in texts:
+        plain = _addresses(tool, _filled(tool, "x"))
+        for text in ("x/connection?y=", "x?y=", "x#", "x%2Fconnection", "..", ".", "x\n", ["x/y"]):
+            sent = _addresses(tool, {**_filled(tool, "x"), name: text})
+            assert sent in ([], plain), (name, text)
+
+
+def test_a_refused_argument_is_named():
+    server = MCPServer(_noop_client())
+    answer = server.handle_message(_rpc(
+        "tools/call",
+        {"name": "database_backups", "arguments": {"database_id": "x/connection?y="}},
+    ))["result"]
+    assert answer["isError"] is True
+    assert "database_id" in answer["content"][0]["text"]
+
+
+def test_arguments_that_are_not_an_object_are_a_tool_error():
+    server = MCPServer(_noop_client())
+    for params in ({"name": "list_apps", "arguments": ["x"]}, ["x"], "x"):
+        answer = server.handle_message(_rpc("tools/call", params))
+        assert answer["result"]["isError"] is True
+
+
+def test_only_a_version_the_server_knows_is_agreed_on():
+    server = MCPServer(_noop_client())
+
+    def agreed(version):
+        return server.handle_message(
+            _rpc("initialize", {"protocolVersion": version})
+        )["result"]["protocolVersion"]
+
+    assert agreed("2025-06-18") == "2025-06-18"
+    assert agreed("2025-11-25") == "2025-11-25"
+    assert agreed("2199-01-01") == PROTOCOL_VERSION
+    assert agreed(None) == PROTOCOL_VERSION
+
+
+def test_tools_say_whether_they_only_look():
+    server = MCPServer(_noop_client(), allow_writes=True)
+    listed = server.handle_message(_rpc("tools/list"))["result"]["tools"]
+    hints = {tool["name"]: tool["annotations"]["readOnlyHint"] for tool in listed}
+    assert hints == {tool["name"]: not tool["write"] for tool in _TOOLS}

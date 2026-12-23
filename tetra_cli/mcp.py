@@ -17,12 +17,14 @@ Safety model (writes are human-gated):
 from __future__ import annotations
 
 import json
+import re
 import sys
 from typing import Any, TextIO
 
 from tetra_cli.client import TetraClient, TetraError
 
-PROTOCOL_VERSION = "2025-06-18"
+PROTOCOL_VERSION = "2025-11-25"
+PROTOCOL_VERSIONS = (PROTOCOL_VERSION, "2025-06-18", "2025-03-26")
 _SERVER_INFO = {"name": "tetra-mcp", "version": "1.0.0"}
 
 _CONFIRM = {
@@ -533,6 +535,25 @@ _TOOLS: list[dict[str, Any]] = [
 ]
 
 
+# Everything else a tool is given becomes part of an address of the API, where a slash or a
+# question mark would lead somewhere the tool was never meant to go, such as a password.
+_FREE_TEXT = frozenset({
+    "address", "commit", "confirm", "description", "engine", "environment_id", "git_url", "goto",
+    "key", "name", "period", "ref", "value", "version",
+})
+_IN_ADDRESS = re.compile(r"[A-Za-z0-9@][\w.@:+-]*", re.ASCII)
+
+
+def _unfit(arguments: dict) -> str | None:
+    """The first argument that can't be part of an address."""
+    for name, value in arguments.items():
+        if name in _FREE_TEXT or value is None or value == "":
+            continue
+        if not _IN_ADDRESS.fullmatch(str(value)):
+            return name
+    return None
+
+
 def _tool_error(message: str) -> dict:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
@@ -553,11 +574,13 @@ class MCPServer:
         message_id = message.get("id")
         if message_id is None:  # notifications (e.g. notifications/initialized) get no reply
             return None
+        params = message.get("params")
+        if not isinstance(params, dict):
+            params = {}
         if method == "initialize":
-            params = message.get("params") or {}
             requested = params.get("protocolVersion")
             return self._result(message_id, {
-                "protocolVersion": requested if isinstance(requested, str) and requested else PROTOCOL_VERSION,
+                "protocolVersion": requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": _SERVER_INFO,
             })
@@ -567,12 +590,12 @@ class MCPServer:
             return self._result(message_id, {
                 "tools": [
                     {"name": t["name"], "description": t["description"],
-                     "inputSchema": t["inputSchema"]}
+                     "inputSchema": t["inputSchema"],
+                     "annotations": {"readOnlyHint": not t["write"]}}
                     for t in self.visible_tools()
                 ]
             })
         if method == "tools/call":
-            params = message.get("params") or {}
             return self._result(
                 message_id, self._call(params.get("name", ""), params.get("arguments") or {})
             )
@@ -589,6 +612,8 @@ class MCPServer:
         tool = next((t for t in _TOOLS if t["name"] == name), None)
         if tool is None:
             return _tool_error(f"Unknown tool: {name}")
+        if not isinstance(arguments, dict):
+            return _tool_error("Arguments must be an object.")
         if tool["write"]:
             if not self.allow_writes:
                 return _tool_error(
@@ -600,6 +625,8 @@ class MCPServer:
                     "This tool changes live infrastructure. Get the human operator's approval, "
                     "then re-call it with confirm=true."
                 )
+        if unfit := _unfit(arguments):
+            return _tool_error(f"Invalid argument: {unfit} is not an id or a name.")
         try:
             payload = tool["handler"](self.client, arguments)
         except TetraError as exc:
