@@ -237,6 +237,21 @@ systemctl restart tetra-host
 - What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
 - Migration `0009_plugin_state` adds the table. It starts empty, and no row means on.
 
+## Analytics
+
+The panel counts the visitors of apps itself. There is nothing to install.
+
+- **To count a site**, put the line from its Analytics tab (or `tetra analytics APP`) in the head of every page. Pages
+  are counted only at the addresses the app opens at: its given one, and own domains that are proven.
+- **`BASE_URL`** goes into that line, so it must be the panel's public address. The panel's web server must pass on
+  `/static/count.js` and `/api/count`, and the visitor's address in `X-Forwarded-For`. Without it, everybody counts as
+  one visitor and only 60 views a minute are taken.
+- **What is kept**: the page, the website somebody came from, the time and a hash of the visitor, for 90 days. No
+  addresses and no cookies. The panel's own log leaves these requests out; the web server in front of it may log them.
+- **Not counted**: robots, browsers that ask not to be tracked, and more than 60 views a minute from one address.
+- **Switch it off** for everybody or one team like any plugin. Then nothing is counted.
+- Migration `0018_analytics` adds the tables. `UMAMI_*` in `.env` are no longer read and can be removed.
+
 ## AI apps (MCP)
 
 Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: Your account → AI apps, or

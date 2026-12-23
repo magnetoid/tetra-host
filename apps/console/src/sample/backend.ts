@@ -1,4 +1,4 @@
-import type { Analytics } from "@/contract/analytics"
+import type { AllAnalytics, Analytics } from "@/contract/analytics"
 import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
@@ -303,7 +303,7 @@ function visitorsOf(project: StoredProject, env: string, app: string | null, per
   const { points } = PERIODS.find((p) => p.value === chosen)!
   const hourly = chosen === "24h"
   const step = hourly ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-  const base = project.slug.length * (hourly ? 3 : 40)
+  const base = (name === project.mainApp ? project.slug : name).length * (hourly ? 3 : 40)
   const days = Array.from({ length: points }, (_, i) => {
     const pageviews = Math.round(base * (0.7 + ((i * 7) % 6) / 10))
     const at = new Date(now.getTime() - (points - 1 - i) * step).toISOString()
@@ -316,8 +316,27 @@ function visitorsOf(project: StoredProject, env: string, app: string | null, per
     ...empty, note: "", pageviews, visits, visitors: Math.round(visits * 0.85), bounceRate: 38, averageSeconds: 96, days,
     topPages: share(pageviews, [["/menu", 0.33], ["/", 0.27], ["/opening-hours", 0.2], ["/contact", 0.1]]),
     topReferrers: share(visits, [["(direct)", 0.45], ["google.com", 0.3], ["instagram.com", 0.15]]),
-    snippet: '<script async src="https://analytics.example/script.js" data-website-id="sample"></script>',
+    snippet: '<script defer src="https://panel.example/static/count.js" data-app="sample"></script>',
   }
+}
+
+function allVisitors(store: Store, period: string | null, now: Date): AllAnalytics {
+  const projects = store.projects.flatMap((project) => {
+    const apps = project.services.filter((s) => s.env === "production" && s.kind === "app")
+    if (apps.length === 0) return []
+    const seen = apps.map((app) => visitorsOf(project, "production", app.name, period, now))
+    const sum = (key: "visitors" | "pageviews") => seen.reduce((total, one) => total + one[key], 0)
+    return [{
+      slug: project.slug, name: project.name, visitors: sum("visitors"), pageviews: sum("pageviews"),
+      days: seen[0].days.map((_, i) => seen.reduce((total, one) => total + one.days[i].visits, 0)),
+      apps: apps.map((app, i) => ({
+        name: app.name, address: app.name === project.mainApp ? (project.address ?? "") : `${app.name}.apps.example`,
+        visitors: seen[i].visitors, pageviews: seen[i].pageviews, counted: true,
+      })),
+    }]
+  }).sort((a, b) => a.name.localeCompare(b.name))
+  const sum = (key: "visitors" | "pageviews") => projects.reduce((total, one) => total + one[key], 0)
+  return { period: periodOf(period), visitors: sum("visitors"), pageviews: sum("pageviews"), projects }
 }
 
 /** Made up, the same each time: only Field Notes keeps files of its own. */
@@ -489,6 +508,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "databases") {
     if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
     return databases(store, method, parts, query, data, now)
+  }
+  if (at("GET console/analytics")) {
+    if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
+    return ok(allVisitors(store, query("period"), now))
   }
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 

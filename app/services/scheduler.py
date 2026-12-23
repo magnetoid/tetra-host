@@ -81,6 +81,14 @@ async def run_database_backups(now: datetime) -> int:
     return await run_scheduled_backups(now)
 
 
+async def delete_old_page_views(now: datetime) -> None:
+    """Once a night."""
+    if (now.hour, now.minute) == (3, 17):
+        from app.modules.analytics.counting import delete_old_views
+
+        logger.info("deleted %d old page view(s)", await delete_old_views())
+
+
 async def scheduler_loop(app) -> None:
     uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
     try:
@@ -105,6 +113,10 @@ async def scheduler_loop(app) -> None:
                 logger.info("started %d scheduled database backup(s)", backups)
         except Exception:  # noqa: BLE001 — a backup error must never kill the loop
             logger.exception("database backup tick failed")
+        try:
+            await delete_old_page_views(tick)
+        except Exception:  # noqa: BLE001 — cleaning up must never kill the loop
+            logger.exception("old page views couldn't be deleted")
         if uptime_enabled:
             try:
                 checked = await run_uptime_checks()

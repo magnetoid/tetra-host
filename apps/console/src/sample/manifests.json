@@ -432,14 +432,24 @@
   {
     "key": "analytics",
     "label": "Analytics",
-    "description": "Visitors and top pages for each project",
+    "description": "Visitors and top pages, counted by the panel itself",
     "version": "1.0.0",
     "requires": [],
     "audience": "team",
     "core": false,
     "pauses": "",
     "contributes": {
-      "menu": [],
+      "menu": [
+        {
+          "id": "analytics.analytics",
+          "label": "Analytics",
+          "order": 25,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "project_tabs": [
         {
           "id": "analytics.analytics",

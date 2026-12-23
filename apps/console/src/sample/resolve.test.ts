@@ -21,7 +21,7 @@ const demo = (place: Place, item: Partial<Item>, audience: PluginManifest["audie
 })
 
 it("builds the menu in order", () => {
-  expect(labels([], "menu")).toEqual(["Projects", "Domains", "Activity", "Usage", "Settings"])
+  expect(labels([], "menu")).toEqual(["Projects", "Domains", "Analytics", "Activity", "Usage", "Settings"])
 })
 
 it("builds the tabs in order", () => {

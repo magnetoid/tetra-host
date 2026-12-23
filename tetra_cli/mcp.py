@@ -290,6 +290,20 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.domains_overview(),
     },
     {
+        "name": "analytics",
+        "description": "Visitors and page views of all apps in production, by project. With an app's "
+                       "name: that app's visits, top pages and where its visitors came from.",
+        "inputSchema": _schema({
+            "project": {"type": "string", "description": "App name. Leave out for all apps"},
+            "period": {"type": "string", "enum": ["24h", "7d", "30d", "90d"], "description": "7d when left out"},
+        }),
+        "write": False,
+        "handler": lambda c, a: (
+            c.app_analytics(a["project"], period=a.get("period") or "7d") if a.get("project")
+            else c.analytics(period=a.get("period") or "7d")
+        ),
+    },
+    {
         "name": "usage",
         "description": "The tenant's plan usage/quota summary (apps, cpu, memory, disk).",
         "inputSchema": _schema(),

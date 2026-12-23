@@ -3,21 +3,19 @@ type: decision
 status: accepted
 tags:
 - adr
-links: []
+links:
+- 0022-the-panel-counts-visitors-itself
 created: '2026-07-03T01:50:00'
 updated: '2026-07-03T01:50:00'
 rules:
-- id: tetra-analytics-umami-not-matomo
-  rule: Per-project web analytics integrate with the self-hosted Umami sidecar via
-    app/services/umami.py; do not add Matomo or third-party SaaS analytics (GA, Plausible
-    Cloud) to the tenant surface.
 - id: tetra-analytics-config-gated
-  rule: Analytics/error-tracking features must degrade gracefully when UMAMI_URL/GLITCHTIP_URL
-    are unset (show a connect state), so the platform remains fully functional without
-    the sidecars.
+  rule: Error tracking must degrade gracefully when GLITCHTIP_URL is unset (show a connect
+    state), so the platform remains fully functional without the sidecar.
 ---
 
 # ADR 0011: Analytics stack: Umami for tenant web analytics, own docker-stats for compute, ClickHouse product analytics deferred
+
+> The web analytics part is replaced by ADR 0022: the panel counts visitors itself. The rest stands.
 
 ## Context
 The platform needs three distinct kinds of analytics: (1) per-project web analytics for tenants (a Vercel-Analytics-style Metrics tab), (2) internal compute stats (CPU/mem/net per app, Vercel "Usage"-style), and (3) deep product/event analytics. Matomo vs Umami was evaluated for (1): Matomo is PHP/MySQL, heavyweight, cookie-consent-encumbered, and not API-first for programmatic per-project provisioning; Umami v2 is MIT, Next.js/Postgres, cookieless (no consent banner for basic use), and its REST API lets Tetra find-or-create a website per project and pull stats server-side. An Umami sidecar is already live on the prod box (umami.apps.cloud-industry.com via the tetra-edge Caddy) with the config-gated analytics plugin (app/modules/analytics) wired to it, alongside GlitchTip for the Errors tab. Compute stats already ship via our own docker-stats pipeline (app/services/compute.py + Tremor Compute panel).

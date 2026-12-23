@@ -64,7 +64,7 @@ def test_tenant_cannot_read_another_tenants_app_observability(client):
     asyncio.run(_seed("victim", "secret"))
     asyncio.run(_seed("attacker", "mine"))
     headers = _login(client, "attacker")
-    # The attacker's own app resolves (Umami/GlitchTip are unset in tests, so 200 not-ready).
+    # The attacker's own app resolves (GlitchTip is unset in tests, so its answer is 200 not-ready).
     assert client.get("/api/v1/apps/mine/analytics", headers=headers).status_code == 200
     for path in ("analytics", "errors", "errors/1/explain"):
         assert client.get(f"/api/v1/apps/secret/{path}", headers=headers).status_code == 404, path

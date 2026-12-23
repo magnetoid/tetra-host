@@ -28,7 +28,7 @@ const CAPABILITIES = [
   { icon: faServer, title: "Tetra Engine", body: "Apps and sites run on Docker, driven directly — no third-party panel underneath." },
   { icon: faGlobe, title: "Cloudflare DNS", body: "Browse and edit zones, records, and traffic analytics." },
   { icon: faEnvelope, title: "Mailcow mail", body: "Domains, mailboxes, aliases, and DKIM at a glance." },
-  { icon: faChartLine, title: "Observability", body: "Traffic + error insight via Umami and GlitchTip sidecars." },
+  { icon: faChartLine, title: "Observability", body: "Built-in visitor counts, and error insight via a GlitchTip sidecar." },
   { icon: faUsers, title: "Multi-tenant", body: "Tenant-scoped isolation across data, API, and admin." },
 ]
 

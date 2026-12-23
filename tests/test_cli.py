@@ -589,6 +589,25 @@ def test_main_analytics_renders(monkeypatch, capsys):
     assert "visitors=12" in out and "google.com" in out
 
 
+def test_main_analytics_without_an_app_lists_all(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/console/analytics"
+        assert request.url.params.get("period") == "30d"
+        return httpx.Response(200, json={
+            "period": "30d", "visitors": 12, "pageviews": 34,
+            "projects": [{"slug": "shop", "name": "Shop", "visitors": 12, "pageviews": 34, "days": [], "apps": [
+                {"name": "web", "address": "shop.example", "visitors": 12, "pageviews": 34, "counted": True},
+                {"name": "blog", "address": "", "visitors": 0, "pageviews": 0, "counted": False},
+            ]}],
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["analytics", "--period", "30d"]) == 0
+    out = capsys.readouterr().out
+    assert "visitors=12" in out and "shop.example" in out
+    assert "blog" in out and "not counted yet" in out
+
+
 def test_client_app_errors_issues_get():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET"

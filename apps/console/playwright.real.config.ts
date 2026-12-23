@@ -67,6 +67,7 @@ export default defineConfig({
       env: {
         // Like development, without every SQL statement in the log.
         APP_ENV: "staging",
+        BASE_URL: BACKEND,
         APP_SECRET: randomUUID(),
         DATABASE_URL: `sqlite+aiosqlite:///${process.env.TETRA_TEST_FOLDER}/test.db`,
         SCHEDULER_ENABLED: "false",

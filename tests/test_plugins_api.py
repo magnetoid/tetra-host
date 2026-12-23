@@ -45,7 +45,8 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     }
     assert "mail" in body["plugins"] and "importers" not in body["plugins"]
     assert [item["id"] for item in body["items"]["menu"]] == [
-        "core.projects", "domains.domains", "core.activity", "usage.usage", "core.settings",
+        "core.projects", "domains.domains", "analytics.analytics", "core.activity", "usage.usage",
+        "core.settings",
     ]
     assert body["items"]["new_items"][0] == {
         "id": "core.project", "label": "Project from Git", "order": 10,

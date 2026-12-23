@@ -1227,9 +1227,7 @@ class AnalyticsMetric(BaseModel):
 
 
 class ProjectAnalytics(BaseModel):
-    """Per-project web analytics (Umami). ``configured`` reflects whether the
-    platform has Umami wired; ``ready`` whether this project has a resolvable
-    website. When not configured/ready, the report fields stay empty."""
+    """An app's visitors. ``configured`` and ``ready`` are always true: the panel counts by itself."""
 
     configured: bool = False
     ready: bool = False

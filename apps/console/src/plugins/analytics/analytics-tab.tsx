@@ -1,16 +1,13 @@
-import Link from "next/link"
-
 import { CopyButton } from "@/components/ui/copy-button"
 import { LinkMenu } from "@/components/ui/link-menu"
 import { PERIODS, periodOf, type Analytics, type AnalyticsCount, type AnalyticsPeriod } from "@/contract/analytics"
 import { api } from "@/lib/api-server"
-import { cn } from "@/lib/cn"
 import { formatDay, formatSeconds } from "@/lib/format"
 import { projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
-
-const number = new Intl.NumberFormat("en-GB")
+import { PeriodNav, withPeriod } from "./period-nav"
+import { number, Totals } from "./totals"
 
 /** "14 Dec", or "14:00" for the hours of the last day. */
 function pointName(date: string, period: AnalyticsPeriod): string {
@@ -28,11 +25,7 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
   const query = new URLSearchParams({ env, ...(app && { app }), period })
   const seen = await api<Analytics>(`/console/projects/${encodeURIComponent(slug)}/analytics?${query}`)
   const apps = project.services.filter((s) => s.kind === "app")
-  const link = (to: { app?: string | null; period?: AnalyticsPeriod }) => {
-    const href = projectLink(slug, "analytics", { env, app: to.app ?? app, mainApp })
-    const chosen = to.period ?? period
-    return chosen === "7d" ? href : `${href}${href.includes("?") ? "&" : "?"}period=${chosen}`
-  }
+  const link = (name: string | null) => projectLink(slug, "analytics", { env, app: name, mainApp })
 
   return (
     <div className="grid gap-8">
@@ -40,24 +33,10 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
         {apps.length > 1 && (
           <LinkMenu
             label="App"
-            options={apps.map((a) => ({ label: a.name, href: link({ app: a.name }), current: a.name === app }))}
+            options={apps.map((a) => ({ label: a.name, href: withPeriod(link(a.name), period), current: a.name === app }))}
           />
         )}
-        <nav aria-label="Period" className="inline-flex rounded-lg border border-border p-0.5">
-          {PERIODS.map((p) => (
-            <Link
-              key={p.value}
-              href={link({ period: p.value })}
-              aria-current={p.value === period ? "page" : undefined}
-              className={cn(
-                "rounded-md px-3 py-1 text-[13px] text-muted-foreground hover:text-foreground",
-                "aria-[current]:bg-muted aria-[current]:font-medium aria-[current]:text-foreground",
-              )}
-            >
-              {p.label}
-            </Link>
-          ))}
-        </nav>
+        <PeriodNav href={link(app)} period={period} />
       </div>
 
       {seen.note ? (
@@ -66,19 +45,12 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
         </p>
       ) : (
         <>
-          <ul aria-label="Totals" className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
-            {[
-              ["Visitors", number.format(seen.visitors)],
-              ["Page views", number.format(seen.pageviews)],
-              ["Left after one page", `${seen.bounceRate}%`],
-              ["Average visit", seen.visits ? formatSeconds(seen.averageSeconds) : "None yet"],
-            ].map(([label, value]) => (
-              <li key={label}>
-                <div className="text-[13px] text-muted-foreground">{label}</div>
-                <div className="text-2xl font-semibold tabular-nums tracking-[-0.015em]">{value}</div>
-              </li>
-            ))}
-          </ul>
+          <Totals label="Totals" values={[
+            ["Visitors", number.format(seen.visitors)],
+            ["Page views", number.format(seen.pageviews)],
+            ["Left after one page", `${seen.bounceRate}%`],
+            ["Average visit", seen.visits ? formatSeconds(seen.averageSeconds) : "None yet"],
+          ]} />
 
           <DayChart seen={seen} />
 
@@ -97,8 +69,8 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
         <section className="max-w-[720px]">
           <h3 className="text-base font-semibold">How visits are counted</h3>
           <p className="mt-1 text-muted-foreground">
-            A small script on your site counts visits, without cookies. If the numbers stay at 0, add it to the
-            head of every page.
+            Add this line to the head of every page of the site. The panel then counts its visitors, without cookies
+            and without keeping who they are.
           </p>
           <div className="mt-3 flex items-start gap-2">
             <code className="block min-w-0 flex-1 overflow-x-auto rounded-lg bg-code px-3 py-2.5 font-mono text-[12px] whitespace-pre text-code-foreground">

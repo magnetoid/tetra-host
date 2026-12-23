@@ -30,3 +30,16 @@ export type Analytics = {
   /** The script that counts visits, for the site's pages. */
   snippet: string
 }
+
+/** What `/console/analytics` answers: all the team's apps in production. */
+export type AppVisitors = {
+  name: string
+  address: string
+  visitors: number
+  pageviews: number
+  /** False until the first page of it is counted. */
+  counted: boolean
+}
+/** The sums of its apps. `days` are the visits of each day, or hour. */
+export type ProjectVisitors = { slug: string; name: string; visitors: number; pageviews: number; days: number[]; apps: AppVisitors[] }
+export type AllAnalytics = { period: AnalyticsPeriod; visitors: number; pageviews: number; projects: ProjectVisitors[] }

@@ -695,21 +695,16 @@ async def api_dashboard(
 @router.get("/apps/{project}/analytics", response_model=ProjectAnalytics, dependencies=_ANALYTICS)
 async def api_app_analytics(
     project: str,
-    request: Request,
     period: str = "7d",
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectAnalytics:
-    service = AnalyticsService(request)
     try:
-        data = await service.get_analytics_for_project(
-            session, current_admin.tenant_id, project, period=period
+        data = await AnalyticsService(session).get_analytics_for_project(
+            current_admin.tenant_id, project, period=period
         )
     except EngineAppNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return ProjectAnalytics(**data)
 
 

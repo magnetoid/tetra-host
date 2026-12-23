@@ -34,7 +34,7 @@ it("narrows the menu to icons and remembers it", async () => {
   expect(document.cookie).toContain("tetra-menu=narrow")
   expect(screen.getByRole("button", { name: "Widen the menu" })).toHaveAttribute("aria-expanded", "false")
   // The links keep their names for screen readers.
-  expect(within(menu()).getAllByRole("link").map((l) => l.textContent)).toEqual(["Projects", "Domains", "Activity", "Usage", "Settings"])
+  expect(within(menu()).getAllByRole("link").map((l) => l.textContent)).toEqual(["Projects", "Domains", "Analytics", "Activity", "Usage", "Settings"])
 })
 
 it("starts the way it was left, and answers the keyboard", async () => {

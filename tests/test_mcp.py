@@ -627,3 +627,18 @@ def test_an_id_that_is_needed_cannot_be_empty(nothing):
     call = {"name": "delete_mail_domain", "arguments": {"domain": nothing, "confirm": True}}
     result = server.handle_message(_rpc("tools/call", call))["result"]
     assert result["isError"] and "domain" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize(("arguments", "path", "period"), [
+    ({}, "/api/v1/console/analytics", "7d"),
+    ({"period": "30d"}, "/api/v1/console/analytics", "30d"),
+    ({"project": "shop"}, "/api/v1/apps/shop/analytics", "7d"),
+])
+def test_analytics_of_all_apps_or_of_one(arguments, path, period):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.url.path, request.url.params.get("period")) == (path, period)
+        return httpx.Response(200, json={"visitors": 9})
+
+    server = MCPServer(make_client(handler))
+    answer = server.handle_message(_rpc("tools/call", {"name": "analytics", "arguments": arguments}))["result"]
+    assert not answer.get("isError") and "9" in answer["content"][0]["text"]
