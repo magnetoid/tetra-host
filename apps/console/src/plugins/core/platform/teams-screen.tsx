@@ -1,4 +1,8 @@
+import { Users } from "lucide-react"
+
 import { Badge } from "@/components/ui/badge"
+import { Empty } from "@/components/ui/empty"
+import { Cell, Row, Table } from "@/components/ui/table"
 import type { PlatformTeam } from "@/contract/platform"
 import { allPages } from "@/lib/all-pages"
 
@@ -15,21 +19,21 @@ export async function TeamsScreen() {
       <h2 className="mb-1.5 text-base font-semibold">Teams</h2>
       <p className="mb-5 text-muted-foreground">Every team on this platform. New teams wait here until you approve them.</p>
       {teams.length === 0 ? (
-        <p className="text-muted-foreground">No teams yet. A team appears here when somebody signs up.</p>
+        <Empty icon={Users} title="No teams yet">A team appears here when somebody signs up.</Empty>
       ) : (
-        <ul aria-label="Teams" className="max-w-[760px] divide-y divide-border border-y border-border">
+        <Table label="Teams" columns={["Team", "Plan", "State", "What you can do"]}>
           {[...waiting, ...others].map((team) => (
-            <li key={team.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-              <div className="min-w-0 flex-1 basis-[180px]">
-                <p className="truncate font-medium">{team.name}</p>
-                <p className="truncate text-[13px] text-muted-foreground">{team.slug}</p>
-              </div>
-              <span className="text-[13px] text-muted-foreground">{team.plan_key || "No plan"}</span>
-              <Badge tone={STATE_TONE[team.status]}>{STATE[team.status]}</Badge>
-              <TeamActions team={team} />
-            </li>
+            <Row key={team.id}>
+              <Cell className="basis-full">
+                <p className="font-medium">{team.name}</p>
+                <p className="text-[13px] text-muted-foreground">{team.slug}</p>
+              </Cell>
+              <Cell className="text-[13px] text-muted-foreground">{team.plan_key || "No plan"}</Cell>
+              <Cell><Badge tone={STATE_TONE[team.status]}>{STATE[team.status]}</Badge></Cell>
+              <Cell><TeamActions team={team} /></Cell>
+            </Row>
           ))}
-        </ul>
+        </Table>
       )}
     </section>
   )

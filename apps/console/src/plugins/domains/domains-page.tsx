@@ -1,7 +1,9 @@
+import { Globe } from "lucide-react"
 import Link from "next/link"
 
 import { PageHeader } from "@/components/shell/page-header"
 import { Button } from "@/components/ui/button"
+import { Empty } from "@/components/ui/empty"
 import type { DomainsOverview } from "@/contract/domains"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
@@ -34,14 +36,11 @@ export async function DomainsPage() {
       {domains.length > 0 ? (
         <DomainList domains={domains} dnsKnown={!silent.includes("Cloudflare")} />
       ) : silent.length === 0 && (
-        <section className="border-t border-border py-8">
-          <p className="font-medium">No domains yet.</p>
-          <p className="mt-1 text-muted-foreground">
-            {canManage(person.role)
-              ? "Add one you own, and it opens one of your apps."
-              : "An owner or admin of your team can add one."}
-          </p>
-        </section>
+        <Empty icon={Globe} title="No domains yet">
+          {canManage(person.role)
+            ? "Add one you own, and it opens one of your apps."
+            : "An owner or admin of your team can add one."}
+        </Empty>
       )}
     </>
   )

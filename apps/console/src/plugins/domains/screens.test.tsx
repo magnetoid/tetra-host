@@ -108,13 +108,13 @@ it("says what is missing when Cloudflare doesn't answer, and claims nothing", as
   unmount()
   instead["GET /domains/overview"] = { providers: [provider("Cloudflare", "degraded")], domains: [] }
   await openMenu()
-  expect(screen.queryByText("No domains yet.")).not.toBeInTheDocument()
+  expect(screen.queryByText("No domains yet")).not.toBeInTheDocument()
 })
 
 it("invites to add the first one, unless the person can't", async () => {
   instead["GET /domains/overview"] = { providers: [], domains: [] }
   const { unmount } = await openMenu()
-  expect(screen.getByText("No domains yet.")).toBeInTheDocument()
+  expect(screen.getByText("No domains yet")).toBeInTheDocument()
   unmount()
   role = "member"
   await openMenu()

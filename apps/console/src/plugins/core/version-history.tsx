@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react"
 import { BandDates, VersionBand } from "@/components/project/version-band"
 import { useDeploymentAction } from "@/components/project/use-deployment-action"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import type { Deployment } from "@/contract/projects"
 import { bandStart } from "@/lib/band"
 import { formatDay, versionName } from "@/lib/format"
@@ -86,7 +87,7 @@ export function VersionHistory({
 
   const shown = details()
   return (
-    <section>
+    <Card>
       <h2 className="mb-5 text-base font-semibold">Last 30 days</h2>
       <VersionBand deployments={deployments} now={today} size="large" selected={chosen[0]} onSelect={setChosen} />
       <div className="mt-2">
@@ -107,6 +108,6 @@ export function VersionHistory({
           </p>
         )}
       </div>
-    </section>
+    </Card>
   )
 }

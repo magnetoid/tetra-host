@@ -8,6 +8,7 @@ import { ServiceMenu } from "@/components/project/service-menu"
 import { StatusDot } from "@/components/project/status-dot"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { NewMenu } from "@/components/shell/new-menu"
+import { Card } from "@/components/ui/card"
 import { segmentOf, type Capabilities, type Item } from "@/contract/plugins"
 import type { Deployment, ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
@@ -27,7 +28,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
   const can = canChange(capabilities)
   if (!mainApp) {
     return (
-      <div className="grid gap-10">
+      <div className="grid gap-5">
         <AddApp project={project} newItems={newItems} />
         {services.length > 0 && <Services project={project} pages={pages} can={can} />}
       </div>
@@ -41,9 +42,9 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
   )
   const coming = deployments.find(isRunning)
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       {preview && (
-        <div className="-mb-2 flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg bg-status-live-soft px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg bg-status-live-soft px-3.5 py-2.5">
           <p className="min-w-0 flex-[1_1_200px] wrap-anywhere">
             You're looking at the {environment.name} branch. Visitors don't see this version.
           </p>
@@ -51,7 +52,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
         </div>
       )}
       {coming && (
-        <p className="-mb-2 flex items-center gap-2">
+        <p className="flex items-center gap-2">
           <KeepRefreshing />
           <StatusDot tone="live" busy />
           <span className="min-w-0 truncate">
@@ -77,7 +78,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
           now={requestTime().toISOString()}
         />
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-10 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] wide:gap-12">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <Services project={project} newItems={newItems} pages={pages} can={can} />
         {environment.kind === "production" && cards}
       </div>
@@ -90,15 +91,15 @@ function Live({ project, origin, state }: { project: ProjectDetail; origin: Serv
   const kind = environment.kind
   if (!live) {
     return (
-      <section>
+      <Card>
         <h2 className="text-base font-semibold">Nothing is live yet</h2>
         <p className="mt-1 text-muted-foreground">Deploy the app to put its first version online.</p>
-      </section>
+      </Card>
     )
   }
   const day = formatDay(live.liveAt ?? live.createdAt)
   return (
-    <section>
+    <Card>
       <h2 className="mb-3.5 flex items-center gap-2 text-base font-semibold">
         <StatusDot tone={state === "running" ? "ok" : "off"} />
         {state === "stopped"
@@ -138,7 +139,7 @@ function Live({ project, origin, state }: { project: ProjectDetail; origin: Serv
           <OriginNote origin={origin} />
         )}
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -190,7 +191,7 @@ function Services({
 }: { project: ProjectDetail; newItems?: Item[]; pages: Item[]; can: Can }) {
   const { slug, environment, services } = project
   return (
-    <section aria-labelledby="services">
+    <Card aria-labelledby="services">
       <div className="mb-3.5 flex items-center gap-3">
         <h2 id="services" className="mr-auto text-base font-semibold">Services</h2>
         {newItems && (
@@ -202,9 +203,9 @@ function Services({
           />
         )}
       </div>
-      <ul className="border-t border-border">
+      <ul className="-mb-2 divide-y divide-border border-t border-border">
         {services.map((s) => (
-          <li key={s.id} className="flex items-center gap-3 border-b border-border py-3">
+          <li key={s.id} className="flex items-center gap-3 py-3">
             <StatusDot tone={s.state === "running" ? "ok" : "off"} />
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium">
@@ -221,6 +222,6 @@ function Services({
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   )
 }

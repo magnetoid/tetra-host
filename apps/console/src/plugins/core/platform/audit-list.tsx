@@ -1,10 +1,13 @@
 "use client"
 
+import { ScrollText, SearchX } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { Empty } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { Cell, Row, Table } from "@/components/ui/table"
 import type { AuditPage } from "@/contract/platform"
 import { api, download, reasonOf } from "@/lib/api-client"
 import { formatExactTime } from "@/lib/format"
@@ -66,7 +69,7 @@ export function AuditList({ first }: { first: AuditPage }) {
   }
 
   return (
-    <div className="grid max-w-[860px] gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2.5">
         <label className="grid min-w-[180px] flex-1 gap-1.5">
           Action
@@ -89,26 +92,28 @@ export function AuditList({ first }: { first: AuditPage }) {
       </div>
 
       {events.length === 0 ? (
-        <p className="text-muted-foreground">
-          {isSet(filter) ? "No events match. Clear the filter to see all of them." : "Nothing has been recorded yet."}
-        </p>
+        isSet(filter)
+          ? <Empty icon={SearchX} title="No events match">Clear the filter to see all of them.</Empty>
+          : <Empty icon={ScrollText} title="Nothing has been recorded yet">Changes show up here as people make them.</Empty>
       ) : (
-        <ul aria-label="Events" className="divide-y divide-border border-y border-border">
+        <Table label="Events" columns={["When", "Person and team", "What"]} className="text-[13px]">
           {events.map((e, i) => (
-            <li key={i} className="grid gap-1 py-2.5">
-              <p className="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
-                <time dateTime={e.created_at} className="tabular-nums">{formatExactTime(e.created_at)}</time>
-                <span className="wrap-anywhere">{e.actor_email}</span>
-                <span className="wrap-anywhere">{e.team || "No team"}</span>
-              </p>
-              <p className="flex flex-wrap items-baseline gap-x-3 wrap-anywhere">
-                <code className="font-mono text-[13px]">{e.action}</code>
-                <span className="min-w-0">{e.target}</span>
-                {e.details && <span className="min-w-0 text-muted-foreground">{e.details}</span>}
-              </p>
-            </li>
+            <Row key={i} className="gap-y-1 align-top">
+              <Cell className="text-muted-foreground tabular-nums @2xl:whitespace-nowrap">
+                <time dateTime={e.created_at}>{formatExactTime(e.created_at)}</time>
+              </Cell>
+              <Cell>
+                {e.actor_email}
+                <span className="block text-muted-foreground">{e.team || "No team"}</span>
+              </Cell>
+              <Cell className="basis-full">
+                <code className="font-mono font-medium">{e.action}</code>{" "}
+                <span>{e.target}</span>
+                {e.details && <span className="block text-muted-foreground">{e.details}</span>}
+              </Cell>
+            </Row>
           ))}
-        </ul>
+        </Table>
       )}
       {events.length < total && events.length > 0 && (
         <div><Button onClick={() => load(filter, events)} disabled={busy}>{busy ? "Loading…" : "Show older"}</Button></div>

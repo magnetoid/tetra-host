@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { ShownOnce } from "@/components/ui/shown-once"
+import { Cell, Row, Table } from "@/components/ui/table"
 import { ROLES, type InviteCreated, type Team, type TeamMember } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
@@ -56,40 +57,49 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
   }
 
   return (
-    <div className="grid max-w-[720px] gap-8">
-      <ul aria-label="People in the team" className="divide-y divide-border border-y border-border">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
+      <Table label="People in the team" columns={canManage ? ["Person", "Role", "What you can do"] : ["Person", "Role"]}>
         {members.map((m) => {
+          const name = m.full_name || m.email
           const fixed = !canManage || m.email === me || m.role === "platform_admin" || m.role === "owner"
           return (
-            <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-              <Avatar name={m.full_name || m.email} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{m.full_name || m.email}{m.email === me && " (you)"}</p>
-                <p className="truncate text-[13px] text-muted-foreground">{m.email}</p>
-              </div>
-              {fixed ? (
-                <Badge>{roleOf(m.role)}</Badge>
-              ) : (
-                <>
+            <Row key={m.id}>
+              <Cell className="basis-full">
+                <div className="flex items-center gap-3">
+                  <Avatar name={name} />
+                  <div className="min-w-0">
+                    <p className="font-medium">{name}{m.email === me && " (you)"}</p>
+                    <p className="text-[13px] text-muted-foreground">{m.email}</p>
+                  </div>
+                </div>
+              </Cell>
+              <Cell>
+                {fixed ? <Badge>{roleOf(m.role)}</Badge> : (
                   <Select
-                    aria-label={`Role of ${m.full_name || m.email}`}
+                    aria-label={`Role of ${name}`}
                     value={m.role}
                     disabled={busy}
                     onChange={(event) =>
-                      send(`/team/members/${m.id}/role`, { method: "POST", body: { role: event.target.value } }, `${m.full_name || m.email} is now ${roleOf(event.target.value).toLowerCase()}.`)
+                      send(`/team/members/${m.id}/role`, { method: "POST", body: { role: event.target.value } }, `${name} is now ${roleOf(event.target.value).toLowerCase()}.`)
                     }
                   >
                     {ROLES.map((r) => <option key={r} value={r}>{roleOf(r)}</option>)}
                   </Select>
-                  <Button variant="link" aria-label={`Remove ${m.full_name || m.email}`} disabled={busy} onClick={() => setRemoving(m)}>
-                    Remove
-                  </Button>
-                </>
+                )}
+              </Cell>
+              {canManage && (
+                <Cell>
+                  {!fixed && (
+                    <Button variant="link" aria-label={`Remove ${name}`} disabled={busy} onClick={() => setRemoving(m)}>
+                      Remove
+                    </Button>
+                  )}
+                </Cell>
               )}
-            </li>
+            </Row>
           )
         })}
-      </ul>
+      </Table>
 
       {team.invites.length > 0 && (
         <section aria-labelledby="invited">

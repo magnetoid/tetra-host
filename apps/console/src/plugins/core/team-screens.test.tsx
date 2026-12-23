@@ -43,8 +43,8 @@ describe("Activity", () => {
 describe("Members", () => {
   it("lists the team and changes a role", async () => {
     await settings("members")
-    const people = within(screen.getByRole("list", { name: "People in the team" }))
-    expect(people.getAllByRole("listitem").map((li) => li.querySelector("p")?.textContent)).toEqual([
+    const people = within(screen.getByRole("table", { name: "People in the team" }))
+    expect(people.getAllByRole("row").slice(1).map((row) => row.querySelector("p")?.textContent)).toEqual([
       "Sam Reed (you)", "Ada Lind", "Jon Park",
     ])
     await userEvent.selectOptions(people.getByRole("combobox", { name: "Role of Jon Park" }), "admin")
