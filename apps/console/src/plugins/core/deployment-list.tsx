@@ -42,7 +42,7 @@ export function DeploymentList({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-7 wide:grid-cols-[minmax(0,300px)_minmax(0,1fr)] wide:gap-8">
-      <ul aria-label="Deployments">
+      <ul aria-label="Deployments" className="rows-arrive">
         {deployments.map((d) => (
           <li key={d.id}>
             <Link
@@ -54,6 +54,7 @@ export function DeploymentList({
             >
               <div className="flex items-center gap-2 font-medium">
                 <StatusDot
+                  busy={isRunning(d)}
                   tone={isRunning(d) || d === live ? "live" : d.status === "error" ? "error" : "off"}
                 />
                 <span className="truncate">{versionName(d)}</span>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 
 import type { ProjectDetail } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { Loading, Skeleton } from "@/components/ui/skeleton"
 import { NotBuiltError } from "@/lib/errors"
 
 const frame = "border-b border-border pb-5 last:border-0"
@@ -42,7 +43,7 @@ export function CardLoading({ title }: { title: string }) {
   return (
     <section className={frame}>
       <h3 className="mb-1.5 text-base font-semibold">{title}</h3>
-      <p className="text-muted-foreground">Loading</p>
+      <Loading><Skeleton className="w-3/5" /><Skeleton className="w-2/5" /></Loading>
     </section>
   )
 }

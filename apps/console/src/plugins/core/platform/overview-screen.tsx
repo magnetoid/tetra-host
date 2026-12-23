@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react"
 
 import type { Health, PlatformOverview, Staff } from "@/contract/platform"
 import { api } from "@/lib/api-server"
+import { CountUp } from "@/components/ui/count-up"
 import { formatUsd } from "@/lib/format"
 import { HEALTH } from "@/lib/health-words"
 
@@ -30,7 +31,7 @@ function Numbers({ of }: { of: [string, string | number][] }) {
       {of.map(([term, value]) => (
         <div key={term}>
           <dt className="text-[13px] text-muted-foreground">{term}</dt>
-          <dd className="text-lg font-medium tabular-nums">{value}</dd>
+          <dd className="text-lg font-medium tabular-nums"><CountUp text={String(value)} /></dd>
         </div>
       ))}
     </dl>

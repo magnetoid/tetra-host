@@ -17,6 +17,8 @@ export function DropdownMenuContent({ className, sideOffset = 6, ...props }: Com
         className={cn(
           "z-50 w-[270px] rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg",
           "max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto",
+          // Out of its button.
+          "pop-in-out origin-(--radix-dropdown-menu-content-transform-origin) data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1",
           className,
         )}
         {...props}

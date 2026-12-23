@@ -10,7 +10,7 @@ export function Meter({ label, used, of, className }: { label: string; used: num
       data-full={full || undefined}
       className={cn("h-1.5 w-full overflow-hidden rounded-full bg-muted", className)}
     >
-      <div className={cn("h-full rounded-full", full ? "bg-status-err" : "bg-primary")} style={{ width: `${percent}%` }} />
+      <div className={cn("h-full origin-left animate-grow-x rounded-full", full ? "bg-status-err" : "bg-primary")} style={{ width: `${percent}%` }} />
     </div>
   )
 }

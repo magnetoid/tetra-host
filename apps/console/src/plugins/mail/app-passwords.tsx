@@ -56,8 +56,8 @@ export function AppPasswords({ mailbox, onClose }: { mailbox: string; onClose: (
   return (
     <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none">
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim fade-in-out" />
+        <Dialog.Content className="pop-in-out fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none">
           <Dialog.Title className="text-base font-semibold wrap-anywhere">App passwords of {mailbox}</Dialog.Title>
           <Dialog.Description className="mt-1.5 text-muted-foreground">
             One for each mail app, so that you can stop one app without changing the mailbox's password.

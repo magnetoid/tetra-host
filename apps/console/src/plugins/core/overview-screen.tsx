@@ -53,7 +53,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
       {coming && (
         <p className="-mb-2 flex items-center gap-2">
           <KeepRefreshing />
-          <StatusDot tone="live" />
+          <StatusDot tone="live" busy />
           <span className="min-w-0 truncate">
             Deploying now:{" "}
             <Link

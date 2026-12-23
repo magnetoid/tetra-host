@@ -7,6 +7,9 @@ import { buildBand, type BandBlock, type BandFailure } from "@/lib/band"
 import { cn } from "@/lib/cn"
 import { formatDay, versionName } from "@/lib/format"
 
+/** The live version grows in from the right edge, which is now. */
+const GROWS = "origin-right animate-grow-x"
+
 /** The last 30 days: each block is a version, as wide as the time it was live. */
 export function VersionBand({
   deployments,
@@ -49,7 +52,7 @@ export function VersionBand({
     return (
       <div aria-hidden="true" className="relative h-3.5">
         {blocks.map((b) => (
-          <span key={b.ids[0]} style={styleOf(b)} className={cn("absolute inset-y-0 rounded-sm", b.live ? "bg-primary" : "bg-past-quiet")} />
+          <span key={b.ids[0]} style={styleOf(b)} className={cn("absolute inset-y-0 rounded-sm", b.live ? `bg-primary ${GROWS}` : "bg-past-quiet")} />
         ))}
         {failures.map((f) => (
           <span key={f.ids[0]} style={{ left: `${f.atPct}%` }} className="absolute -inset-y-1 w-1 rounded-sm bg-status-err" />
@@ -69,7 +72,7 @@ export function VersionBand({
           onClick={() => onSelect?.(b.ids)}
           className={cn(
             "absolute inset-y-0 cursor-pointer rounded-sm hover:opacity-85 focus-visible:z-10 aria-pressed:z-10 aria-pressed:outline-2 aria-pressed:outline-offset-2 aria-pressed:outline-foreground",
-            b.live ? "bg-primary" : "bg-past",
+            b.live ? `bg-primary ${GROWS}` : "bg-past",
           )}
         />
       ))}

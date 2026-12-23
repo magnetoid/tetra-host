@@ -67,6 +67,15 @@
   --chart-5: #be185d;
   --chart-6: #6d28d9;
 
+  /* What a placeholder's shimmer is made of */
+  --shimmer: rgb(255 255 255 / 75%);
+
+  /* Motion: how long, and how it lands. Everything that moves uses these. */
+  --motion-fast: 120ms;
+  --motion: 180ms;
+  --motion-slow: 320ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
   --radius: 0.375rem;
   color-scheme: light;
 }
@@ -125,6 +134,8 @@
   --chart-4: #e2b443;
   --chart-5: #f06595;
   --chart-6: #a78bfa;
+
+  --shimmer: rgb(255 255 255 / 7%);
   color-scheme: dark;
 }
 
@@ -196,6 +207,16 @@
      cards read crisp (10px) rather than pillowy (16px). */
   --breakpoint-wide: 821px;
 
+  /* Motion. `transition-*` utilities take these by themselves. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-rise: rise 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  --animate-grow-x: grow-x 520ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  --animate-ping-soft: ping-soft 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+  --animate-draw: draw 900ms cubic-bezier(0.65, 0, 0.35, 1) backwards;
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -224,6 +245,136 @@ body {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+
+  /* Everything that can be clicked or typed in eases between its states. */
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role="menuitem"] {
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: var(--motion-fast);
+    transition-timing-function: var(--ease);
+  }
+
+  /* The mark of the open page moves by itself (SlideMark), so it must not fade as well. */
+  a[aria-current] {
+    transition-property: color;
+  }
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────
+   Only opacity and transform move (and the stroke of the mark on the sign-in pages), so nothing
+   pushes its neighbours around. See "Motion" in the README. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ping-soft {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@layer components {
+  /* A page's content when you arrive (Arrive plays the same from a script on later pages). */
+  .arrive {
+    animation: rise 280ms var(--ease) backwards;
+  }
+
+  /* A list whose first rows arrive one after the other. Later rows are below the fold anyway. */
+  .rows-arrive > :nth-child(-n + 8) {
+    animation: rise var(--motion-slow) var(--ease) backwards;
+  }
+
+  .rows-arrive > :nth-child(2) { animation-delay: 35ms; }
+  .rows-arrive > :nth-child(3) { animation-delay: 70ms; }
+  .rows-arrive > :nth-child(4) { animation-delay: 105ms; }
+  .rows-arrive > :nth-child(5) { animation-delay: 140ms; }
+  .rows-arrive > :nth-child(6) { animation-delay: 175ms; }
+  .rows-arrive > :nth-child(7) { animation-delay: 210ms; }
+  .rows-arrive > :nth-child(8) { animation-delay: 245ms; }
+
+  /* Where text will be. The light that crosses it is a layer of its own, so only a transform moves. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: var(--muted);
+  }
+
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, var(--shimmer), transparent);
+    animation: shimmer 1.3s ease-in-out infinite;
+  }
+
+  /* A menu's link while its page is on its way. Quick pages never get this far. */
+  .link-label[data-pending] {
+    animation: breathe 900ms ease-in-out 200ms infinite;
+  }
+
+  /* The mark on the sign-in pages draws itself. Its path has pathLength 1. */
+  .draw-mark path {
+    stroke-dasharray: 1;
+    animation: var(--animate-draw);
+  }
+}
+
+/* While SlideMark carries the mark over, the links don't show their own. */
+[data-sliding] > a {
+  transition: none;
+}
+
+[data-sliding] > [aria-current] {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+/* Dialogs and menus: the backdrop fades, the box fades and grows a little. */
+@utility fade-in-out {
+  @apply duration-200 ease-out fade-in-0 fade-out-0 data-[state=closed]:animate-out data-[state=open]:animate-in;
+}
+
+@utility pop-in-out {
+  @apply duration-200 ease-out fade-in-0 fade-out-0 zoom-in-95 zoom-out-95 data-[state=closed]:animate-out data-[state=open]:animate-in;
 }
 
 ::selection {
@@ -235,6 +386,9 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    /* Or what repeats would spin as fast as it can. */
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
