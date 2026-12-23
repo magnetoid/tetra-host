@@ -115,14 +115,16 @@ def test_notification_channels_read_only_no_write_tools():
 def test_call_list_notification_channels():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/v1/account/notifications"
-        return httpx.Response(200, json=[{"id": "n1", "name": "slack", "url": "https://x", "enabled": True}])
+        return httpx.Response(200, json=[{"id": "n1", "name": "slack", "url": "https://hooks.example/T0/s3cret", "enabled": True}])
 
     server = MCPServer(make_client(handler))
     response = server.handle_message(
         _rpc("tools/call", {"name": "list_notification_channels", "arguments": {}})
     )
     assert response["result"]["isError"] is False
-    assert "slack" in response["result"]["content"][0]["text"]
+    said = response["result"]["content"][0]["text"]
+    # Whoever knows the whole address can write to the channel.
+    assert "slack" in said and "hooks.example" in said and "s3cret" not in said
 
 
 def test_uptime_monitors_read_only():
@@ -603,3 +605,25 @@ def test_tools_say_whether_they_only_look():
     listed = server.handle_message(_rpc("tools/list"))["result"]["tools"]
     hints = {tool["name"]: tool["annotations"]["readOnlyHint"] for tool in listed}
     assert hints == {tool["name"]: not tool["write"] for tool in _TOOLS}
+
+
+def test_setting_a_variable_does_not_show_the_others():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[{"key": "DB", "value": "s3cret"}, {"key": "LOG", "value": "debug"}])
+
+    server = MCPServer(make_client(handler), allow_writes=True)
+    arguments = {"project": "blog", "key": "LOG", "value": "debug", "confirm": True}
+    result = server.handle_message(_rpc("tools/call", {"name": "set_env_var", "arguments": arguments}))["result"]
+    assert not result["isError"]
+    assert "LOG" in result["content"][0]["text"] and "s3cret" not in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("nothing", ["", None])
+def test_an_id_that_is_needed_cannot_be_empty(nothing):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(request.url)
+
+    server = MCPServer(make_client(handler), allow_writes=True)
+    call = {"name": "delete_mail_domain", "arguments": {"domain": nothing, "confirm": True}}
+    result = server.handle_message(_rpc("tools/call", call))["result"]
+    assert result["isError"] and "domain" in result["content"][0]["text"]

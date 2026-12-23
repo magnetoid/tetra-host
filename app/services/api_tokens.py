@@ -100,9 +100,12 @@ class ApiTokenService:
         return list(result.all())
 
     async def revoke(self, admin: AdminUser, token_id: str) -> ApiToken | None:
-        """Revoke one of the admin's own tokens. Returns None if not found/owned."""
-        row = await self.valid(token_id)
-        if row is None or row.admin_user_id != admin.id:
+        """Revoke one of the admin's own tokens, also one that ran out. None if not found/owned."""
+        row = await self._session.get(ApiToken, token_id)
+        if (
+            row is None or row.kind != self._kind or row.revoked
+            or row.admin_user_id != admin.id
+        ):
             return None
         row.revoked = True
         await self._session.flush()

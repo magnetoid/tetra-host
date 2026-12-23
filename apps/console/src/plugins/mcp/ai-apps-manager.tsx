@@ -17,7 +17,7 @@ import { formatDay } from "@/lib/format"
 
 const MAY = [
   { changes: false, label: "Only look", about: "It sees what you see: projects, logs, domains and databases, but no passwords." },
-  { changes: true, label: "Look and make changes", about: "It can also deploy, restart, and add databases or mail. It is told to ask you before each change." },
+  { changes: true, label: "Look and make changes", about: "It can also deploy, restart, change variables, make databases, and add or delete mail domains, mail aliases and previews. It is told to ask you before each change." },
 ]
 
 function about(key: AiApp): string {

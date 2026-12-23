@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AdminUser, TenantInvite
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.api_token import KIND_MCP
 from app.models.team import (
     INVITABLE_ROLES,
     INVITE_ACCEPTED,
@@ -25,6 +26,7 @@ from app.models.team import (
     INVITE_REVOKED,
 )
 from app.modules.auth.service import AuthService
+from app.services.api_tokens import ApiTokenService
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +247,8 @@ class TeamService:
             raise TeamError("A tenant must keep at least one owner.")
         # Deactivate rather than delete — preserves audit trail + resource authorship.
         member.is_active = False
+        # So that they don't work again if the person comes back.
+        await ApiTokenService(self.session, KIND_MCP).revoke_all(member)
         await self.session.flush()
         logger.info("member %s deactivated (tenant %s)", member_id, tenant_id)
         return member

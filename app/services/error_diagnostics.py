@@ -24,6 +24,7 @@ import json
 from secrets import token_hex
 
 from app.config import get_settings
+from app.models.audit import through
 from app.services.build_diagnostics import _CONFIDENCE, Diagnosis  # one shared shape
 
 _MAX_FIELD_CHARS = 4_000  # title/culprit are short; cap defensively
@@ -210,7 +211,8 @@ async def anthropic_error_diagnoser(title: str, culprit: str, level: str) -> Dia
     """
     settings = get_settings()
     api_key = getattr(settings, "anthropic_api_key", "")
-    if not api_key:
+    # An AI app gets the heuristic: it can think for itself, and this costs the platform money.
+    if not api_key or through.get():
         return None
     try:
         import anthropic  # optional dependency

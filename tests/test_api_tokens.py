@@ -61,6 +61,23 @@ def test_service_expired_token_rejected(client: TestClient):
     assert asyncio.run(_run()) is None
 
 
+def test_an_expired_token_can_still_be_removed(client: TestClient):
+    headers = _login(client)
+    made = client.post("/api/v1/account/tokens", headers=headers, json={"name": "old"}).json()
+
+    async def _run():
+        async with session_scope() as session:
+            for row in await ApiTokenService(session).list_for_admin(await _admin(session)):
+                row.expires_at = datetime.now(UTC) - timedelta(days=1)
+
+    asyncio.run(_run())
+    listed = client.get("/api/v1/account/tokens", headers=headers).json()
+    assert [row["name"] for row in listed] == ["old"], made
+    path = f"/api/v1/account/tokens/{listed[0]['id']}"
+    assert client.delete(path, headers=headers).status_code == 200
+    assert client.get("/api/v1/account/tokens", headers=headers).json() == []
+
+
 # ── endpoint lifecycle ─────────────────────────────────────────────────────
 
 

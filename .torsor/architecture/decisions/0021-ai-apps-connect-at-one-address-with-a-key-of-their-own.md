@@ -29,6 +29,12 @@ The panel answers MCP at `{BASE_URL}/mcp` (Streamable HTTP, plain JSON, no sessi
 
 The tools are those of `tetra mcp serve`. They reach the panel through its own `/api/v1`, asked from inside the process, with the key's id in the ASGI scope (`tetra.ai_app`), where nobody outside can put it. `get_current_api_admin` checks the key, the person and their team again for each of these requests. ADR 0012's double gate stays: the key must allow changes, and each call must pass `confirm=true`.
 
+An AI never gets the platform's rights, because what it reads (a log line, a commit message) can mislead it. The key of a platform admin acts as an owner of their own team, and `TenantResourceFilter` doesn't open other teams to it, not even for the platform's team. It also gets the plain diagnosis of a failure, not the one that costs the platform money.
+
+What a tool answers is checked as well as what it is asked: a repository's address comes without its password, a webhook's as its host, and setting a variable doesn't list the others.
+
+One person has at most 4 of the 16 places for tools at a time.
+
 `audit_events.through` names the AI app. It is filled from a context variable, so whoever writes an event needn't think of it, and work that goes on in the background keeps it.
 
 ## Consequences

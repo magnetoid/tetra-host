@@ -20,6 +20,7 @@ import json
 import re
 import sys
 from typing import Any, TextIO
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -43,6 +44,23 @@ def _schema(properties: dict[str, dict] | None = None, required: list[str] | Non
 
 def _project_arg(description: str) -> dict[str, dict]:
     return {"project": {"type": "string", "description": description}}
+
+
+def _without_addresses(channels: list[dict]) -> list[dict]:
+    """Whoever knows a webhook's whole address can write to its channel."""
+    return [
+        {**{k: v for k, v in channel.items() if k != "url"},
+         "host": urlsplit(channel.get("url") or "").hostname}
+        for channel in channels
+    ]
+
+
+def _set_env_var(client: TetraClient, a: dict) -> dict:
+    # The panel answers with all of the app's variables, also those nobody marked as secret.
+    client.deploy_env_set(
+        a["project"], a["key"], a["value"], is_secret=bool(a.get("is_secret", False))
+    )
+    return {"project": a["project"], "key": a["key"], "saved": True, "applies": "on the next deploy"}
 
 
 _TOOLS: list[dict[str, Any]] = [
@@ -169,12 +187,12 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_notification_channels",
-        "description": "List the tenant's outbound webhook notification channels (name, url, "
+        "description": "List the tenant's outbound webhook notification channels (name, host, "
                        "subscribed events, last delivery status — no secrets). Creating/deleting "
                        "and test-sends are human-only.",
         "inputSchema": _schema(),
         "write": False,
-        "handler": lambda c, a: c.list_notifications(),
+        "handler": lambda c, a: _without_addresses(c.list_notifications()),
     },
     {
         "name": "list_uptime_monitors",
@@ -431,9 +449,7 @@ _TOOLS: list[dict[str, Any]] = [
             ["project", "key", "value", "confirm"],
         ),
         "write": True,
-        "handler": lambda c, a: c.deploy_env_set(
-            a["project"], a["key"], a["value"], is_secret=bool(a.get("is_secret", False))
-        ),
+        "handler": _set_env_var,
     },
     {
         "name": "mail_overview",
@@ -546,12 +562,12 @@ _FREE_TEXT = frozenset({
 _IN_ADDRESS = re.compile(r"[A-Za-z0-9@][\w.@:+-]*", re.ASCII)
 
 
-def _unfit(arguments: dict) -> str | None:
+def _unfit(arguments: dict, required: list[str]) -> str | None:
     """The first argument that can't be part of an address."""
     for name, value in arguments.items():
-        if name in _FREE_TEXT or value is None or value == "":
+        if name in _FREE_TEXT or (value in (None, "") and name not in required):
             continue
-        if not _IN_ADDRESS.fullmatch(str(value)):
+        if not value and value != 0 or not _IN_ADDRESS.fullmatch(str(value)):
             return name
     return None
 
@@ -635,7 +651,7 @@ class MCPServer:
                     "This tool changes live infrastructure. Get the human operator's approval, "
                     "then re-call it with confirm=true."
                 )
-        if unfit := _unfit(arguments):
+        if unfit := _unfit(arguments, tool["inputSchema"].get("required", [])):
             return _tool_error(f"Invalid argument: {unfit} is not an id or a name.")
         try:
             payload = tool["handler"](self.client, arguments)

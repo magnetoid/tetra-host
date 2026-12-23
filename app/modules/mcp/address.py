@@ -8,9 +8,11 @@ teams, plugins and limits are decided where they always are.
 
 import asyncio
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from urllib.parse import urlsplit
+from weakref import WeakValueDictionary
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -31,8 +33,13 @@ router = APIRouter()
 # The tools wait in threads of their own. In the shared ones they could take every place, and what
 # they wait for needs a place there too.
 _tools = ThreadPoolExecutor(max_workers=16, thread_name_prefix="mcp")
+# How many of those one person may have at a time. The rest of their questions wait.
+_AT_ONCE = 4
+_places: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 # AI apps give up at about a minute. The work itself goes on.
 _LONGEST_WAIT = 120
+
+_HOST = re.compile(r"[\w.-]+(:\d+)?|\[[\da-f:]+\](:\d+)?", re.ASCII | re.IGNORECASE)
 
 _ONLY_LOOKS = (
     "This key may only look. To allow changes, the person makes a new key that may make changes, "
@@ -71,7 +78,7 @@ class _Inside(httpx.BaseTransport):
 @router.post("/mcp", include_in_schema=False)
 async def mcp(request: Request) -> Response:
     _refuse_other_websites(request)
-    key_id, name, changes = await _who(request)
+    key_id, name, changes, person_id = await _who(request)
     counted = Response()
     await enforce_key_limit(request, counted, key_id)
 
@@ -90,13 +97,17 @@ async def mcp(request: Request) -> Response:
 
     loop = asyncio.get_running_loop()
     client = TetraClient(
-        f"https://{request.headers['host']}",
+        _address_inside(request.headers.get("host", "")),
         transport=_Inside(request.app, loop, key_id, name),
     )
     server = MCPServer(client, allow_writes=changes, refusal=_ONLY_LOOKS)
-    answer = await loop.run_in_executor(
-        _tools, copy_context().run, server.handle_message, message
-    )
+    if message.get("method") == "tools/call":
+        async with _places.setdefault(person_id, asyncio.Semaphore(_AT_ONCE)):
+            answer = await loop.run_in_executor(
+                _tools, copy_context().run, server.handle_message, message
+            )
+    else:
+        answer = server.handle_message(message)
     headers = dict(counted.headers)
     headers.pop("content-length", None)
     if answer is None:
@@ -104,9 +115,17 @@ async def mcp(request: Request) -> Response:
     return JSONResponse(answer, headers=headers)
 
 
-async def _who(request: Request) -> tuple[str, str, bool]:
-    """The key's id and name, and whether it may change things. The session is closed before any
-    tool runs: SQLite lets one write at a time, and the tool writes in a session of its own."""
+def _address_inside(host: str) -> str:
+    """What the tools' paths are added to. More than a host would change which path that is."""
+    if not _HOST.fullmatch(host):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid host.")
+    return f"https://{host}"
+
+
+async def _who(request: Request) -> tuple[str, str, bool, str]:
+    """The key's id and name, whether it may change things, and the person's id. The session is
+    closed before any tool runs: SQLite lets one write at a time, and the tool writes in a session
+    of its own."""
     scheme, _, secret = request.headers.get("authorization", "").partition(" ")
     async with session_scope() as session:
         key = None
@@ -120,7 +139,7 @@ async def _who(request: Request) -> tuple[str, str, bool]:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         await PluginStateService(session, get_settings()).ensure_on("mcp", person.tenant_id)
-        return key.id, key.name, key.scope == "full"
+        return key.id, key.name, key.scope == "full", person.id
 
 
 def _refuse_other_websites(request: Request) -> None:

@@ -1,18 +1,35 @@
 """AI apps: each person's own keys, the address `/mcp`, and what an AI may do there."""
 
 import asyncio
+import contextlib
+import sys
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from plugin_people import seed_people, team_id
 from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, ApiToken, PluginSwitch, Tenant, TenantResource, WorkspaceProject
-from app.models.audit import AuditEvent
+from app.models import (
+    AdminUser,
+    ApiToken,
+    Deployment,
+    PluginSwitch,
+    Tenant,
+    TenantResource,
+    WorkspaceProject,
+)
+from app.models.audit import AuditEvent, through
+from app.modules.mcp.address import _address_inside
+from app.services.build_diagnostics import anthropic_diagnoser
 from app.services.docker_engine import DockerEngine
+from app.services.error_diagnostics import anthropic_error_diagnoser
 from tetra_cli.mcp import _TOOLS
 
 KEYS = "/api/v1/console/ai-apps"
@@ -115,6 +132,14 @@ def test_a_key_that_ran_out_is_shown_and_can_be_replaced(client, people):
     listed = client.get(KEYS, headers=people.owner).json()["keys"]
     assert [(k["id"], k["expired"]) for k in listed] == [(new["id"], False)]
     assert ask(client, old["secret"]).status_code == 401
+
+
+def test_a_key_that_ran_out_can_be_disconnected(client, people):
+    made = connect(client, people.owner)
+    change(ApiToken, ApiToken.id == made["id"], expires_at=datetime.now(UTC) - timedelta(days=1))
+    assert client.delete(f"{KEYS}/{made['id']}", headers=people.owner).status_code == 200
+    assert client.get(KEYS, headers=people.owner).json()["keys"] == []
+    assert client.delete(f"{KEYS}/{made['id']}", headers=people.owner).status_code == 404
 
 
 def test_each_kind_of_key_works_only_where_it_belongs(client, people):
@@ -381,3 +406,107 @@ def test_the_projects_of_the_team_are_listed(client, people):
     secret = connect(client, people.member)["secret"]
     worked, said = call(client, secret, "list_team_projects", team="acme")
     assert worked and '"shop"' in said
+
+
+# ── What an AI never gets ──────────────────────────────────────────────────
+
+
+def test_the_key_of_platform_staff_reaches_only_their_own_team(client, people, monkeypatch):
+    done = restarts(monkeypatch)
+    app_of_acme(client, people)
+    secret = connect(client, people.platform, changes=True)["secret"]
+    assert "acme" in str(client.get("/api/v1/teams", headers=people.platform).json())
+    assert "acme" not in call(client, secret, "list_teams")[1]
+    assert not call(client, secret, "get_team", team="acme")[0]
+    assert not call(client, secret, "restart_app", project="acme-web", confirm=True)[0]
+    assert done == []
+    # The person themselves is what they were.
+    assert client.get("/api/v1/auth/me", headers=people.platform).json()["role"] == "platform_admin"
+    assert client.get("/api/v1/audit", headers=people.platform).status_code == 200
+
+
+def test_a_repository_address_is_shown_without_its_password(client, people):
+    async def work(session):
+        tenant = await session.scalar(select(Tenant.id).where(Tenant.slug == "acme"))
+        session.add(Deployment(
+            tenant_id=tenant, project="acme-web", git_url="https://me:s3cret@git.example/acme/web"
+        ))
+        session.add(TenantResource(
+            tenant_id=tenant, provider="docker", resource_type="app", external_id="acme-web"
+        ))
+
+    in_database(work)
+    worked, said = call(client, connect(client, people.owner)["secret"], "list_deployments")
+    assert worked and "https://git.example/acme/web" in said
+    assert "s3cret" not in said
+
+
+def test_explaining_a_failure_for_an_ai_app_asks_no_other_ai(monkeypatch):
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "set")
+
+    asked = []
+
+    class Anthropic:
+        def __init__(self, **kwargs):
+            asked.append(kwargs)
+            raise RuntimeError("no network in tests")
+
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=Anthropic))
+
+    async def run(ai_app):
+        through.set(ai_app)
+        for diagnose in (anthropic_diagnoser, anthropic_error_diagnoser):
+            with contextlib.suppress(RuntimeError):
+                assert await diagnose("log", "error", "boom") is None
+
+    asyncio.run(run("Claude"))
+    assert asked == []
+    asyncio.run(run(""))
+    assert len(asked) == 2
+
+
+def test_a_removed_person_gets_no_ai_app_back(client, people):
+    made = connect(client, people.member)
+    team = client.get("/api/v1/team", headers=people.owner).json()["members"]
+    member = next(m["id"] for m in team if m["email"].startswith("member@"))
+    assert client.delete(f"/api/v1/team/members/{member}", headers=people.owner).status_code == 200
+    change(AdminUser, AdminUser.id == member, is_active=True)
+    assert ask(client, made["secret"]).status_code == 401
+
+
+def test_a_host_that_is_more_than_a_host_is_refused(client, people):
+    secret = connect(client, people.owner)["secret"]
+    for host in ("testserver/api/v1/databases/x/connection?y=", "a@testserver", "testserver#"):
+        assert ask(client, secret, host=host).status_code == 400, host
+        with pytest.raises(HTTPException):
+            _address_inside(host)
+    assert _address_inside("panel.example.com:8443") == "https://panel.example.com:8443"
+    assert _address_inside("[::1]:80") == "https://[::1]:80"
+
+
+def test_one_person_leaves_room_for_the_others(client, people, monkeypatch):
+    free = threading.Event()
+    running = []
+
+    def slow(self, message):
+        running.append(message)
+        free.wait(20)
+        return {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": ""}], "isError": False}}
+
+    def wait_for(count):
+        until = time.monotonic() + 15
+        while len(running) < count and time.monotonic() < until:
+            time.sleep(0.05)
+        assert len(running) == count
+
+    busy, other = connect(client, people.owner)["secret"], connect(client, people.other)["secret"]
+    monkeypatch.setattr("app.modules.mcp.address.MCPServer.handle_message", slow)
+    with ThreadPoolExecutor(12) as pool:
+        asked = [pool.submit(call, client, busy, "list_teams") for _ in range(10)]
+        wait_for(4)
+        time.sleep(1)
+        assert len(running) == 4
+        asked.append(pool.submit(call, client, other, "list_teams"))
+        wait_for(5)
+        free.set()
+        assert all(a.result()[0] for a in asked)
