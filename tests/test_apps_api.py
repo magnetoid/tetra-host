@@ -1,10 +1,13 @@
 import asyncio
 import base64
 
+from sqlalchemy import select
+
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Plan, Tenant, TenantResource
+from app.models import AdminUser, Deployment, Plan, Tenant, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.apps.upkeep import keep_installed_templates_up
 from app.modules.auth.service import AuthService
 from app.services.app_catalog import AppTemplate
 
@@ -447,3 +450,36 @@ def test_restart_blocked_when_actions_disabled(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "enable_provider_actions", False)
     headers = _login(client)
     assert client.post("/api/v1/apps/app-writer/restart", headers=headers).status_code == 403
+
+
+def test_installed_templates_get_a_restart_rule_when_the_panel_starts(client, monkeypatch):
+    """Those from before 2026-12-23 have none. An app from Git, and one that was removed, are left alone."""
+    async def seed():
+        await _seed_apps_tenant()
+        async with session_scope() as session:
+            tenant = await session.scalar(select(Tenant.id).where(Tenant.slug == "appst"))
+            session.add_all([
+                TenantResource(
+                    tenant_id=tenant, provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP,
+                    external_id="shop", display_name="shop",
+                ),
+                Deployment(tenant_id=tenant, project="app-writer", builder="app", image="hatchet", status="ready"),
+                Deployment(tenant_id=tenant, project="shop", builder="dockerfile", image="shop:1", status="ready"),
+                Deployment(tenant_id=tenant, project="gone", builder="app", image="hatchet", status="ready"),
+            ])
+
+    asked = []
+
+    async def keep_up(self, stacks):
+        asked.append(stacks)
+        return []
+
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.keep_up", keep_up)
+    asyncio.run(seed())
+    asyncio.run(keep_installed_templates_up())
+    assert asked == []  # The panel may not change anything on this server.
+
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    asyncio.run(keep_installed_templates_up())
+    assert list(asked[0]) == ["app-writer"]
+    assert "hatchet-engine" in asked[0]["app-writer"] and "migration" not in asked[0]["app-writer"]

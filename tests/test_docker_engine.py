@@ -199,3 +199,28 @@ def test_logs_are_plain_unless_times_are_asked_for():
     asyncio.run(_engine(runner).logs("blog", tail=9, since="15m", timestamps=True))
     plain = ["docker", "compose", "-p", "blog", "logs", "--no-color", "--tail"]
     assert calls == [[*plain, "40"], [*plain, "9", "--since", "15m", "--timestamps"]]
+
+
+def test_keep_up_changes_only_running_services_without_a_rule():
+    def container(cid, project, service, rule):
+        return {
+            "Id": cid, "Name": f"/{project}-{service}-1",
+            "Config": {"Labels": {"com.docker.compose.project": project, "com.docker.compose.service": service}},
+            "HostConfig": {"RestartPolicy": {"Name": rule}},
+        }
+
+    did = []
+
+    async def runner(argv, stdin, env):
+        did.append(argv[1:])
+        if argv[1] == "ps":
+            return (0, "a\nb\nc\nd\n", "")
+        if argv[1] == "inspect":
+            return (0, json.dumps([
+                container("a", "blog", "web", "no"), container("b", "blog", "db", "always"),
+                container("c", "blog", "setup", "no"), container("d", "elsewhere", "web", "no"),
+            ]), "")
+        return (0, "", "")
+
+    assert asyncio.run(_engine(runner).keep_up({"blog": {"web", "db"}})) == ["blog-web-1"]
+    assert did[-1] == ["update", "--restart", "unless-stopped", "a"]

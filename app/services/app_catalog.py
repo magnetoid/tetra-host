@@ -111,38 +111,67 @@ def _referenced_volume_name(entry: Any) -> str | None:
     return None
 
 
+RESTART = "unless-stopped"
+
+
+def _runs_once(services: dict) -> set[str]:
+    """The services that others wait for to finish."""
+    return {
+        name
+        for service in services.values()
+        if isinstance(service, dict) and isinstance(service.get("depends_on"), dict)
+        for name, wait in service["depends_on"].items()
+        if isinstance(wait, dict) and wait.get("condition") == "service_completed_successfully"
+    }
+
+
 def normalize_compose_for_engine(compose_yaml: str) -> str:
     """Make a catalog template runnable by plain `docker compose`.
 
-    Templates may reference named volumes they never declare; plain compose requires
-    them in the top-level `volumes:` map or it rejects the project. Declare any missing ones.
+    - Named volumes a template never declares: plain compose requires them in the top-level
+      `volumes:` map or it rejects the project.
+    - A service without a restart rule would stay stopped after the server restarts. It gets one,
+      except a helper that does one thing and stops.
     """
     try:
         doc = yaml.safe_load(compose_yaml)
     except yaml.YAMLError:
         return compose_yaml
-    if not isinstance(doc, dict):
+    if not isinstance(doc, dict) or not isinstance(doc.get("services"), dict):
         return compose_yaml
 
-    services = doc.get("services") or {}
+    services = doc["services"]
+    once = _runs_once(services)
     referenced: set[str] = set()
-    for service in services.values():
+    for key, service in services.items():
         if not isinstance(service, dict):
             continue
+        if "restart" not in service and key not in once:
+            service["restart"] = RESTART
         for entry in service.get("volumes") or []:
             name = _referenced_volume_name(entry)
             if name:
                 referenced.add(name)
-    if not referenced:
-        return compose_yaml
 
-    declared = doc.get("volumes")
-    if not isinstance(declared, dict):
-        declared = {}
-    for name in referenced:
-        declared.setdefault(name, {})
-    doc["volumes"] = declared
+    if referenced:
+        declared = doc.get("volumes")
+        if not isinstance(declared, dict):
+            declared = {}
+        for name in referenced:
+            declared.setdefault(name, {})
+        doc["volumes"] = declared
     return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)
+
+
+def services_that_stay_up(compose_yaml: str) -> set[str]:
+    """Those that must run again after the server restarts."""
+    doc = yaml.safe_load(normalize_compose_for_engine(compose_yaml))
+    services = doc.get("services") if isinstance(doc, dict) else None
+    return {
+        name
+        for name, service in (services or {}).items()
+        if isinstance(service, dict) and service.get("restart") in (RESTART, "always")
+    }
 
 
 def _value_for_token(token: str, *, domain: str) -> str:

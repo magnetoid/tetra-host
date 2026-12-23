@@ -97,6 +97,12 @@ async def scheduler_loop(app) -> None:
         await mark_interrupted_operations()
     except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
         logger.exception("could not close interrupted database backups")
+    try:
+        from app.modules.apps.upkeep import keep_installed_templates_up
+
+        await keep_installed_templates_up()
+    except Exception:  # noqa: BLE001 — Docker may be down, and the panel must start anyway
+        logger.exception("installed templates couldn't be given a restart rule")
     while True:
         now = datetime.now(UTC)
         await asyncio.sleep(max(1.0, 60 - now.second - now.microsecond / 1_000_000))

@@ -175,6 +175,9 @@ systemctl restart tetra-host
   router and every app to it, and starts the router and the apps that failed because of the network. Apps
   that somebody stopped stay stopped. It names each container it connected and fails if one couldn't be.
   Running it when nothing is wrong changes nothing.
+- Apps come back by themselves when the server restarts, those from templates too. Templates installed
+  before 2026-12-23 had no rule for it. The panel gives it to those that run each time it starts, without
+  stopping them, and names them in its log.
 - The panel creates a missing network at the next deployment, but never starts the router. A deployment's
   log, the console's Domains page, `tetra domains list` and `scripts/check-production.sh` say when
   it doesn't run.

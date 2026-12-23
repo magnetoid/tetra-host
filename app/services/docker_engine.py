@@ -330,6 +330,24 @@ class DockerEngine:
         await self._docker("compose", "-p", project, "restart")
         return {"ok": True, "project": project}
 
+    async def keep_up(self, stacks: dict[str, set[str]]) -> list[str]:
+        """Give the running containers of these services (by stack) a restart rule if they have none.
+        Docker changes it in place: nothing stops. Returns the names of those it changed."""
+        out = await self._docker("ps", "--quiet", "--filter", "label=com.docker.compose.project")
+        ids = out.split()
+        if not ids:
+            return []
+        without: dict[str, str] = {}
+        for container in _parse_json_objects(await self._docker("inspect", *ids)):
+            labels = (container.get("Config") or {}).get("Labels") or {}
+            rule = ((container.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name")
+            services = stacks.get(labels.get("com.docker.compose.project"), set())
+            if labels.get("com.docker.compose.service") in services and rule in ("", "no", None):
+                without[container["Id"]] = str(container.get("Name") or "").lstrip("/")
+        if without:
+            await self._docker("update", "--restart", "unless-stopped", *without)
+        return sorted(without.values())
+
     async def stack_mounts(self, project: str) -> list[dict[str, Any]]:
         """Volumes and bind mounts of a stack's containers, one entry per mount.
 
