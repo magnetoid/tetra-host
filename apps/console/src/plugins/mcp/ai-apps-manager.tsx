@@ -98,7 +98,7 @@ export function AiAppsManager({ address, keys }: { address: string; keys: AiApp[
               <label key={may.label} className="flex items-start gap-2.5">
                 <input
                   type="radio" name="changes" checked={changes === may.changes}
-                  onChange={() => setChanges(may.changes)} className="mt-0.5 size-4 accent-primary"
+                  onChange={() => setChanges(may.changes)} className="mt-0.5 size-4 shrink-0 accent-primary"
                 />
                 <span className="min-w-0">
                   {may.label}
@@ -177,7 +177,7 @@ function HowTo({ made }: { made: AiAppMade }) {
           <li>As sign-in method choose API key, sent as Authorization: Bearer, and enter the key.</li>
         </ol>
         <p className="mt-1.5 text-muted-foreground">
-          Not on a Team or Enterprise plan: there, everybody in the organization would act as you.
+          Don't do this on a Team or Enterprise plan: there, everybody in the organization would act as you.
         </p>
       </div>
       <div>
