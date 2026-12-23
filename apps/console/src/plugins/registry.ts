@@ -1,3 +1,4 @@
+import { Blocks, type LucideIcon } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 
 import type { DomainEntry } from "@/contract/domains"
@@ -59,8 +60,16 @@ export type Screens = {
 }
 
 /** The only file that knows which plugin folders exist. */
-const PLUGINS: Record<string, { screens: Screens }> = {
+const PLUGINS: Record<string, { screens: Screens; icons?: Record<string, LucideIcon> }> = {
   addons, ai, analytics, core, cron, databases, domains, errors, mail, storage, templates, uptime, usage,
+}
+
+/** The icon beside an item of the menu, from its plugin's `icons`. */
+export function iconFor(id: string): LucideIcon {
+  const icons = PLUGINS[id.slice(0, id.indexOf("."))]?.icons
+  if (icons && Object.hasOwn(icons, id)) return icons[id]
+  console.error(`No icon for "${id}". Add it to "icons" in its plugin's index.ts.`)
+  return Blocks
 }
 
 /** The screen behind an item. An item without one is left out of the panel and reported. */

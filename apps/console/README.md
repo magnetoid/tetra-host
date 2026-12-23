@@ -43,6 +43,16 @@ pnpm console:dev
 Set `BACKEND_API_BASE_URL` when the backend isn't at `http://127.0.0.1:8088/api/v1`. The browser never talks to it: the
 console's server keeps the session in a cookie that scripts can't read, and passes requests on.
 
+## Look
+
+The building blocks follow [shadcn/ui](https://ui.shadcn.com), cut down to what the console uses and in its own colours:
+`src/components/ui` has among others `Button`, `Badge` (a state in a word or two), `Avatar`, `Tooltip` and `Skeleton`.
+
+- `ShellFrame` draws what is around every page: the menu, which a person can narrow to its icons (the button on top, or
+  Cmd/Ctrl+B; a cookie remembers it), and the account in the top right corner.
+- A plugin that adds an item to the menu names its icon, from `lucide-react`, in `icons` in its `index.ts`.
+- A tooltip only repeats what is said elsewhere, because a phone doesn't show it.
+
 ## Motion
 
 Everything that moves follows a few rules, so that it stays quick and nobody is left out:

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type Ref } from "react"
 import { toast } from "sonner"
 
 import { useDeploymentAction } from "@/components/project/use-deployment-action"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { Deployment, StepName } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -91,7 +92,9 @@ export function DeploymentDetail({
         <div className="min-w-0 flex-[1_1_200px]">
           <h2 className="text-base font-semibold wrap-anywhere">{versionName(d)}</h2>
           <p className="text-[13px] text-muted-foreground wrap-anywhere">{from.filter(Boolean).join(", ")}</p>
-          <p role="status" className="text-[13px] text-muted-foreground">{stateOf(d, live)}</p>
+          <p role="status" className="mt-1.5">
+            <Badge tone={running || live ? "live" : d.status === "error" ? "error" : "off"}>{stateOf(d, live)}</Badge>
+          </p>
         </div>
         {canCancel && (
           <Button disabled={cancelling} onClick={cancel}>

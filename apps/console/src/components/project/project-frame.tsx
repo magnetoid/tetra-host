@@ -85,7 +85,7 @@ export async function ProjectFrame({
         app={app}
         picksApp={picksApp}
       />
-      <Page>
+      <Page underTabs>
         {!findItem(capabilities, page ? "service_pages" : "project_tabs", tab) ? (
           <SwitchedOff role={capabilities.person.role} />
         ) : needsApp ? (

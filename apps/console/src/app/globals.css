@@ -35,7 +35,7 @@
   --scrim: rgb(24 24 27 / 32%);
 
   /* Status (text/dot) and their soft fills (badges, banners) */
-  --status-ok: #17803a;
+  --status-ok: #157636;
   --status-ok-soft: #e7f5ec;
   --status-warn: #8a5800;
   --status-warn-soft: #fcf2df;

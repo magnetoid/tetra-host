@@ -82,9 +82,9 @@ Everything else here is a proposal that the owner approves by approving this doc
 ### Main menu
 
 `Projects`, `Domains`, `Activity`, `Usage`, `Settings`. Always in this order and the same on every
-screen. `Domains` and `Usage` come from plugins. At the bottom: the team name, the account menu
-(profile, tokens, two-factor, light or dark, sign out) and, for platform admins only, **Platform
-admin**.
+screen. `Domains` and `Usage` come from plugins. At the bottom, for platform admins only:
+**Platform admin**. The team name and the account menu (profile, tokens, two-factor, light or dark,
+sign out) are in the top right corner of every page.
 
 ### Project screens
 

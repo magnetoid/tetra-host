@@ -31,7 +31,7 @@ export function ProjectHeader({
   const apps = project.services.filter((s) => s.kind === "app")
   const deploys = apps.find((s) => s.name === (picksApp ? app : mainApp))
   return (
-    <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-5">
+    <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-2">
       <title>{`${name}, ${tabs.find((t) => segmentOf(t) === tab)?.label ?? "Not available"} | Tetra`}</title>
       <div className="mx-auto max-w-[1016px]">
         <div className="mb-3.5 flex flex-wrap items-center gap-3">
