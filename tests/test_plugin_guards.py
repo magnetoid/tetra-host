@@ -23,6 +23,7 @@ PLUGIN_ROUTES = [
     (r"\w+ /domains(/|$)", "domains", "team"),
     (r"\w+ /console/projects/\{slug\}/domains$", "domains", "team"),
     (r"GET /console/projects/\{slug\}/(analytics|cards/visitors)$", "analytics", "team"),
+    (r"GET /console/analytics$", "analytics", "team"),
     (r"GET /console/projects/\{slug\}/(cards/errors|errors/\{issue_id\}/explain)$", "errors", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/uptime|uptime(/.*)?)$", "uptime", "team"),
     (r"\w+ /console/projects/\{slug\}/cron-jobs(/.*)?$", "cron", "team"),

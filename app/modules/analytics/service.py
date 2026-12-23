@@ -1,135 +1,207 @@
-"""Per-project web analytics, backed by a self-hosted Umami instance.
+"""An app's visitors, from the page views that ``counting`` keeps.
 
-Config-gated (like Cloudflare): with no ``UMAMI_URL`` the Metrics tab shows
-a "connect analytics" state. Each project maps to an Umami *website* resolved by the
-engine app's domain (found or created on demand). Tenant isolation is enforced by
-``resolve_engine_app`` before any Umami call.
+A visit is a visitor's pages with less than half an hour between them. A visitor is known for one
+day only, so somebody who comes on three days counts three times.
 """
 
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from time import time
 from typing import Any
 
-from fastapi import Request
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.models import AnalyticsSite, PageView
+from app.modules.analytics.counting import DAY
 from app.services.engine_apps import resolve_engine_app
-from app.services.umami import UmamiClient
 
 PERIOD_DAYS: dict[str, int] = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
+USUAL_PERIOD = "7d"
+VISIT_ENDS_AFTER = 30 * 60
+HOUR = 3600
+_TOP = 8
 
 
-def _num(value: Any) -> int:
-    if isinstance(value, dict):
-        value = value.get("value", 0)
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
+@dataclass(frozen=True)
+class Span:
+    """A period as whole hours or days, the running one included."""
+
+    period: str
+    unit: int
+    first: int
+    count: int
+
+    @classmethod
+    def of(cls, period: str) -> "Span":
+        period = period if period in PERIOD_DAYS else USUAL_PERIOD
+        unit, count = (HOUR, 24) if period == "24h" else (DAY, PERIOD_DAYS[period])
+        return cls(period, unit, int(time()) // unit - count + 1, count)
+
+    @property
+    def start(self) -> int:
+        return self.first * self.unit
+
+    def names(self) -> list[str]:
+        form = "%Y-%m-%dT%H:00:00Z" if self.unit == HOUR else "%Y-%m-%d"
+        return [
+            datetime.fromtimestamp((self.first + i) * self.unit, UTC).strftime(form)
+            for i in range(self.count)
+        ]
 
 
-def _summary(stats: dict[str, Any]) -> dict[str, int]:
-    pageviews = _num(stats.get("pageviews"))
-    visitors = _num(stats.get("visitors"))
-    visits = _num(stats.get("visits")) or visitors
-    bounces = _num(stats.get("bounces"))
-    totaltime = _num(stats.get("totaltime"))
-    return {
-        "pageviews": pageviews,
-        "visitors": visitors,
-        "visits": visits,
-        "bounce_rate": round((bounces / visits) * 100) if visits else 0,
-        "avg_seconds": round(totaltime / visits) if visits else 0,
-    }
-
-
-def _series(pageviews: dict[str, Any]) -> list[dict[str, Any]]:
-    pv = pageviews.get("pageviews", []) if isinstance(pageviews, dict) else []
-    sessions = pageviews.get("sessions", []) if isinstance(pageviews, dict) else []
-    sess_by_x = {str(p.get("x")): _num(p.get("y")) for p in sessions if isinstance(p, dict)}
-    out: list[dict[str, Any]] = []
-    for point in pv:
-        if not isinstance(point, dict):
-            continue
-        x = str(point.get("x"))
-        out.append({"date": x, "pageviews": _num(point.get("y")), "sessions": sess_by_x.get(x, 0)})
-    return out
-
-
-def _valid_domain(value: str) -> bool:
-    """Reject empties and non-hostnames."""
-    d = (value or "").strip().lower()
-    return bool(d) and " " not in d and "." in d
+@dataclass
+class Numbers:
+    visitors: int = 0
+    pageviews: int = 0
+    visits: int = 0
+    bounces: int = 0
+    seconds: int = 0
+    # One of each hour or day of the span.
+    pageviews_by: list[int] = field(default_factory=list)
+    visits_by: list[int] = field(default_factory=list)
 
 
 class AnalyticsService:
-    def __init__(self, request: Request) -> None:
-        self.request = request
-        self.umami = UmamiClient.from_settings(
-            http_client=request.app.state.http_client,
-            cache=request.app.state.cache,
-        )
-
-    def is_configured(self) -> bool:
-        return self.umami.is_configured()
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
 
     async def get_analytics_for_project(
-        self,
-        session: AsyncSession,
-        tenant_id: str | None,
-        project: str,
-        *,
-        period: str = "7d",
+        self, tenant_id: str | None, project: str, *, period: str = USUAL_PERIOD
     ) -> dict[str, Any]:
-        # Tenant isolation guard (raises EngineAppNotFound if the app isn't this tenant's).
-        app = await resolve_engine_app(session, tenant_id, project)
-
-        if not self.umami.is_configured():
-            return {"configured": False, "ready": False, "period": period}
-
-        domain = app.domain if _valid_domain(app.domain) else ""
-        name = app.name
-        if not domain:
-            return {
-                "configured": True,
-                "ready": False,
-                "period": period,
-                "reason": "This app has no domain yet, so analytics can't be attached.",
-            }
-
-        website = await self.umami.find_or_create_website(domain=domain, name=name)
-        website_id = str(website.get("id") or website.get("websiteId") or "")
-        if not website_id:
-            return {
-                "configured": True,
-                "ready": False,
-                "period": period,
-                "reason": "Could not resolve the analytics website.",
-            }
-
-        days = PERIOD_DAYS.get(period, 7)
-        now = datetime.now(UTC)
-        end_ms = int(now.timestamp() * 1000)
-        start_ms = int((now - timedelta(days=days)).timestamp() * 1000)
-        unit = "hour" if days <= 1 else "day"
-
-        stats = await self.umami.get_stats(website_id, start_ms, end_ms)
-        pageviews = await self.umami.get_pageviews(website_id, start_ms, end_ms, unit=unit)
-        top_pages = await self.umami.get_metrics(website_id, start_ms, end_ms, "url", limit=8)
-        top_referrers = await self.umami.get_metrics(website_id, start_ms, end_ms, "referrer", limit=8)
-
+        """Raises ``EngineAppNotFound`` when the app isn't this team's."""
+        app = await resolve_engine_app(self.session, tenant_id, project)
+        site = await self._site(app.tenant_id, project)
+        span = Span.of(period)
+        seen = (await self.numbers([site], span))[site]
         return {
             "configured": True,
             "ready": True,
-            "period": period,
-            "website_id": website_id,
-            "tracking_snippet": self.umami.tracking_snippet(website_id),
-            "summary": _summary(stats),
-            "series": _series(pageviews),
-            "top_pages": [
-                {"label": str(m.get("x") or "(none)"), "count": _num(m.get("y"))} for m in top_pages
+            "period": span.period,
+            "website_id": site,
+            "tracking_snippet": snippet(site),
+            "summary": {
+                "pageviews": seen.pageviews,
+                "visitors": seen.visitors,
+                "visits": seen.visits,
+                "bounce_rate": round(seen.bounces / seen.visits * 100) if seen.visits else 0,
+                "avg_seconds": round(seen.seconds / seen.visits) if seen.visits else 0,
+            },
+            "series": [
+                {"date": name, "pageviews": pages, "sessions": visits}
+                for name, pages, visits in zip(
+                    span.names(), seen.pageviews_by, seen.visits_by, strict=True
+                )
             ],
-            "top_referrers": [
-                {"label": str(m.get("x") or "(direct)"), "count": _num(m.get("y"))}
-                for m in top_referrers
-            ],
+            "top_pages": await self._top_pages(site, span),
+            "top_referrers": await self._top_referrers(site, span),
         }
+
+    async def sites_of(self, tenant_id: str) -> dict[str, str]:
+        """The ids of the team's apps that have one, by app."""
+        rows = await self.session.execute(
+            select(AnalyticsSite.project, AnalyticsSite.id).where(AnalyticsSite.tenant_id == tenant_id)
+        )
+        return dict(rows.tuples().all())
+
+    async def counted(self, sites: list[str]) -> set[str]:
+        """Those that ever sent a page."""
+        return set(
+            await self.session.scalars(
+                select(PageView.site_id).where(PageView.site_id.in_(sites)).distinct()
+            )
+        )
+
+    async def numbers(self, sites: list[str], span: Span) -> dict[str, Numbers]:
+        found = {
+            site: Numbers(pageviews_by=[0] * span.count, visits_by=[0] * span.count) for site in sites
+        }
+        if not sites:
+            return found
+        views = _views(sites, span)
+        totals = select(
+            views.c.site_id, func.count(), func.count(views.c.visitor.distinct()),
+            func.sum(_one(views.c.starts)), func.sum(_one(views.c.starts & views.c.ends)),
+            func.sum(case((views.c.starts, 0), else_=views.c.at - views.c.before)),
+        ).group_by(views.c.site_id)
+        for site, pages, visitors, visits, bounces, seconds in await self.session.execute(totals):
+            seen = found[site]
+            seen.pageviews, seen.visitors, seen.visits = pages, visitors, int(visits)
+            seen.bounces, seen.seconds = int(bounces), int(seconds)
+        part = views.c.at // span.unit
+        parts = select(
+            views.c.site_id, part, func.count(), func.sum(_one(views.c.starts))
+        ).group_by(views.c.site_id, part)
+        for site, at, pages, visits in await self.session.execute(parts):
+            # A view may be saved for the next hour while this one is read.
+            if 0 <= (place := int(at) - span.first) < span.count:
+                found[site].pageviews_by[place] = pages
+                found[site].visits_by[place] = int(visits)
+        return found
+
+    async def _top_pages(self, site: str, span: Span) -> list[dict[str, Any]]:
+        rows = await self.session.execute(
+            select(PageView.path, func.count())
+            .where(PageView.site_id == site, PageView.at >= span.start)
+            .group_by(PageView.path)
+            .order_by(func.count().desc(), PageView.path)
+            .limit(_TOP)
+        )
+        return [{"label": path, "count": count} for path, count in rows]
+
+    async def _top_referrers(self, site: str, span: Span) -> list[dict[str, Any]]:
+        """Counted in visits: only its first page says where a visitor came from."""
+        views = _views([site], span)
+        rows = await self.session.execute(
+            select(views.c.referrer, func.count())
+            .where(views.c.starts)
+            .group_by(views.c.referrer)
+            .order_by(func.count().desc(), views.c.referrer)
+            .limit(_TOP)
+        )
+        return [{"label": website or "(direct)", "count": count} for website, count in rows]
+
+    async def _site(self, tenant_id: str, project: str) -> str:
+        """The app's id for the line on its pages. Made when it is first looked at."""
+        wanted = select(AnalyticsSite.id).where(
+            AnalyticsSite.tenant_id == tenant_id, AnalyticsSite.project == project
+        )
+        if known := await self.session.scalar(wanted):
+            return known
+        site = AnalyticsSite(tenant_id=tenant_id, project=project)
+        try:
+            async with self.session.begin_nested():
+                self.session.add(site)
+        except IntegrityError:
+            # Somebody else looked at the same moment.
+            return (await self.session.scalars(wanted)).one()
+        return site.id
+
+
+def snippet(site: str) -> str:
+    return f'<script defer src="{get_settings().base_url}/static/count.js" data-app="{site}"></script>'
+
+
+def _one(condition: Any) -> Any:
+    return case((condition, 1), else_=0)
+
+
+def _views(sites: list[str], span: Span) -> Any:
+    """Each page view, with whether a visit starts and ends with it."""
+    of_one = {"partition_by": (PageView.site_id, PageView.visitor), "order_by": (PageView.at, PageView.id)}
+    each = (
+        select(
+            PageView.site_id, PageView.visitor, PageView.referrer, PageView.at,
+            func.lag(PageView.at).over(**of_one).label("before"),
+            func.lead(PageView.at).over(**of_one).label("after"),
+        )
+        .where(PageView.site_id.in_(sites), PageView.at >= span.start)
+        .subquery()
+    )
+    return select(
+        each,
+        or_(each.c.before.is_(None), each.c.at - each.c.before > VISIT_ENDS_AFTER).label("starts"),
+        or_(each.c.after.is_(None), each.c.after - each.c.at > VISIT_ENDS_AFTER).label("ends"),
+    ).subquery()

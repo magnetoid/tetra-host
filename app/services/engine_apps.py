@@ -1,7 +1,7 @@
-"""Resolve an engine app (a Tetra Engine stack) for observability sidecars.
+"""Resolve an engine app (a Tetra Engine stack) for what is known about it.
 
 Every engine app — git deploy, marketplace install or import — is a ``TenantResource``
-(provider ``docker``, type ``app``) keyed by its compose project name. Analytics (Umami) and
+(provider ``docker``, type ``app``) keyed by its compose project name. Analytics and
 errors (GlitchTip) need the same two things from it: a tenant check and a public domain.
 """
 
@@ -25,6 +25,7 @@ class EngineAppRef:
     project: str
     name: str
     domain: str
+    tenant_id: str
 
 
 async def resolve_engine_app(
@@ -58,4 +59,7 @@ async def resolve_engine_app(
     domain = await session.scalar(deploy_q) or ""
     if not domain and get_settings().apps_base_domain:
         domain = f"{project}.{get_settings().apps_base_domain}"
-    return EngineAppRef(project=project, name=resource.display_name or project, domain=domain)
+    return EngineAppRef(
+        project=project, name=resource.display_name or project, domain=domain,
+        tenant_id=resource.tenant_id,
+    )

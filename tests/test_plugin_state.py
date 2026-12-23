@@ -260,10 +260,12 @@ def test_items_are_sorted_and_only_for_who_may_see_them(monkeypatch):
         owner, member = await service.items(ACME, "owner"), await service.items(ACME, "member")
         assert [i.id for i in owner["new_items"]][:3] == ["shop.first", "shop.owners", "core.project"]
         assert "shop.owners" not in [i.id for i in member["new_items"]]
-        assert [i.label for i in owner["menu"]] == ["Projects", "Domains", "Activity", "Usage", "Settings"]
+        assert [i.label for i in owner["menu"]] == [
+            "Projects", "Domains", "Analytics", "Activity", "Usage", "Settings",
+        ]
         await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
         menu = (await service.items(ACME, "owner"))["menu"]
-        assert [i.label for i in menu] == ["Projects", "Activity", "Usage", "Settings"]
+        assert [i.label for i in menu] == ["Projects", "Analytics", "Activity", "Usage", "Settings"]
 
     run(scenario)
 

@@ -94,13 +94,6 @@ class Settings(BaseSettings):
     # cost when no per-offering PricingRule exists. Percent, e.g. 30.0 = +30%.
     reseller_default_markup_percent: float = 30.0
 
-    # Umami web analytics (self-hosted v2). Empty url = analytics disabled (the
-    # Metrics tab shows a "connect analytics" state). Self-hosted Umami has no API
-    # keys, so we log in with username/password to mint a bearer token (cached).
-    umami_url: str = ""
-    umami_username: str = ""
-    umami_password: str = ""
-
     # GlitchTip error tracking (Sentry-API-compatible). Empty url = errors disabled
     # (the Errors tab shows a "connect error tracking" state). Auth token + org slug.
     glitchtip_url: str = ""

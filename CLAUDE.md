@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Tetra Host is a Cloud Industry branded, open-source multi-tenant hosting control panel that replaces
 Coolify + Plesk. Apps and sites run on the native **Tetra Engine** (Docker/compose driven directly); it
 also orchestrates **Mailcow** (mail), **Cloudflare** (DNS), **Hetzner Cloud** (own-infra compute
-provisioning), plus **Umami**/**GlitchTip** observability sidecars — behind a single admin/tenant surface.
+provisioning), plus a **GlitchTip** sidecar for errors; visitors are counted by the panel itself (ADR 0022) — behind a single admin/tenant surface.
 
 **Direction (ADR 0017 + ADR 0018, `docs/architecture/roadmap.md`):** the Tetra Engine is the deploy
 backend. **Coolify is an import source only** (rule `tetra-coolify-import-source-only`): the panel does
@@ -54,7 +54,7 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 
 - `tetra login --url https://panel.cloud-industry.com` saves a token to `~/.config/tetra-host/config.json` (override with `TETRA_API_URL` / `TETRA_TOKEN` env).
 - `tetra account show|update|photo|password` (a new email asks for your password), `tetra team activity [--project SLUG]`.
-- `tetra deploys list|git|redeploy|settings|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics|errors <app>`, `tetra dns zones|records|add|rm`, `tetra domains list|overview|add|check|verify|rm`, `tetra mail show|records|usage|domain|mailbox|alias|quarantine` (a password the panel makes is printed once), `tetra teams`, `tetra project …`, `tetra plugins list|on|off` (your team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
+- `tetra deploys list|git|redeploy|settings|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics [app]` (without an app: all of them, by project), `tetra errors <app>`, `tetra dns zones|records|add|rm`, `tetra domains list|overview|add|check|verify|rm`, `tetra mail show|records|usage|domain|mailbox|alias|quarantine` (a password the panel makes is printed once), `tetra teams`, `tetra project …`, `tetra plugins list|on|off` (your team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
 - It's a thin client over [tetra_cli/client.py](tetra_cli/client.py) (injectable httpx transport → tested in-process with `httpx.MockTransport`). **When you add a dashboard feature, add the matching CLI command.**
 - `tetra mcp serve` ([tetra_cli/mcp.py](tetra_cli/mcp.py)) exposes the **third parity surface**: a hand-rolled MCP (JSON-RPC over stdio, no new deps) wrapping the same `/api/v1` contract so an AI agent sees exactly what a human does. Writes are double-gated — `--allow-writes` at startup **and** `confirm=true` per call; billable/admin ops (Hetzner, plans, tenants) and DNS writes are not exposed at all (ADR 0012).
 - `tetra mcp keys|connect|disconnect`: a person's AI apps, which use the same tools at the panel's own `/mcp` (`app/modules/mcp/`, ADR 0021) with a key each (`api_tokens.kind = mcp`) that works nowhere else. An argument of a tool that isn't free text goes into an address: `_FREE_TEXT` in `tetra_cli/mcp.py` names those that don't. `tetra team disconnect-ai` is an owner's way to cut off a member's.
@@ -83,7 +83,7 @@ and sometimes `schemas.py`. Plugins without pages of their own only declare a ma
 `analytics`, `uptime`, `errors`, `jobs` as `cron`, `apps` as `templates`, `billing` as `usage`, and `reseller` as
 `storage`, `ai` and `addons`); their endpoints are in `app/api/routes.py`. An app's own domains are routes beside it: `app/modules/domains/state.py` says whether one
 really opens its app (see "The router and own domains" in `docs/OPERATIONS.md`). `console` (the new console's
-project endpoints), `deploys`, `sso` and `team` are part of the core, the last two service-only. Analytics and errors resolve an engine app through
+project endpoints), `deploys`, `sso` and `team` are part of the core, the last two service-only. Visitors are counted in `app/modules/analytics/counting.py`: `/static/count.js` on a site's pages tells `POST /api/count`, which stores no address of a visitor. Analytics and errors resolve an engine app through
 `app/services/engine_apps.py` (`resolve_engine_app`).
 
 **Keep the core clean and simple** (rule `tetra-clean-simple-core`, ADR 0007): `app/main.py` is wiring only,
@@ -95,7 +95,7 @@ plus the **account** self-service and **audit-log** surfaces on `/api/v1` + `tet
 
 **Layering (enforce this).** Route handlers stay thin; all provider and domain logic lives in service
 classes (`app/modules/*/service.py` and `app/services/`). Provider clients —
-`app/services/{mailcow,cloudflare,hetzner,umami,glitchtip}.py`, plus supporting services
+`app/services/{mailcow,cloudflare,hetzner,glitchtip}.py`, plus supporting services
 (`builder`, `registry`, `docker_engine`, `edge`, `github_webhook`, `secrets`, `quota`, `limits`) —
 go through the shared retrying HTTP helper
 [app/services/http.py](app/services/http.py) (`request_json`, raises `ProviderAPIError`). Catch

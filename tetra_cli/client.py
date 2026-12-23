@@ -306,6 +306,9 @@ class TetraClient:
     def app_analytics(self, project: str, period: str = "7d") -> Any:
         return self._request("GET", f"/apps/{project}/analytics", params={"period": period})
 
+    def analytics(self, period: str = "7d") -> Any:
+        return self._request("GET", "/console/analytics", params={"period": period})
+
     def app_errors(self, project: str) -> Any:
         return self._request("GET", f"/apps/{project}/errors")
 

@@ -132,7 +132,7 @@ export default async function MetricsPage({ params }: { params: Promise<{ projec
         )}
       </section>
 
-      {/* ── Web analytics (Umami) — shown when connected ── */}
+      {/* ── Web analytics ── */}
       <section className="space-y-4">
         <h2 className="font-display text-sm font-semibold uppercase tracking-wider text-muted-foreground">
           Web analytics
@@ -147,8 +147,8 @@ function WebAnalytics({ analytics }: { analytics: ProjectAnalytics | null }) {
   if (!analytics || !analytics.configured) {
     return (
       <EmptyState
-        title="Analytics isn't connected yet"
-        description="A platform admin can connect a self-hosted Umami instance (set UMAMI_URL) to light up traffic, visitor, and referrer metrics here."
+        title="Analytics can't be shown now"
+        description="The panel didn't answer, or analytics is switched off for your team."
       />
     )
   }

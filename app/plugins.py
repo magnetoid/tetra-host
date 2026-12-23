@@ -17,7 +17,7 @@ from app.models.team import ROLE_ADMIN, ROLE_MEMBER
 ROLES = frozenset({ROLE_PLATFORM_ADMIN, ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER})
 
 # Anything else would crowd the main menu until it is as confusing as the one it replaces.
-MENU_ALLOWED = frozenset({"core", "domains", "usage"})
+MENU_ALLOWED = frozenset({"analytics", "core", "domains", "usage"})
 
 
 @dataclass(frozen=True)

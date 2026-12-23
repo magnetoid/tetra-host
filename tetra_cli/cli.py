@@ -707,12 +707,10 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
 
 
 def cmd_analytics(args: argparse.Namespace) -> int:
-    data = client_from_config().app_analytics(args.project, period=args.period)
-    if not data.get("configured"):
-        return die("analytics is not configured on this platform (set UMAMI_URL).")
-    if not data.get("ready"):
-        print(c(data.get("reason", "Analytics is not ready for this project."), "33"))
-        return 0
+    client = client_from_config()
+    if not args.project:
+        return _print_all_analytics(client.analytics(period=args.period))
+    data = client.app_analytics(args.project, period=args.period)
     s = data.get("summary", {})
     print(
         c(f"Analytics ({data.get('period')})", "1")
@@ -732,8 +730,24 @@ def cmd_analytics(args: argparse.Namespace) -> int:
         )
     snippet = data.get("tracking_snippet", "")
     if snippet:
-        print(c("\nTracking snippet:", "90"))
+        print(c("\nThe line for the head of every page:", "90"))
         print(snippet)
+    return 0
+
+
+def _print_all_analytics(data: dict) -> int:
+    print(
+        c(f"Analytics ({data['period']})", "1")
+        + f"  visitors={data['visitors']}  pageviews={data['pageviews']}"
+    )
+    rows = [
+        [project["name"], app["name"], app["address"], str(app["visitors"]), str(app["pageviews"]),
+         "" if app["counted"] else "not counted yet"]
+        for project in data["projects"] for app in project["apps"]
+    ]
+    print_table(["PROJECT", "APP", "ADDRESS", "VISITORS", "VIEWS", ""], rows)
+    if any(row[-1] for row in rows):
+        print(c("`tetra analytics APP` shows the line that counts an app's visitors.", "90"))
     return 0
 
 
@@ -2503,8 +2517,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("dashboard", help="show platform metrics").set_defaults(func=cmd_dashboard)
     sub.add_parser("usage", help="show quota usage vs plan limits").set_defaults(func=cmd_usage)
-    sp = sub.add_parser("analytics", help="show an engine app's web analytics (Umami)")
-    sp.add_argument("project", help="engine app (compose project) name")
+    sp = sub.add_parser("analytics", help="visitors of all your apps, or of one with its top pages")
+    sp.add_argument("project", nargs="?", default="", help="an app's name; leave out for all of them")
     sp.add_argument("--period", default="7d", choices=["24h", "7d", "30d", "90d"])
     sp.set_defaults(func=cmd_analytics)
 

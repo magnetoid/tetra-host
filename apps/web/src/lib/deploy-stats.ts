@@ -1,7 +1,7 @@
 /**
  * Deployment statistics — derived purely from a project's deployment history so the
  * Metrics tab has real, always-available numbers (unlike web analytics, which needs
- * Umami wired). Pure + testable: pass `now` in tests to pin the activity window.
+ * a line on the pages of the site). Pure + testable: pass `now` in tests to pin the activity window.
  */
 
 /** The fields deploy statistics need — any deployment record carries them. */

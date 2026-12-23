@@ -14,6 +14,7 @@ const SCREENS = {
   "AI apps": "/account/ai-apps",
   Variables: "/projects/harbor-cafe/variables",
   Domains: "/domains",
+  "All analytics": "/analytics",
   "DNS records": "/domains/harborcafe.example/dns",
   "DNS kept elsewhere": "/domains/oldshop.example/dns",
   "A domain's addresses": "/domains/harborcafe.example/web",

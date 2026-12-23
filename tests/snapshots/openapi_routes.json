@@ -684,6 +684,15 @@
     "request": null,
     "response": "AiAppsOut"
   },
+  "GET /api/v1/console/analytics": {
+    "operationId": "api_console_all_analytics_api_v1_console_analytics_get",
+    "parameters": [
+      "header:authorization",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AllVisitorsOut"
+  },
   "GET /api/v1/console/projects": {
     "operationId": "api_console_projects_api_v1_console_projects_get",
     "parameters": [
