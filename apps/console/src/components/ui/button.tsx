@@ -4,14 +4,17 @@ import type { ComponentProps } from "react"
 
 import { cn } from "@/lib/cn"
 
+/** A button gives a little when pressed. A link in a sentence doesn't. */
+const PRESS = "not-disabled:active:scale-[0.97]"
+
 const buttonVariants = cva(
-  "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition-colors disabled:cursor-default disabled:opacity-50",
+  "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-3 font-medium whitespace-nowrap transition-[color,background-color,border-color,scale] disabled:cursor-default disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-        secondary: "border border-border bg-background hover:bg-accent",
-        danger: "border border-border bg-background text-status-err hover:bg-status-err-soft",
+        primary: `bg-primary text-primary-foreground hover:bg-primary/90 ${PRESS}`,
+        secondary: `border border-border bg-background hover:bg-accent ${PRESS}`,
+        danger: `border border-border bg-background text-status-err hover:bg-status-err-soft ${PRESS}`,
         link: "h-auto px-0 font-normal text-link hover:underline",
       },
     },

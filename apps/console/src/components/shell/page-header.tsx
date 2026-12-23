@@ -1,8 +1,10 @@
 import type { ReactNode } from "react"
 
+import { Arrive } from "./arrive"
+
 /** The width and margins every page shares. */
 export function Page({ children }: { children: ReactNode }) {
-  return <div className="mx-auto max-w-[1080px] px-4 pt-6 pb-18 wide:px-8 wide:pt-8 wide:pb-20">{children}</div>
+  return <div className="mx-auto max-w-[1080px] px-4 pt-6 pb-18 wide:px-8 wide:pt-8 wide:pb-20"><Arrive>{children}</Arrive></div>
 }
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {

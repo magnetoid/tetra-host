@@ -53,7 +53,7 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
             <BandDates from={bandStart(today)} />
             <div>Last change</div>
           </div>
-          <ul className="border-t border-border">
+          <ul className="rows-arrive border-t border-border">
             {shown.map((project) => (
               <Row key={project.slug} project={project} now={today} />
             ))}
@@ -79,7 +79,7 @@ function Row({ project, now }: { project: ProjectSummary; now: Date }) {
     >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <StatusDot tone={project.state === "live" ? "ok" : "off"} />
+          <StatusDot tone={project.state === "live" ? "ok" : "off"} busy={project.deployments.some(isRunning)} />
           {/* The link covers the whole row. */}
           <Link href={`/projects/${project.slug}`} className="truncate text-[15px] font-semibold after:absolute after:inset-0">
             {project.name}

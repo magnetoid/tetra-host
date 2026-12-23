@@ -26,7 +26,7 @@ const WORDS: Record<string, { title: string; text: (team: string) => string }> =
 export function TeamClosed({ team, person }: Pick<Capabilities, "team" | "person">) {
   const { title, text } = WORDS[team.status] ?? WORDS.suspended
   return (
-    <AuthPage title={title}>
+    <AuthPage title={title} waiting={team.status === "pending"}>
       <p className="wrap-anywhere">{text(team.name)}</p>
       <p className="mt-3 mb-6 text-muted-foreground wrap-anywhere">{`Signed in as ${person.email}.`}</p>
       <div className="flex flex-wrap gap-2">

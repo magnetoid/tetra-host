@@ -48,7 +48,7 @@ export function ActivityList({
       {[...days].map(([day, list]) => (
         <section key={day} aria-label={day}>
           <h2 className="mb-1.5 text-[13px] font-medium text-muted-foreground">{day}</h2>
-          <ul className="divide-y divide-border border-y border-border">
+          <ul className="rows-arrive divide-y divide-border border-y border-border">
             {list.map((event) => (
               <li key={event.id} className="flex items-baseline gap-3 py-2.5">
                 <p className="min-w-0 flex-1 wrap-anywhere">

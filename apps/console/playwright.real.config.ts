@@ -51,6 +51,8 @@ export default defineConfig({
     channel: "chrome",
     viewport: { width: 1280, height: 900 },
     trace: "retain-on-failure",
+    // Nothing is still moving when a test looks. e2e/motion.spec.ts turns motion back on.
+    contextOptions: { reducedMotion: "reduce" },
   },
   webServer: [
     {

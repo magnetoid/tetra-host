@@ -25,7 +25,7 @@ export function DomainList({ domains, dnsKnown }: { domains: DomainEntry[]; dnsK
       <div aria-hidden="true" className={`hidden px-2 pb-2 text-[13px] text-muted-foreground wide:grid ${COLUMNS}`}>
         <div>Domain</div><div>DNS</div><div>Opens</div><div>Mail</div>
       </div>
-      <ul aria-label="Domains" className="border-t border-border">
+      <ul aria-label="Domains" className="rows-arrive border-t border-border">
         {shown.map((d) => (
           <li key={d.name} className={`relative grid grid-cols-[minmax(0,1fr)] gap-1 border-b border-border px-2 py-4 hover:bg-sidebar wide:items-center ${COLUMNS}`}>
             {/* The link covers the whole row. */}

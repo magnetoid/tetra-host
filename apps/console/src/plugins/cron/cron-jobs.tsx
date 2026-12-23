@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
+import { Loading, Skeleton } from "@/components/ui/skeleton"
 import type { CronJob, CronJobs as Jobs, CronRun } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 import { cronWords } from "@/lib/cron-words"
@@ -230,7 +231,7 @@ function Runs({ path }: { path: string }) {
       {problem ? (
         <p className="mt-2 text-status-err">{problem}</p>
       ) : runs === null ? (
-        <p className="mt-2 text-muted-foreground">Loading</p>
+        <Loading className="mt-2"><Skeleton className="w-56" /><Skeleton className="w-44" /></Loading>
       ) : runs.length === 0 ? (
         <p className="mt-2 text-muted-foreground">It hasn't run yet.</p>
       ) : (

@@ -43,6 +43,21 @@ pnpm console:dev
 Set `BACKEND_API_BASE_URL` when the backend isn't at `http://127.0.0.1:8088/api/v1`. The browser never talks to it: the
 console's server keeps the session in a cookie that scripts can't read, and passes requests on.
 
+## Motion
+
+Everything that moves follows a few rules, so that it stays quick and nobody is left out:
+
+- How long and how it lands are tokens in `src/app/globals.css` (`--motion-fast`, `--motion`, `--motion-slow`, `--ease`).
+  `transition-*` utilities take them by themselves.
+- Only `opacity` and `transform` move, so nothing pushes its neighbours around.
+- People who ask their system for less motion get none. CSS follows the rule at the end of `globals.css`; what a script
+  moves asks `motionOff()` or goes through `play()` in `src/lib/motion.ts`.
+- Use what is there: `rows-arrive` on a list, `Skeleton` and `Loading` for what is on its way, `fade-in-out` and
+  `pop-in-out` on dialogs and menus, `StatusDot busy`, `CountUp`, `Arrive` (already in `Page` and `Sections`) and
+  `SlideMark` in a menu.
+- The browser tests run with reduced motion, so nothing is still moving when they look. `e2e/motion.spec.ts` turns it
+  back on and checks both.
+
 ## Beside the classic dashboard
 
 Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that was built with
