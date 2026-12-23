@@ -10,7 +10,6 @@ from app.modules.analytics.service import USUAL_PERIOD, AnalyticsService, Number
 from app.modules.console.routes import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
-from app.modules.workspaces.service import WorkspaceService
 from app.services.engine_apps import EngineAppNotFound
 
 router = APIRouter(
@@ -136,13 +135,14 @@ async def api_console_all_analytics(
     session: AsyncSession = DB_SESSION,
 ) -> AllVisitorsOut:
     """The visitors of all the team's apps in production, by project."""
+    await console.refresh_index()
     span = Span.of(period)
     analytics = AnalyticsService(session)
     sites = await analytics.sites_of(console.team)
     numbers = await analytics.numbers(list(sites.values()), span)
     counted = await analytics.counted(list(sites.values()))
     projects: dict[str, ProjectVisitorsOut] = {}
-    for row in await WorkspaceService(session).list_apps(tenant_id=console.team):
+    for row in await console.workspaces.list_apps(tenant_id=console.team):
         if row.app.kind != KIND_APP or row.environment.slug != ENV_PRODUCTION:
             continue
         site = sites.get(row.app.external_id, "")

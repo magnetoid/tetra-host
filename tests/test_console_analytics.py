@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.db import session_scope
-from app.models import AnalyticsSite, PageView, WorkspaceApp
+from app.models import AnalyticsSite, Deployment, PageView, TenantResource, WorkspaceApp
 from app.modules.analytics import service
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
@@ -131,10 +131,16 @@ def second_app(shop) -> None:  # noqa: F811
     async def add():
         async with session_scope() as session:
             environment = (await session.get(WorkspaceApp, shop.call("GET").json()["services"][0]["id"])).environment_id
-            session.add(WorkspaceApp(
-                tenant_id=await team_id("acme"), environment_id=environment, name="blog",
-                driver="engine", external_id="blog", domain="blog.apps.example",
-            ))
+            session.add_all([
+                WorkspaceApp(
+                    tenant_id=await team_id("acme"), environment_id=environment, name="blog",
+                    driver="engine", external_id="blog", domain="blog.apps.example",
+                ),
+                TenantResource(
+                    tenant_id=await team_id("acme"), provider="docker", resource_type="app",
+                    external_id="blog", display_name="blog",
+                ),
+            ])
 
     asyncio.run(add())
 
@@ -168,3 +174,27 @@ def test_all_apps_shows_only_the_own_team(shop):  # noqa: F811
     seen = shop.call_api("GET", ALL, who=shop.people.other).json()
     assert (seen["projects"], seen["visitors"], seen["pageviews"]) == ([], 0, 0)
     assert shop.call_api("GET", ALL).json()["pageviews"] == 5
+
+
+def test_all_apps_has_one_nobody_opened_a_project_for_yet(shop):  # noqa: F811
+    """An app from before projects, or installed outside of one, is placed in a project when it is listed."""
+    async def wiki():
+        async with session_scope() as session:
+            session.add_all([
+                TenantResource(
+                    tenant_id=await team_id("acme"), provider="docker", resource_type="app",
+                    external_id="wiki", display_name="wiki",
+                ),
+                Deployment(
+                    tenant_id=await team_id("acme"), project="wiki", builder="import", status="ready",
+                    domain="wiki.example",
+                ),
+            ])
+
+    asyncio.run(wiki())
+    opened("wiki", (HOUR, "ada", "/", ""))
+    seen = shop.call_api("GET", ALL).json()
+    assert seen["pageviews"] == 1
+    assert {
+        "name": "wiki", "address": "wiki.example", "visitors": 1, "pageviews": 1, "counted": True,
+    } in [app for project in seen["projects"] for app in project["apps"]]

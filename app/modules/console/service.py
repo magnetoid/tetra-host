@@ -113,7 +113,8 @@ class ConsoleService:
 
     # ── Finding things ────────────────────────────────────────────
 
-    async def _refresh_index(self) -> None:
+    async def refresh_index(self) -> None:
+        """Place the apps and databases that no project has yet. Before anything lists them."""
         try:
             async with self.session.begin_nested():
                 await self.workspaces.sync()
@@ -178,7 +179,7 @@ class ConsoleService:
     ) -> tuple[Environment, WorkspaceApp | None]:
         """For plugins that show something about an app of a project. Without ``name`` the main
         app, or ``None`` when the environment has no app."""
-        await self._refresh_index()
+        await self.refresh_index()
         env = await self._environment(await self._project(slug), env_slug)
         if name is None:
             return env, self._main_app(env, await self._services([env.id]))
@@ -267,7 +268,7 @@ class ConsoleService:
         return view.view_deployment(found, can_roll_back=allowed, whole=True)
 
     async def deployments(self, slug: str, env: str, name: str | None) -> list[view.DeploymentOut]:
-        await self._refresh_index()
+        await self.refresh_index()
         app = await self._app(slug, env, name)
         rows = await self._all_of(app.external_id)
         allowed = self._can_roll_back(rows, preview=await self._is_preview(app.external_id) is not None)
@@ -321,7 +322,7 @@ class ConsoleService:
     async def deploy(
         self, slug: str, env: str, name: str | None, commit: str
     ) -> view.DeploymentOut:
-        await self._refresh_index()
+        await self.refresh_index()
         app = await self._app(slug, env, name)
         return await self._view_one(
             await self.deploys.deploy_again(
@@ -330,7 +331,7 @@ class ConsoleService:
         )
 
     async def make_live(self, slug: str, env: str) -> view.DeploymentOut:
-        await self._refresh_index()
+        await self.refresh_index()
         app = await self._app(slug, env, None)
         return await self._view_one(
             await self.deploys.make_live(self.team, app.external_id, started_by=self.admin.full_name)
@@ -341,7 +342,7 @@ class ConsoleService:
     async def projects(self) -> list[view.ProjectSummaryOut]:
         """Each with what happened to its main app in the last 30 days, and the version that was
         live when they began."""
-        await self._refresh_index()
+        await self.refresh_index()
         projects = list(
             await self.session.scalars(
                 select(WorkspaceProject)
@@ -419,7 +420,7 @@ class ConsoleService:
         return found
 
     async def project(self, slug: str, env_slug: str) -> view.ProjectDetailOut:
-        await self._refresh_index()
+        await self.refresh_index()
         project = await self._project(slug)
         env = await self._environment(project, env_slug)
         environments = [row.environment for row in await self.workspaces.list_environments(project)]
@@ -705,7 +706,7 @@ class ConsoleService:
     async def delete_environment(self, slug: str, env_slug: str) -> None:
         """An empty one, or a preview together with its app. Production stays."""
         WorkspaceService.ensure_can_write(self.admin)
-        await self._refresh_index()
+        await self.refresh_index()
         env = await self._environment(await self._project(slug), env_slug)
         if env.kind == ENV_PRODUCTION:
             raise WorkspaceError("Production stays. Delete the project instead.", 409)
@@ -720,7 +721,7 @@ class ConsoleService:
         await self.session.commit()
 
     async def delete(self, slug: str) -> None:
-        await self._refresh_index()
+        await self.refresh_index()
         project = await self._project(slug)
         WorkspaceService.ensure_can_write(self.admin)
         services = list(
