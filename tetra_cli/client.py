@@ -407,8 +407,13 @@ class TetraClient:
     def apps_rm(self, project: str, volumes: bool = False) -> Any:
         return self._request("DELETE", f"/apps/{project}", params={"volumes": "1"} if volumes else None)
 
-    def apps_logs(self, project: str) -> Any:
-        return self._request("GET", f"/apps/{project}/logs")
+    def apps_logs(
+        self, project: str, *, lines: int | None = None, period: str | None = None, times: bool = False
+    ) -> Any:
+        asked = {"lines": lines, "period": period, "times": times or None}
+        return self._request(
+            "GET", f"/apps/{project}/logs", params={k: v for k, v in asked.items() if v is not None}
+        )
 
     # ── Managed databases ─────────────────────────────────────────
     def db_engines(self) -> Any:

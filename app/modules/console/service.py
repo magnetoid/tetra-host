@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -45,6 +45,7 @@ from app.modules.deploys.app_settings import (
 from app.modules.deploys.service import DeploysService, stop_deployments
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
+from app.services import app_logs
 from app.services.app_origin import app_origin, origin_from
 from app.services.audit import record
 from app.services.deployment_history import forget_app, remove_app_data
@@ -57,10 +58,9 @@ logger = logging.getLogger(__name__)
 
 WINDOW = timedelta(days=30)
 MOST_DEPLOYMENTS = 100
-LOG_LINES = 500
+LINES_ON_CARD = 5
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_LOG_PREFIX = re.compile(r"^([\w.-]+)\s+\| ?")
 _ENGINES = {"postgres": "Postgres", "mysql": "MySQL", "mariadb": "MariaDB", "redis": "Redis"}
 _APP_DETAIL = {
     "git": "App from Git", "imported": "Imported app", "template": "App from a template", None: "App",
@@ -875,15 +875,42 @@ class ConsoleService:
 
     # ── Logs and variables ────────────────────────────────────────
 
-    async def logs(self, slug: str, env: str, name: str | None) -> view.LogsOut:
-        app = await self._app(slug, env, name)
-        text = await self.deploys.engine.logs(app.external_id, tail=LOG_LINES)
-        lines = text.splitlines()
-        found = [_LOG_PREFIX.match(line) for line in lines]
-        if lines and all(found) and len({m[1] for m in found if m}) == 1:
+    async def logs(
+        self, slug: str, env: str, name: str | None, *,
+        period: app_logs.Period | None = None, lines: int = app_logs.DEFAULT_LINES,
+    ) -> view.LogsOut:
+        return await self._read_logs(await self._app(slug, env, name), period, lines)
+
+    async def _read_logs(self, app: WorkspaceApp, period: str | None, lines: int) -> view.LogsOut:
+        found = app_logs.read(
+            await self.deploys.engine.logs(app.external_id, tail=lines, since=period or "", timestamps=True)
+        )
+        each = Counter(line.container for line in found if line.container)
+        shown = [view.LogLineOut.model_validate(line) for line in found[-lines:]]
+        if len(each) == 1:
             # One container: which one it was says nothing.
-            lines = [line[m.end():] for line, m in zip(lines, found, strict=True) if m]
-        return view.LogsOut(lines=lines)
+            for line in shown:
+                line.container = ""
+        # Docker counts per container, so one that gave all it was asked for has older lines.
+        return view.LogsOut(lines=shown, more=len(found) > lines or max(each.values(), default=0) >= lines)
+
+    async def logs_card(self, slug: str, env: str) -> view.LogsCardOut:
+        """The newest lines of the main app, for Overview."""
+        _, app = await self.find_app(slug, env, None)
+        if app is None:
+            return view.LogsCardOut(app=None, note="Add an app first. This shows what it writes.")
+        if await self._never_ran(app):
+            return view.LogsCardOut(app=app.external_id, note="The app hasn't been live yet.")
+        try:
+            lines = (await self._read_logs(app, None, app_logs.DEFAULT_LINES)).lines
+        except DockerEngineError as exc:
+            logger.info("console: logs of '%s' not read: %s", app.external_id, exc)
+            return view.LogsCardOut(app=app.external_id, note="The server couldn't be asked for the logs just now.")
+        return view.LogsCardOut(
+            app=app.external_id, note="" if lines else "The app hasn't written anything yet.",
+            lines=lines[-LINES_ON_CARD:], checked=len(lines),
+            errors=sum(line.level == "error" and not line.follows for line in lines),
+        )
 
     async def variables(self, slug: str, env: str, name: str | None) -> view.VariablesOut:
         app = await self._app(slug, env, name)

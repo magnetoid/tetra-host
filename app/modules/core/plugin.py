@@ -23,6 +23,7 @@ class CorePlugin:
                 Item("core.variables", "Variables", 60),
                 Item("core.settings", "Settings", 70),
             ),
+            overview_cards=(Item("core.logs", "Latest log lines", 35),),
             project_settings=(
                 Item("core.general", "General", 10),
                 Item("core.git", "Git", 20, for_git_apps=True),

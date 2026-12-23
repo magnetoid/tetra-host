@@ -1,7 +1,7 @@
 """The steps of a deployment, with how long each took."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 StepName = Literal["code", "build", "health", "live"]
@@ -12,12 +12,16 @@ ROLLBACK_STEPS: tuple[StepName, ...] = ("health", "live")
 
 
 class StepLog:
+    """``log`` is what the deployment writes. Each step remembers at which line of it it began."""
+
     def __init__(
-        self, names: tuple[StepName, ...] = ALL_STEPS, *, clock: Callable[[], float] = time.monotonic
+        self, names: tuple[StepName, ...] = ALL_STEPS, *, log: Sequence[str] = (),
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._log = log
         self._clock = clock
         self._began = 0.0
-        self._steps = [{"name": name, "state": "waiting", "seconds": None} for name in names]
+        self._steps = [{"name": name, "state": "waiting", "seconds": None, "line": None} for name in names]
 
     @classmethod
     def saved(cls, steps: list[dict]) -> "StepLog":
@@ -30,7 +34,9 @@ class StepLog:
     def start(self, name: StepName) -> None:
         self.finish()
         self._began = self._clock()
-        next(s for s in self._steps if s["name"] == name)["state"] = "running"
+        # One entry can be several lines, such as an error with its output.
+        line = sum(entry.count("\n") + 1 for entry in self._log)
+        next(s for s in self._steps if s["name"] == name).update(state="running", line=line)
 
     def finish(self) -> None:
         self._end("done")

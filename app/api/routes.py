@@ -215,6 +215,7 @@ from app.modules.team.service import TeamError, TeamService
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.routes.deps import get_auth_service
 from app.services.api_tokens import ApiTokenService
+from app.services.app_logs import MOST_LINES, Period
 from app.services.audit import record
 from app.services.builder import BuildError
 from app.services.cloudflare import CloudflareClient, count_bind_records
@@ -1890,12 +1891,18 @@ async def api_apps_remove(
 async def api_apps_logs(
     project: str,
     request: Request,
+    lines: int = Query(200, ge=1, le=MOST_LINES),
+    period: Period | None = None,
+    times: bool = False,
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, str]:
+    """The newest ``lines`` of each container. ``period`` leaves out older ones, ``times`` adds when."""
     service = AppsService(request)
     try:
-        logs = await service.logs_for_tenant(session, current_admin.tenant_id, project)
+        logs = await service.logs_for_tenant(
+            session, current_admin.tenant_id, project, tail=lines, since=period or "", timestamps=times
+        )
     except (ProviderAPIError, DockerEngineError) as exc:
         raise _engine_exc_to_http(exc) from exc
     return {"logs": logs}

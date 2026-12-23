@@ -48,11 +48,12 @@
   --past: #8b93a3;
   --past-quiet: #c9d0dc;
 
-  /* Code / log panes stay dark in both themes */
+  /* Code and log panes stay dark in both themes */
   --code: #18181b;
   --code-foreground: #e4e4e7;
-  --code-muted: #8b8b94;
+  --code-muted: #a1a1aa;
   --code-error: #ff8f87;
+  --code-warn: #f0c15c;
 
   /* Charts */
   --chart-grid: #e5e5e7;
@@ -120,8 +121,9 @@
 
   --code: #09090b;
   --code-foreground: #e4e4e7;
-  --code-muted: #8b8b94;
+  --code-muted: #a1a1aa;
   --code-error: #ff8f87;
+  --code-warn: #f0c15c;
 
   --chart-grid: #28282d;
   --chart-axis: #a3a3ac;
@@ -154,6 +156,7 @@
   --color-code-foreground: var(--code-foreground);
   --color-code-muted: var(--code-muted);
   --color-code-error: var(--code-error);
+  --color-code-warn: var(--code-warn);
 
   /* shadcn/ui semantic tokens */
   --color-card: var(--card);

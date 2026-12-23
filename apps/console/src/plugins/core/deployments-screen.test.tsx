@@ -98,6 +98,15 @@ describe("steps and log", () => {
     expect(detail().getByText("main branch, commit 30fa97b, by Sam Reed")).toBeInTheDocument()
   })
 
+  it("puts each line under its step", async () => {
+    await open("harbor-cafe")
+    const log = screen.getByRole("region", { name: "Build log" }).textContent!
+    const order = ["Get code, 3 seconds", "Got 412 files", "Build, 41 seconds", "Image saved", "Health check, 4 seconds", "Go live"]
+    const places = order.map((words) => log.indexOf(words))
+    expect(places).not.toContain(-1)
+    expect(places).toEqual(places.toSorted((a, b) => a - b))
+  })
+
   it("follows a deployment until it is live, then stops asking", async () => {
     const d = await start("harbor-cafe")
     await open("harbor-cafe", { id: d.id })
@@ -118,7 +127,7 @@ describe("steps and log", () => {
     await open("harbor-cafe", { id: d.id })
     const log = screen.getByRole("region", { name: "Build log" })
     Object.defineProperties(log, {
-      scrollHeight: { get: () => log.textContent!.split("\n").length * 100 },
+      scrollHeight: { get: () => log.querySelectorAll("[data-line]").length * 100 },
       clientHeight: { value: 100 },
     })
     await wait(3)
@@ -168,6 +177,17 @@ describe("steps and log", () => {
     )
     expect(screen.getByText(/The old version may have stopped\. Open the site to check\./)).toBeInTheDocument()
     expect(screen.queryByText(/Visitors still see the old version/)).not.toBeInTheDocument()
+  })
+
+  it("opens the log of a failure at the line that says why", async () => {
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.line ? 1000 + Number(this.dataset.line) : 0
+    })
+    await open("field-notes")
+    const log = screen.getByRole("region", { name: "Build log" })
+    const line = screen.getByText("Error: Cannot find module 'csv-parse'").closest<HTMLElement>("[data-line]")!
+    expect(log.scrollTop).toBe(1000 + Number(line.dataset.line))
+    top.mockRestore()
   })
 
   it("puts the reason of a failure above the log", async () => {
@@ -230,10 +250,10 @@ describe("actions", () => {
   it("rolls back only to a past version that is kept", async () => {
     const all = await backend<Deployment[]>("/console/projects/harbor-cafe/deployments?env=production&app=web")
     const { unmount } = await open("harbor-cafe")
-    expect(detail().queryByRole("button")).not.toBeInTheDocument()
+    expect(detail().queryByRole("button", { name: /roll back/i })).not.toBeInTheDocument()
     unmount()
     const oldest = await open("harbor-cafe", { id: all.at(-1)!.id })
-    expect(detail().queryByRole("button")).not.toBeInTheDocument()
+    expect(detail().queryByRole("button", { name: /roll back/i })).not.toBeInTheDocument()
     oldest.unmount()
     await open("harbor-cafe", { id: all[1].id })
     await user.click(detail().getByRole("button", { name: "Roll back to this version" }))

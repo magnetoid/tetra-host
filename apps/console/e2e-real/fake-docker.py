@@ -63,9 +63,10 @@ def main(args: list[str]) -> int:
             print(json.dumps([{"ID": name}]))
         elif "logs" in args and path.exists():
             stack = json.loads(path.read_text())
-            print(f"app-1  | {stack['says']}")
+            at = "2026-12-23T10:00:00.000000000Z " if "--timestamps" in args else ""
+            print(f"app-1  | {at}{stack['says']}")
             if stack["broken"]:
-                print("app-1  | Error: no such table")
+                print(f"app-1  | {at}Error: no such table")
         return 0
     return 0  # networks, and cleaning up
 

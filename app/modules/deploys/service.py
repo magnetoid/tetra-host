@@ -406,7 +406,7 @@ class DeploysService:
         reservation is its app record: releasing it after a failed *redeploy* would drop
         a still-running app from the panel."""
         log: list[str] = []
-        steps = StepLog()
+        steps = StepLog(log=log)
 
         async def save(**fields) -> None:
             await self._set(deployment_id, log, steps=steps.view(), **fields)
@@ -1167,7 +1167,7 @@ class DeploysService:
         self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int
     ) -> None:
         log: list[str] = []
-        steps = StepLog(ROLLBACK_STEPS)
+        steps = StepLog(ROLLBACK_STEPS, log=log)
 
         async def save(**fields) -> None:
             await self._set(deployment_id, log, steps=steps.view(), **fields)

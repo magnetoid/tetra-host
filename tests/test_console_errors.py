@@ -6,7 +6,7 @@ import pytest
 from app.cache import TTLCache
 from app.services.glitchtip import GlitchtipClient
 from tests.deploy_fakes import host  # noqa: F401
-from tests.test_console_projects import shop  # noqa: F401
+from tests.test_console_projects import API, never_live, shop  # noqa: F401
 
 OLD = "2020-01-01T00:00:00Z"
 NEW = "2999-01-01T00:00:00Z"
@@ -92,3 +92,12 @@ def test_a_project_without_an_app_says_so(client, shop, glitchtip):  # noqa: F81
 def test_another_team_gets_404(shop, glitchtip):  # noqa: F811
     assert shop.call("GET", "/cards/errors", who=shop.people.other).status_code == 404
     assert shop.call("GET", "/errors/1/explain", who=shop.people.other).status_code == 404
+
+
+def test_an_app_that_was_never_live_says_so(client, shop, glitchtip):  # noqa: F811
+    slug = never_live(client, shop)
+    card = client.get(f"{API}/{slug}/cards/errors", headers=shop.people.owner)
+    assert card.status_code == 200, card.text
+    assert card.json() == {
+        "count": 0, "note": "Crashes are collected once the app has been live.", "app": slug, "dsn": "", "issues": [],
+    }

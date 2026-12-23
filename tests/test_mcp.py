@@ -509,3 +509,16 @@ def test_mail_domain_and_records_are_read_tools():
     assert paths == [("GET", "/api/v1/mail/domains/acme.test")] * 2
     # Adding the missing records is a DNS write, and DNS writes are not on MCP (ADR 0012).
     assert not any("records" in n and n != "mail_records" for n in tools)
+
+
+def test_app_logs_can_be_narrowed_down():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(dict(request.url.params))
+        return httpx.Response(200, json={"logs": "hi"})
+
+    server = MCPServer(make_client(handler), allow_writes=False)
+    for more in ({}, {"lines": 20, "period": "15m", "times": True}):
+        server.handle_message(_rpc("tools/call", {"name": "app_logs", "arguments": {"project": "blog", **more}}))
+    assert asked == [{}, {"lines": "20", "period": "15m", "times": "true"}]

@@ -1,19 +1,21 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useEffect, useRef, useState, type Ref } from "react"
+import { useEffect, useMemo, useState, type Ref } from "react"
 import { toast } from "sonner"
 
 import { useDeploymentAction } from "@/components/project/use-deployment-action"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import type { Deployment, StepName } from "@/contract/projects"
+import type { Deployment } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 import { cn } from "@/lib/cn"
 import { isNotFound } from "@/lib/errors"
 import { formatSeconds, isRunning, shortCommit, stateOf, versionName } from "@/lib/format"
+import { STEPS, buildRows, firstError } from "@/lib/log-lines"
 
-const STEPS: Record<StepName, string> = { code: "Get code", build: "Build", health: "Health check", live: "Go live" }
+import { LogPanel } from "./log-panel"
+
 const READ_EVERY = 1000
 
 /** One deployment as it happens: its steps, what went wrong, its log and what can be done. */
@@ -136,7 +138,7 @@ export function DeploymentDetail({
           Connection lost. Trying again.
         </p>
       )}
-      <Log text={d.log} />
+      <Log key={d.id} deployment={d} />
     </section>
   )
 }
@@ -164,24 +166,17 @@ function Steps({ deployment: { steps, status } }: { deployment: Deployment }) {
   )
 }
 
-function Log({ text }: { text: string }) {
-  const box = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
-  useEffect(() => {
-    if (follow.current && box.current) box.current.scrollTop = box.current.scrollHeight
-  }, [text])
+/** The build log, under its steps. When one failed it opens at the first line that says why. */
+function Log({ deployment }: { deployment: Deployment }) {
+  const rows = useMemo(() => buildRows(deployment), [deployment])
   return (
-    <div
-      ref={box}
-      role="region"
-      aria-label="Build log"
-      tabIndex={0}
-      onScroll={({ currentTarget: el }) => {
-        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-      }}
-      className="h-80 overflow-auto rounded-lg bg-code p-4 font-mono text-[12.5px] leading-[1.7] wrap-anywhere whitespace-pre-wrap text-code-foreground"
-    >
-      {text}
-    </div>
+    <LogPanel
+      label="Build log"
+      name={`${deployment.app}-build-${shortCommit(deployment.commit) || deployment.id}`}
+      rows={rows}
+      startAt={firstError(deployment, rows)}
+      empty={isRunning(deployment) ? "Nothing is written yet." : "This deployment has no log."}
+      className="h-96"
+    />
   )
 }

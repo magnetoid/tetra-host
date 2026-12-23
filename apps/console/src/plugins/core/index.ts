@@ -9,6 +9,7 @@ import { DeploymentsScreen } from "./deployments-screen"
 import { GeneralSection } from "./general-section"
 import { GitSection } from "./git-section"
 import { HealthCheckSection } from "./health-check-section"
+import { LogsCard } from "./logs-card"
 import { LogsScreen } from "./logs-screen"
 import { MembersScreen } from "./members-screen"
 import { NotificationsScreen } from "./notifications-screen"
@@ -42,6 +43,9 @@ export const screens: Screens = {
     "core.logs": LogsScreen,
     "core.variables": VariablesScreen,
     "core.settings": ProjectSettingsHome,
+  },
+  overview_cards: {
+    "core.logs": LogsCard,
   },
   project_settings: {
     "core.general": GeneralSection,

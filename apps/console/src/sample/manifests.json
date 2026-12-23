@@ -85,7 +85,17 @@
           "kind": ""
         }
       ],
-      "overview_cards": [],
+      "overview_cards": [
+        {
+          "id": "core.logs",
+          "label": "Latest log lines",
+          "order": 35,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "project_settings": [
         {
           "id": "core.general",

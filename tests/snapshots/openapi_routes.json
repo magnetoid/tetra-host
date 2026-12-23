@@ -496,7 +496,10 @@
     "operationId": "api_apps_logs_api_v1_apps__project__logs_get",
     "parameters": [
       "header:authorization",
-      "path:project!"
+      "path:project!",
+      "query:lines",
+      "query:period",
+      "query:times"
     ],
     "request": null,
     "response": "object"
@@ -703,6 +706,16 @@
     "request": null,
     "response": "ErrorsCardOut"
   },
+  "GET /api/v1/console/projects/{slug}/cards/logs": {
+    "operationId": "api_console_logs_card_api_v1_console_projects__slug__cards_logs_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "LogsCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/cards/storage": {
     "operationId": "api_console_storage_card_api_v1_console_projects__slug__cards_storage_get",
     "parameters": [
@@ -801,7 +814,9 @@
       "header:authorization",
       "path:slug!",
       "query:app",
-      "query:env"
+      "query:env",
+      "query:lines",
+      "query:period"
     ],
     "request": null,
     "response": "LogsOut"

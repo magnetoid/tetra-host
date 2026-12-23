@@ -33,17 +33,19 @@ def run(client, scenario):
 
 def test_the_step_log_counts_time():
     now = {"t": 100.0}
-    steps = StepLog(clock=lambda: now["t"])
+    log: list[str] = []
+    steps = StepLog(log=log, clock=lambda: now["t"])
     steps.start("code")
     now["t"] += 2.04
+    log += ["cloning", "an error\nin two lines"]
     steps.start("build")
     now["t"] += 40
     steps.fail()
     assert steps.view() == [
-        {"name": "code", "state": "done", "seconds": 2.0},
-        {"name": "build", "state": "failed", "seconds": 40.0},
-        {"name": "health", "state": "waiting", "seconds": None},
-        {"name": "live", "state": "waiting", "seconds": None},
+        {"name": "code", "state": "done", "seconds": 2.0, "line": 0},
+        {"name": "build", "state": "failed", "seconds": 40.0, "line": 3},
+        {"name": "health", "state": "waiting", "seconds": None, "line": None},
+        {"name": "live", "state": "waiting", "seconds": None, "line": None},
     ]
 
 
