@@ -93,8 +93,8 @@ async def get_current_api_admin(
 
 
 async def _person_of_ai_app(request: Request, session: AsyncSession) -> AdminUser:
-    """The person an AI app acts for. Its key and its person are checked again for every request
-    it leads to, so what was true a moment ago doesn't count.
+    """The person an AI app acts for. Its key, its person and whether AI apps are on are checked
+    again for every request it leads to, so what was true a moment ago doesn't count.
 
     Platform staff act as an owner of their own team here: an AI never gets the platform's rights,
     because what it reads can mislead it. ``TenantResourceFilter`` does the same for their team."""
@@ -102,6 +102,7 @@ async def _person_of_ai_app(request: Request, session: AsyncSession) -> AdminUse
     person = await ai_app_person(session, key)
     if key is None or person is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_VALID)
+    await PluginStateService(session, request.state.settings).ensure_on("mcp", person.tenant_id)
     if person.role == ROLE_PLATFORM_ADMIN:
         # Not a change of the person: this value is never written to the database.
         set_committed_value(person, "role", ROLE_OWNER)

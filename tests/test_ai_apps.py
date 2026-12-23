@@ -26,6 +26,7 @@ from app.models import (
     WorkspaceProject,
 )
 from app.models.audit import AuditEvent, through
+from app.modules.mcp import address
 from app.modules.mcp.address import _address_inside
 from app.services.build_diagnostics import anthropic_diagnoser
 from app.services.docker_engine import DockerEngine
@@ -295,6 +296,26 @@ def test_a_change_needs_the_key_and_a_yes_and_is_written_down(client, people, mo
     assert [(e["actor"], e["through"]) for e in events["events"]] == [
         ("owner@acme.example", ""), ("owner@acme.example", "Claude Code"),
     ]
+
+
+@pytest.mark.parametrize("everywhere", [True, False])
+def test_a_question_that_waited_is_refused_once_ai_apps_are_off(client, people, monkeypatch, everywhere):
+    """A person's fifth question waits for a place. Whoever switches AI apps off meanwhile means it too."""
+    done = restarts(monkeypatch)
+    app_of_acme(client, people)
+    secret = connect(client, people.owner, "Claude Code", changes=True)["secret"]
+    tenant = "" if everywhere else asyncio.run(team_id("acme"))
+    let_in = address._who
+
+    async def let_in_just_before(request):
+        found = await let_in(request)
+        async with session_scope() as session:
+            session.add(PluginSwitch(plugin_key="mcp", tenant_id=tenant, enabled=False))
+        return found
+
+    monkeypatch.setattr(address, "_who", let_in_just_before)
+    worked, said = call(client, secret, "restart_app", project="acme-web", confirm=True)
+    assert done == [] and not worked and "AI apps" in said
 
 
 def test_making_and_disconnecting_are_written_down(client, people):
