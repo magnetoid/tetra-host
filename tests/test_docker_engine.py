@@ -224,3 +224,82 @@ def test_keep_up_changes_only_running_services_without_a_rule():
 
     assert asyncio.run(_engine(runner).keep_up({"blog": {"web", "db"}})) == ["blog-web-1"]
     assert did[-1] == ["update", "--restart", "unless-stopped", "a"]
+
+
+# ── The router on the network of each app ─────────────────────────────────
+
+
+@pytest.fixture
+def edge(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "edge_network", "tetra-edge")
+    monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.example")
+    monkeypatch.setattr(get_settings(), "edge_container", "router")
+
+
+def _recorder(answers=None):
+    """What was asked of Docker, without the options of Compose."""
+    did: list[str] = []
+
+    async def runner(argv, stdin, env):
+        words = [w for w in argv[1:] if w in ("network", "connect", "disconnect", "up", "down", "router")
+                 or w.endswith("_default")]
+        did.append(" ".join(words))
+        for part, answer in (answers or {}).items():
+            if part in did[-1]:
+                return answer(did) if callable(answer) else answer
+        return (0, "", "")
+
+    return runner, did
+
+
+def test_the_router_joins_the_network_of_an_app(edge):
+    runner, did = _recorder()
+    asyncio.run(_engine(runner).deploy_public_stack("blog", "services: {}", {}))
+    # Before, so a new version of an app that runs has no moment without it, and after, because
+    # the first start makes the network.
+    assert did == ["network connect blog_default router", "up", "network connect blog_default router"]
+
+
+def test_an_app_runs_even_when_the_router_cannot_join(edge):
+    runner, did = _recorder({"connect": (1, "", "Error response from daemon: No such container: router")})
+    assert asyncio.run(_engine(runner).deploy_public_stack("blog", "services: {}", {}))["ok"]
+
+
+def test_the_router_leaves_before_the_app_is_removed(edge):
+    # Docker doesn't remove a network that somebody is still on.
+    runner, did = _recorder({"disconnect": (1, "", "router is not connected to the network")})
+    asyncio.run(_engine(runner).remove_stack("blog"))
+    assert did == ["network disconnect blog_default router", "down"]
+
+
+def test_the_router_comes_back_when_the_app_cannot_be_removed(edge):
+    runner, did = _recorder({"down": (1, "", "no")})
+    with pytest.raises(DockerEngineError):
+        asyncio.run(_engine(runner).remove_stack("blog"))
+    assert did[-1] == "network connect blog_default router"
+
+
+def test_without_a_router_networks_are_left_alone():
+    runner, did = _recorder()
+    engine = _engine(runner)
+    asyncio.run(engine.deploy_public_stack("blog", "services: {}", {}))
+    asyncio.run(engine.remove_stack("blog"))
+    assert did == ["up", "down"]
+
+
+def test_a_new_router_joins_every_app(edge, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    did: list[str] = []
+
+    async def runner(argv, stdin, env):
+        if argv[1] == "ps":
+            return (0, "\n".join(json.dumps({"name": s, "stack": s}) for s in ("wiki", "blog", "blog_domains", "")), "")
+        did.append(argv[-2])
+        return (0, "", "")
+
+    asyncio.run(_engine(runner).let_router_in_everywhere())
+    assert did == ["blog_default", "wiki_default"]

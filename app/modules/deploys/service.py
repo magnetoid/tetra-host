@@ -559,8 +559,8 @@ class DeploysService:
         return address
 
     async def _prepare_edge(self) -> str:
-        """The new version joins the router's network, which Docker may have lost. A router that
-        is stopped is no reason not to deploy, but the log says so."""
+        """The router's own network, which Docker may have lost. A router that is stopped is no
+        reason not to deploy, but the log says so."""
         if not edge_enabled():
             return ""
         await self.engine.ensure_network(get_settings().edge_network)
@@ -584,7 +584,7 @@ class DeploysService:
     async def _replace(self, deployment_id: str, project: str, compose: str, steps: StepLog) -> str:
         if deployment_id in _removed:
             raise AppRemoved
-        await self.engine.deploy_stack(project, compose, {})
+        await self.engine.deploy_public_stack(project, compose, {})
         if deployment_id in _removed:
             await self.engine.remove_stack(project, volumes=True)
             raise AppRemoved
