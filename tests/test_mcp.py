@@ -642,3 +642,13 @@ def test_analytics_of_all_apps_or_of_one(arguments, path, period):
     server = MCPServer(make_client(handler))
     answer = server.handle_message(_rpc("tools/call", {"name": "analytics", "arguments": arguments}))["result"]
     assert not answer.get("isError") and "9" in answer["content"][0]["text"]
+
+
+def test_project_security_is_a_read_tool():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/security")
+        return httpx.Response(200, json={"checks": []})
+
+    server = MCPServer(make_client(handler))
+    done = server.handle_message(_rpc("tools/call", {"name": "project_security", "arguments": {"project": "shop"}}))
+    assert done["result"].get("isError") is not True

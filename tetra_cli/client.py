@@ -709,6 +709,10 @@ class TetraClient:
     def domains(self, project: str | None = None) -> Any:
         return self._request("GET", "/domains", params={"project": project} if project else None)
 
+    def project_security(self, project: str) -> Any:
+        """What to put right in a project, the worst first."""
+        return self._request("GET", f"/console/projects/{quote(project, safe='')}/security")
+
     def domains_overview(self) -> Any:
         """Account-level domains joined by apex: DNS zone, mail and routed hostnames."""
         return self._request("GET", "/domains/overview")

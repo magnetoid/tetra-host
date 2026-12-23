@@ -280,6 +280,19 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.domains(project=a.get("project")),
     },
     {
+        "name": "project_security",
+        "description": (
+            "What to put right in a project so that nobody gets in who shouldn't, the worst first: "
+            "apps that reach the server or other apps, passwords saved as plain variables (named, "
+            "never shown), people without a second sign-in step. Changes nothing."
+        ),
+        "inputSchema": _schema(
+            {"project": {"type": "string", "description": "The project's slug"}}, required=["project"]
+        ),
+        "write": False,
+        "handler": lambda c, a: c.project_security(a["project"]),
+    },
+    {
         "name": "domains_overview",
         "description": (
             "Every domain the account owns, joined by apex: its DNS zone, mail domains and "

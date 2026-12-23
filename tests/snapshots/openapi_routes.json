@@ -857,6 +857,15 @@
     "request": null,
     "response": "LogsOut"
   },
+  "GET /api/v1/console/projects/{slug}/security": {
+    "operationId": "api_console_security_api_v1_console_projects__slug__security_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "SecurityOut"
+  },
   "GET /api/v1/console/projects/{slug}/settings/general": {
     "operationId": "api_console_general_api_v1_console_projects__slug__settings_general_get",
     "parameters": [
@@ -1571,7 +1580,7 @@
       "path:slug!"
     ],
     "request": "CheckChange",
-    "response": "CheckOut"
+    "response": "app__modules__uptime__api__CheckOut"
   },
   "PATCH /api/v1/console/team": {
     "operationId": "api_console_rename_team_api_v1_console_team_patch",
@@ -2062,7 +2071,7 @@
       "path:slug!"
     ],
     "request": "CheckIn",
-    "response": "CheckOut"
+    "response": "app__modules__uptime__api__CheckOut"
   },
   "POST /api/v1/console/projects/{slug}/uptime/{check_id}/move": {
     "operationId": "api_console_move_check_api_v1_console_projects__slug__uptime__check_id__move_post",
@@ -2072,7 +2081,7 @@
       "path:slug!"
     ],
     "request": null,
-    "response": "CheckOut"
+    "response": "app__modules__uptime__api__CheckOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",

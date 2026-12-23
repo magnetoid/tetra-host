@@ -19,6 +19,7 @@ import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
 import { platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
+import { securityOf } from "./security"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
 import { account } from "./account"
 import { aiApps } from "./ai-apps"
@@ -566,6 +567,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
   if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
+  if (at("GET console/projects/*/security")) {
+    if (!isPluginOn(store, "security")) return refuse(404, "plugin_disabled")
+    return ok(securityOf(project, store.account.email, store.account.twoFactor === "on"))
+  }
   if (at("GET console/projects/*/logs")) return logs(project.slug, query("app") ?? project.mainApp ?? "", now, query("lines"), query("period"))
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
     return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body)

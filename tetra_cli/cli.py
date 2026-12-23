@@ -1435,6 +1435,15 @@ def cmd_project_move(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_project_security(args: argparse.Namespace) -> int:
+    marks = {"fix": c("✗", "31"), "ok": c("✓", "32"), "unknown": c("?", "33")}
+    for check in client_from_config().project_security(args.project)["checks"]:
+        print(f"{marks[check['state']]} {c(check['title'], '1')}\n    {check['text']}")
+        for found in check["found"]:
+            print(f"    - {found['name']} {found['detail']}".rstrip())
+    return 0
+
+
 def cmd_project_rm_service(args: argparse.Namespace) -> int:
     if not args.yes:
         what = "it, its data and its backups" if not args.data else "it and its data"
@@ -3271,6 +3280,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--env", default="production", help="the environment it is in now")
     sp.add_argument("--team")
     sp.set_defaults(func=cmd_project_move)
+    sp = projects.add_parser("security", help="what to put right in a project, the worst first")
+    sp.add_argument("project", help="its slug")
+    sp.set_defaults(func=cmd_project_security)
     sp = projects.add_parser("rm-service", help="remove one service of a project")
     sp.add_argument("project")
     sp.add_argument("service", help="its name, as the console shows it")

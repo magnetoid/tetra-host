@@ -757,6 +757,38 @@
     }
   },
   {
+    "key": "security",
+    "label": "Security",
+    "description": "What to put right in a project so that nobody gets in who shouldn't",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [
+        {
+          "id": "security.security",
+          "label": "Security",
+          "order": 59,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "overview_cards": [],
+      "project_settings": [],
+      "domain_tabs": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    }
+  },
+  {
     "key": "ai",
     "label": "AI models",
     "description": "Model access and spending limits for your apps",

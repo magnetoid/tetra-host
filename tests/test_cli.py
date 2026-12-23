@@ -2032,3 +2032,19 @@ def test_main_team_activity_names_the_ai_app(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     assert main(["team", "activity"]) == 0
     assert "through Claude Code" in capsys.readouterr().out
+
+
+def test_project_security_names_what_to_put_right(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/console/projects/shop/security"
+        return httpx.Response(200, json={"checks": [
+            {"id": "variables", "title": "Plain passwords", "text": "Save them again.", "state": "fix",
+             "found": [{"name": "SMTP_PASSWORD", "detail": "in shop", "path": "/x"}]},
+            {"id": "network", "title": "Own network", "text": "Good.", "state": "ok", "found": []},
+        ]})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["project", "security", "shop"]) == 0
+    out = capsys.readouterr().out
+    assert "- SMTP_PASSWORD in shop" in out
+    assert out.index("Plain passwords") < out.index("Own network")

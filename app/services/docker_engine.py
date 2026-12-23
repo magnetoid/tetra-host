@@ -73,6 +73,8 @@ class EdgeContainer:
     running: bool
     addresses: tuple[str, ...]
     port: str
+    # As apps were deployed until 2026-12: other apps reach it there past the router.
+    on_shared_network: bool = False
 
     @classmethod
     def read(cls, line: dict[str, Any]) -> "EdgeContainer":
@@ -84,6 +86,7 @@ class EdgeContainer:
             running=line.get("state") == "running",
             addresses=tuple(site.split("://")[-1] for site in sites),
             port=found.group(1) if found else "80",
+            on_shared_network="upstreams" in str(line.get("proxy") or ""),
         )
 
 
