@@ -28,6 +28,9 @@ export type ProjectScreenProps = {
   cards?: ReactNode
 }
 
+/** A screen of the menu on the left. */
+export type MenuScreenProps = { searchParams: Record<string, string | undefined> }
+
 export type DomainScreenProps = {
   domain: DomainEntry
   /** Services that don't answer now, so that what `domain` lacks may only be unknown. */
@@ -47,7 +50,7 @@ export type NewItemProps = { project?: string; env?: string; searchParams?: Reco
 
 /** A plugin's screens, by place and item id. */
 export type Screens = {
-  menu?: Record<string, ComponentType>
+  menu?: Record<string, ComponentType<MenuScreenProps>>
   team_settings?: Record<string, ComponentType>
   admin_sections?: Record<string, ComponentType>
   account_sections?: Record<string, ComponentType>

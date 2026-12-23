@@ -30,7 +30,7 @@ const settings = async (section: string) =>
 
 describe("Activity", () => {
   it("says who did what, by day", async () => {
-    await renderServer(<>{await MenuPage({ params: Promise.resolve({ menu: "activity" }) })}<Toaster /></>)
+    await renderServer(<>{await MenuPage({ params: Promise.resolve({ menu: "activity" }), searchParams: Promise.resolve({}) })}<Toaster /></>)
     expect(screen.getByRole("heading", { name: "Activity", level: 1 })).toBeInTheDocument()
     expect(screen.getByText("turned on deploys on push for harbor-cafe-web")).toBeInTheDocument()
     expect(screen.getByText("turned on deploys on push for harbor-cafe-web").closest("p")).toHaveTextContent(/^Ada Lind turned on/)

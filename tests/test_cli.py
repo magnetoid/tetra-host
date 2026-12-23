@@ -661,6 +661,56 @@ def test_client_account_update_patches_profile():
     assert result["email"] == "new@x.test"
 
 
+def _account_calls(monkeypatch, typed="my-password"):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        me = {"full_name": "Ada", "email": "ada@x.test", "role": "owner", "last_login_at": "2026-12-20T10:00:00"}
+        if request.method != "GET":
+            calls.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json=me)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": typed)
+    return calls
+
+
+def test_main_account_update_asks_the_password_only_for_another_email(monkeypatch, capsys):
+    calls = _account_calls(monkeypatch)
+    assert main(["account", "update", "--name", "Ada L"]) == 0
+    assert calls.pop()[2] == {"full_name": "Ada L", "email": "ada@x.test"}
+    assert main(["account", "update", "--email", "new@x.test"]) == 0
+    assert calls.pop()[2] == {"full_name": "Ada", "email": "new@x.test", "current_password": "my-password"}
+    assert "my-password" not in capsys.readouterr().out
+
+
+def test_main_account_photo(monkeypatch, tmp_path, capsys):
+    calls = _account_calls(monkeypatch)
+    picture = tmp_path / "me.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\nrest")
+    assert main(["account", "photo", str(picture)]) == 0
+    assert calls.pop() == ("PUT", "/api/v1/account/photo", {"photo": "data:image/png;base64,iVBORw0KGgpyZXN0"})
+    assert main(["account", "photo", "--remove"]) == 0
+    assert calls.pop()[2] == {"photo": ""}
+    (tmp_path / "me.gif").write_bytes(b"GIF89a")
+    assert main(["account", "photo", str(tmp_path / "me.gif")]) == 1
+    assert main(["account", "photo", str(tmp_path / "none.png")]) == 1
+    assert main(["account", "photo"]) == 1
+    assert calls == []
+
+
+def test_main_team_activity_of_one_project(monkeypatch, capsys):
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(dict(request.url.params))
+        return httpx.Response(200, json={"events": [], "more": False})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["team", "activity", "--project", "shop"]) == 0
+    assert asked == [{"limit": "50", "project": "shop"}]
+
+
 def test_client_account_password_posts_body():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST" and request.url.path == "/api/v1/account/password"

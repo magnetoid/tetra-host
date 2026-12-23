@@ -1,6 +1,6 @@
 import Link from "next/link"
 
-import type { Search } from "@/components/project/project-frame"
+import type { Search } from "@/lib/search"
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
 import { Tabs } from "@/components/shell/tabs"

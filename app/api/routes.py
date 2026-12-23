@@ -105,10 +105,12 @@ from app.api.contracts import (
     MailRelayhostCreateResponse,
     MailRelayhostSummary,
     MailResponse,
+    MeSummary,
     NotificationChannelCreated,
     NotificationChannelSummary,
     NotificationTestResult,
     PasswordChangeRequest,
+    PhotoRequest,
     PlanActivateRequest,
     PlanCreateRequest,
     PlanSummary,
@@ -231,6 +233,7 @@ from app.services.hetzner import (
 )
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
+from app.services.photos import checked_photo
 from app.services.plugin_state import PLATFORM, PluginStateService
 from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
 from app.services.quota import QuotaService
@@ -293,6 +296,14 @@ def _admin_summary(admin: AdminUser) -> AdminSummary:
         tenant_name=admin.tenant.name if admin.tenant else "",
         role=admin.role,
         tenant_status=admin.tenant.status if admin.tenant else "",
+    )
+
+
+def _me_summary(admin: AdminUser) -> MeSummary:
+    return MeSummary(
+        **_admin_summary(admin).model_dump(),
+        photo=admin.photo or "",
+        last_login_at=admin.last_login_at.isoformat() if admin.last_login_at else "",
     )
 
 
@@ -512,25 +523,41 @@ async def api_signup(
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
 
-@router.get("/auth/me", response_model=AdminSummary)
-async def api_me(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminSummary:
-    return _admin_summary(current_admin)
+@router.get("/auth/me", response_model=MeSummary)
+async def api_me(current_admin: AdminUser = Depends(get_current_api_admin)) -> MeSummary:
+    return _me_summary(current_admin)
 
 
-@router.patch("/account", response_model=AdminSummary)
+@router.patch("/account", response_model=MeSummary)
 async def api_account_update(
     payload: AccountUpdateRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
-) -> AdminSummary:
-    """Update the signed-in admin's own name/email."""
+) -> MeSummary:
+    """Update the signed-in admin's own name/email. Another email needs the current password."""
     try:
         admin = await AuthService(session).update_profile(
-            current_admin, full_name=payload.full_name, email=payload.email
+            current_admin, full_name=payload.full_name, email=payload.email,
+            current_password=payload.current_password,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return _admin_summary(admin)
+    return _me_summary(admin)
+
+
+@router.put("/account/photo", response_model=MeSummary)
+async def api_account_photo(
+    payload: PhotoRequest,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+    session: AsyncSession = DB_SESSION,
+) -> MeSummary:
+    """Set the signed-in admin's own photo, or remove it with an empty one."""
+    try:
+        current_admin.photo = checked_photo(payload.photo)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await session.flush()
+    return _me_summary(current_admin)
 
 
 @router.post("/account/password")
@@ -3966,6 +3993,7 @@ def _team_member_summary(m: AdminUser) -> TeamMemberSummary:
         is_active=m.is_active,
         last_login_at=m.last_login_at.isoformat() if m.last_login_at else "",
         created_at=m.created_at.isoformat() if m.created_at else "",
+        photo=m.photo or "",
     )
 
 

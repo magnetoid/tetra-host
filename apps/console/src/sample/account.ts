@@ -6,6 +6,8 @@ import { ok, refuse, type Answer } from "./answer"
 export type SampleAccount = {
   name: string
   email: string
+  photo: string
+  lastSignIn: string
   password: string
   twoFactor: "off" | "setting-up" | "on"
   backupCodes: number
@@ -22,6 +24,8 @@ export function sampleAccount(now: Date): SampleAccount {
   return {
     name: "Sam Reed",
     email: "sam@northlight.example",
+    photo: "",
+    lastSignIn: ago(0.01),
     password: "sample-password",
     twoFactor: "off",
     backupCodes: 0,
@@ -40,14 +44,25 @@ export function account(
   a: SampleAccount, method: string, parts: string[], data: Record<string, never>, counter: () => number,
 ): Answer | null {
   const path = `${method} ${parts.join("/")}`
-  const me = () => ({ id: "p-sam", email: a.email, full_name: a.name, role: "platform_admin" })
+  const me = () => ({ id: "p-sam", email: a.email, full_name: a.name, role: "platform_admin", photo: a.photo, last_login_at: a.lastSignIn })
   if (path === "GET auth/me") return ok(me())
   if (path === "PATCH account") {
     const name = String(data.full_name ?? "").trim()
     const email = String(data.email ?? "").trim().toLowerCase()
     if (!name) return refuse(400, "Name cannot be empty.")
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return refuse(400, "A valid email address is required.")
+    if (email !== a.email) {
+      if (!data.current_password) return refuse(400, "Enter your current password to change your email.")
+      if (data.current_password !== a.password) return refuse(400, "Current password is incorrect.")
+    }
     Object.assign(a, { name, email })
+    return ok(me())
+  }
+  if (path === "PUT account/photo") {
+    const photo = String(data.photo ?? "")
+    if (photo.length > 40_000) return refuse(422, "That picture is too large. Use one of at most 29 KB.")
+    if (photo && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)) return refuse(422, "Use a PNG, JPEG or WebP picture.")
+    a.photo = photo
     return ok(me())
   }
   if (path === "POST account/password") {

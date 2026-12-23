@@ -15,9 +15,7 @@ import { Cell, Row, Table } from "@/components/ui/table"
 import { ROLES, type InviteCreated, type Team, type TeamMember } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
-
-const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member", platform_admin: "Platform staff" }
-const roleOf = (role: string) => ROLE[role] ?? role
+import { roleOf } from "./role-words"
 
 export function MembersManager({ team, me, canManage }: { team: Team; me: string; canManage: boolean }) {
   const router = useRouter()
@@ -66,7 +64,7 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
             <Row key={m.id}>
               <Cell className="basis-full">
                 <div className="flex items-center gap-3">
-                  <Avatar name={name} />
+                  <Avatar name={name} photo={m.photo} />
                   <div className="min-w-0">
                     <p className="font-medium">{name}{m.email === me && " (you)"}</p>
                     <p className="text-[13px] text-muted-foreground">{m.email}</p>

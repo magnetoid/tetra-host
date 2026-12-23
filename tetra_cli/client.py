@@ -225,8 +225,10 @@ class TetraClient:
     def team_remove(self, member_id: str) -> Any:
         return self._request("DELETE", f"/team/members/{member_id}")
 
-    def team_activity(self, *, limit: int = 50, before: str = "") -> Any:
+    def team_activity(self, *, limit: int = 50, before: str = "", project: str = "") -> Any:
         params: dict[str, Any] = {"limit": limit}
+        if project:
+            params["project"] = project
         if before:
             params["before"] = before
         return self._request("GET", "/console/activity", params=params)
@@ -277,10 +279,16 @@ class TetraClient:
             params["actor"] = actor
         return self._request("GET", "/audit", params=params)
 
-    def account_update(self, full_name: str, email: str) -> Any:
-        return self._request(
-            "PATCH", "/account", json_body={"full_name": full_name, "email": email}
-        )
+    def account_update(self, full_name: str, email: str, current_password: str = "") -> Any:
+        """Another email needs the current password."""
+        body = {"full_name": full_name, "email": email}
+        if current_password:
+            body["current_password"] = current_password
+        return self._request("PATCH", "/account", json_body=body)
+
+    def account_photo(self, photo: str) -> Any:
+        """``photo`` is a data: address, or empty to remove it."""
+        return self._request("PUT", "/account/photo", json_body={"photo": photo})
 
     def account_password(self, current_password: str, new_password: str) -> Any:
         return self._request(

@@ -15,6 +15,7 @@ export function ProjectHeader({
   tabs,
   tab,
   path,
+  view,
   app,
   picksApp,
 }: {
@@ -23,6 +24,8 @@ export function ProjectHeader({
   tab: string
   /** Where the pickers lead: the open tab, with its section if it has one. */
   path: string
+  /** What that tab shows, when it isn't its usual. */
+  view?: string
   app: string | null
   picksApp: boolean
 }) {
@@ -42,7 +45,7 @@ export function ProjectHeader({
               .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))
               .map((e) => ({
                 label: e.kind === "preview" ? `${e.name} (preview)` : e.name,
-                href: projectLink(slug, path, { env: e.slug, app, mainApp }),
+                href: projectLink(slug, path, { env: e.slug, app, mainApp, view }),
                 current: e.slug === env,
               }))}
           />

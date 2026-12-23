@@ -19,7 +19,7 @@ class CorePlugin:
             project_tabs=(
                 Item("core.overview", "Overview", 10),
                 Item("core.deployments", "Deployments", 20),
-                Item("core.logs", "Logs", 30),
+                Item("core.activity", "Activity", 30),
                 Item("core.variables", "Variables", 60),
                 Item("core.settings", "Settings", 70),
             ),
@@ -44,11 +44,7 @@ class CorePlugin:
                 Item("core.audit-log", "Audit log", 60),
                 Item("core.plugins", "Plugins", 90),
             ),
-            account_sections=(
-                Item("core.profile", "Profile", 10),
-                Item("core.security", "Security", 20),
-                Item("core.api-keys", "API keys", 30),
-            ),
+            account_sections=(Item("core.profile", "Your profile", 10),),
             new_items=(
                 Item("core.project", "Project from Git", 10, "Connect a repository and deploy it"),
             ),

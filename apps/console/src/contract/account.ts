@@ -1,7 +1,11 @@
 /** The signed-in person's own account, from before the console (snake_case). */
 
-/** `GET /auth/me`, and the answer of `PATCH /account {full_name, email}`. */
-export type Me = { id: string; email: string; full_name: string; role: string }
+/**
+ * `GET /auth/me`, and the answer of `PATCH /account {full_name, email, current_password}`, where only another
+ * email needs the password, and of `PUT /account/photo {photo}`. `photo` is a `data:` address of at most 40,000
+ * characters, "" for none. `last_login_at` is "" before the first time.
+ */
+export type Me = { id: string; email: string; full_name: string; role: string; photo: string; last_login_at: string }
 
 /** `GET /account/2fa`. */
 export type TwoFactor = { enabled: boolean; backup_codes_remaining: number }

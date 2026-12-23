@@ -17,11 +17,14 @@ export function ActivityList({
   first,
   names,
   teamSlug,
+  project,
 }: {
   first: ActivityPage
   /** Full names by email, for the people still in the team. */
   names: Record<string, string>
   teamSlug: string
+  /** Only this project's events. */
+  project?: string
 }) {
   const [events, setEvents] = useState(first.events)
   const [more, setMore] = useState(first.more)
@@ -31,7 +34,7 @@ export function ActivityList({
     setBusy(true)
     try {
       const last = events.at(-1)
-      const page = await api<ActivityPage>(`/console/activity?${new URLSearchParams({ before: last?.at ?? "" })}`)
+      const page = await api<ActivityPage>(`/console/activity?${new URLSearchParams({ before: last?.at ?? "", ...(project && { project }) })}`)
       setEvents([...events, ...page.events])
       setMore(page.more)
     } catch (error) {

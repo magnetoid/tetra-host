@@ -40,7 +40,9 @@ def switch(client, who, key: str, enabled: bool, *together: str, path: str = "/p
 def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     body = capabilities(client, people.owner)
     assert body["team"] == {"slug": "acme", "name": "Acme", "status": "active"}
-    assert body["person"] == {"name": "Acme Owner", "email": "owner@acme.example", "role": "owner"}
+    assert body["person"] == {
+        "name": "Acme Owner", "email": "owner@acme.example", "role": "owner", "photo": "",
+    }
     assert "mail" in body["plugins"] and "importers" not in body["plugins"]
     assert [item["id"] for item in body["items"]["menu"]] == [
         "core.projects", "domains.domains", "core.activity", "usage.usage", "core.settings",
@@ -127,7 +129,7 @@ def test_only_platform_admins_get_admin_items(client, people):
 def test_everyone_gets_their_own_account_sections(client, people):
     for who in (people.member, people.owner, people.platform):
         sections = capabilities(client, who)["items"]["account_sections"]
-        assert [i["id"] for i in sections] == ["core.profile", "core.security", "core.api-keys"]
+        assert [i["id"] for i in sections] == ["core.profile"]
     team = [i["id"] for i in capabilities(client, people.member)["items"]["team_settings"]]
     assert "core.notifications" in team
 

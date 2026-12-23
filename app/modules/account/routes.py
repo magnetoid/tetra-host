@@ -42,6 +42,7 @@ async def update_profile(
     request: Request,
     full_name: str = Form(...),
     email: str = Form(...),
+    current_password: str = Form(""),
     csrf_token: str = Form(...),
     current_admin: AdminUser = Depends(require_admin),
     session: AsyncSession = DB_SESSION,
@@ -49,7 +50,7 @@ async def update_profile(
     verify_csrf_token(request, csrf_token)
     try:
         admin = await AuthService(session).update_profile(
-            current_admin, full_name=full_name, email=email
+            current_admin, full_name=full_name, email=email, current_password=current_password
         )
     except ValueError as exc:
         return RedirectResponse(f"/account?profile_error={exc}", status_code=status.HTTP_303_SEE_OTHER)

@@ -11,7 +11,7 @@ import type { ProjectScreenProps } from "../registry"
 
 /** The last few lines of the main app. The whole log is one click away. */
 export async function LogsCard({ project }: ProjectScreenProps) {
-  const logs = projectLink(project.slug, "logs", { env: project.environment?.slug })
+  const logs = projectLink(project.slug, "activity", { env: project.environment?.slug })
   return (
     <Card<Newest> title="Latest log lines" project={project} segment="logs">
       {({ note, lines, errors, checked }) => {

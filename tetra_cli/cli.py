@@ -1,6 +1,7 @@
 """tetra — command-line client for Tetra Host (dashboard parity for the terminal)."""
 
 import argparse
+import base64
 import getpass
 import json
 import os
@@ -61,6 +62,9 @@ def _plain(text: str) -> str:
 
 def _pad(cell: str, width: int) -> str:
     return cell + " " * max(0, width - len(_plain(cell)))
+
+
+_PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 
 
 def die(message: str) -> int:
@@ -470,7 +474,9 @@ def cmd_team_remove(args: argparse.Namespace) -> int:
 
 
 def cmd_team_activity(args: argparse.Namespace) -> int:
-    data = client_from_config().team_activity(limit=args.limit, before=args.before or "")
+    data = client_from_config().team_activity(
+        limit=args.limit, before=args.before or "", project=args.project or ""
+    )
     events = data.get("events", []) if isinstance(data, dict) else []
     if not events:
         print(c("nothing has happened yet", "90"))
@@ -482,7 +488,8 @@ def cmd_team_activity(args: argparse.Namespace) -> int:
             f"{e.get('target', '')}  {c(e.get('details', ''), '90')}".rstrip()
         )
     if data.get("more"):
-        print(c(f"older: tetra team activity --before {events[-1].get('at', '')}", "90"))
+        of = f" --project {args.project}" if args.project else ""
+        print(c(f"older: tetra team activity{of} --before {events[-1].get('at', '')}", "90"))
     return 0
 
 
@@ -625,6 +632,8 @@ def cmd_account(args: argparse.Namespace) -> int:
     print(f"{c('email', '90')}   {a.get('email', '')}")
     print(f"{c('role', '90')}    {a.get('role', '')}")
     print(f"{c('tenant', '90')}  {a.get('tenant_name', '')} ({a.get('tenant_slug', '')})")
+    if a.get("last_login_at"):
+        print(f"{c('last sign-in', '90')}  {a['last_login_at'][:16].replace('T', ' ')}")
     return 0
 
 
@@ -632,8 +641,31 @@ def cmd_account_update(args: argparse.Namespace) -> int:
     current = client_from_config().me()
     full_name = args.name if args.name is not None else current.get("full_name", "")
     email = args.email if args.email is not None else current.get("email", "")
-    a = client_from_config().account_update(full_name, email)
+    # You sign in with it, so another one needs your password.
+    other = email.strip().lower() != current.get("email", "")
+    password = getpass.getpass("Current password: ") if other else ""
+    a = client_from_config().account_update(full_name, email, password)
     print(c("✓", "32") + f" account updated: {a.get('full_name', '')} <{a.get('email', '')}>")
+    return 0
+
+
+def cmd_account_photo(args: argparse.Namespace) -> int:
+    if args.remove:
+        client_from_config().account_photo("")
+        print(c("✓", "32") + " photo removed")
+        return 0
+    if not args.file:
+        return die("name a picture, or use --remove")
+    kind = _PICTURES.get(os.path.splitext(args.file)[1].lower())
+    if kind is None:
+        return die("use a PNG, JPEG or WebP picture")
+    try:
+        with open(args.file, "rb") as picture:
+            data = base64.b64encode(picture.read()).decode()
+    except OSError as exc:
+        return die(f"{args.file} can't be read: {exc.strerror}")
+    client_from_config().account_photo(f"data:image/{kind};base64,{data}")
+    print(c("✓", "32") + " photo changed")
     return 0
 
 
@@ -2406,10 +2438,14 @@ def build_parser() -> argparse.ArgumentParser:
         dest="account_cmd", required=True
     )
     account.add_parser("show", help="show your account").set_defaults(func=cmd_account)
-    sp = account.add_parser("update", help="update your name/email")
+    sp = account.add_parser("update", help="update your name or email (a new email asks for your password)")
     sp.add_argument("--name", help="new full name")
     sp.add_argument("--email", help="new email address")
     sp.set_defaults(func=cmd_account_update)
+    sp = account.add_parser("photo", help="set your photo (PNG, JPEG or WebP, at most 29 KB)")
+    sp.add_argument("file", nargs="?", help="the picture")
+    sp.add_argument("--remove", action="store_true", help="remove the photo you have")
+    sp.set_defaults(func=cmd_account_photo)
     account.add_parser("password", help="change your password (prompts, never argv)").set_defaults(
         func=cmd_account_password
     )
@@ -3010,6 +3046,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = team.add_parser("activity", help="what happened in the team, newest first")
     sp.add_argument("--limit", type=int, default=50)
     sp.add_argument("--before", default="", help="the time of the last event seen, for older ones")
+    sp.add_argument("--project", default="", help="only what changed in this project")
     sp.set_defaults(func=cmd_team_activity)
     sp = team.add_parser("rename", help="rename the team (owners and admins)")
     sp.add_argument("name")

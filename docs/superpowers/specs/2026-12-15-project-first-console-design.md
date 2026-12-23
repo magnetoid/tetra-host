@@ -83,15 +83,15 @@ Everything else here is a proposal that the owner approves by approving this doc
 
 `Projects`, `Domains`, `Activity`, `Usage`, `Settings`. Always in this order and the same on every
 screen. `Domains` and `Usage` come from plugins. At the bottom, for platform admins only:
-**Platform admin**. The team name and the account menu (profile, tokens, two-factor, light or dark,
-sign out) are in the top right corner of every page.
+**Platform admin**. The team name and the account menu ("Your profile" with name, email,
+photo, password, two-step sign-in and API keys; light or dark; sign out) are in the top right corner of every page.
 
 ### Project screens
 
 A header with the project name, the environment switch, **Visit site** and **Deploy**. Below it, tabs
-in this order: `Overview`, `Deployments`, `Logs`, `Analytics`, `Domains`, `Variables`, `Settings`.
+in this order: `Overview`, `Deployments`, `Activity`, `Analytics`, `Domains`, `Variables`, `Settings`.
 
-**Projects with several apps.** Deployments, Logs, Variables and the Build settings belong to one
+**Projects with several apps.** Deployments, the app log under Activity, Variables and the Build settings belong to one
 app. When an environment has one app, it is used silently. With more, those tabs show an app picker,
 and the choice follows you from tab to tab. Overview, Visit site and Deploy use the *main app*: the
 first app created in that environment, changeable in project settings. With no app at all (only a
@@ -103,7 +103,7 @@ an app imported from Coolify or installed from a template would cut the app off 
 
 | | From Git | Imported or template |
 |---|---|---|
-| Overview, Logs, Analytics, Domains | Yes | Yes |
+| Overview, Activity, Analytics, Domains | Yes | Yes |
 | Start, stop, restart | Yes | Yes |
 | Deploy, Build, Git, Health check, rollback | Yes | Hidden, with a line saying how the app was added |
 | Variables | Yes | Hidden. They live with the import or template and can't be edited yet |
@@ -125,7 +125,7 @@ preview because it inherits them from its app.
 | App: deployments, previews | Project, Deployments and the environment switch |
 | App: compute, metrics, errors | Project: Overview (running state), Analytics |
 | App: variables | Project, Variables |
-| Logs | Project, Logs |
+| Logs | Project, Activity |
 | Databases, database page | Project, Overview, then the database's own page under the project |
 | Deploy hooks | Project settings, Git |
 | Jobs | Project settings, Cron jobs |
@@ -245,7 +245,11 @@ visitors don't see it, with **Make it live**.
 check, go live), the log as it happens, and for a failure the reason in plain words first. Actions:
 cancel, try again, roll back.
 
-**Logs.** The newest output of the chosen app, refreshed every few seconds, with search, an errors
+**Activity** (since 2026-12-23; before that, Logs and the menu's Activity were apart). Two views, each with
+its own address: **App log** and **Changes**, what people changed in this project. The menu's Activity has
+the same two for the whole team, and asks for a project before it shows a log.
+
+**App log.** The newest output of the chosen app, refreshed every few seconds, with search, an errors
 filter and pause.
 
 **Analytics.** Visitors, top pages, where visitors come from, uptime, errors, and memory and processor

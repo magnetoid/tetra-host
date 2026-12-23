@@ -24,7 +24,7 @@ const HOUR = 60 * MINUTE
 export function sampleTeam(now: Date): SampleTeam {
   const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
   const member = (id: string, full_name: string, email: string, role: string, seen: number): TeamMember => ({
-    id, full_name, email, role, is_active: true, last_login_at: ago(seen), created_at: ago(90 * 24 * HOUR),
+    id, full_name, email, role, is_active: true, last_login_at: ago(seen), created_at: ago(90 * 24 * HOUR), photo: "",
   })
   const actions: [string, string, string, string, number][] = [
     ["ada@northlight.example", "app.pushes.on", "northlight/harbor-cafe-web", "previews", 12 * MINUTE],
@@ -56,13 +56,17 @@ export function sampleTeam(now: Date): SampleTeam {
 /** The team's own pages, as `/console/activity`, `/console/team` and `/team*` answer them. */
 export function team(
   t: SampleTeam, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>,
+  aboutProject: (slug: string) => ((event: ActivityEvent) => boolean) | null,
 ): Answer | null {
   const path = `${method} ${parts.join("/")}`
   if (path === "GET console/activity") {
     const before = query("before")
     const limit = Math.max(1, Math.min(Number(query("limit") ?? 50) || 50, 200))
     const action = query("action") ?? ""
-    const fitting = t.events.filter((e) => (!before || e.at < before) && e.action.startsWith(action))
+    const project = query("project")
+    const about = project ? aboutProject(project) : () => true
+    if (!about) return refuse(404, "Project not found.")
+    const fitting = t.events.filter((e) => about(e) && (!before || e.at < before) && e.action.startsWith(action))
     return ok({ events: fitting.slice(0, limit), more: fitting.length > limit })
   }
   if (path === "GET console/team") return ok({ name: t.name, slug: t.slug })
@@ -143,7 +147,7 @@ export function newcomers(
     invite.status = "accepted"
     t.members.push({
       id: `m-${invite.id}`, email: invite.email, full_name: String(data.full_name), role: invite.role,
-      is_active: true, last_login_at: now, created_at: now,
+      is_active: true, last_login_at: now, created_at: now, photo: "",
     })
     return ok({ token: "sample" })
   }

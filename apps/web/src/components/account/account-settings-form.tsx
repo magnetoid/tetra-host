@@ -24,7 +24,10 @@ function ProfileForm({ fullName, email }: ProfileProps) {
   const { run, pending, error } = useAction()
   const [name, setName] = useState(fullName)
   const [mail, setMail] = useState(email)
+  const [password, setPassword] = useState("")
   const [ok, setOk] = useState(false)
+  // Another email needs the password, because you sign in with it.
+  const newMail = mail.trim().toLowerCase() !== email
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -33,7 +36,7 @@ function ProfileForm({ fullName, email }: ProfileProps) {
       () =>
         apiFetch("/api/proxy/account", {
           method: "PATCH",
-          body: { full_name: name, email: mail },
+          body: { full_name: name, email: mail, ...(newMail && { current_password: password }) },
           errorMessage: "Could not update the profile.",
         }),
       { key: "profile" },
@@ -68,6 +71,20 @@ function ProfileForm({ fullName, email }: ProfileProps) {
             className={`${fieldClass()} font-mono`}
           />
         </div>
+        {newMail ? (
+          <div className="space-y-1.5">
+            <Label>Current password, to change your email</Label>
+            <input
+              aria-label="Current password, to change your email"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={fieldClass()}
+            />
+          </div>
+        ) : null}
       </div>
 
       {ok ? (

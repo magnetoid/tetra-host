@@ -1,4 +1,4 @@
-/** `GET /console/activity`: what happened in the team, newest first. */
+/** `GET /console/activity`: what happened in the team, or in `?project=`, newest first. */
 export type ActivityEvent = { id: string; actor: string; action: string; target: string; details: string; at: string }
 export type Activity = { events: ActivityEvent[]; more: boolean }
 
@@ -14,6 +14,8 @@ export type TeamMember = {
   is_active: boolean
   last_login_at: string
   created_at: string
+  /** A `data:` address, "" for none. */
+  photo: string
 }
 export type TeamInvite = { id: string; email: string; role: string; status: string; created_at: string; expires_at: string }
 export type Team = { members: TeamMember[]; invites: TeamInvite[] }

@@ -58,8 +58,8 @@
           "kind": ""
         },
         {
-          "id": "core.logs",
-          "label": "Logs",
+          "id": "core.activity",
+          "label": "Activity",
           "order": 30,
           "description": "",
           "roles": [],
@@ -232,26 +232,8 @@
       "account_sections": [
         {
           "id": "core.profile",
-          "label": "Profile",
+          "label": "Your profile",
           "order": 10,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        },
-        {
-          "id": "core.security",
-          "label": "Security",
-          "order": 20,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        },
-        {
-          "id": "core.api-keys",
-          "label": "API keys",
-          "order": 30,
           "description": "",
           "roles": [],
           "for_git_apps": false,

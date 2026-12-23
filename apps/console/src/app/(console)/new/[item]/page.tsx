@@ -2,7 +2,7 @@ import { SwitchedOff } from "@/components/shell/not-available"
 import { Page, PageHeader } from "@/components/shell/page-header"
 import { getCapabilities } from "@/lib/capabilities"
 import { openScreen } from "@/lib/open-screen"
-import type { Search } from "@/components/project/project-frame"
+import type { Search } from "@/lib/search"
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
 

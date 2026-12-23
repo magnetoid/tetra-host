@@ -549,7 +549,7 @@
       "header:authorization"
     ],
     "request": null,
-    "response": "AdminSummary"
+    "response": "MeSummary"
   },
   "GET /api/v1/auth/sso/{slug}/authorize": {
     "operationId": "api_sso_authorize_api_v1_auth_sso__slug__authorize_get",
@@ -652,7 +652,8 @@
       "header:authorization",
       "query:action",
       "query:before",
-      "query:limit"
+      "query:limit",
+      "query:project"
     ],
     "request": null,
     "response": "ActivityOut"
@@ -1474,7 +1475,7 @@
       "header:authorization"
     ],
     "request": "AccountUpdateRequest",
-    "response": "AdminSummary"
+    "response": "MeSummary"
   },
   "PATCH /api/v1/ai/keys/{key_hash}": {
     "operationId": "api_ai_update_key_api_v1_ai_keys__key_hash__patch",
@@ -2474,6 +2475,14 @@
     "parameters": [],
     "request": "Body_token_oidc_token_post",
     "response": null
+  },
+  "PUT /api/v1/account/photo": {
+    "operationId": "api_account_photo_api_v1_account_photo_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "PhotoRequest",
+    "response": "MeSummary"
   },
   "PUT /api/v1/admin/plugins/{key}": {
     "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",

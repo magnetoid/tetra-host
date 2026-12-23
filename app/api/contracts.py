@@ -30,6 +30,14 @@ class AdminSummary(BaseModel):
     tenant_status: str = ""
 
 
+class MeSummary(AdminSummary):
+    """The signed-in person's own account."""
+
+    # A data: address, empty for none.
+    photo: str = ""
+    last_login_at: str = ""
+
+
 class AuthResponse(BaseModel):
     token: str
     admin: AdminSummary
@@ -38,6 +46,13 @@ class AuthResponse(BaseModel):
 class AccountUpdateRequest(BaseModel):
     full_name: str
     email: str
+    # Only needed for another email.
+    current_password: str = ""
+
+
+class PhotoRequest(BaseModel):
+    # A small PNG, JPEG or WebP as a data: address. Empty removes the photo.
+    photo: str
 
 
 class PasswordChangeRequest(BaseModel):
@@ -1323,6 +1338,7 @@ class TeamMemberSummary(BaseModel):
     is_active: bool
     last_login_at: str = ""
     created_at: str = ""
+    photo: str = ""
 
 
 class TeamInviteSummary(BaseModel):

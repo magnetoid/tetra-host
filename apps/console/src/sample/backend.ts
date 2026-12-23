@@ -3,6 +3,7 @@ import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import type { ActivityEvent } from "@/contract/team"
 import type { TeamApp } from "@/contract/team-apps"
 import type { Usage } from "@/contract/usage"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
@@ -222,6 +223,23 @@ function settings(project: StoredProject, section: string, app: string, change: 
   return ok(current)
 }
 
+/** Whether an event is about the project or something it has. Null when there is no such project. */
+function aboutProject(store: Store, slug: string): ((event: ActivityEvent) => boolean) | null {
+  const project = store.projects.find((p) => p.slug === slug)
+  if (!project) return null
+  const itself = `${store.team.slug}/${slug}`
+  const apps = project.services.filter((s) => s.kind === "app").map((s) => `${itself}-${s.name}`)
+  const databases = project.services.filter((s) => s.kind === "database").map((s) => s.id)
+  const hostnames = [project.address, ...store.addresses.filter((a) => a.project === slug).map((a) => a.hostname)]
+  return ({ action, target }) => {
+    const kind = action.slice(0, action.indexOf("."))
+    if (["project", "environment", "uptime"].includes(kind)) return target === itself || target.startsWith(`${itself}/`)
+    if (["app", "import", "deploy"].includes(kind)) return apps.includes(target)
+    if (kind === "database") return databases.includes(target)
+    return kind === "domain" && hostnames.includes(target)
+  }
+}
+
 function card(store: Store, project: StoredProject, segment: string, now: Date): Answer {
   // The core's own, which is never off.
   if (segment === "logs") return ok(logsCard(project.slug, project.mainApp, now))
@@ -409,7 +427,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
 
   const joined = newcomers(store.team, method, parts, query, data)
   if (joined) return joined
-  const teams = team(store.team, method, parts, query, data)
+  const teams = team(store.team, method, parts, query, data, (slug) => aboutProject(store, slug))
   if (teams) return teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
@@ -424,7 +442,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name, status: "active" },
-      person: { ...PERSON, name: store.account.name, email: store.account.email },
+      person: { ...PERSON, name: store.account.name, email: store.account.email, photo: store.account.photo },
       plugins: [
         ...pluginStates(store, "team"),
         ...pluginStates(store, "platform").filter((p) => p.audience === "platform_admin"),

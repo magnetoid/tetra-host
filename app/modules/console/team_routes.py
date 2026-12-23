@@ -36,10 +36,12 @@ class TeamIn(view.Out):
 
 @router.get("/activity", response_model=view.ActivityOut)
 async def api_console_activity(
-    limit: int = 50, before: datetime | None = None, action: str = "", team: TeamConsoleService = TeamConsole
+    limit: int = 50, before: datetime | None = None, action: str = "", project: str = "",
+    team: TeamConsoleService = TeamConsole,
 ) -> view.ActivityOut:
-    """What happened in the team, newest first. `before` is the `at` of the last event seen."""
-    return await team.activity(limit=limit, before=before, action=action)
+    """What happened in the team, newest first. `before` is the `at` of the last event seen, and
+    `project` the address of a project, for its changes alone."""
+    return await team.activity(limit=limit, before=before, action=action, project=project)
 
 
 @router.get("/team", response_model=view.TeamOut)

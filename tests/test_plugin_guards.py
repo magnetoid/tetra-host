@@ -50,7 +50,7 @@ PLUGIN_ROUTES = [
 ]
 
 CORE_ROUTES = [
-    r"\w+ /(auth|account/(2fa|tokens|notifications|password))(/|$)",
+    r"\w+ /(auth|account/(2fa|tokens|notifications|password|photo))(/|$)",
     r"PATCH /account$",
     r"GET /(dashboard|status|meta/capabilities)$",
     r"\w+ /plugins(/|$)",

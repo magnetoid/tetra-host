@@ -32,6 +32,8 @@ class AdminUser(Base):
         nullable=False,
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A small picture as a data: address (app/services/photos.py), empty for none.
+    photo: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
 
     # --- Optional TOTP two-factor auth (opt-in; disabled leaves login unchanged) ---
     # `totp_secret` holds a pending secret after setup and the active secret once
