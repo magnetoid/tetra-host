@@ -89,7 +89,7 @@ be switched on and off at runtime.
 | 6 | Commercial | Plan and org entitlements; all plan caps enforced; plan changes; metering into the existing ledger; Stripe; invoices; provisioning API + WHMCS module | Stripe test signup provisions a plan; a downgrade disables a plugin at runtime; WHMCS creates, suspends and terminates |
 | 7 | Agent + isolation | Go agent replaces the SSH bridge; placement; node roles; site moves; gVisor option | Control-plane outage leaves sites serving and certificates issuing; an app moves nodes with no customer DNS change |
 | 8 | Reseller mail + DNS | PowerDNS with branded nameservers; `DnsDriver`/`MailDriver`; per-reseller relay; domain resale | A reseller's customer uses branded nameservers and webmail |
-| 9 | AI products | Remote MCP (Streamable HTTP + OAuth), gVisor sandboxes, agent hosting, per-key budgets | A remote MCP client completes OAuth and sees entitlement-filtered tools |
+| 9 | AI products | Remote MCP (Streamable HTTP with a key per AI app, built 2026-12-23, ADR 0021; OAuth is next), gVisor sandboxes, agent hosting, per-key budgets | A remote MCP client completes OAuth and sees entitlement-filtered tools |
 | 10 | Marketplace | Out-of-process vendor apps, vendor portal, revenue share | A sample app installs per org and receives signed webhooks |
 
 Phase 7 must land before the first external reseller: strangers' workloads must not run beside the

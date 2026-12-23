@@ -57,6 +57,7 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 - `tetra deploys list|git|redeploy|settings|rollback|cancel` (git deploys stream build logs live), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|volumes|logs`, `tetra analytics|errors <app>`, `tetra dns zones|records|add|rm`, `tetra domains list|overview|add|check|verify|rm`, `tetra mail show|records|usage|domain|mailbox|alias|quarantine` (a password the panel makes is printed once), `tetra teams`, `tetra project …`, `tetra plugins list|on|off` (your team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
 - It's a thin client over [tetra_cli/client.py](tetra_cli/client.py) (injectable httpx transport → tested in-process with `httpx.MockTransport`). **When you add a dashboard feature, add the matching CLI command.**
 - `tetra mcp serve` ([tetra_cli/mcp.py](tetra_cli/mcp.py)) exposes the **third parity surface**: a hand-rolled MCP (JSON-RPC over stdio, no new deps) wrapping the same `/api/v1` contract so an AI agent sees exactly what a human does. Writes are double-gated — `--allow-writes` at startup **and** `confirm=true` per call; billable/admin ops (Hetzner, plans, tenants) and DNS writes are not exposed at all (ADR 0012).
+- `tetra mcp keys|connect|disconnect`: a person's AI apps, which use the same tools at the panel's own `/mcp` (`app/modules/mcp/`, ADR 0021) with a key each (`api_tokens.kind = mcp`) that works nowhere else. An argument of a tool that isn't free text goes into an address: `_FREE_TEXT` in `tetra_cli/mcp.py` names those that don't. `tetra team disconnect-ai` is an owner's way to cut off a member's.
 
 ## Backend architecture (`app/`)
 
@@ -103,7 +104,7 @@ go through the shared retrying HTTP helper
 **Three entry surfaces share the same services:**
 - Server-rendered HTML/HTMX routes (the `app/modules/*` routers) — session-cookie auth, `require_admin`.
 - A JSON contract API at `/api/v1` ([app/api/routes.py](app/api/routes.py), Pydantic models in `app/api/contracts.py`, token auth in `app/api/security.py`) — this is what `apps/web`, the `tetra` CLI, and the MCP server all consume.
-- The MCP server (`tetra mcp serve`) — a thin AI-agent surface over the same `/api/v1` contract (see Tetra CLI above). Dashboard ↔ CLI ↔ MCP parity is a charter rule.
+- The MCP server (`tetra mcp serve`, and `/mcp` for people's own AI apps) — a thin AI-agent surface over the same `/api/v1` contract (see Tetra CLI above). Dashboard ↔ CLI ↔ MCP parity is a charter rule.
 
 **App wiring** is in [app/main.py](app/main.py) `create_app()`: middleware (signed `SessionMiddleware`,
 gzip, security headers, optional `TrustedHost`/HTTPS-redirect), plugin loading, and a `inject_core_context`
@@ -119,7 +120,7 @@ to async drivers (`sqlite+aiosqlite` / `postgresql+asyncpg`); production refuses
 `session: AsyncSession = DB_SESSION` in routes (it saves before the answer goes out; a bare `Depends(get_db_session)` saves after), or `session_scope()` for background/lifespan work. Models in
 `app/models/` (tenancy: `AdminUser`, `Tenant`, `TenantResource`, `TenantInvite`, `ApiToken`, `Plan`; engine:
 `Deployment`, `Domain`, `AppEnvVar`, `DeployHook`, `PreviewEnv`; plus billing, jobs, uptime, notifications,
-SSO and `AuditEvent`; hierarchy: `WorkspaceProject`, `Environment`, `WorkspaceApp` — team → project →
+SSO and `AuditEvent`, whose `through` names the AI app that acted; hierarchy: `WorkspaceProject`, `Environment`, `WorkspaceApp` — team → project →
 environment → service (ADR 0019), where `apps` indexes engine stacks as services of a `kind` (`app`: deploys,
 installs, imports, previews; `database`: managed databases) and is kept current by
 `app/modules/workspaces/service.py` `sync()`; git deploy, template install and database create take an optional

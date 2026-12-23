@@ -11,6 +11,7 @@ const SCREENS = {
   "Project changes": "/projects/harbor-cafe/activity?view=changes",
   "Team activity": "/activity",
   "Your profile": "/account/profile",
+  "AI apps": "/account/ai-apps",
   Variables: "/projects/harbor-cafe/variables",
   Domains: "/domains",
   "DNS records": "/domains/harborcafe.example/dns",

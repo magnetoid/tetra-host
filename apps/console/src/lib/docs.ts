@@ -31,6 +31,7 @@ export const DOCS: Doc[] = [
       { heading: "The parts", lines: [
         "The backend decides everything: who may do what, which team owns what, and how apps are deployed.",
         "The console, the `tetra` command line tool and the MCP server for AI agents all use the same API, `/api/v1`.",
+        "Claude and other AI apps connect at the panel's address `/mcp`, with a key that each person makes under Your account, AI apps.",
         "The console's server keeps your session in a cookie that scripts in the browser can't read.",
       ] },
       { heading: "Teams", lines: [
