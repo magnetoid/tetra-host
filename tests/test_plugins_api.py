@@ -129,7 +129,7 @@ def test_only_platform_admins_get_admin_items(client, people):
 def test_everyone_gets_their_own_account_sections(client, people):
     for who in (people.member, people.owner, people.platform):
         sections = capabilities(client, who)["items"]["account_sections"]
-        assert [i["id"] for i in sections] == ["core.profile"]
+        assert [i["id"] for i in sections] == ["core.profile", "mcp.ai-apps"]
     team = [i["id"] for i in capabilities(client, people.member)["items"]["team_settings"]]
     assert "core.notifications" in team
 
