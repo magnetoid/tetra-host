@@ -21,7 +21,11 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 
+from app.services.compose_guard import SafeLoader, why_refused
+
 CATALOG_PATH = Path(__file__).resolve().parents[1] / "catalog" / "templates.json"
+
+_SafeDumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 
 # SERVICE_<KIND>[_64]_<NAME>[_<PORT>] — the catalog's placeholder convention.
 _SERVICE_TOKEN = re.compile(r"SERVICE_(FQDN|URL|USER|PASSWORD|BASE64|REALBASE64)(_64)?_[A-Z0-9]+(?:_\d+)?")
@@ -111,6 +115,25 @@ def _referenced_volume_name(entry: Any) -> str | None:
     return None
 
 
+def _as_volume(entry: Any) -> Any:
+    """A folder beside the compose file, as a volume of the app. There is no such folder here:
+    Compose would take the one it is started in, which is the panel's own."""
+    if isinstance(entry, dict):
+        source, target = str(entry.get("source") or ""), str(entry.get("target") or "")
+        if "content" in entry:
+            return entry
+        if entry.get("read_only"):
+            target += ":ro"
+    elif isinstance(entry, str):
+        source, _, target = entry.partition(":")
+    else:
+        return entry
+    if not source.startswith("./") or ".." in source.split("/") or "$" in source or not target:
+        return entry
+    name = re.sub(r"[^a-zA-Z0-9]+", "-", source).strip("-")
+    return f"files-{name}:{target}" if name else entry
+
+
 RESTART = "unless-stopped"
 
 
@@ -130,11 +153,12 @@ def normalize_compose_for_engine(compose_yaml: str) -> str:
 
     - Named volumes a template never declares: plain compose requires them in the top-level
       `volumes:` map or it rejects the project.
+    - A folder beside the compose file becomes a volume of the app.
     - A service without a restart rule would stay stopped after the server restarts. It gets one,
       except a helper that does one thing and stops.
     """
     try:
-        doc = yaml.safe_load(compose_yaml)
+        doc = yaml.load(compose_yaml, Loader=SafeLoader)  # noqa: S506
     except yaml.YAMLError:
         return compose_yaml
     if not isinstance(doc, dict) or not isinstance(doc.get("services"), dict):
@@ -148,6 +172,8 @@ def normalize_compose_for_engine(compose_yaml: str) -> str:
             continue
         if "restart" not in service and key not in once:
             service["restart"] = RESTART
+        if isinstance(service.get("volumes"), list):
+            service["volumes"] = [_as_volume(entry) for entry in service["volumes"]]
         for entry in service.get("volumes") or []:
             name = _referenced_volume_name(entry)
             if name:
@@ -160,7 +186,7 @@ def normalize_compose_for_engine(compose_yaml: str) -> str:
         for name in referenced:
             declared.setdefault(name, {})
         doc["volumes"] = declared
-    return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)
+    return yaml.dump(doc, Dumper=_SafeDumper, sort_keys=False, default_flow_style=False)
 
 
 def services_that_stay_up(compose_yaml: str) -> set[str]:
@@ -172,6 +198,16 @@ def services_that_stay_up(compose_yaml: str) -> set[str]:
         for name, service in (services or {}).items()
         if isinstance(service, dict) and service.get("restart") in (RESTART, "always")
     }
+
+
+@lru_cache(maxsize=1)
+def refused_templates() -> dict[str, str]:
+    """Those that would reach the server itself, with why. The first call reads every template."""
+    checked = (
+        (t.slug, why_refused(normalize_compose_for_engine(t.decoded_compose())))
+        for t in load_catalog()
+    )
+    return {slug: reason for slug, reason in checked if reason}
 
 
 def _value_for_token(token: str, *, domain: str) -> str:

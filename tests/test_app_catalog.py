@@ -89,6 +89,35 @@ def test_shipped_catalog_loads_without_network():
 # ── Starting again after the server restarts ───────────────────────────────
 
 
+def test_folders_beside_the_compose_file_become_volumes_of_the_app():
+    # Compose would look for them in the panel's own folder, where its database is.
+    doc = yaml.safe_load(
+        normalize_compose_for_engine(
+            """
+services:
+  app:
+    image: x
+    volumes:
+      - ./data:/data
+      - ./data/music:/music:ro
+      - type: bind
+        source: ./srv
+        target: /srv
+        is_directory: true
+      - named:/n
+  worker:
+    image: x
+    volumes: ["./data:/other"]
+"""
+        )
+    )
+    assert doc["services"]["app"]["volumes"] == [
+        "files-data:/data", "files-data-music:/music:ro", "files-srv:/srv", "named:/n",
+    ]
+    assert doc["services"]["worker"]["volumes"] == ["files-data:/other"]
+    assert doc["volumes"] == {"files-data": {}, "files-data-music": {}, "files-srv": {}, "named": {}}
+
+
 def test_services_without_a_restart_rule_get_one():
     compose = """
 services:

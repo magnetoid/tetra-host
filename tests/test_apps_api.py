@@ -141,6 +141,47 @@ def test_install_deploys_and_records_resource(client, monkeypatch):
     assert app_dep is not None and app_dep["builder"] == "app" and app_dep["status"] == "ready"
 
 
+def test_a_template_that_would_reach_the_server_is_not_offered_and_not_installed(client, monkeypatch):
+    asyncio.run(_seed_apps_tenant())
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    deployed: list[str] = []
+
+    async def fake_deploy(self, project, compose_yaml, env=None):
+        deployed.append(project)
+        return {"ok": True, "project": project}
+
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.deploy_stack", fake_deploy)
+    headers = _login(client)
+
+    offered = {t["slug"] for t in client.get("/api/v1/apps/catalog", headers=headers).json()}
+    assert "portainer" not in offered and "uptime-kuma" in offered
+
+    refused = client.post("/api/v1/apps/install", headers=headers, json={"slug": "portainer", "name": "p"})
+    assert refused.status_code == 422
+    assert "control over Docker" in refused.text
+    assert deployed == []
+    # No place of the plan is taken by it.
+    assert "p" not in {a["project"] for a in client.get("/api/v1/apps", headers=headers).json()}
+
+
+def test_a_template_never_gets_a_folder_of_the_panel(client, monkeypatch):
+    asyncio.run(_seed_apps_tenant())
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    started: list[str] = []
+
+    async def fake_deploy(self, project, compose_yaml, env=None):
+        started.append(compose_yaml)
+        return {"ok": True, "project": project}
+
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.deploy_stack", fake_deploy)
+    response = client.post(
+        "/api/v1/apps/install", headers=_login(client), json={"slug": "navidrome", "name": "music"}
+    )
+    assert response.status_code == 200, response.text
+    assert "files-data:/data" in started[0]
+    assert "./" not in started[0]
+
+
 def test_install_blocked_when_actions_disabled(client, monkeypatch):
     asyncio.run(_seed_apps_tenant())
     monkeypatch.setattr(get_settings(), "enable_provider_actions", False)
