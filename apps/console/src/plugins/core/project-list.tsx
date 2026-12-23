@@ -1,5 +1,6 @@
 "use client"
 
+import { FolderKanban } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 
@@ -9,6 +10,7 @@ import { BandDates, VersionBand } from "@/components/project/version-band"
 import { NewMenu } from "@/components/shell/new-menu"
 import { PageHeader } from "@/components/shell/page-header"
 import { Button } from "@/components/ui/button"
+import { Empty } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import type { Item } from "@/contract/plugins"
 import type { ProjectSummary } from "@/contract/projects"
@@ -40,12 +42,12 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
         <NewMenu items={newItems} />
       </PageHeader>
       {projects.length === 0 ? (
-        <section className="border-t border-border py-8">
-          <p className="mb-4">A project holds one site or app and everything it needs.</p>
-          <Button asChild>
-            <Link href="/new/project">Add your first project</Link>
-          </Button>
-        </section>
+        <Empty
+          icon={FolderKanban} title="No projects yet"
+          action={<Button asChild><Link href="/new/project">Add your first project</Link></Button>}
+        >
+          A project holds one site or app and everything it needs.
+        </Empty>
       ) : (
         <>
           <div className={`hidden px-2 pb-2 text-[13px] text-muted-foreground wide:grid ${COLUMNS}`} aria-hidden="true">

@@ -1,10 +1,12 @@
 "use client"
 
+import { Activity } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import type { Activity, ActivityEvent } from "@/contract/team"
+import { Empty } from "@/components/ui/empty"
+import type { Activity as ActivityPage, ActivityEvent } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay, formatDayTime } from "@/lib/format"
 
@@ -16,7 +18,7 @@ export function ActivityList({
   names,
   teamSlug,
 }: {
-  first: Activity
+  first: ActivityPage
   /** Full names by email, for the people still in the team. */
   names: Record<string, string>
   teamSlug: string
@@ -29,7 +31,7 @@ export function ActivityList({
     setBusy(true)
     try {
       const last = events.at(-1)
-      const page = await api<Activity>(`/console/activity?${new URLSearchParams({ before: last?.at ?? "" })}`)
+      const page = await api<ActivityPage>(`/console/activity?${new URLSearchParams({ before: last?.at ?? "" })}`)
       setEvents([...events, ...page.events])
       setMore(page.more)
     } catch (error) {
@@ -39,7 +41,9 @@ export function ActivityList({
     }
   }
 
-  if (events.length === 0) return <p className="text-muted-foreground">Nothing has happened yet. Changes show up here as people make them.</p>
+  if (events.length === 0) {
+    return <Empty icon={Activity} title="Nothing has happened yet">Changes show up here as people make them.</Empty>
+  }
 
   const days = new Map<string, ActivityEvent[]>()
   for (const event of events) days.set(formatDay(event.at), [...(days.get(formatDay(event.at)) ?? []), event])

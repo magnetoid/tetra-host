@@ -18,7 +18,7 @@ test("a domain for an app: its records, then proof that isn't there, then gone",
 
   await page.goto("/domains")
   await signIn(page, team.owner)
-  await expect(page.getByText("No domains yet.")).toBeVisible()
+  await expect(page.getByText("No domains yet")).toBeVisible()
   await page.goto("/new/project")
   await page.getByLabel("Git repository").fill(`https://git.example/acme/${slug}`)
   await page.getByRole("button", { name: "Deploy" }).click()

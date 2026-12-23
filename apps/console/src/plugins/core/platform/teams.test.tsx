@@ -19,8 +19,8 @@ beforeEach(() => {
 
 it("lists teams with the waiting ones first", async () => {
   await openAdmin("teams")
-  const rows = within(screen.getByRole("list", { name: "Teams" })).getAllByRole("listitem")
-  expect(rows.map((li) => li.querySelector("p")?.textContent)).toEqual([
+  const rows = within(screen.getByRole("table", { name: "Teams" })).getAllByRole("row").slice(1)
+  expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual([
     "Field Notes", "Paper Kite", "Northlight Studio", "Harbor Cafe", "Old Mill", "Tin Drum",
   ])
   expect(within(rows[0]).getByText("Waiting")).toBeInTheDocument()
@@ -36,7 +36,7 @@ it("lists them all, however many there are", async () => {
 
 it("offers only the steps the backend allows", async () => {
   await openAdmin("teams")
-  const buttons = within(screen.getByRole("list", { name: "Teams" })).getAllByRole("button")
+  const buttons = within(screen.getByRole("table", { name: "Teams" })).getAllByRole("button")
   expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
     "Approve Field Notes", "Reject Field Notes", "Approve Paper Kite", "Reject Paper Kite",
     "Suspend Northlight Studio", "Suspend Harbor Cafe", "Reactivate Old Mill",
@@ -70,7 +70,8 @@ it("says so when somebody else was faster", async () => {
 it("says how teams get here when there are none", async () => {
   stage.store.platform.teams = []
   await openAdmin("teams")
-  expect(screen.getByText("No teams yet. A team appears here when somebody signs up.")).toBeInTheDocument()
+  expect(screen.getByText("No teams yet")).toBeInTheDocument()
+  expect(screen.getByText("A team appears here when somebody signs up.")).toBeInTheDocument()
 })
 
 it("is for platform admins only", async () => {

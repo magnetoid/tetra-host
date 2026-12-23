@@ -40,13 +40,13 @@ export async function UsagePage() {
       <p className="mb-6 text-muted-foreground">
         {usage.plan_name ? `Your plan is ${usage.plan_name}.` : "Your team has no plan yet, so the free limits apply."}
       </p>
-      <ul aria-label="What you use" className="grid max-w-[720px] border-t border-border">
+      <ul aria-label="What you use" className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
         {rowsOf(usage).map((row) => {
           const limited = row.limit > 0
           const none = !limited && NONE_AT_ZERO[row.key]
           const enforced = usage.enforced.includes(row.key)
           return (
-            <li key={row.key} className="grid gap-2 border-b border-border py-4">
+            <li key={row.key} className="grid content-start gap-2.5 rounded-2xl border border-border bg-card p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <span data-what className="font-medium">{row.what}</span>
                 <span className="text-muted-foreground tabular-nums">

@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved(this.download, this.href) })
 })
 
-const events = () => within(screen.getByRole("list", { name: "Events" })).getAllByRole("listitem")
+const events = () => within(screen.getByRole("table", { name: "Events" })).getAllByRole("row").slice(1)
 const download = () => userEvent.click(screen.getByRole("button", { name: "Download as CSV" }))
 
 it("lists events with their team, and filters them", async () => {
@@ -42,7 +42,7 @@ it("lists events with their team, and filters them", async () => {
   await userEvent.type(screen.getByLabelText("Person"), "ada")
   await userEvent.click(screen.getByRole("button", { name: "Filter" }))
   expect(client).toHaveBeenCalledWith("/audit?limit=50&offset=0&actor=ada")
-  await waitFor(() => expect(events().every((li) => li.textContent?.includes("ada@northlight.example"))).toBe(true))
+  await waitFor(() => expect(events().every((row) => row.textContent?.includes("ada@northlight.example"))).toBe(true))
   await download()
   expect(fetched).toHaveBeenLastCalledWith("/api/audit-export?actor=ada")
 
@@ -76,7 +76,7 @@ it("says so when nothing matches", async () => {
   await openAdmin("audit-log")
   await userEvent.type(screen.getByLabelText("Action"), "no.such")
   await userEvent.click(screen.getByRole("button", { name: "Filter" }))
-  expect(await screen.findByText("No events match. Clear the filter to see all of them.")).toBeInTheDocument()
+  expect(await screen.findByText("Clear the filter to see all of them.")).toBeInTheDocument()
   expect(screen.getByText("0 events")).toBeInTheDocument()
 })
 
@@ -84,7 +84,7 @@ it("says so when nothing was ever recorded", async () => {
   stage.store.platform.events = []
   stage.store.team.events = []
   await openAdmin("audit-log")
-  expect(screen.getByText("Nothing has been recorded yet.")).toBeInTheDocument()
+  expect(screen.getByText("Nothing has been recorded yet")).toBeInTheDocument()
 })
 
 it("shows older ones on request, with the filter that is shown and not the one being typed", async () => {

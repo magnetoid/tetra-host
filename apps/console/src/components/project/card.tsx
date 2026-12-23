@@ -3,10 +3,9 @@ import type { ReactNode } from "react"
 
 import type { ProjectDetail } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { Card as Frame } from "@/components/ui/card"
 import { Loading, Skeleton } from "@/components/ui/skeleton"
 import { NotBuiltError } from "@/lib/errors"
-
-const frame = "border-b border-border pb-5 last:border-0"
 
 /** One plugin's card on Overview. When its data can't be read, only this card says so. */
 export async function Card<T>({
@@ -32,18 +31,18 @@ export async function Card<T>({
     body = <p className="text-muted-foreground">{title} couldn't be loaded.</p>
   }
   return (
-    <section className={frame}>
+    <Frame>
       <h3 className="mb-1.5 text-base font-semibold">{title}</h3>
       {body}
-    </section>
+    </Frame>
   )
 }
 
 export function CardLoading({ title }: { title: string }) {
   return (
-    <section className={frame}>
+    <Frame>
       <h3 className="mb-1.5 text-base font-semibold">{title}</h3>
       <Loading><Skeleton className="w-3/5" /><Skeleton className="w-2/5" /></Loading>
-    </section>
+    </Frame>
   )
 }

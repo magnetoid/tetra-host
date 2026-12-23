@@ -46,12 +46,14 @@ console's server keeps the session in a cookie that scripts can't read, and pass
 ## Look
 
 The building blocks follow [shadcn/ui](https://ui.shadcn.com), cut down to what the console uses and in its own colours:
-`src/components/ui` has among others `Button`, `Badge` (a state in a word or two), `Avatar`, `Tooltip` and `Skeleton`.
+`src/components/ui` has among others `Button`, `Badge` (a state in a word or two), `Avatar`, `Tooltip`, `Skeleton`,
+`Card` (a part of a page), `Empty` (a page with nothing yet, and the first thing to do) and `Table`.
 
 - `ShellFrame` draws what is around every page: the menu, which a person can narrow to its icons (the button on top, or
   Cmd/Ctrl+B; a cookie remembers it), and the account in the top right corner.
 - A plugin that adds an item to the menu names its icon, from `lucide-react`, in `icons` in its `index.ts`.
 - A tooltip only repeats what is said elsewhere, because a phone doesn't show it.
+- A `Table` without room for its columns turns each row into a small block, so nothing needs scrolling sideways.
 
 ## Motion
 
