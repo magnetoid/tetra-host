@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { PageHeader } from "@/components/shell/page-header"
 import { StatusDot } from "@/components/project/status-dot"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { Health } from "@/contract/platform"
 import { askWithoutSession } from "@/lib/api-server"
@@ -42,8 +43,7 @@ export default async function StatusPage() {
             {health.components.map((c) => (
               <li key={c.name} className="flex items-center gap-3 py-3">
                 <span className="min-w-0 flex-1">{c.name}</span>
-                <StatusDot tone={c.status === "operational" ? "ok" : "error"} />
-                <span>{HEALTH[c.status] ?? c.status}</span>
+                <Badge tone={c.status === "operational" ? "ok" : "error"}>{HEALTH[c.status] ?? c.status}</Badge>
               </li>
             ))}
           </ul>

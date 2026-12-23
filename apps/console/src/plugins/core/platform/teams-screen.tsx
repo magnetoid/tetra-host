@@ -1,8 +1,9 @@
+import { Badge } from "@/components/ui/badge"
 import type { PlatformTeam } from "@/contract/platform"
 import { allPages } from "@/lib/all-pages"
 
 import { TeamActions } from "./team-actions"
-import { STATE } from "./words"
+import { STATE, STATE_TONE } from "./words"
 
 /** Every team on the platform. New ones wait here for a yes. */
 export async function TeamsScreen() {
@@ -24,7 +25,7 @@ export async function TeamsScreen() {
                 <p className="truncate text-[13px] text-muted-foreground">{team.slug}</p>
               </div>
               <span className="text-[13px] text-muted-foreground">{team.plan_key || "No plan"}</span>
-              <span className="text-[13px]">{STATE[team.status]}</span>
+              <Badge tone={STATE_TONE[team.status]}>{STATE[team.status]}</Badge>
               <TeamActions team={team} />
             </li>
           ))}

@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/ui/avatar"
 import type { Staff } from "@/contract/platform"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
@@ -13,9 +14,12 @@ export async function AdminsScreen() {
       <p className="mb-5 text-muted-foreground">People who can open Platform admin. They are set up on the server, not here.</p>
       <ul aria-label="Platform admins" className="max-w-[760px] divide-y divide-border border-y border-border">
         {people.map((a) => (
-          <li key={a.id} className="py-3">
-            <p className="truncate font-medium">{a.full_name || a.email}{a.email === person.email && " (you)"}</p>
-            <p className="truncate text-[13px] text-muted-foreground">{a.email}</p>
+          <li key={a.id} className="flex items-center gap-4 py-3">
+            <Avatar name={a.full_name || a.email} />
+            <div className="min-w-0">
+              <p className="truncate font-medium">{a.full_name || a.email}{a.email === person.email && " (you)"}</p>
+              <p className="truncate text-[13px] text-muted-foreground">{a.email}</p>
+            </div>
           </li>
         ))}
       </ul>

@@ -1,10 +1,19 @@
 import type { ReactNode } from "react"
 
+import { cn } from "@/lib/cn"
+
 import { Arrive } from "./arrive"
 
-/** The width and margins every page shares. */
-export function Page({ children }: { children: ReactNode }) {
-  return <div className="mx-auto max-w-[1080px] px-4 pt-6 pb-18 wide:px-8 wide:pt-8 wide:pb-20"><Arrive>{children}</Arrive></div>
+/**
+ * The width and margins every page shares. In the console the row with the account is above it already, so it starts
+ * higher there, unless it is `underTabs`.
+ */
+export function Page({ underTabs = false, children }: { underTabs?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn("mx-auto max-w-[1080px] px-4 pt-6 pb-18 wide:px-8 wide:pt-8 wide:pb-20", !underTabs && "wide:in-[#content]:pt-3")}>
+      <Arrive>{children}</Arrive>
+    </div>
+  )
 }
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {

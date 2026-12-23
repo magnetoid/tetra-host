@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Avatar } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
@@ -60,12 +62,13 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
           const fixed = !canManage || m.email === me || m.role === "platform_admin" || m.role === "owner"
           return (
             <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              <Avatar name={m.full_name || m.email} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{m.full_name || m.email}{m.email === me && " (you)"}</p>
                 <p className="truncate text-[13px] text-muted-foreground">{m.email}</p>
               </div>
               {fixed ? (
-                <span className="text-muted-foreground">{roleOf(m.role)}</span>
+                <Badge>{roleOf(m.role)}</Badge>
               ) : (
                 <>
                   <Select

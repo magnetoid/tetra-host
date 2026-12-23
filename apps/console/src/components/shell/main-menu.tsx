@@ -1,25 +1,24 @@
-import Link from "next/link"
+import type { ReactNode } from "react"
 
 import { segmentOf, type Item } from "@/contract/plugins"
 
-import { LinkLabel } from "./link-label"
+import { MenuLink } from "./menu-link"
 import { SlideMark } from "./slide-mark"
 
-export function MainMenu({ items, pathname }: { items: Item[]; pathname: string }) {
+export function MainMenu({ items, pathname, icons = {}, narrow = false }: {
+  items: Item[]; pathname: string; icons?: Record<string, ReactNode>; narrow?: boolean
+}) {
   const current = pathname.split("/")[1]
   return (
     <nav aria-label="Main" className="relative isolate flex overflow-x-auto p-0.5 wide:flex-col wide:gap-0.5">
       {items.map((item) => (
-        <Link
-          key={item.id}
-          href={`/${segmentOf(item)}`}
-          aria-current={segmentOf(item) === current ? "page" : undefined}
-          className="rounded-md px-2 py-[7px] wide:px-2.5 whitespace-nowrap hover:bg-accent aria-[current]:bg-selected aria-[current]:font-medium"
-        >
-          <LinkLabel>{item.label}</LinkLabel>
-        </Link>
+        <MenuLink
+          key={item.id} href={`/${segmentOf(item)}`} label={item.label} icon={icons[item.id]}
+          current={segmentOf(item) === current} narrow={narrow}
+        />
       ))}
-      <SlideMark name="Main" current={current} shape="fill" />
+      {/* Named after the width too, so that it never slides from where a link was at the other width. */}
+      <SlideMark name={narrow ? "Main, narrow" : "Main"} current={current} shape="fill" />
     </nav>
   )
 }
