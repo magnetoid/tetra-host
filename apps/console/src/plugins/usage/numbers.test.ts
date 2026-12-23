@@ -7,7 +7,7 @@ import { dollarsOf, fromPlan, toInput } from "./numbers"
 const STARTER: Plan = {
   id: "p1", key: "starter", name: "Starter", description: "One small site", price_cents: 900, currency: "usd",
   max_apps: 3, max_domains: 5, max_mailboxes: 5, mail_storage_mb: 5120,
-  cpu_millicores: 2500, mem_mb: 3072, disk_mb: 10240, is_archived: false, sort_order: 10,
+  cpu_millicores: 2500, mem_mb: 3072, disk_mb: 10240, is_archived: false, is_default: false, sort_order: 10,
 }
 
 it("turns what was typed into what the backend keeps", () => {
@@ -18,7 +18,7 @@ it("turns what was typed into what the backend keeps", () => {
 })
 
 it("changes nothing on a plan that is only opened and saved", () => {
-  const { id: _id, is_archived: _archived, ...kept } = STARTER
+  const { id: _id, is_archived: _archived, is_default: _default, ...kept } = STARTER
   expect(toInput(fromPlan(STARTER))).toEqual(kept)
 })
 

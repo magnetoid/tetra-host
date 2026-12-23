@@ -27,6 +27,13 @@ it("lists teams with the waiting ones first", async () => {
   expect(within(rows[1]).getByText("No plan")).toBeInTheDocument()
 })
 
+it("lists them all, however many there are", async () => {
+  const [one] = stage.store.platform.teams
+  stage.store.platform.teams = Array.from({ length: 501 }, (_, i) => ({ ...one, id: `t-${i}`, slug: `team-${i}`, name: `Team ${i}` }))
+  await openAdmin("teams")
+  expect(screen.getByText("Team 500")).toBeInTheDocument()
+}, 20_000)
+
 it("offers only the steps the backend allows", async () => {
   await openAdmin("teams")
   const buttons = within(screen.getByRole("list", { name: "Teams" })).getAllByRole("button")
@@ -70,5 +77,5 @@ it("is for platform admins only", async () => {
   stage.role = "owner"
   await openAdmin("teams")
   expect(screen.getByText("Only platform admins can open this page.")).toBeInTheDocument()
-  expect(server.mock.calls.map(([path]) => path)).not.toContain("/tenants")
+  expect(server.mock.calls.filter(([path]) => path.startsWith("/tenants"))).toEqual([])
 })

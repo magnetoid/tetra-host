@@ -45,17 +45,17 @@ export function samplePlatform(now: Date): SamplePlatform {
       {
         id: "p-starter", key: "starter", name: "Starter", description: "One small site", price_cents: 900, currency: "usd",
         max_apps: 3, max_domains: 5, max_mailboxes: 5, mail_storage_mb: 5120,
-        cpu_millicores: 2500, mem_mb: 3072, disk_mb: 10240, is_archived: false, sort_order: 10,
+        cpu_millicores: 2500, mem_mb: 3072, disk_mb: 10240, is_archived: false, is_default: true, sort_order: 10,
       },
       {
         id: "p-pro", key: "pro", name: "Pro", description: "Several sites and mail", price_cents: 2900, currency: "usd",
         max_apps: 10, max_domains: 25, max_mailboxes: 25, mail_storage_mb: 25600,
-        cpu_millicores: 5000, mem_mb: 8192, disk_mb: 51200, is_archived: false, sort_order: 20,
+        cpu_millicores: 5000, mem_mb: 8192, disk_mb: 51200, is_archived: false, is_default: false, sort_order: 20,
       },
       {
         id: "p-legacy", key: "legacy", name: "Legacy", description: "", price_cents: 500, currency: "usd",
         max_apps: 1, max_domains: 1, max_mailboxes: 0, mail_storage_mb: 0,
-        cpu_millicores: 500, mem_mb: 512, disk_mb: 2048, is_archived: true, sort_order: 30,
+        cpu_millicores: 500, mem_mb: 512, disk_mb: 2048, is_archived: true, is_default: false, sort_order: 30,
       },
     ],
     credit: {
@@ -127,6 +127,13 @@ export function platform(
 ): Answer | null {
   const p = store.platform
   const path = `${method} ${parts.join("/")}`
+  const note = (action: string, target: string, details = "") => p.events.push({
+    actor_email: store.account.email, action, target, details, created_at: now.toISOString(), team: "",
+  })
+  const paged = <T,>(all: T[]) => {
+    const offset = Number(query("offset") ?? 0)
+    return all.slice(offset, offset + Number(query("limit") ?? 500))
+  }
 
   if (path === "GET admin/overview") return ok(overview(store))
   if (path === "GET admin") {
@@ -162,16 +169,14 @@ export function platform(
 
   if (path === "GET audit/export.csv") return ok(auditCsv(auditEvents(store, query("action") ?? "", query("actor") ?? "")))
 
-  if (path === "GET tenants") return ok(p.teams)
+  if (path === "GET tenants") return ok(paged(p.teams))
   if (method === "POST" && parts[0] === "tenants" && parts.length === 3 && Object.hasOwn(NEXT, parts[2])) {
     const change = parts[2] as TeamChange
     const team = p.teams.find((t) => t.slug === parts[1])
     if (!team) return refuse(404, "Tenant not found.")
     if (team.status !== NEXT[change].from) return refuse(409, `Cannot ${change} a tenant in status '${team.status}'.`)
     team.status = NEXT[change].to
-    p.events.push({
-      actor_email: store.account.email, action: `tenant.${change}`, target: team.slug, details: "", created_at: now.toISOString(), team: "",
-    })
+    note(`tenant.${change}`, team.slug)
     return ok(team)
   }
 
@@ -179,12 +184,13 @@ export function platform(
   if (parts[0] !== "plans" && !billing) return null
   if (!usageOn) return refuse(404, "plugin_disabled")
 
-  if (path === "GET billing/credits/overview") return ok(credits(p))
+  if (path === "GET billing/credits/overview") return ok(paged(credits(p)))
   if (path === "POST billing/credits") {
     const [id, amount] = [String(data.tenant_id), Number(data.amount_usd)]
     if (!(amount > 0)) return refuse(422, "Input should be greater than 0")
     const before = p.credit[id] ?? { balance_usd: 0, spend_30d_usd: 0, requests_30d: 0 }
     p.credit[id] = { ...before, balance_usd: before.balance_usd + amount }
+    note("credit.add", p.teams.find((t) => t.id === id)?.slug ?? id, `$${amount.toFixed(2)}`)
     return ok({ balance_usd: p.credit[id].balance_usd, transactions: [] })
   }
 
@@ -193,11 +199,12 @@ export function platform(
     return ok(p.plans.filter((plan) => all || !plan.is_archived).sort((a, b) => a.sort_order - b.sort_order))
   }
   if (path === "POST plans") {
-    const plan = { ...data, id: `p-${++store.counter}`, is_archived: false } as Plan
+    const plan = { ...data, id: `p-${++store.counter}`, is_archived: false, is_default: false } as Plan
     if (p.plans.some((other) => other.key === plan.key)) return refuse(422, `There is already a plan with the key ${plan.key}.`)
     const problem = tooSmall(plan)
     if (problem) return refuse(422, problem)
     p.plans.push(plan)
+    note("plan.create", plan.key)
     return ok(plan)
   }
   const plan = p.plans.find((one) => one.id === parts[1])
@@ -206,11 +213,14 @@ export function platform(
     const changed = { ...plan, ...data } as Plan
     const problem = tooSmall(changed)
     if (problem) return refuse(422, problem)
+    note("plan.update", plan.key)
     return ok(Object.assign(plan, changed))
   }
   if (method === "POST" && parts.length === 3 && parts[2] === "archive") {
     if (!plan) return refuse(404, "Plan not found.")
+    if (plan.is_default) return refuse(409, "New teams start on this plan, so it can't be archived.")
     plan.is_archived = true
+    note("plan.archive", plan.key)
     return ok(plan)
   }
   return null

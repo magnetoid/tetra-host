@@ -13,13 +13,21 @@ const server = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api: client }))
 vi.mock("@/lib/api-server", async (original) => ({ ...(await original<object>()), api: server }))
 
+const fetched = vi.fn<typeof globalThis.fetch>()
+const saved = vi.fn()
+
 beforeEach(() => {
   vi.clearAllMocks()
   setStage(client, server)
+  fetched.mockReset().mockImplementation(async () => new Response("created_at\r\n"))
+  vi.stubGlobal("fetch", fetched)
+  // jsdom can't save files.
+  Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} })
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved(this.download, this.href) })
 })
 
 const events = () => within(screen.getByRole("list", { name: "Events" })).getAllByRole("listitem")
-const download = () => screen.getByRole("link", { name: "Download as CSV" })
+const download = () => userEvent.click(screen.getByRole("button", { name: "Download as CSV" }))
 
 it("lists events with their team, and filters them", async () => {
   await openAdmin("audit-log")
@@ -27,18 +35,41 @@ it("lists events with their team, and filters them", async () => {
   expect(events()[0]).toHaveTextContent("tenant.approve")
   expect(events()[0]).toHaveTextContent("No team")
   expect(events()[1]).toHaveTextContent("Northlight Studio")
-  expect(download()).toHaveAttribute("href", "/api/audit-export")
+  await download()
+  expect(fetched).toHaveBeenLastCalledWith("/api/audit-export")
+  expect(saved).toHaveBeenCalledWith("audit-log.csv", "blob:file")
 
   await userEvent.type(screen.getByLabelText("Person"), "ada")
   await userEvent.click(screen.getByRole("button", { name: "Filter" }))
   expect(client).toHaveBeenCalledWith("/audit?limit=50&offset=0&actor=ada")
   await waitFor(() => expect(events().every((li) => li.textContent?.includes("ada@northlight.example"))).toBe(true))
-  expect(download()).toHaveAttribute("href", "/api/audit-export?actor=ada")
+  await download()
+  expect(fetched).toHaveBeenLastCalledWith("/api/audit-export?actor=ada")
 
   await userEvent.click(screen.getByRole("button", { name: "Clear" }))
   await waitFor(() => expect(events()).toHaveLength(50))
   expect(screen.getByLabelText("Person")).toHaveValue("")
   expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument()
+})
+
+it("says why there is no file", async () => {
+  fetched.mockResolvedValue(Response.json({ detail: "The backend is down." }, { status: 503 }))
+  await openAdmin("audit-log")
+  await download()
+  expect(await screen.findByText("The backend is down.")).toBeInTheDocument()
+  expect(saved).not.toHaveBeenCalled()
+})
+
+it("writes the year and the time zone", () => {
+  const one = { actor_email: "a@b.example", action: "plan.update", target: "pro", details: "", created_at: "2026-12-14T03:00:00Z", team: "" }
+  render(<AuditList first={{ events: [one], total: 1, limit: 50, offset: 0 }} />)
+  expect(screen.getByText("14 Dec 2026, 03:00 UTC")).toBeInTheDocument()
+  expect(screen.queryByText(/newest/)).not.toBeInTheDocument()
+})
+
+it("says so when the file can't hold everything", () => {
+  render(<AuditList first={{ events: [], total: 10_001, limit: 50, offset: 0 }} />)
+  expect(screen.getByText("The file holds the newest 10,000.")).toBeInTheDocument()
 })
 
 it("says so when nothing matches", async () => {

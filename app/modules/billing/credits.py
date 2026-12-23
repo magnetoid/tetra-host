@@ -97,7 +97,8 @@ class CreditService:
                 "spend_30d_usd": billed / MICRO_USD_PER_USD,
                 "requests_30d": count,
             })
-        out.sort(key=lambda x: x["spend_30d_usd"], reverse=True)
+        # The id settles ties, so that a list read in pages repeats and skips nobody.
+        out.sort(key=lambda x: (-x["spend_30d_usd"], x["tenant_id"]))
         return out
 
     async def transactions(self, tenant_id: str, *, limit: int = 100) -> list[CreditTransaction]:

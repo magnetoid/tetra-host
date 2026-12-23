@@ -77,6 +77,28 @@ it("says what is wrong, and keeps what was typed", async () => {
   expect(screen.getByLabelText("Apps")).toHaveValue("9")
 })
 
+it("goes back to where you were when the form closes", async () => {
+  await openAdmin("plans")
+  await userEvent.click(screen.getByRole("button", { name: "Change Pro" }))
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(screen.getByRole("button", { name: "Change Pro" })).toHaveFocus()
+  await userEvent.click(screen.getByRole("button", { name: "Change Pro" }))
+  await userEvent.click(screen.getByRole("button", { name: "Save" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Change Pro" })).toHaveFocus())
+  await userEvent.click(screen.getByRole("button", { name: "New plan" }))
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(screen.getByRole("button", { name: "New plan" })).toHaveFocus()
+})
+
+it("keeps the plan new teams start on", async () => {
+  await openAdmin("plans")
+  const [starter, pro] = rows()
+  expect(starter).toHaveTextContent("New teams start on this plan")
+  expect(within(starter).queryByRole("button", { name: "Archive Starter" })).not.toBeInTheDocument()
+  expect(within(pro).getByRole("button", { name: "Archive Pro" })).toBeInTheDocument()
+  expect(pro).not.toHaveTextContent("New teams start on this plan")
+})
+
 it("asks before archiving", async () => {
   await openAdmin("plans")
   await userEvent.click(screen.getByRole("button", { name: "Archive Pro" }))

@@ -6,10 +6,13 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { AuditPage } from "@/contract/platform"
-import { api, reasonOf } from "@/lib/api-client"
-import { formatDayTime } from "@/lib/format"
+import { api, download, reasonOf } from "@/lib/api-client"
+import { formatExactTime } from "@/lib/format"
 
 type Filter = { action: string; actor: string }
+
+/** The most the backend puts in a file. */
+const FILE_HOLDS = 10_000
 
 const NONE: Filter = { action: "", actor: "" }
 const isSet = ({ action, actor }: Filter) => action !== "" || actor !== ""
@@ -26,6 +29,7 @@ export function AuditList({ first }: { first: AuditPage }) {
   const [filter, setFilter] = useState(NONE)
   const [typed, setTyped] = useState(NONE)
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   async function load(next: Filter, before: AuditPage["events"]) {
     setBusy(true)
@@ -43,6 +47,17 @@ export function AuditList({ first }: { first: AuditPage }) {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!busy) void load({ action: typed.action.trim(), actor: typed.actor.trim() }, [])
+  }
+
+  async function save() {
+    setSaving(true)
+    try {
+      await download(withFilter("/api/audit-export", filter), "audit-log.csv")
+    } catch (error) {
+      toast.error(reasonOf(error))
+    } finally {
+      setSaving(false)
+    }
   }
 
   function clear() {
@@ -67,7 +82,10 @@ export function AuditList({ first }: { first: AuditPage }) {
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p role="status" className="text-muted-foreground">{`${total.toLocaleString("en-US")} ${total === 1 ? "event" : "events"}`}</p>
-        <a href={withFilter("/api/audit-export", filter)} className="text-link hover:underline">Download as CSV</a>
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          {total > FILE_HOLDS && <span className="text-[13px] text-muted-foreground">The file holds the newest 10,000.</span>}
+          <Button variant="link" onClick={save} disabled={saving}>Download as CSV</Button>
+        </div>
       </div>
 
       {events.length === 0 ? (
@@ -79,7 +97,7 @@ export function AuditList({ first }: { first: AuditPage }) {
           {events.map((e, i) => (
             <li key={i} className="grid gap-1 py-2.5">
               <p className="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
-                <time dateTime={e.created_at} className="tabular-nums">{formatDayTime(e.created_at)}</time>
+                <time dateTime={e.created_at} className="tabular-nums">{formatExactTime(e.created_at)}</time>
                 <span className="wrap-anywhere">{e.actor_email}</span>
                 <span className="wrap-anywhere">{e.team || "No team"}</span>
               </p>

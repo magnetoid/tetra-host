@@ -5,6 +5,12 @@ import { ApiError } from "./errors"
 import { leaveFor } from "./leave-for"
 import { signInAddress } from "./safe-next"
 
+/** Never settles: there is nothing more to say on a page that is going away. */
+function goSignIn(): Promise<never> {
+  leaveFor(signInAddress(window.location.pathname + window.location.search))
+  return new Promise<never>(() => {})
+}
+
 /** Call the backend from the browser, through the proxy that holds the session. */
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const response = await fetch(`/api/proxy${path}`, {
@@ -12,14 +18,23 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
-  if (response.status === 401) {
-    leaveFor(signInAddress(window.location.pathname + window.location.search))
-    // Nothing more to say on a page that is going away.
-    return new Promise<never>(() => {})
-  }
+  if (response.status === 401) return goSignIn()
   const body: unknown = response.status === 204 ? undefined : await response.json().catch(() => null)
   if (!response.ok) throw new ApiError(response.status, body)
   return body as T
+}
+
+/** Save what an address of this app answers as a file. Fails like `api`, where a link would show the raw answer. */
+export async function download(address: string, name: string): Promise<void> {
+  const response = await fetch(address)
+  if (response.status === 401) return goSignIn()
+  if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => null))
+  const link = document.createElement("a")
+  link.href = URL.createObjectURL(await response.blob())
+  link.download = name
+  link.click()
+  // Later, because some browsers read the file after the click.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
 }
 
 /** The reason to show a person when a request fails. */

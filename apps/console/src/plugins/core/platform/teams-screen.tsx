@@ -1,12 +1,12 @@
 import type { PlatformTeam } from "@/contract/platform"
-import { api } from "@/lib/api-server"
+import { allPages } from "@/lib/all-pages"
 
 import { TeamActions } from "./team-actions"
 import { STATE } from "./words"
 
 /** Every team on the platform. New ones wait here for a yes. */
 export async function TeamsScreen() {
-  const teams = await api<PlatformTeam[]>("/tenants")
+  const teams = await allPages<PlatformTeam>("/tenants")
   const waiting = teams.filter((t) => t.status === "pending")
   const others = teams.filter((t) => t.status !== "pending")
   return (

@@ -1,5 +1,7 @@
 import Link from "next/link"
 
+import { ShowCurrent } from "./show-current"
+
 /** The tabs under the name of a project or a domain. */
 export function Tabs({ label, tabs }: { label: string; tabs: { key: string; label: string; href: string; current: boolean }[] }) {
   return (
@@ -14,6 +16,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: { key: string; labe
           {tab.label}
         </Link>
       ))}
+      <ShowCurrent current={tabs.find((tab) => tab.current)?.key ?? ""} />
     </nav>
   )
 }

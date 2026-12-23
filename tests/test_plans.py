@@ -256,3 +256,46 @@ def test_plan_has_mail_limits(client):
     assert (made.json()["max_mailboxes"], made.json()["mail_storage_mb"]) == (5, 5120)
     changed = client.patch(f"/api/v1/plans/{made.json()['id']}", headers=headers, json={"max_mailboxes": 7})
     assert (changed.json()["max_mailboxes"], changed.json()["mail_storage_mb"]) == (7, 5120)
+
+
+def _latest(client, headers) -> dict[str, str]:
+    return client.get("/api/v1/audit", headers=headers).json()["events"][0]
+
+
+def test_plan_changes_are_in_the_audit_log(client):
+    headers = _login_as(client, "admin@example.com", "supersecurepassword")
+    plan = client.post("/api/v1/plans", headers=headers, json=_plan()).json()
+    created = _latest(client, headers)
+    assert (created["action"], created["target"]) == ("plan.create", "studio")
+    assert created["actor_email"] == "admin@example.com"
+
+    path = f"/api/v1/plans/{plan['id']}"
+    # Only what is different counts, and a description is named, not quoted.
+    changed = {"name": "Studio", "price_cents": 1900, "max_apps": 3, "description": "For small studios"}
+    assert client.patch(path, headers=headers, json=changed).status_code == 200
+    event = _latest(client, headers)
+    assert (event["action"], event["target"]) == ("plan.update", "studio")
+    assert event["details"] == "description, price_cents 0 to 1900, max_apps 4 to 3"
+
+    assert client.post(f"{path}/archive", headers=headers).status_code == 200
+    assert _latest(client, headers)["action"] == "plan.archive"
+
+
+def test_a_plan_change_that_is_refused_or_changes_nothing_is_not_recorded(client):
+    headers = _login_as(client, "admin@example.com", "supersecurepassword")
+    plan = client.post("/api/v1/plans", headers=headers, json=_plan()).json()
+    path = f"/api/v1/plans/{plan['id']}"
+    assert client.patch(path, headers=headers, json={"max_apps": 99}).status_code == 422
+    assert client.patch(path, headers=headers, json={"name": "Studio"}).status_code == 200
+    assert _latest(client, headers)["action"] == "plan.create"
+
+
+def test_the_plan_new_teams_start_on_cannot_be_archived(client):
+    headers = _login_as(client, "admin@example.com", "supersecurepassword")
+    plans = client.get("/api/v1/plans", headers=headers).json()
+    assert [p["key"] for p in plans if p["is_default"]] == ["free"]
+    free = next(p for p in plans if p["is_default"])
+    answer = client.post(f"/api/v1/plans/{free['id']}/archive", headers=headers)
+    assert answer.status_code == 409
+    assert answer.json()["detail"] == "New teams start on this plan, so it can't be archived."
+    assert "free" in [p["key"] for p in client.get("/api/v1/plans", headers=headers).json()]

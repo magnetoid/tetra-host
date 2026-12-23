@@ -206,7 +206,7 @@ from app.modules.domains.summaries import domain_summaries, domain_summary
 from app.modules.errors.service import ErrorsService
 from app.modules.jobs.service import JobError, JobsService
 from app.modules.mail.service import MailService, generate_password
-from app.modules.plans.service import PlanService
+from app.modules.plans.service import DEFAULT_PLAN_KEY, PlanInUse, PlanService, describe_changes
 from app.modules.reseller.ai_service import AiResellerService
 from app.modules.reseller.service import ResellerError, ResellerService
 from app.modules.reseller.storage_service import StorageService
@@ -3186,13 +3186,17 @@ async def api_billing_credits_overview(
 async def api_billing_topup(
     payload: CreditTopupRequest,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> CreditBalanceResponse:
     """Platform-admin: add prepaid AI credit to a tenant's wallet (after payment)."""
+    tenant = await session.get(Tenant, payload.tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found.")
     svc = CreditService(session)
     await svc.topup(
         payload.tenant_id, round(payload.amount_usd * MICRO_USD_PER_USD), reference="admin top-up"
     )
+    record(session, current_admin, "credit.add", tenant.slug, f"${payload.amount_usd:,.2f}")
     return _credit_balance_response(
         await svc.balance(payload.tenant_id), await svc.transactions(payload.tenant_id)
     )
@@ -3342,7 +3346,7 @@ async def api_list_tenants(
     session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> list[TenantSummary]:
-    tenants = list((await session.scalars(select(Tenant).order_by(Tenant.created_at))).all())
+    tenants = list((await session.scalars(select(Tenant).order_by(Tenant.created_at, Tenant.id))).all())
     # Build a plan_id → plan_key map for all tenants in one query
     plan_ids = {t.plan_id for t in tenants if t.plan_id}
     plan_key_map: dict[str, str] = {}
@@ -3589,6 +3593,7 @@ def _plan_summary(plan) -> PlanSummary:
         mem_mb=plan.mem_mb,
         disk_mb=plan.disk_mb,
         is_archived=plan.is_archived,
+        is_default=plan.key == DEFAULT_PLAN_KEY,
         sort_order=plan.sort_order,
     )
 
@@ -3611,7 +3616,7 @@ async def api_list_plans(
 async def api_create_plan(
     payload: PlanCreateRequest,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> PlanSummary:
     service = PlanService(session)
     try:
@@ -3632,6 +3637,7 @@ async def api_create_plan(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    record(session, current_admin, "plan.create", plan.key)
     return _plan_summary(plan)
 
 
@@ -3640,16 +3646,20 @@ async def api_update_plan(
     plan_id: str,
     payload: PlanUpdateRequest,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> PlanSummary:
     service = PlanService(session)
     update_fields = payload.model_dump(exclude_none=True)
-    try:
-        plan = await service.update(plan_id, **update_fields)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    plan = await service.get_by_id(plan_id)
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found.")
+    changes = describe_changes(plan, update_fields)
+    try:
+        await service.update(plan_id, **update_fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    if changes:
+        record(session, current_admin, "plan.update", plan.key, changes)
     return _plan_summary(plan)
 
 
@@ -3657,12 +3667,16 @@ async def api_update_plan(
 async def api_archive_plan(
     plan_id: str,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> PlanSummary:
     service = PlanService(session)
-    plan = await service.archive(plan_id)
+    try:
+        plan = await service.archive(plan_id)
+    except PlanInUse as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found.")
+    record(session, current_admin, "plan.archive", plan.key)
     return _plan_summary(plan)
 
 

@@ -54,6 +54,15 @@ export function formatDayTime(when: string | Date): string {
   return dayAndTime.format(new Date(when))
 }
 
+const exactTime = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC",
+})
+
+/** "14 Dec 2026, 03:00 UTC", for records that are kept. */
+export function formatExactTime(when: string | Date): string {
+  return `${exactTime.format(new Date(when))} UTC`
+}
+
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
 /** "$1,234.50" */
