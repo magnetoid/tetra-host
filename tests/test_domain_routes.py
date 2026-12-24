@@ -383,3 +383,19 @@ def test_routes_that_arent_logged_are_made_again_once(client, edge, acme):
     edge.did.clear()
     asyncio.run(log_requests_of_own_domains(DockerEngine()))
     assert edge.did == []
+
+
+def test_routes_wait_while_the_routers_log_has_no_end(client, edge, acme, monkeypatch):
+    connect(client, acme, "www.acme.example")
+    route = yaml.safe_load(edge.images[ROUTES])
+    for name in LOG_LABELS:
+        del route["services"]["route"]["labels"][name]
+    edge.images[ROUTES] = yaml.safe_dump(route)
+    edge.did.clear()
+
+    async def endless(self):
+        return True
+
+    monkeypatch.setattr(DockerEngine, "router_log_never_ends", endless)
+    asyncio.run(log_requests_of_own_domains(DockerEngine()))
+    assert edge.did == []

@@ -37,7 +37,7 @@ _EDGE_LINE = (
     '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
     '"proxy":{{json (.Label "tetra.reverse_proxy")}},"log":{{json (.Label "tetra.log.format")}}}'
 )
-_LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}}}'
+_LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}},"log":{{json .HostConfig.LogConfig}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
 
@@ -62,6 +62,8 @@ class ContainerState:
 class SingleContainer:
     status: str
     networks: frozenset[str]
+    # False when Docker keeps all it ever wrote, as it does unless told otherwise.
+    log_ends: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +258,11 @@ class DockerEngine:
         """
         project = sanitize_project_name(project)
         logger.info("deploying compose stack %s", project)
+        if "tetra.log" in compose_yaml and await self.router_log_never_ends():
+            from app.services.edge import without_request_log
+
+            logger.warning("requests to '%s' aren't written down: the router's log has no end", project)
+            compose_yaml = without_request_log(compose_yaml)
         await self._docker(
             "compose", "-p", project, "-f", "-", "--env-file", "/dev/null",
             "up", "-d", "--remove-orphans",
@@ -331,6 +338,12 @@ class DockerEngine:
             address=next((a for a in addresses if a), ""),
         )
 
+    async def router_log_never_ends(self) -> bool:
+        """Whether writing down requests would fill the disk. ``scripts/install-edge.sh --renew``
+        gives such a router a log with an end."""
+        router = await self.look_at(get_settings().edge_container)
+        return router is not None and not router.log_ends
+
     async def edge_containers(self) -> list[EdgeContainer]:
         """Every container that the router reads a route from, whoever it belongs to. Stopped
         ones too: they count again as soon as somebody starts them."""
@@ -354,9 +367,11 @@ class DockerEngine:
         found = _parse_json_objects(out)
         if not found:
             return None
+        log = found[0].get("log") or {}
         return SingleContainer(
             status=str(found[0].get("status") or ""),
             networks=frozenset(found[0].get("networks") or {}),
+            log_ends=log.get("Type") != "json-file" or "max-size" in (log.get("Config") or {}),
         )
 
     async def start_stack(self, project: str) -> dict[str, Any]:

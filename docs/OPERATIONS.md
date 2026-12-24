@@ -263,7 +263,11 @@ install.
   of own domains are made again when the panel starts. Apps that don't go through the router aren't counted.
 - **How.** Once a minute the panel runs `docker logs` for `EDGE_CONTAINER`, from the last line it read. The place and the
   numbers are saved together, so a restart neither loses nor doubles anything. The router's log must hold at least a
-  minute: `scripts/install-edge.sh` keeps 3 files of 10 MB. If a router was made by hand, give it the same limits.
+  minute: `scripts/install-edge.sh` keeps 3 files of 10 MB. One without a
+  size limit would fill the disk, so the panel has nothing written down there and Analytics counts nothing. Then
+  run `scripts/install-edge.sh --renew`: it makes the router anew on the same addresses, for which apps can't be
+  reached for some seconds, and keeps the old one, stopped, as `tetra-caddy-before`. After that, restart the
+  panel for own domains; an app's own address follows with its next deployment.
 - **What is kept**: sums per hour of all requests, robots, failures (500 and above) and bytes; and for each page a person
   opened, the page, the website they came from, the time and a hash of the visitor. All for 90 days. No addresses.
 - **The router's own log** holds visitors' addresses and browsers until its files are full and overwritten. What follows

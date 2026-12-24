@@ -58,11 +58,15 @@ try:
     import asyncio
 
     from app.services.docker_engine import DockerEngine
+    from app.services.edge import edge_enabled
     from app.services.edge_status import edge_status
 
-    routing = asyncio.run(edge_status(DockerEngine(docker_bin=settings.docker_bin)))
+    engine = DockerEngine(docker_bin=settings.docker_bin)
+    routing = asyncio.run(edge_status(engine))
     if routing.works is False:
         print(f"! Visitors can't reach apps: {routing.reason} See scripts/install-edge.sh.")
+    if edge_enabled() and asyncio.run(engine.router_log_never_ends()):
+        print("! Analytics can't count: the router's log has no size limit. Run scripts/install-edge.sh --renew.")
 except Exception as exc:
     print(f"! Could not check the router: {exc}")
 PY

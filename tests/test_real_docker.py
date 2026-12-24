@@ -204,10 +204,10 @@ cat "{folder}/$1-$2" 2>/dev/null || true
 """
 
 
-def install_router() -> None:
+def install_router(*options: str) -> None:
     subprocess.run(
-        [str(ROOT / "scripts" / "install-edge.sh")], check=True,
-        env={**os.environ, **ROUTER, "EDGE_LISTEN": "127.0.0.1:8097"},
+        [str(ROOT / "scripts" / "install-edge.sh"), *options], check=True,
+        env={**os.environ, **ROUTER, **({} if options else {"EDGE_LISTEN": "127.0.0.1:8097"})},
     )
 
 
@@ -285,10 +285,11 @@ def _counted(panel: Panel) -> None:
     lines = [line for line in (log.stdout + log.stderr).splitlines() if "http.log.access" in line]
     assert [line for line in lines if "/menu" in line], "the router doesn't write down requests"
     assert "ada" not in "".join(lines)
-    # What the scheduler does each minute. It is off here.
+    # What the scheduler does each minute, in a panel with its plugins. It is off here.
     subprocess.run(
         [sys.executable, "-c",
-         "import asyncio; from app.modules.analytics.counting import count_new; asyncio.run(count_new())"],
+         "import asyncio, app.main; from app.modules.analytics.counting import count_new; "
+         "app.main.create_app(); asyncio.run(count_new())"],
         cwd=ROOT, env=panel.env(), check=True,
     )
     seen = panel.send("GET", f"/apps/{APP}/analytics")
@@ -344,6 +345,16 @@ def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
     docker("network", "disconnect", "--force", ROUTER["EDGE_NETWORK"], ROUTER["EDGE_CONTAINER"])
     docker("network", "rm", ROUTER["EDGE_NETWORK"])
     install_router()
+    opens("acme.example", "two")
+    # One from before its log had a limit is made anew, on the same addresses.
+    docker("rm", "--force", ROUTER["EDGE_CONTAINER"])
+    docker(
+        "run", "-d", "--name", ROUTER["EDGE_CONTAINER"], "--network", ROUTER["EDGE_NETWORK"],
+        "--log-driver", "json-file", "-p", "127.0.0.1:8097:80", "-v", "/var/run/docker.sock:/var/run/docker.sock:ro",
+        "lucaslorentz/caddy-docker-proxy:alpine", "docker-proxy",
+    )
+    install_router("--renew")
+    docker("rm", f"{ROUTER['EDGE_CONTAINER']}-before")
     opens("acme.example", "two")
     # A router made anew is on no app's network until the script connects it.
     docker("rm", "--force", ROUTER["EDGE_CONTAINER"])

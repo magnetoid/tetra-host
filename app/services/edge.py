@@ -30,6 +30,16 @@ LOG_LABELS = {
 }
 
 
+def without_request_log(compose_yaml: str) -> str:
+    """The same stack, of which the router writes nothing down."""
+    doc = yaml.safe_load(compose_yaml)
+    for service in doc["services"].values():
+        if isinstance(service, dict) and "labels" in service:
+            labels = _labels_to_dict(service["labels"])
+            service["labels"] = {k: v for k, v in labels.items() if k not in LOG_LABELS}
+    return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)
+
+
 def edge_enabled() -> bool:
     settings = get_settings()
     return bool(settings.edge_network and settings.apps_base_domain)

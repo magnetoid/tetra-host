@@ -20,6 +20,9 @@ async def log_requests_of_own_domains(engine: DockerEngine) -> None:
     routes = DomainRoutes(engine)
     if not routes.active():
         return
+    if await engine.router_log_never_ends():
+        logger.warning("Analytics can't count: run scripts/install-edge.sh --renew, which limits the router's log")
+        return
     old = {c.stack for c in await engine.edge_containers() if not c.logged}
     async with session_scope() as session:
         rows = await session.execute(
