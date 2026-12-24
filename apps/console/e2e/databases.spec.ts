@@ -50,8 +50,7 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
       await expect(page.getByText("Restoring orders. It takes a few minutes.")).toBeVisible()
 
       await page.goto("/projects/atlas-docs/settings/general")
-      // Picked before the page has loaded, a choice is lost.
-      await page.waitForLoadState("networkidle")
+      // Picked at once, also before the page is ready: a choice must not be lost.
       const move = page.getByRole("region", { name: "Move a service" })
       await move.getByLabel("Service").selectOption({ label: "orders" })
       await move.getByLabel("Environment").selectOption({ label: "Staging" })
