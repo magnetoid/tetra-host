@@ -348,6 +348,23 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.project_storage(a["project"]),
     },
     {
+        "name": "get_project_service",
+        "description": (
+            "How one app of a project is doing: what is live of it and since when, whether a new "
+            "version is on its way, its address and the parts it is made of. Changes nothing."
+        ),
+        "inputSchema": _schema(
+            {
+                "project": {"type": "string", "description": "The project's slug"},
+                "app": {"type": "string", "description": "The app's name"},
+                "environment": {"type": "string", "description": "Environment slug (default: production)"},
+            },
+            required=["project", "app"],
+        ),
+        "write": False,
+        "handler": lambda c, a: c.console_app(a["project"], a["app"], a.get("environment") or "production"),
+    },
+    {
         "name": "project_security",
         "description": (
             "What to put right in a project so that nobody gets in who shouldn't, the worst first: "

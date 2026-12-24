@@ -427,11 +427,7 @@ class ConsoleService:
         environments = [row.environment for row in await self.workspaces.list_environments(project)]
         services = await self._services([env.id])
         main = self._main_app(env, services)
-        live = None
-        if main is not None:
-            rows = await self._all_of(main.external_id)
-            found = view.live_version(rows)
-            live = found and view.view_deployment(found, can_roll_back=False)
+        live = await self.live_of(main.external_id) if main else None
         return view.ProjectDetailOut(
             slug=project.slug,
             name=project.name,
@@ -446,6 +442,48 @@ class ConsoleService:
                 for row in await kept_data.in_environments(self.session, [env.id])
             ],
         )
+
+    async def live_of(self, stack: str) -> view.DeploymentOut | None:
+        """What visitors of one app see now."""
+        found = view.live_version(await self._all_of(stack))
+        return view.view_deployment(found, can_roll_back=False) if found else None
+
+    async def app(self, slug: str, env: str, name: str) -> view.AppDetailOut:
+        await self.refresh_index()
+        app = await self._app(slug, env, name)
+        [service] = await self._view_services([app])
+        parts, note = [], ""
+        if service.ever_ran:
+            try:
+                parts = view.view_parts(await self.deploys.engine.stack_ps(app.external_id))
+            except DockerEngineError as exc:
+                logger.info("console: parts of '%s' not read: %s", app.external_id, exc)
+                note = "The server couldn't be asked for the parts just now."
+        return view.AppDetailOut(
+            service=service, live=await self.live_of(app.external_id), parts=parts, parts_note=note
+        )
+
+    async def _versions(self, stacks: list[str]) -> tuple[set[str], dict[str, datetime]]:
+        """The apps that are being deployed, and since when each one is live."""
+        rows = await self.session.execute(
+            select(
+                Deployment.project, Deployment.status,
+                func.max(func.coalesce(Deployment.live_at, Deployment.updated_at)),
+            )
+            .where(
+                Deployment.tenant_id == self.team, Deployment.project.in_(stacks),
+                Deployment.removed_at.is_(None),
+                Deployment.status.in_([STATUS_QUEUED, STATUS_BUILDING, STATUS_READY]),
+            )
+            .group_by(Deployment.project, Deployment.status)
+        )
+        deploying, live = set(), {}
+        for stack, status, when in rows:
+            if status == STATUS_READY:
+                live[stack] = view.aware(when)
+            else:
+                deploying.add(stack)
+        return deploying, live
 
     @staticmethod
     def _view_environment(env: Environment) -> view.EnvironmentOut:
@@ -462,7 +500,9 @@ class ConsoleService:
                         select(ManagedDatabase).where(ManagedDatabase.tenant_id == self.team)
                     )
                 }
-        addresses = await self._addresses([s for s in services if s.kind != KIND_DATABASE])
+        apps = [s for s in services if s.kind != KIND_DATABASE]
+        addresses = await self._addresses(apps)
+        deploying, live = await self._versions([a.external_id for a in apps])
         out = []
         for s in services:
             if s.kind == KIND_DATABASE:
@@ -482,6 +522,7 @@ class ConsoleService:
                 view.ServiceOut(
                     id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
                     address=(addresses.get(s.external_id) or None) if ever_ran else None, ever_ran=ever_ran,
+                    deploying=s.external_id in deploying, live_since=live.get(s.external_id),
                 )
             )
         return out

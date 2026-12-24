@@ -143,6 +143,14 @@ async def api_console_add_app(
     return await console.add_app(slug, env, payload.name, payload.repository, payload.branch)
 
 
+@router.get("/{slug}/apps/{app}", response_model=view.AppDetailOut)
+async def api_console_app(
+    slug: str, app: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> view.AppDetailOut:
+    """One app: what is live of it, and the parts it is made of."""
+    return await console.app(slug, env, app)
+
+
 @router.post("/{slug}/services/{service_id}/move", response_model=view.ServiceOut)
 async def api_console_move_service(
     slug: str, service_id: str, payload: MoveIn, env: str = ENV_PRODUCTION,

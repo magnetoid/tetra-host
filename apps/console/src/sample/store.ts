@@ -33,14 +33,16 @@ export type StoredDeployment = {
   timing: { code: number; build: number; health: number }
 }
 
+/** The rest is worked out when it is read. */
+export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "liveSince"> & { env: string }
+
 export type StoredProject = {
   slug: string
   name: string
   address: string | null
   /** Their `id` is made up when they are read. */
   environments: (Omit<Environment, "id"> & { address: string | null })[]
-  /** So is their `ref`. */
-  services: (Omit<Service, "ref" | "address"> & { env: string })[]
+  services: StoredService[]
   mainApp: string | null
   /** What apps left that were removed without their data. */
   kept?: (KeptData & { env: string })[]

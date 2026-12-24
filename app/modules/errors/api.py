@@ -68,11 +68,11 @@ def _http(exc: Exception) -> HTTPException:
 
 @router.get("/{slug}/cards/errors", response_model=ErrorsCardOut)
 async def api_console_errors_card(
-    slug: str, request: Request, env: str = ENV_PRODUCTION,
+    slug: str, request: Request, env: str = ENV_PRODUCTION, app: str | None = None,
     console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION,
 ) -> ErrorsCardOut:
-    """The main app's crashes since its live version went live."""
-    _, found = await console.find_app(slug, env, None)
+    """An app's crashes since its live version went live. Without ``app``, the main app's."""
+    _, found = await console.find_app(slug, env, app)
     if found is None:
         return ErrorsCardOut(note=NO_APP, app=None)
     stack = found.external_id
@@ -87,7 +87,7 @@ async def api_console_errors_card(
         return ErrorsCardOut(note=NOT_SET_UP, app=stack)
     if not data.get("ready"):
         return ErrorsCardOut(note=str(data.get("reason") or NOT_SET_UP), app=stack)
-    live = (await console.project(slug, env)).live
+    live = await console.live_of(stack)
     since = live.live_at or live.created_at if live else None
     issues = data["issues"]
     seen = [i for i in issues if since is None or ((w := _when(i["last_seen"])) and w >= since)]

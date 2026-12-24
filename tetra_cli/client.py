@@ -750,6 +750,12 @@ class TetraClient:
         """One environment of a project with its apps and databases, as the console shows it."""
         return self._request("GET", f"/console/projects/{quote(project, safe='')}", params={"env": env})
 
+    def console_app(self, project: str, app: str, env: str = "production") -> Any:
+        """One app of a project: what is live of it and the parts it is made of."""
+        return self._request(
+            "GET", f"/console/projects/{quote(project, safe='')}/apps/{quote(app, safe='')}", params={"env": env}
+        )
+
     def project_security(self, project: str) -> Any:
         """What to put right in a project, the worst first."""
         return self._request("GET", f"/console/projects/{quote(project, safe='')}/security")

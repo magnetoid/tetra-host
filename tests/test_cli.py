@@ -2115,6 +2115,54 @@ def test_project_show_lists_every_kind_of_service(monkeypatch, capsys):
     assert out.index("Apps") < out.index("Databases") < out.index("Mail") < out.index("DNS")
 
 
+def _one_service(monkeypatch, **more) -> None:
+    app = {"id": "1", "kind": "app", "name": "wiki", "ref": "wiki", "detail": "App from a template",
+           "state": "running", "address": "wiki.example", "deploying": False, "liveSince": "2026-12-24T09:00:00Z"}
+    detail = {"service": app, "partsNote": "", "live": {
+        "message": "Dark mode", "commit": "4cc08e1fa", "branch": "main", "author": "Ada Lind",
+        "liveAt": "2026-12-24T09:00:00Z"}, "parts": [
+            {"name": "db", "image": "postgres:17", "state": "stopped"},
+            {"name": "web", "image": "wiki:2", "state": "running"}], **more}
+    database = {"id": "2", "kind": "database", "name": "data", "ref": "d1", "detail": "Postgres 17", "state": "running"}
+    answers = {
+        "/console/projects/shop": {"services": [app, database]},
+        "/console/projects/shop/apps/wiki": detail,
+        "/databases/d1": {
+            "id": "d1", "name": "data", "engine_label": "PostgreSQL", "version": "17", "status": "running",
+            "host": "data", "port": 5432, "backup_cron": "", "backup_keep": 7},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.startswith("/api/v1/databases") or request.url.params["env"] == "staging"
+        return httpx.Response(200, json=answers[request.url.path.removeprefix("/api/v1")])
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+
+def test_project_service_says_how_an_app_is_doing(monkeypatch, capsys):
+    _one_service(monkeypatch)
+    assert main(["project", "service", "shop", "wiki", "--env", "staging"]) == 0
+    out = capsys.readouterr().out
+    for line in ("App from a template", "wiki.example", "Dark mode (4cc08e1, main), since 2026-12-24 09:00 UTC, by Ada Lind",
+                 "db  stopped  postgres:17", "web  running  wiki:2"):
+        assert line in out
+
+
+def test_project_service_says_what_it_cant_tell(monkeypatch, capsys):
+    _one_service(monkeypatch, live=None, parts=[], partsNote="The server couldn't be asked for the parts just now.")
+    assert main(["project", "service", "shop", "wiki", "--env", "staging"]) == 0
+    out = capsys.readouterr().out
+    assert "nothing yet" in out and "couldn't be asked for the parts" in out
+
+
+def test_project_service_of_a_database_and_of_nothing(monkeypatch, capsys):
+    _one_service(monkeypatch)
+    assert main(["project", "service", "shop", "data", "--env", "staging"]) == 0
+    assert "PostgreSQL 17" in capsys.readouterr().out
+    assert main(["project", "service", "shop", "nope", "--env", "staging"]) == 1
+    assert "No service 'nope' in shop/staging." in capsys.readouterr().err
+
+
 def test_project_show_outside_production_has_no_mail(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/v1/console/projects/shop"
