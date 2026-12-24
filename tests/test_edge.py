@@ -1,7 +1,7 @@
 import yaml
 
 from app.config import get_settings
-from app.services.edge import apply_edge
+from app.services.edge import LOG_LABELS, apply_edge
 
 WP_COMPOSE = """
 services:
@@ -32,6 +32,8 @@ def test_apply_edge_labels_only_the_public_service(monkeypatch):
     # By name, so the router needs no network that all apps share.
     assert wp["labels"]["tetra.reverse_proxy"] == "blog-wordpress-1:80"
     assert "tetra-edge" not in str(doc)
+    # The router writes down what it serves there, for Analytics.
+    assert wp["labels"].items() >= LOG_LABELS.items()
 
     # The DB service has no SERVICE_FQDN_ marker, so it must not be exposed.
     assert "labels" not in doc["services"]["mariadb"]

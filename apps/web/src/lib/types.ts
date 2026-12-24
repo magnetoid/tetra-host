@@ -366,8 +366,7 @@ export interface ProjectAnalytics {
   ready: boolean
   period: string
   reason?: string
-  website_id?: string
-  tracking_snippet?: string
+  counted?: boolean
   summary: AnalyticsSummary
   series: AnalyticsSeriesPoint[]
   top_pages: AnalyticsMetric[]

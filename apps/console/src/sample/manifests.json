@@ -449,7 +449,7 @@
   {
     "key": "analytics",
     "label": "Analytics",
-    "description": "Visitors and top pages, counted by the panel itself",
+    "description": "Requests, visitors and top pages, counted from the server's log",
     "version": "1.0.0",
     "requires": [],
     "audience": "team",

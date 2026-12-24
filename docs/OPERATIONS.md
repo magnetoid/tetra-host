@@ -250,18 +250,27 @@ systemctl restart tetra-host
 
 ## Analytics
 
-The panel counts the visitors of apps itself. There is nothing to install.
+The panel counts what the router served, from the router's log. A site needs nothing for it, and there is nothing to
+install.
 
-- **To count a site**, put the line from its Analytics tab (or `tetra analytics APP`) in the head of every page. Pages
-  are counted only at the addresses the app opens at: its given one, and own domains that are proven.
-- **`BASE_URL`** goes into that line, so it must be the panel's public address. The panel's web server must pass on
-  `/static/count.js` and `/api/count`, and the visitor's address in `X-Forwarded-For`. Without it, everybody counts as
-  one visitor and only 60 views a minute are taken.
-- **What is kept**: the page, the website somebody came from, the time and a hash of the visitor, for 90 days. No
-  addresses and no cookies. The panel's own log leaves these requests out; the web server in front of it may log them.
-- **Not counted**: robots, browsers that ask not to be tracked, and more than 60 views a minute from one address.
+- **Which apps count.** Each deployment gives the app's address the labels that make the router write its requests
+  down (`LOG_LABELS` in `app/services/edge.py`). An app deployed before that starts with its next deployment. The routes
+  of own domains are made again when the panel starts. Apps that don't go through the router aren't counted.
+- **How.** Once a minute the panel runs `docker logs` for `EDGE_CONTAINER`, from the last line it read. The place and the
+  numbers are saved together, so a restart neither loses nor doubles anything. The router's log must hold at least a
+  minute: `scripts/install-edge.sh` keeps 3 files of 10 MB. If a router was made by hand, give it the same limits.
+- **What is kept**: sums per hour of all requests, robots, failures (500 and above) and bytes; and for each page a person
+  opened, the page, the website they came from, the time and a hash of the visitor. All for 90 days. No addresses.
+- **The router's own log** holds visitors' addresses and browsers until its files are full and overwritten. What follows
+  `?` is cut off before it is written, and cookies are left out by the router.
+- **Page views and visitors** leave out robots, browsers that ask not to be tracked, and more than 200,000 pages a day
+  of one app. Whose request it was comes from `Cf-Connecting-Ip`, else from the last address in `X-Forwarded-For`, so
+  the web server in front of the router must pass that on.
+- **Cloudflare's numbers** are read for own domains whose zone the team has, when somebody opens Analytics. They are
+  for the whole domain and in whole days, and hold what Cloudflare answered without this server.
 - **Switch it off** for everybody or one team like any plugin. Then nothing is counted.
-- Migration `0018_analytics` adds the tables. `UMAMI_*` in `.env` are no longer read and can be removed.
+- Migrations `0018_analytics` and `0019_router_requests` add the tables. The line that sites had before
+  (`/static/count.js`) does nothing any more and can be removed from them.
 
 ## AI apps (MCP)
 

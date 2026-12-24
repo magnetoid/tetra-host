@@ -706,6 +706,11 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+NOT_COUNTED = (
+    "Nothing counted yet. An app deployed before the panel counted requests starts with its next deployment."
+)
+
+
 def cmd_analytics(args: argparse.Namespace) -> int:
     client = client_from_config()
     if not args.project:
@@ -714,7 +719,8 @@ def cmd_analytics(args: argparse.Namespace) -> int:
     s = data.get("summary", {})
     print(
         c(f"Analytics ({data.get('period')})", "1")
-        + f"  visitors={s.get('visitors')}  pageviews={s.get('pageviews')}"
+        + f"  requests={s.get('requests')}  robots={s.get('robots')}  failed={s.get('failed')}"
+        f"  visitors={s.get('visitors')}  pageviews={s.get('pageviews')}"
         f"  bounce={s.get('bounce_rate')}%  avg={s.get('avg_seconds')}s"
     )
     pages = data.get("top_pages", [])
@@ -728,26 +734,33 @@ def cmd_analytics(args: argparse.Namespace) -> int:
             ["TOP REFERRER", "VISITS"],
             [[r.get("label", ""), str(r.get("count", 0))] for r in refs],
         )
-    snippet = data.get("tracking_snippet", "")
-    if snippet:
-        print(c("\nThe line for the head of every page:", "90"))
-        print(snippet)
+    if not data.get("counted"):
+        print(c(NOT_COUNTED, "90"))
+    cloudflare = client.app_at_cloudflare(args.project, period=args.period)
+    if cloudflare["note"]:
+        print(c(cloudflare["note"], "33"))
+    if cloudflare["domains"]:
+        print_table(
+            ["AT CLOUDFLARE", "SINCE", "REQUESTS", "CACHED", "VISITORS A DAY", "THREATS"],
+            [[d["domain"], d["since"], str(d["requests"]), str(d["cached"]), str(d["visitorsADay"]),
+              str(d["threats"])] for d in cloudflare["domains"]],
+        )
     return 0
 
 
 def _print_all_analytics(data: dict) -> int:
     print(
         c(f"Analytics ({data['period']})", "1")
-        + f"  visitors={data['visitors']}  pageviews={data['pageviews']}"
+        + f"  requests={data['requests']}  visitors={data['visitors']}  pageviews={data['pageviews']}"
     )
     rows = [
-        [project["name"], app["name"], app["address"], str(app["visitors"]), str(app["pageviews"]),
+        [project["name"], app["name"], app["address"], str(app["requests"]), str(app["visitors"]), str(app["pageviews"]),
          "" if app["counted"] else "not counted yet"]
         for project in data["projects"] for app in project["apps"]
     ]
-    print_table(["PROJECT", "APP", "ADDRESS", "VISITORS", "VIEWS", ""], rows)
+    print_table(["PROJECT", "APP", "ADDRESS", "REQUESTS", "VISITORS", "VIEWS", ""], rows)
     if any(row[-1] for row in rows):
-        print(c("`tetra analytics APP` shows the line that counts an app's visitors.", "90"))
+        print(c(NOT_COUNTED, "90"))
     return 0
 
 
@@ -2592,7 +2605,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("dashboard", help="show platform metrics").set_defaults(func=cmd_dashboard)
     sub.add_parser("usage", help="show quota usage vs plan limits").set_defaults(func=cmd_usage)
-    sp = sub.add_parser("analytics", help="visitors of all your apps, or of one with its top pages")
+    sp = sub.add_parser("analytics", help="requests and visitors of all your apps, or of one with its top pages")
     sp.add_argument("project", nargs="?", default="", help="an app's name; leave out for all of them")
     sp.add_argument("--period", default="7d", choices=["24h", "7d", "30d", "90d"])
     sp.set_defaults(func=cmd_analytics)

@@ -23,11 +23,11 @@ export async function AnalyticsPage({ searchParams }: MenuScreenProps) {
         <PeriodNav href="/analytics" period={period} />
       </PageHeader>
       {seen.projects.length === 0 ? (
-        <Empty icon={ChartLine} title="No apps yet">Visitors are counted for each app in production.</Empty>
+        <Empty icon={ChartLine} title="No apps yet">Requests and visitors are counted for each app in production.</Empty>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-9">
           <Totals label="All apps" values={[
-            ["Visitors", number.format(seen.visitors)], ["Page views", number.format(seen.pageviews)],
+            ["Requests", number.format(seen.requests)], ["Visitors", number.format(seen.visitors)], ["Page views", number.format(seen.pageviews)],
           ]} />
           {seen.projects.map((project) => <ProjectNumbers key={project.slug} project={project} period={period} />)}
         </div>
@@ -81,7 +81,7 @@ function ProjectNumbers({ project, period }: { project: ProjectVisitors; period:
               </>
             ) : (
               <p className="col-span-2 text-right text-[13px] text-balance text-muted-foreground">
-                Not counted yet.<span className="max-sm:sr-only"> Open it for the line to add to its pages.</span>
+                Not counted yet.<span className="max-sm:sr-only"> Starts with its next deployment.</span>
               </p>
             )}
           </li>

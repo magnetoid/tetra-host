@@ -574,19 +574,24 @@ def test_client_app_analytics_passes_period():
 
 def test_main_analytics_renders(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/cloudflare"):
+            return httpx.Response(200, json={"note": "", "domains": [{
+                "domain": "shop.example", "since": "2026-12-17", "requests": 900, "cached": 300, "bytes": 1,
+                "threats": 4, "visitorsADay": 55, "days": [],
+            }]})
         return httpx.Response(200, json={
-            "configured": True, "ready": True, "period": "7d",
-            "summary": {"visitors": 12, "pageviews": 34, "bounce_rate": 40, "avg_seconds": 51},
+            "configured": True, "ready": True, "period": "7d", "counted": True,
+            "summary": {"requests": 210, "robots": 30, "failed": 1, "visitors": 12, "pageviews": 34, "bounce_rate": 40, "avg_seconds": 51},
             "top_pages": [{"label": "/", "count": 20}],
             "top_referrers": [{"label": "google.com", "count": 5}],
-            "tracking_snippet": "<script ...></script>",
         })
 
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     code = main(["analytics", "app-1", "--period", "7d"])
     out = capsys.readouterr().out
     assert code == 0
-    assert "visitors=12" in out and "google.com" in out
+    assert "requests=210" in out and "visitors=12" in out and "google.com" in out
+    assert "shop.example" in out and "900" in out and "Nothing counted" not in out
 
 
 def test_main_analytics_without_an_app_lists_all(monkeypatch, capsys):
@@ -594,10 +599,10 @@ def test_main_analytics_without_an_app_lists_all(monkeypatch, capsys):
         assert request.url.path == "/api/v1/console/analytics"
         assert request.url.params.get("period") == "30d"
         return httpx.Response(200, json={
-            "period": "30d", "visitors": 12, "pageviews": 34,
+            "period": "30d", "requests": 99, "visitors": 12, "pageviews": 34,
             "projects": [{"slug": "shop", "name": "Shop", "visitors": 12, "pageviews": 34, "days": [], "apps": [
-                {"name": "web", "address": "shop.example", "visitors": 12, "pageviews": 34, "counted": True},
-                {"name": "blog", "address": "", "visitors": 0, "pageviews": 0, "counted": False},
+                {"name": "web", "address": "shop.example", "requests": 99, "visitors": 12, "pageviews": 34, "counted": True},
+                {"name": "blog", "address": "", "requests": 0, "visitors": 0, "pageviews": 0, "counted": False},
             ]}],
         })
 

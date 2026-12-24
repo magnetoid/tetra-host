@@ -35,7 +35,7 @@ _UPSTREAM_PORT = re.compile(r"[ :](\d+)(?:}}|$)")
 _EDGE_LINE = (
     '{"name":{{json .Names}},"stack":{{json (.Label "com.docker.compose.project")}},'
     '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
-    '"proxy":{{json (.Label "tetra.reverse_proxy")}}}'
+    '"proxy":{{json (.Label "tetra.reverse_proxy")}},"log":{{json (.Label "tetra.log.format")}}}'
 )
 _LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
@@ -75,6 +75,8 @@ class EdgeContainer:
     port: str
     # As apps were deployed until 2026-12: other apps reach it there past the router.
     on_shared_network: bool = False
+    # Whether the router writes down what it serves there.
+    logged: bool = False
 
     @classmethod
     def read(cls, line: dict[str, Any]) -> "EdgeContainer":
@@ -87,6 +89,7 @@ class EdgeContainer:
             addresses=tuple(site.split("://")[-1] for site in sites),
             port=found.group(1) if found else "80",
             on_shared_network="upstreams" in str(line.get("proxy") or ""),
+            logged=bool(line.get("log")),
         )
 
 
@@ -458,6 +461,19 @@ class DockerEngine:
         if timestamps:
             args.append("--timestamps")
         return await self._docker(*args)
+
+    async def container_log(self, container: str, *, since: str = "") -> str:
+        """All that a container wrote, each line with its time in front, from ``since`` on: such
+        a time, that line included."""
+        args = ["logs", "--timestamps", *(["--since", since] if since else []), container]
+        try:
+            rc, out, err = await self._run([self.docker, *args], None, None)
+        except OSError as exc:
+            raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
+        if rc != 0:
+            raise DockerEngineError(message=f"{err.strip()[-500:]} (docker exit {rc})", code=502)
+        # Docker gives what the container wrote as errors in the same way.
+        return out + err
 
     async def container_stats(self, container_ids: list[str]) -> list[dict[str, Any]]:
         """A one-shot `docker stats` snapshot (JSON) for specific containers."""

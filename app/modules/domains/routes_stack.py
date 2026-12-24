@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.modules.domains.verified import verified_hostnames
 from app.services.docker_engine import DockerEngine, DockerEngineError
-from app.services.edge import edge_enabled
+from app.services.edge import LOG_LABELS, edge_enabled
 from app.services.stack_names import routes_stack, stack_owner
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,7 @@ def route_compose(hostnames: list[str], upstream: str) -> str:
                     "labels": {
                         "tetra": ", ".join(f"http://{host}" for host in sorted(hostnames)),
                         "tetra.reverse_proxy": upstream,
+                        **LOG_LABELS,
                     },
                 }
             }

@@ -228,15 +228,6 @@ function WebAnalytics({ analytics }: { analytics: ProjectAnalytics | null }) {
           </div>
         </Card>
       </section>
-
-      {analytics.tracking_snippet ? (
-        <Card>
-          <CardHeader title="Tracking snippet" action="Add to your site's <head>" />
-          <pre className="mt-4 overflow-x-auto rounded-xl border border-border bg-code p-4 font-mono text-xs text-code-foreground">
-            {analytics.tracking_snippet}
-          </pre>
-        </Card>
-      ) : null}
     </div>
   )
 }

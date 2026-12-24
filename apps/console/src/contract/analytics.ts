@@ -11,7 +11,7 @@ export const PERIODS: { value: AnalyticsPeriod; label: string; points: number }[
 export const periodOf = (raw: string | undefined | null): AnalyticsPeriod =>
   PERIODS.find((p) => p.value === raw)?.value ?? "7d"
 
-export type AnalyticsDay = { date: string; pageviews: number; visits: number }
+export type AnalyticsDay = { date: string; requests: number; pageviews: number; visits: number }
 export type AnalyticsCount = { label: string; count: number }
 
 export type Analytics = {
@@ -19,6 +19,14 @@ export type Analytics = {
   note: string
   period: AnalyticsPeriod
   app: string | null
+  /** False until the router wrote down a first request for the app. */
+  counted: boolean
+  /** All that was served: pages, pictures and scripts, to people and robots. */
+  requests: number
+  robots: number
+  /** Answered with 500 or above. */
+  failed: number
+  bytes: number
   visitors: number
   pageviews: number
   visits: number
@@ -27,19 +35,33 @@ export type Analytics = {
   days: AnalyticsDay[]
   topPages: AnalyticsCount[]
   topReferrers: AnalyticsCount[]
-  /** The script that counts visits, for the site's pages. */
-  snippet: string
+}
+
+/** What `/console/projects/{slug}/analytics/cloudflare` answers. No `domains` and no `note`: none of its domains is there. */
+export type AtCloudflare = { note: string; domains: CloudflareDomain[] }
+export type CloudflareDomain = {
+  domain: string
+  /** The first day in it: Cloudflare counts whole days. */
+  since: string
+  requests: number
+  /** Answered by Cloudflare itself, without the server. */
+  cached: number
+  bytes: number
+  threats: number
+  visitorsADay: number
+  days: { date: string; requests: number; cached: number }[]
 }
 
 /** What `/console/analytics` answers: all the team's apps in production. */
 export type AppVisitors = {
   name: string
   address: string
+  requests: number
   visitors: number
   pageviews: number
-  /** False until the first page of it is counted. */
+  /** False until the first request to it is counted. */
   counted: boolean
 }
 /** The sums of its apps. `days` are the visits of each day, or hour. */
-export type ProjectVisitors = { slug: string; name: string; visitors: number; pageviews: number; days: number[]; apps: AppVisitors[] }
-export type AllAnalytics = { period: AnalyticsPeriod; visitors: number; pageviews: number; projects: ProjectVisitors[] }
+export type ProjectVisitors = { slug: string; name: string; requests: number; visitors: number; pageviews: number; days: number[]; apps: AppVisitors[] }
+export type AllAnalytics = { period: AnalyticsPeriod; requests: number; visitors: number; pageviews: number; projects: ProjectVisitors[] }

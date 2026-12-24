@@ -39,6 +39,29 @@ class DnsService:
                 status_code=403,
             )
 
+    async def teams_zone(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> CloudflareZone | None:
+        """The team's Cloudflare zone that is the domain or holds it, the closest one.
+
+        Only zones the team can access are candidates: a foreign team's zone must be
+        indistinguishable from one that doesn't exist, so nothing can be learned of it.
+        Raises ``ProviderAPIError`` when Cloudflare can't be asked."""
+        if not self.client.is_configured():
+            return None
+        tenant_filter = TenantResourceFilter(session, tenant_id)
+        matches = []
+        for zone in await self.client.list_zones():
+            if domain != zone.name and not domain.endswith(f".{zone.name}"):
+                continue
+            if await tenant_filter.is_resource_accessible(
+                provider=PROVIDER_CLOUDFLARE,
+                resource_type=RESOURCE_TYPE_DNS_ZONE,
+                external_id=zone.id,
+            ):
+                matches.append(zone)
+        return max(matches, key=lambda z: len(z.name)) if matches else None
+
     # ── Who changed what ──────────────────────────────────────────────────
 
     async def note(

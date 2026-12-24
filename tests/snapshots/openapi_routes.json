@@ -502,6 +502,16 @@
     "request": null,
     "response": "ProjectAnalytics"
   },
+  "GET /api/v1/apps/{project}/analytics/cloudflare": {
+    "operationId": "api_app_at_cloudflare_api_v1_apps__project__analytics_cloudflare_get",
+    "parameters": [
+      "header:authorization",
+      "path:project!",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AtCloudflare"
+  },
   "GET /api/v1/apps/{project}/compute": {
     "operationId": "api_apps_compute_api_v1_apps__project__compute_get",
     "parameters": [
@@ -751,6 +761,18 @@
     ],
     "request": null,
     "response": "AnalyticsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/analytics/cloudflare": {
+    "operationId": "api_console_at_cloudflare_api_v1_console_projects__slug__analytics_cloudflare_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AtCloudflare"
   },
   "GET /api/v1/console/projects/{slug}/cards/errors": {
     "operationId": "api_console_errors_card_api_v1_console_projects__slug__cards_errors_get",

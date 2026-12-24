@@ -1,49 +1,45 @@
-"""Counting visitors. `/static/count.js`, one line on an app's pages, tells ``POST /api/count``
-which page was opened.
+"""Counting what the router served. Every minute the panel reads what is new in the router's log.
 
-Whatever comes in gets the same empty answer, so nobody learns from it what is counted. Views wait
-in memory and are saved together, so that a busy site doesn't hold the panel's database. When the
-panel stops, those of the last seconds are lost.
+All requests go into sums per hour. A page that a person opened is also kept by itself, for
+visitors, visits and top pages. The visitor's address and browser are only read here, never kept.
+What was read and how far are saved together, so nothing counts twice or is skipped.
 """
 
-import asyncio
 import hashlib
 import json
 import logging
 import re
 import secrets
-from collections import Counter as Tally
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import time
+from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Request, Response
-from sqlalchemy import delete, insert, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import delete, func, insert, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AnalyticsSecret, AnalyticsSite, Domain, PageView
+from app.models import AnalyticsSecret, AnalyticsSite, AppRequests, Domain, PageView, RouterLogPlace
 from app.models.domain import DOMAIN_VERIFIED
+from app.modules.domains.verified import verified_hostnames
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.edge import app_hostname, edge_enabled
 from app.services.engine_apps import EngineAppNotFound, resolve_engine_app
 from app.services.plugin_state import PluginStateService
+from app.services.stack_names import stack_owner
 
 logger = logging.getLogger("tetra.analytics")
 
-ADDRESS = "/api/count"
 KEEP_DAYS = 90
+HOUR = 3600
 DAY = 86_400
-# Seconds between two savings.
-EVERY = 5
-# From one address, for all sites together.
-PER_MINUTE = 60
-# What one site may add in a day, and what may wait, so that nobody can fill the disk or the memory.
+# Pages of one site that are kept by themselves in a day, so that nobody can fill the disk.
 PER_DAY = 200_000
-MOST_WAITING = 20_000
-_LARGEST = 2048
-# How long an app's addresses, and that analytics is on, are believed.
-_BELIEVED = 60
 _ROBOT = re.compile(
     r"bot|crawl|spider|slurp|headless|lighthouse|preview|monitor|curl|wget|python|java/|go-http|axios|node",
     re.IGNORECASE,
@@ -51,186 +47,238 @@ _ROBOT = re.compile(
 
 
 @dataclass(frozen=True)
-class _Site:
-    """Nothing is counted for a site without ``hosts``."""
+class Hit:
+    """One request that the router answered."""
 
+    at: int
+    host: str
+    path: str
+    status: int
+    size: int
+    robot: bool
+    # A page that a person opened, and not a picture, a script or a part of a page.
+    page: bool
+    came_from: str
+    address: str
+    agent: str
+
+
+@dataclass
+class _Sums:
+    requests: int = 0
+    robots: int = 0
+    failed: int = 0
+    bytes: int = 0
+
+
+@dataclass(frozen=True)
+class _App:
+    site_id: str
     hosts: frozenset[str]
-    until: float
 
 
-class Counter:
-    def __init__(self) -> None:
-        self._waiting: list[dict] = []
-        self._saving: asyncio.Task | None = None
-        self._sites: dict[str, _Site] = {}
-        self._secret = ("", "")
-        self._one_at_a_time = asyncio.Lock()
-        self._minute = 0
-        self._this_minute: Tally[str] = Tally()
-        self._today = ""
-        self._this_day: Tally[str] = Tally()
+@dataclass
+class _Counted:
+    sums: dict[tuple[str, int], _Sums] = field(default_factory=lambda: defaultdict(_Sums))
+    views: dict[str, list[dict[str, Any]]] = field(default_factory=lambda: defaultdict(list))
 
-    async def count(self, request: Request, body: bytes) -> None:
-        agent = request.headers.get("user-agent", "")
-        if not agent or _ROBOT.search(agent):
-            return
-        if "1" in (request.headers.get("dnt"), request.headers.get("sec-gpc")):
-            return
-        now = time()
-        address = request.client.host if request.client else ""
-        if not self._within_the_minute(address, now):
-            return
-        said = _read(body)
-        if said is None:
-            return
-        site_id, path, came_from = said
-        site = await self._site(site_id, now)
-        if (urlsplit(request.headers.get("origin", "")).hostname or "") not in site.hosts:
-            return
-        day = datetime.fromtimestamp(now, UTC).date().isoformat()
-        if not self._within_the_day(site_id, day) or len(self._waiting) >= MOST_WAITING:
-            return
-        known_by = "|".join((await self._secret_of(day), site_id, address, agent))
-        self._waiting.append({
-            "site_id": site_id, "at": int(now), "path": path,
-            "referrer": "" if came_from in site.hosts else came_from.removeprefix("www."),
-            "visitor": hashlib.sha256(known_by.encode("utf-8", "replace")).hexdigest()[:32],
-        })
-        self._save_soon()
 
-    def _within_the_minute(self, address: str, now: float) -> bool:
-        if self._minute != (minute := int(now // 60)):
-            self._minute, self._this_minute = minute, Tally()
-        self._this_minute[address] += 1
-        return self._this_minute[address] <= PER_MINUTE
+def read_line(text: str) -> Hit | None:
+    """A line of the router's log. None when it isn't about a request."""
+    try:
+        said = json.loads(text)
+        if not str(said["logger"]).startswith("http.log.access"):
+            return None
+        request = said["request"]
+        headers = {k.lower(): str(v[0]) for k, v in (request.get("headers") or {}).items() if v}
+        answered = {k.lower(): str(v[0]) for k, v in (said.get("resp_headers") or {}).items() if v}
+        status, method = int(said["status"]), str(request["method"])
+        agent = headers.get("user-agent", "")
+        robot = not agent or bool(_ROBOT.search(agent))
+        return Hit(
+            at=int(said["ts"]), host=_host(str(request["host"])), path=_path(str(request["uri"])),
+            status=status, size=int(said.get("size") or 0), robot=robot,
+            page=method == "GET" and not robot and _is_page(status, headers, answered),
+            came_from=_website(headers.get("referer", "")),
+            address=_address(headers, str(request.get("remote_ip") or "")), agent=agent,
+        )
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return None
 
-    def _within_the_day(self, site_id: str, day: str) -> bool:
-        if self._today != day:
-            self._today, self._this_day = day, Tally()
-        self._this_day[site_id] += 1
-        return self._this_day[site_id] <= PER_DAY
 
-    async def _site(self, site_id: str, now: float) -> _Site:
-        known = self._sites.get(site_id)
-        if known is None or known.until <= now:
-            if len(self._sites) > 10_000:
-                self._sites.clear()
-            known = self._sites[site_id] = _Site(await _hosts_of(site_id), now + _BELIEVED)
+def _is_page(status: int, headers: dict[str, str], answered: dict[str, str]) -> bool:
+    if "1" in (headers.get("dnt"), headers.get("sec-gpc")):
+        return False
+    if "prefetch" in headers.get("sec-purpose", "") + headers.get("purpose", ""):
+        return False
+    if headers.get("sec-fetch-dest", "document") != "document":
+        return False
+    if status == 304:
+        # The browser had the page already. The answer doesn't say what it was.
+        return "text/html" in headers.get("accept", "")
+    return status == 200 and answered.get("content-type", "").startswith("text/html")
+
+
+def _address(headers: dict[str, str], nearest: str) -> str:
+    """Cloudflare says whose request it passes on. Else it is the last that the web server before
+    the router added; what is in front of that anybody can write."""
+    if known := headers.get("cf-connecting-ip"):
         return known
-
-    async def _secret_of(self, day: str) -> str:
-        """Mixed into what a visitor is known by. Yesterday's is overwritten, so nobody can find out
-        later who a visitor was."""
-        async with self._one_at_a_time:
-            if self._secret[0] != day:
-                async with session_scope() as session:
-                    row = await session.get(AnalyticsSecret, 1)
-                    if row is None:
-                        row = AnalyticsSecret(id=1, day="", secret="")
-                        session.add(row)
-                    if row.day != day:
-                        row.day, row.secret = day, secrets.token_hex(32)
-                    self._secret = (day, row.secret)
-            return self._secret[1]
-
-    def _save_soon(self) -> None:
-        if self._saving is None or self._saving.done():
-            self._saving = asyncio.create_task(self._save_in_a_moment())
-
-    async def _save_in_a_moment(self) -> None:
-        while self._waiting:
-            await asyncio.sleep(EVERY)
-            await self.save()
-
-    async def save(self) -> None:
-        views, self._waiting = self._waiting, []
-        if not views:
-            return
-        try:
-            async with session_scope() as session:
-                await session.execute(insert(PageView), views)
-        except OperationalError:
-            logger.warning("%d page views couldn't be saved now, they wait", len(views))
-            self._waiting = views + self._waiting
-        except Exception:  # noqa: BLE001 — counting must never disturb anything else
-            logger.exception("%d page views are lost", len(views))
+    return headers.get("x-forwarded-for", "").split(",")[-1].strip() or nearest
 
 
-counter = Counter()
+def _host(host: str) -> str:
+    return re.sub(r":\d+$", "", host.lower())
 
 
-def _read(body: bytes) -> tuple[str, str, str] | None:
-    """The site's id, the page, and the website somebody came from."""
-    try:
-        said = json.loads(body)
-        site_id, path, came_from = said["app"], said["path"], said.get("from") or ""
-    except (ValueError, TypeError, KeyError, AttributeError):
-        return None
-    if not all(isinstance(value, str) for value in (site_id, path, came_from)):
-        return None
+def _path(uri: str) -> str:
     # What follows ? or # can hold names and keys. A database refuses some of the unprintable.
-    path = "".join(c for c in re.split(r"[?#]", path, maxsplit=1)[0] if c.isprintable())[:500]
-    if not path.startswith("/") or len(site_id) != 32:
-        return None
+    path = "".join(c for c in re.split(r"[?#]", uri, maxsplit=1)[0] if c.isprintable())[:500]
+    return path if path.startswith("/") else "/"
+
+
+def _website(referer: str) -> str:
     try:
-        website = urlsplit(came_from).hostname or ""
+        website = urlsplit(referer).hostname or ""
     except ValueError:
-        website = ""
-    return site_id, path, "".join(c for c in website if c.isprintable())[:255]
+        return ""
+    return "".join(c for c in website if c.isprintable())[:255]
 
 
-async def _hosts_of(site_id: str) -> frozenset[str]:
-    """The addresses the app opens at. None when there is no such app, or analytics is off."""
+async def count_new(engine: DockerEngine | None = None) -> int:
+    """Count what the router served since the last time. How many requests that was."""
+    if not edge_enabled():
+        return 0
+    settings = get_settings()
+    engine = engine or DockerEngine(docker_bin=settings.docker_bin)
     async with session_scope() as session:
-        site = await session.get(AnalyticsSite, site_id)
-        if site is None:
-            return frozenset()
-        if not await PluginStateService(session, get_settings()).is_on("analytics", site.tenant_id):
-            return frozenset()
-        try:
-            app = await resolve_engine_app(session, site.tenant_id, site.project)
-        except EngineAppNotFound:
-            return frozenset()
-        own = await session.scalars(
-            select(Domain.hostname).where(
-                Domain.tenant_id == site.tenant_id, Domain.project == site.project,
-                Domain.status == DOMAIN_VERIFIED,
+        place = await session.get(RouterLogPlace, 1)
+        read_to = place.read_to if place else ""
+    try:
+        text = await engine.container_log(settings.edge_container, since=read_to)
+    except DockerEngineError as exc:
+        logger.debug("the router's log can't be read: %s", exc)
+        return 0
+    hits, last = [], read_to
+    for line in text.splitlines():
+        # Docker puts the time in front, always equally long, so later is greater.
+        at, _, rest = line.partition(" ")
+        if at <= read_to or not at.endswith("Z"):
+            continue
+        last = max(last, at)
+        if hit := read_line(rest):
+            hits.append(hit)
+    if last == read_to:
+        return 0
+    async with session_scope() as session:
+        await _save(session, hits)
+        place = await session.get(RouterLogPlace, 1)
+        if place is None:
+            session.add(RouterLogPlace(id=1, read_to=last))
+        else:
+            place.read_to = last
+    return len(hits)
+
+
+async def _save(session: AsyncSession, hits: Iterable[Hit]) -> None:
+    apps: dict[str, _App | None] = {}
+    counted = _Counted()
+    for hit in hits:
+        if hit.host not in apps:
+            apps[hit.host] = await _app_at(session, hit.host)
+        app = apps[hit.host]
+        if app is None:
+            continue
+        sums = counted.sums[app.site_id, hit.at // HOUR]
+        sums.requests += 1
+        sums.robots += hit.robot
+        sums.failed += hit.status >= 500
+        sums.bytes += hit.size
+        if hit.page:
+            day = datetime.fromtimestamp(hit.at, UTC).date().isoformat()
+            known_by = "|".join((await _secret_of(session, day), app.site_id, hit.address, hit.agent))
+            counted.views[app.site_id].append({
+                "site_id": app.site_id, "at": hit.at, "path": hit.path,
+                "referrer": "" if hit.came_from in app.hosts else hit.came_from.removeprefix("www."),
+                "visitor": hashlib.sha256(known_by.encode("utf-8", "replace")).hexdigest()[:32],
+            })
+    for (site_id, hour), sums in counted.sums.items():
+        row = await session.get(AppRequests, (site_id, hour))
+        if row is None:
+            row = AppRequests(site_id=site_id, hour=hour, requests=0, robots=0, failed=0, bytes=0)
+            session.add(row)
+        row.requests += sums.requests
+        row.robots += sums.robots
+        row.failed += sums.failed
+        row.bytes += sums.bytes
+    for site_id, views in counted.views.items():
+        today = await session.scalar(
+            select(func.count()).select_from(PageView).where(
+                PageView.site_id == site_id, PageView.at >= int(time()) // DAY * DAY
             )
         )
-        return frozenset(name.lower() for name in (app.domain, *own) if name)
+        if room := views[: max(0, PER_DAY - (today or 0))]:
+            await session.execute(insert(PageView), room)
+
+
+async def _app_at(session: AsyncSession, host: str) -> _App | None:
+    """The app that opens at an address. None when there is none, or its team has analytics off."""
+    own = (
+        await session.execute(
+            select(Domain.tenant_id, Domain.project).where(
+                Domain.hostname == host, Domain.status == DOMAIN_VERIFIED
+            )
+        )
+    ).first()
+    if own:
+        tenant_id, project = own
+    else:
+        project = host.removesuffix(f".{get_settings().apps_base_domain}")
+        if project == host or (tenant_id := await stack_owner(session, project)) is None:
+            return None
+    try:
+        app = await resolve_engine_app(session, tenant_id, project)
+    except EngineAppNotFound:
+        return None
+    if not await PluginStateService(session, get_settings()).is_on("analytics", app.tenant_id):
+        return None
+    hosts = {app_hostname(project), app.domain.lower(), *await verified_hostnames(session, app.tenant_id, project)}
+    return _App(await site_of(session, app.tenant_id, project), frozenset(hosts))
+
+
+async def site_of(session: AsyncSession, tenant_id: str, project: str) -> str:
+    """What the app's numbers are kept under. Made when they are first needed."""
+    wanted = select(AnalyticsSite.id).where(
+        AnalyticsSite.tenant_id == tenant_id, AnalyticsSite.project == project
+    )
+    if known := await session.scalar(wanted):
+        return known
+    site = AnalyticsSite(tenant_id=tenant_id, project=project)
+    try:
+        async with session.begin_nested():
+            session.add(site)
+    except IntegrityError:
+        # Somebody else made it at the same moment.
+        return (await session.scalars(wanted)).one()
+    return site.id
+
+
+async def _secret_of(session: AsyncSession, day: str) -> str:
+    """Mixed into what a visitor is known by. Yesterday's is overwritten, so nobody can find out
+    later who a visitor was. Requests from just before midnight get the new one."""
+    row = await session.get(AnalyticsSecret, 1)
+    if row is None:
+        row = AnalyticsSecret(id=1, day="", secret="")
+        session.add(row)
+    if row.day < day:
+        row.day, row.secret = day, secrets.token_hex(32)
+    return row.secret
 
 
 async def delete_old_views() -> int:
     """What is older than the longest period that can be shown."""
+    before = int(time()) - KEEP_DAYS * DAY
     async with session_scope() as session:
-        gone = await session.execute(delete(PageView).where(PageView.at < int(time()) - KEEP_DAYS * DAY))
+        await session.execute(delete(AppRequests).where(AppRequests.hour < before // HOUR))
+        gone = await session.execute(delete(PageView).where(PageView.at < before))
         return gone.rowcount
-
-
-router = APIRouter()
-
-
-@router.post(ADDRESS, include_in_schema=False)
-async def count(request: Request) -> Response:
-    body = b""
-    async for part in request.stream():
-        body += part
-        if len(body) > _LARGEST:
-            return Response(status_code=204)
-    try:
-        await counter.count(request, body)
-    except Exception:  # noqa: BLE001 — the site's visitor can do nothing about it
-        logger.exception("a page view couldn't be counted")
-    return Response(status_code=204)
-
-
-class _WithoutVisitors(logging.Filter):
-    """The server's log names the address of whoever asks. Those of a site's visitors stay out."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        asked = record.args[2] if isinstance(record.args, tuple) and len(record.args) > 2 else ""
-        return not str(asked).startswith(ADDRESS)
-
-
-def keep_visitors_out_of_the_log() -> None:
-    logging.getLogger("uvicorn.access").addFilter(_WithoutVisitors())

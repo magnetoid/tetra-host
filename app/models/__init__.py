@@ -1,5 +1,11 @@
 from app.models.admin import AdminUser
-from app.models.analytics import AnalyticsSecret, AnalyticsSite, PageView
+from app.models.analytics import (
+    AnalyticsSecret,
+    AnalyticsSite,
+    AppRequests,
+    PageView,
+    RouterLogPlace,
+)
 from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
 from app.models.app_settings import AppSettings
@@ -31,6 +37,8 @@ from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 __all__ = [
     "AnalyticsSecret",
     "AnalyticsSite",
+    "AppRequests",
+    "RouterLogPlace",
     "PageView",
     "AdminUser",
     "AiUsageEvent",

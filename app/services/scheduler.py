@@ -108,6 +108,12 @@ async def scheduler_loop(app) -> None:
         await DockerEngine(docker_bin=get_settings().docker_bin).let_router_in_everywhere()
     except Exception:  # noqa: BLE001 — as above
         logger.exception("the router couldn't be connected to the apps")
+    try:
+        from app.modules.domains.upkeep import log_requests_of_own_domains
+
+        await log_requests_of_own_domains(DockerEngine(docker_bin=get_settings().docker_bin))
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("the routes of own domains couldn't be made again")
     while True:
         now = datetime.now(UTC)
         await asyncio.sleep(max(1.0, 60 - now.second - now.microsecond / 1_000_000))
@@ -124,6 +130,12 @@ async def scheduler_loop(app) -> None:
                 logger.info("started %d scheduled database backup(s)", backups)
         except Exception:  # noqa: BLE001 — a backup error must never kill the loop
             logger.exception("database backup tick failed")
+        try:
+            from app.modules.analytics.counting import count_new
+
+            await count_new()
+        except Exception:  # noqa: BLE001 — what wasn't counted now is counted the next time
+            logger.exception("the router's requests couldn't be counted")
         try:
             await delete_old_page_views(tick)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop

@@ -49,6 +49,7 @@ else
     --name "$NAME" \
     --restart unless-stopped \
     --network "$NETWORK" \
+    --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
     "${ports[@]}" \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v "$NAME-data:/data" \

@@ -65,14 +65,8 @@ class Panel:
         self.process: subprocess.Popen | None = None
         self.http = httpx.Client(base_url=f"http://127.0.0.1:{PORT}/api/v1", timeout=30)
 
-    def start(self) -> None:
-        # In a file, because the panel doesn't pass variables for git on to it.
-        settings = self.folder / "settings"
-        (settings / "git").mkdir(parents=True, exist_ok=True)
-        (settings / "git" / "config").write_text(
-            f'[url "file://{self.folder}/"]\n\tinsteadOf = https://git.example/\n'
-        )
-        env = {
+    def env(self) -> dict[str, str]:
+        return {
             **os.environ,
             "APP_ENV": "staging",
             "APP_SECRET": "a-secret-for-this-test-only",
@@ -80,13 +74,21 @@ class Panel:
             "SCHEDULER_ENABLED": "false",
             "ENABLE_PROVIDER_ACTIONS": "true",
             "ALLOWED_HOSTS_RAW": "127.0.0.1,localhost",
-            "XDG_CONFIG_HOME": str(settings),
+            "XDG_CONFIG_HOME": str(self.folder / "settings"),
             **self.settings,
         }
+
+    def start(self) -> None:
+        # In a file, because the panel doesn't pass variables for git on to it.
+        settings = self.folder / "settings"
+        (settings / "git").mkdir(parents=True, exist_ok=True)
+        (settings / "git" / "config").write_text(
+            f'[url "file://{self.folder}/"]\n\tinsteadOf = https://git.example/\n'
+        )
         # A group of its own, like the service's: what it started can be stopped with it.
         self.process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT), "--log-level", "warning"],
-            cwd=ROOT, env=env, start_new_session=True,
+            cwd=ROOT, env=self.env(), start_new_session=True,
         )
         for _ in range(120):
             try:
@@ -270,6 +272,31 @@ def alone(app: dict) -> None:
         subprocess.run(["docker", "network", "rm", "tetra-other-test"], check=False)
 
 
+def _counted(panel: Panel) -> None:
+    """What the router served at the app's own address and at its own domains is counted from the
+    router's log, which holds nothing of what follows a question mark."""
+    for host in (f"{APP}.apps.example", "www.acme.example"):
+        httpx.get("http://127.0.0.1:8097/menu?email=ada@new.example", headers={
+            "Host": host, "User-Agent": "Mozilla/5.0 Firefox/140.0", "Referer": "https://news.example/?q=ada",
+        }, timeout=5)
+    log = subprocess.run(
+        ["docker", "logs", ROUTER["EDGE_CONTAINER"]], capture_output=True, text=True, check=True
+    )
+    lines = [line for line in (log.stdout + log.stderr).splitlines() if "http.log.access" in line]
+    assert [line for line in lines if "/menu" in line], "the router doesn't write down requests"
+    assert "ada" not in "".join(lines)
+    # What the scheduler does each minute. It is off here.
+    subprocess.run(
+        [sys.executable, "-c",
+         "import asyncio; from app.modules.analytics.counting import count_new; asyncio.run(count_new())"],
+        cwd=ROOT, env=panel.env(), check=True,
+    )
+    seen = panel.send("GET", f"/apps/{APP}/analytics")
+    # One at each address at least, and before that the test opened them until they answered.
+    assert seen["counted"] is True and seen["summary"]["requests"] >= 5, seen
+    assert seen["summary"]["bytes"] > 0
+
+
 def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
     def connect(hostname: str) -> str:
         added = panel.send("POST", "/domains", json={"project": APP, "hostname": hostname})
@@ -298,6 +325,7 @@ def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
     opens("www.acme.example", "one")
     (after,) = containers(APP)
     assert (after["Id"], after["State"]["StartedAt"]) == (before["Id"], before["State"]["StartedAt"])
+    _counted(panel)
 
     commit(folder, "two")
     row = panel.wait(panel.send("POST", f"/deploys/{APP}/redeploy", json={})["deployment_id"])

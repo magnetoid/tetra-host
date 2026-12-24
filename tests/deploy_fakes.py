@@ -81,6 +81,7 @@ def host(monkeypatch):
             EdgeContainer.read({
                 "name": f"{project}-{name}-1", "stack": project, "state": "running",
                 "sites": service["labels"]["tetra"], "proxy": service["labels"]["tetra.reverse_proxy"],
+                "log": service["labels"].get("tetra.log.format", ""),
             })
             for project, compose in state.images.items()
             for name, service in yaml.safe_load(compose)["services"].items()

@@ -14,8 +14,9 @@ from app.models.deployment import BUILDER_IMPORT, BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.domains.routes_stack import DomainRoutes, route_compose
 from app.modules.domains.service import DomainsService
+from app.modules.domains.upkeep import log_requests_of_own_domains
 from app.services.docker_engine import DockerEngine, DockerEngineError
-from app.services.edge import apply_edge
+from app.services.edge import LOG_LABELS, apply_edge
 from tests.deploy_fakes import deployment, first_deploy, host  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 
@@ -67,6 +68,7 @@ def test_route_names_the_container_and_port():
     assert route["labels"] == {
         "tetra": "http://acme.example, http://www.acme.example",
         "tetra.reverse_proxy": "blog-app-1:3000",
+        **LOG_LABELS,
     }
     assert route["network_mode"] == "none"
     assert route["entrypoint"] == ["sleep", "infinity"]
@@ -366,3 +368,18 @@ def test_deleting_says_when_the_app_still_answers(client, acme, edge):
     assert gone["message"] == (
         "acme.example is deleted. The app still opens there until its next deployment."
     )
+
+
+def test_routes_that_arent_logged_are_made_again_once(client, edge, acme):
+    connect(client, acme, "www.acme.example")
+    route = yaml.safe_load(edge.images[ROUTES])
+    for name in LOG_LABELS:
+        del route["services"]["route"]["labels"][name]
+    edge.images[ROUTES] = yaml.safe_dump(route)
+    app = edge.images["blog"]
+    asyncio.run(log_requests_of_own_domains(DockerEngine()))
+    assert label(edge, ROUTES, "tetra.log.format") == "filter"
+    assert edge.images["blog"] == app
+    edge.did.clear()
+    asyncio.run(log_requests_of_own_domains(DockerEngine()))
+    assert edge.did == []
