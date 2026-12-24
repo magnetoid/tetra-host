@@ -2127,6 +2127,38 @@ def test_project_show_outside_production_has_no_mail(monkeypatch, capsys):
     assert "No apps or databases here yet." in capsys.readouterr().out
 
 
+def _with_kept_data(monkeypatch) -> list[tuple[str, dict]]:
+    deleted: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            deleted.append((request.url.path.removeprefix("/api/v1/console/projects/shop"), dict(request.url.params)))
+            return httpx.Response(204)
+        return httpx.Response(200, json={
+            "name": "Shop", "environment": {"kind": "staging", "name": "Staging"}, "services": [],
+            "keptData": [{"id": "k1", "name": "wiki", "removedAt": "2026-12-20T10:00:00Z"}]})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return deleted
+
+
+def test_project_show_lists_kept_data(monkeypatch, capsys):
+    _with_kept_data(monkeypatch)
+    assert main(["project", "show", "shop", "--env", "staging"]) == 0
+    out = capsys.readouterr().out
+    assert "Removed, data kept" in out and "wiki  removed 2026-12-20" in out
+
+
+def test_project_delete_data(monkeypatch, capsys):
+    deleted = _with_kept_data(monkeypatch)
+    assert main(["project", "delete-data", "shop", "wiki"]) == 1
+    assert "can't be undone" in capsys.readouterr().out and deleted == []
+    assert main(["project", "delete-data", "shop", "notes", "--yes"]) == 1
+    assert "No data of a removed app called notes" in capsys.readouterr().err and deleted == []
+    assert main(["project", "delete-data", "shop", "wiki", "--yes"]) == 0
+    assert deleted == [("/kept-data/k1", {"confirm": "wiki"})]
+
+
 def test_project_mail_lists_brings_in_and_takes_out(monkeypatch, capsys):
     calls = []
 

@@ -70,7 +70,7 @@ def test_a_project_from_git_goes_live(client, shop):
         "slug": "shop", "name": "Shop",
         "environments": [{"slug": "production", "name": "Production", "kind": "production"}],
         "environment": {"slug": "production", "name": "Production", "kind": "production"},
-        "address": "shop.apps.example", "mainApp": "shop",
+        "address": "shop.apps.example", "mainApp": "shop", "keptData": [],
         "services": [
             {"kind": "app", "name": "shop", "ref": "shop", "detail": "App from Git", "state": "running",
              "address": "shop.apps.example", "origin": "git", "everRan": True}

@@ -153,6 +153,7 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
       })),
     mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
     live: live ? viewDeployment(live, all, now) : null,
+    keptData: (project.kept ?? []).filter((k) => k.env === envSlug).map(({ env: _, ...k }) => k),
   } satisfies ProjectDetail)
 }
 
@@ -426,6 +427,9 @@ function deleteEnvironment(project: StoredProject, slug: string): Answer {
   if (!env) return refuse(404, "This environment no longer exists.")
   if (env.kind === "production") return refuse(409, "Production stays. Delete the project instead.")
   const inside = project.services.filter((s) => s.env === slug)
+  if (project.kept?.some((k) => k.env === slug)) {
+    return refuse(409, "Delete the kept data of removed apps in this environment first.")
+  }
   if (env.kind !== "preview" && inside.length > 0) return refuse(409, "Move the environment's apps before deleting it.")
   project.services = project.services.filter((s) => s.env !== slug)
   project.deployments = project.deployments.filter((d) => d.env !== slug)
@@ -587,7 +591,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
 
   if (at("GET console/projects/*")) return detail(store, project, query("env") ?? "production", now)
   if (at("DELETE console/projects/*")) {
-    const left = project.services.filter((s) => s.env === "production").map((s) => s.name)
+    const left = [
+      ...project.services.filter((s) => s.env === "production").map((s) => s.name),
+      ...(project.kept ?? []).map((k) => `${k.name} (its kept data)`),
+    ]
     if (left.length) return refuse(409, "Remove everything in this project first.", { left })
     store.projects = store.projects.filter((p) => p !== project)
     // Its cron jobs, uptime checks, buckets and keys stay, in no project, as in the backend.
@@ -624,7 +631,14 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
   }
-  if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
+  if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query, now)
+  if (at("DELETE console/projects/*/kept-data/*")) {
+    const row = project.kept?.find((k) => k.id === parts[4])
+    if (!row) return refuse(404, "Kept data not found.")
+    if ((query("confirm") ?? "").trim() !== row.name) return refuse(422, "Type the name of the app to delete its data.")
+    project.kept = project.kept?.filter((k) => k !== row)
+    return ok(null, 204)
+  }
   if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data)
   if (at("GET console/projects/*/volumes")) return volumes(project, query("env") ?? "production", query("app"))
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
@@ -671,7 +685,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
 }
 
 /** Typed name first. A database takes its backups along; an app its previews. */
-function removeService(store: Store, project: StoredProject, id: string, query: (name: string) => string | null): Answer {
+function removeService(store: Store, project: StoredProject, id: string, query: (name: string) => string | null, now: Date): Answer {
   const env = query("env") ?? "production"
   const service = project.services.find((s) => s.id === id && s.env === env)
   if (!service) return refuse(404, "Service not found.")
@@ -679,6 +693,9 @@ function removeService(store: Store, project: StoredProject, id: string, query: 
   if (service.kind === "database") {
     forgetDatabase(store, id)
     return ok(null, 204)
+  }
+  if (service.origin !== "git" && query("data") !== "true") {
+    project.kept = [...(project.kept ?? []), { id: `kept-${id}`, name: service.name, removedAt: now.toISOString(), env }]
   }
   project.services = project.services.filter((s) => !(s.kind === "app" && s.name === service.name && (s.env === env || isPreview(project, s.env))))
   if (project.mainApp === service.name && env === "production") {

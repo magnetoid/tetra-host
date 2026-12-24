@@ -68,7 +68,12 @@ export type ProjectDetail = {
   services: Service[]
   mainApp: string | null
   live: Deployment | null
+  /** Of the open environment. */
+  keptData: KeptData[]
 }
+
+/** A removed app whose data is still on the server. Its name stays taken until that is deleted. */
+export type KeptData = { id: string; name: string; removedAt: string }
 
 export type AppAdded = { slug: string; app: string; deploymentId: string }
 

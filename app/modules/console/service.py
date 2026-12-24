@@ -45,8 +45,9 @@ from app.modules.deploys.app_settings import (
 from app.modules.deploys.service import DeploysService, stop_deployments
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
-from app.services import app_logs
+from app.services import app_logs, kept_data
 from app.services.app_origin import app_origin, origin_from
+from app.services.app_turns import one_at_a_time
 from app.services.audit import record
 from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngineError
@@ -440,6 +441,10 @@ class ConsoleService:
             services=await self._view_services(services),
             main_app=main.external_id if main else None,
             live=live,
+            kept_data=[
+                view.KeptDataOut(id=row.id, name=row.stack, removed_at=view.aware(row.removed_at))
+                for row in await kept_data.in_environments(self.session, [env.id])
+            ],
         )
 
     @staticmethod
@@ -665,6 +670,27 @@ class ConsoleService:
         await self.session.delete(service)
         await self.session.flush()
 
+    async def delete_kept_data(self, slug: str, kept_id: str, *, confirm: str) -> None:
+        """What a removed app left on the server. ``confirm`` is the app's name, typed."""
+        project = await self._project(slug)
+        WorkspaceService.ensure_can_write(self.admin)
+        self.deploys._require_actions()
+        environments = [r.environment.id for r in await self.workspaces.list_environments(project)]
+        rows = await kept_data.in_environments(self.session, environments)
+        row = next((r for r in rows if r.id == kept_id), None)
+        if row is None:
+            raise WorkspaceError("Kept data not found.", 404)
+        name = row.stack
+        if confirm.strip() != name:
+            raise WorkspaceError("Type the name of the app to delete its data.", 422)
+        async with one_at_a_time(name):
+            gone = await kept_data.delete(self.session, self.deploys.engine, row)
+            if gone:
+                record(self.session, self.admin, "app.data_delete", name)
+            await self.session.commit()
+        if not gone:
+            raise WorkspaceError("Some of the data couldn't be deleted. Try again.", 502)
+
     async def _remove_previews(self, stack: str) -> None:
         """The previews of an app go before it."""
         previews = list(
@@ -735,7 +761,11 @@ class ConsoleService:
             )
         )
         never_ran = [s for s in services if await self._never_ran(s)]
-        left = [s.name for s in services if s not in never_ran]
+        environments = [r.environment.id for r in await self.workspaces.list_environments(project)]
+        left = [s.name for s in services if s not in never_ran] + [
+            f"{row.stack} (its kept data)"
+            for row in await kept_data.in_environments(self.session, environments)
+        ]
         if left:
             raise ProjectNotEmpty(left)
         for service in never_ran:

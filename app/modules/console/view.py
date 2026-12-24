@@ -82,6 +82,14 @@ class ProjectSummaryOut(Out):
     deployments: list[DeploymentOut]
 
 
+class KeptDataOut(Out):
+    """A removed app whose data is still on the server. ``name`` stays taken until it is deleted."""
+
+    id: str
+    name: str
+    removed_at: datetime
+
+
 class ProjectDetailOut(Out):
     slug: str
     name: str
@@ -91,6 +99,8 @@ class ProjectDetailOut(Out):
     services: list[ServiceOut]
     main_app: str | None
     live: DeploymentOut | None
+    # Of the open environment.
+    kept_data: list[KeptDataOut]
 
 
 class AppAddedOut(Out):

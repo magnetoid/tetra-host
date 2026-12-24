@@ -1761,6 +1761,9 @@ def cmd_project_show(args: argparse.Namespace) -> int:
         ])
     if not project["services"]:
         print("\nNo apps or databases here yet.")
+    group("Removed, data kept", [
+        (k["name"], f"removed {k['removedAt'][:10]}", "") for k in project.get("keptData", [])
+    ])
     for title, read in _parts_of(project, client, args.project):
         try:
             group(title, read())
@@ -1789,6 +1792,23 @@ def cmd_project_rm_service(args: argparse.Namespace) -> int:
     service_id, name = _service(client, args.project, args.env, args.service, args.team)
     client.remove_service(args.project, service_id, name, env=args.env, data=args.data)
     print(c("✓", "32") + f" {name} removed")
+    return 0
+
+
+def cmd_project_delete_data(args: argparse.Namespace) -> int:
+    if not args.yes:
+        print(
+            f"Refusing to delete the data of {args.name} without --yes. Its backups on the server go too. "
+            "This can't be undone."
+        )
+        return 1
+    client = client_from_config()
+    kept = client.console_project(args.project, args.env)["keptData"]
+    found = next((k for k in kept if k["name"] == args.name), None)
+    if found is None:
+        raise TetraError(f"No data of a removed app called {args.name} is kept here.")
+    client.delete_kept_data(args.project, found["id"], args.name)
+    print(c("✓", "32") + f" the data of {args.name} is deleted")
     return 0
 
 
@@ -3694,6 +3714,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--team")
     sp.add_argument("--yes", action="store_true")
     sp.set_defaults(func=cmd_project_rm_service)
+    sp = projects.add_parser("delete-data", help="delete what a removed app left on the server")
+    sp.add_argument("project", help="its slug")
+    sp.add_argument("name", help="the removed app, as `tetra project show` lists it")
+    sp.add_argument("--env", default="production")
+    sp.add_argument("--yes", action="store_true")
+    sp.set_defaults(func=cmd_project_delete_data)
 
     envs = sub.add_parser(
         "environment", help="project environments (`tetra deploys env` manages env vars)"

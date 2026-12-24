@@ -111,6 +111,17 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/kept-data/{kept_id}": {
+    "operationId": "api_console_delete_kept_data_api_v1_console_projects__slug__kept_data__kept_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:kept_id!",
+      "path:slug!",
+      "query:confirm"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/mail/{domain}": {
     "operationId": "api_console_let_mail_go_api_v1_console_projects__slug__mail__domain__delete",
     "parameters": [

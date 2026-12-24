@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import session_scope
-from app.models import KeptData, PreviewEnv, WorkspaceApp
+from app.models import AuditEvent, KeptData, PreviewEnv, WorkspaceApp
 from app.modules.databases.service import DatabasesService
 from app.modules.deploys.service import DeploysService
 from app.modules.importers.service import CoolifyImporter, ImporterError
@@ -249,3 +250,103 @@ def test_a_template_that_doesnt_start_leaves_nothing(kept, volumes, monkeypatch)
     assert volumes.down == [("notes", True)] and volumes.there == {}
     fail = False
     assert kept.install(kept.shop.people.owner, "notes").status_code == 200
+
+
+# ── See it and delete it ──────────────────────────────────────────
+
+
+@pytest.fixture
+def listed(client, shop, volumes, monkeypatch):  # noqa: F811
+    """The app "wiki" of Shop's production was removed and its data kept."""
+    remove, told = _wiki(shop), _told(monkeypatch)
+    volumes.there = {"wiki_data": "wiki"}
+    assert remove().status_code == 204
+    [row] = shop.call("GET").json()["keptData"]
+
+    def delete(**more):
+        return shop.call("DELETE", f"/kept-data/{row['id']}", **{"confirm": "wiki", **more})
+
+    return SimpleNamespace(row=row, delete=delete, told=told)
+
+
+def test_the_project_lists_what_is_kept(client, shop, listed):  # noqa: F811
+    assert listed.row["name"] == "wiki" and listed.row["removedAt"].endswith("Z")
+    assert [s["name"] for s in shop.call("GET").json()["services"]] == ["shop", "shop-db"]
+    assert shop.call("POST", "/environments", {"name": "Staging"}).status_code == 201
+    assert shop.call("GET", env="staging").json()["keptData"] == []
+
+
+def test_deleting_the_data(client, shop, volumes, listed):  # noqa: F811
+    wrong = listed.delete(confirm="wik")
+    assert (wrong.status_code, wrong.json()["detail"]) == (422, "Type the name of the app to delete its data.")
+    assert volumes.there and listed.told == []
+    assert listed.delete().status_code == 204
+    assert volumes.there == {} and _rows() == [] and listed.told == ["wiki"]
+    assert shop.call("GET").json()["keptData"] == []
+    async def audited():
+        async with session_scope() as session:
+            return await session.scalar(select(AuditEvent.target).where(AuditEvent.action == "app.data_delete"))
+    assert asyncio.run(audited()) == "wiki"
+
+
+def test_who_may_delete_it(client, shop, volumes, listed):  # noqa: F811
+    assert listed.delete(who=shop.people.member).status_code == 403
+    assert listed.delete(who=shop.people.other).status_code == 404
+    get_settings().enable_provider_actions = False
+    assert listed.delete().status_code == 403
+    get_settings().enable_provider_actions = True
+    missing = shop.call("DELETE", "/kept-data/nothing", confirm="wiki")
+    assert (missing.status_code, missing.json()["detail"]) == (404, "Kept data not found.")
+    assert volumes.there == {"wiki_data": "wiki"}
+
+
+def test_data_of_another_project_isnt_found(client, shop, listed):  # noqa: F811
+    assert client.post("/api/v1/teams/acme/projects", headers=shop.people.owner, json={"name": "Bakery"}).status_code in (200, 201)
+    answer = client.delete(
+        f"{API}/bakery/kept-data/{listed.row['id']}", headers=shop.people.owner, params={"confirm": "wiki"}
+    )
+    assert (answer.status_code, answer.json()["detail"]) == (404, "Kept data not found.")
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_data_that_stays_is_still_listed(client, shop, volumes, listed, silent):  # noqa: F811
+    volumes.there["wiki_cache"] = "wiki"
+
+    async def more():
+        async with session_scope() as session:
+            row = await session.scalar(select(KeptData))
+            row.volumes = ["wiki_cache", "wiki_data"]
+
+    asyncio.run(more())
+    volumes.stuck, volumes.silent = {"wiki_data"}, silent
+    answer = listed.delete()
+    assert (answer.status_code, answer.json()["detail"]) == (502, "Some of the data couldn't be deleted. Try again.")
+    assert [row.volumes for row in _rows()] == [["wiki_cache", "wiki_data"] if silent else ["wiki_data"]]
+    assert listed.told == []
+
+
+def test_a_project_with_kept_data_stays(client, shop, volumes, listed):  # noqa: F811
+    services = shop.call("GET").json()["services"]
+    volumes.there = {}
+    for service in services:
+        assert shop.call("DELETE", f"/services/{service['id']}", confirm=service["name"]).status_code == 204
+    volumes.there = {"wiki_data": "wiki"}
+    refused = shop.call("DELETE")
+    assert (refused.status_code, refused.json()["left"]) == (409, ["wiki (its kept data)"])
+    classic = client.delete("/api/v1/teams/acme/projects/shop", headers=shop.people.owner)
+    assert classic.status_code == 409 and "data of removed apps" in classic.json()["detail"]
+    assert listed.delete().status_code == 204
+    assert shop.call("DELETE").status_code == 204
+
+
+def test_an_environment_with_kept_data_stays(client, shop, volumes):  # noqa: F811
+    env = shop.call("POST", "/environments", {"name": "Staging"}).json()["id"]
+
+    async def write():
+        async with session_scope() as session:
+            await kept_data.keep(session, await team_id("acme"), "old", env, ["old_data"])
+
+    asyncio.run(write())
+    refused = shop.call("DELETE", "/environments/staging")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Delete the kept data of removed apps in this environment first."

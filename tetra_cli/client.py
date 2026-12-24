@@ -863,6 +863,12 @@ class TetraClient:
             params["data"] = "true"
         return self._request("DELETE", f"/console/projects/{project}/services/{service_id}", params=params)
 
+    def delete_kept_data(self, project: str, kept_id: str, confirm: str) -> Any:
+        """What an app left that was removed without its data. ``confirm`` is the app's name."""
+        return self._request(
+            "DELETE", f"/console/projects/{project}/kept-data/{kept_id}", params={"confirm": confirm}
+        )
+
     def move_app(self, team: str, app_id: str, environment_id: str) -> Any:
         return self._request(
             "POST", f"/teams/{team}/apps/{app_id}/move", json_body={"environment_id": environment_id}

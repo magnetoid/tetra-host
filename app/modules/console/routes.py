@@ -166,6 +166,15 @@ async def api_console_remove_service(
     return Response(status_code=204)
 
 
+@router.delete("/{slug}/kept-data/{kept_id}", status_code=204, response_class=Response)
+async def api_console_delete_kept_data(
+    slug: str, kept_id: str, confirm: str = "", console: ConsoleService = Console
+) -> Response:
+    """For good: the data of an app that was removed without it. ``confirm`` is the app's name."""
+    await console.delete_kept_data(slug, kept_id, confirm=confirm)
+    return Response(status_code=204)
+
+
 @router.post("/{slug}/environments", response_model=view.EnvironmentOut, status_code=201)
 async def api_console_add_environment(
     slug: str, payload: EnvironmentIn, console: ConsoleService = Console

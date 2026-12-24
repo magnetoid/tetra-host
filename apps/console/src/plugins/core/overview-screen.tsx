@@ -19,6 +19,7 @@ import { projectLink } from "@/lib/project-link"
 import { requestTime } from "@/lib/request-time"
 
 import type { ProjectScreenProps } from "../registry"
+import { KeptDataGroup } from "./kept-data"
 import { VersionHistory } from "./version-history"
 
 /** All the project's services, then what is live of its main app, its last 30 days and what plugins say about it. */
@@ -33,7 +34,7 @@ export async function OverviewScreen({ project, cards, pluginServices }: Project
     return (
       <div className="grid gap-5">
         <AddApp project={project} newItems={newItems} />
-        {(services.length > 0 || others) && <Services project={project} pages={pages} can={can} others={others} />}
+        {(services.length > 0 || project.keptData.length > 0 || others) && <Services project={project} pages={pages} can={can} others={others} />}
       </div>
     )
   }
@@ -229,6 +230,7 @@ function Services({
         {apps.length > 0 && <ServiceGroup title="Apps"><ServiceRows rows={apps} /></ServiceGroup>}
         {databases.length > 0 && <ServiceGroup title="Databases"><ServiceRows rows={databases} /></ServiceGroup>}
         {others}
+        {project.keptData.length > 0 && <KeptDataGroup project={slug} kept={project.keptData} canDelete={can.change} />}
       </div>
     </Card>
   )
