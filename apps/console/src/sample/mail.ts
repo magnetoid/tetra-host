@@ -234,10 +234,14 @@ export function projectMail(store: Store, project: StoredProject, method: string
   const [name, action] = rest
   const { domains } = store.mail
   // www.shop.example is on shop.example, and all mail there is the project's by itself.
-  const opening = [...new Set(store.addresses
-    .filter((a) => a.project === project.slug && a.step !== "waiting")
+  const openingOf = (its: boolean) => [...new Set(store.addresses
+    .filter((a) => (a.project === project.slug) === its && a.step !== "waiting")
     .map((a) => zoneOf(store, a.hostname)?.name ?? a.hostname))]
-  const opens = (domain: string) => opening.some((o) => `.${domain}`.endsWith(`.${o}`))
+  const [opening, elsewhere] = [openingOf(true), openingOf(false)]
+  const isOn = (domain: string, names: string[]) => names.some((n) => `.${domain}`.endsWith(`.${n}`))
+  const opens = (domain: string) => isOn(domain, opening)
+  const isAnothers = (d: SampleMail["domains"][number]) =>
+    d.project ? d.project !== project.slug : isOn(d.name, elsewhere) && !opens(d.name)
   const view = (d: SampleMail["domains"][number], byHand: boolean): ProjectMailDomain => {
     const { mailboxes, aliases } = mailSummaries(store.mail).find((s) => s.domain_name === d.name)!
     return { name: d.name, active: d.active, mailboxes, aliases, keptHere: !!zoneOf(store, d.name), byHand }
@@ -246,14 +250,14 @@ export function projectMail(store: Store, project: StoredProject, method: string
     const here = (d: SampleMail["domains"][number]) => d.project === project.slug || (!d.project && opens(d.name))
     return ok({
       domains: domains.filter(here).map((d) => view(d, !opens(d.name))),
-      unlinked: domains.filter((d) => !d.project && !here(d)).map((d) => view(d, false)),
+      unlinked: domains.filter((d) => !here(d) && !isAnothers(d)).map((d) => view(d, false)),
       canSetUp: opening.filter((n) => !n.startsWith("www.") && !domains.some((d) => d.name === n)).sort(),
     } satisfies ProjectMail)
   }
   const domain = domains.find((d) => d.name === name?.toLowerCase())
   if (method === "POST" && action === "move") {
     if (!domain) return refuse(404, NOT_FOUND)
-    if (domain.project && domain.project !== project.slug) return refuse(409, "This domain's mail belongs to another project.")
+    if (isAnothers(domain)) return refuse(409, "This domain's mail belongs to another project.")
     domain.project = project.slug
     return ok(view(domain, true))
   }

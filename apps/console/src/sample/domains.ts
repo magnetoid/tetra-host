@@ -272,7 +272,8 @@ export function projectDns(store: Store, project: StoredProject, method: string,
   const zone = name ? zoneNamed(name.toLowerCase()) : undefined
   if (method === "POST" && action === "move") {
     if (!zone) return refuse(404, "Domain not found.")
-    if (zone.project && zone.project !== project.slug) return refuse(409, "This domain belongs to another project.")
+    const its = entries.filter((d) => d.name === zone.name).flatMap(users)
+    if (zone.project ? zone.project !== project.slug : its.length > 0 && !its.includes(project.slug)) return refuse(409, "This domain belongs to another project.")
     zone.project = project.slug
     return { status: 204, body: null }
   }

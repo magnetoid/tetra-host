@@ -60,6 +60,12 @@ class ProjectDns(Out):
     open: DnsPlace | None
 
 
+def _users(entry: DomainEntry, mail_projects: dict[str, str]) -> set[str]:
+    """The projects whose apps the domain opens or whose mail is on it."""
+    users = {h.service.project_slug for h in entry.hostnames if h.service}
+    return users | {mail_projects[m.domain_name] for m in entry.mail if m.domain_name in mail_projects}
+
+
 class ProjectDnsService:
     def __init__(self, console: ConsoleService, session: AsyncSession) -> None:
         self.console = console
@@ -80,6 +86,9 @@ class ProjectDnsService:
         own = {r.external_id: r for r in rows if r.tenant_id == self.team}
         return own, {r.external_id for r in rows} - set(own)
 
+    async def _mail_projects(self) -> dict[str, str]:
+        return await RecordUses(self.console.request, self.session, self.team).mail_projects()
+
     async def _load(self) -> tuple[list[DomainEntry], bool]:
         overview = await DomainsOverviewService(self.console.request, self.session).load(self.team)
         silent = any(p.name == "Cloudflare" and p.status == "degraded" for p in overview.providers)
@@ -90,7 +99,7 @@ class ProjectDnsService:
         project = await self.console.find_project(slug)
         entries, silent = await self._load()
         rows, others = await self._zone_rows()
-        mail_projects = await RecordUses(self.console.request, self.session, self.team).mail_projects()
+        mail_projects = await self._mail_projects()
 
         def kept(entry: DomainEntry) -> Kept:
             return "cloudflare" if entry.zone else "unknown" if silent else "elsewhere"
@@ -98,8 +107,7 @@ class ProjectDnsService:
         domains, unlinked, found = [], [], {}
         for entry in entries:
             row = rows.get(entry.zone.id) if entry.zone else None
-            users = {h.service.project_slug for h in entry.hostnames if h.service}
-            users |= {mail_projects[m.domain_name] for m in entry.mail if m.domain_name in mail_projects}
+            users = _users(entry, mail_projects)
             linked = row is not None and row.project_id == project.id
             if slug in users or linked:
                 domains.append(ProjectDnsDomain(name=entry.name, kept=kept(entry), by_hand=slug not in users))
@@ -137,6 +145,10 @@ class ProjectDnsService:
         if entry is None or entry.zone is None or entry.zone.id in others:
             raise HTTPException(status_code=404, detail=NOT_FOUND)
         row = rows.get(entry.zone.id)
+        belongs_to = row.project_id if row else None
+        users = _users(entry, await self._mail_projects())
+        if belongs_to not in (None, project.id) or (belongs_to is None and users and slug not in users):
+            raise HTTPException(status_code=409, detail="This domain belongs to another project.")
         if row is None:
             # A zone of the platform's own team from before the panel.
             row = TenantResource(
@@ -144,8 +156,6 @@ class ProjectDnsService:
                 external_id=entry.zone.id, display_name=entry.name,
             )
             self.session.add(row)
-        if row.project_id not in (None, project.id):
-            raise HTTPException(status_code=409, detail="This domain belongs to another project.")
         row.project_id = project.id
         await self.session.flush()
         record(self.session, self.console.admin, "dns.project_add", f"{self.team}/{slug}", entry.name)

@@ -5,7 +5,7 @@ import asyncio
 from sqlalchemy import select, update
 
 from app.db import session_scope
-from app.models import Domain, Tenant, TenantResource
+from app.models import Domain, Tenant, TenantResource, WorkspaceProject
 from app.models.domain import DOMAIN_VERIFIED
 from tests.deploy_fakes import host  # noqa: F401
 from tests.mail_fakes import cloudflare, mailcow  # noqa: F401
@@ -34,6 +34,17 @@ def address(shop, hostname: str) -> None:  # noqa: F811
             ))
 
     asyncio.run(add())
+
+
+def second_project() -> str:
+    """Another project of the same team, Blog. The start of its addresses."""
+
+    async def add():
+        async with session_scope() as session:
+            session.add(WorkspaceProject(tenant_id=await team_id("acme"), slug="blog", name="Blog"))
+
+    asyncio.run(add())
+    return "/console/projects/blog"
 
 
 def test_a_domain_of_no_project_is_taken_in_and_let_go(shop, mailcow, cloudflare):  # noqa: F811
@@ -131,6 +142,21 @@ def test_all_mail_on_the_projects_domains_is_there_by_itself(shop, mailcow, clou
     assert names(listed["unlinked"]) == [FREE, "workshop.example"]
     # It isn't there by hand, so it can't be taken out by hand.
     assert shop.call("DELETE", "/mail/shop.example").status_code == 404
+
+
+def test_mail_that_is_in_a_project_by_itself_isnt_offered_to_another(shop, mailcow, cloudflare):  # noqa: F811
+    cloudflare.add_zone("z1", "shop.example")
+    mailcow.add_domain("shop.example")
+    mailcow.add_domain(FREE)
+    own("acme", "shop.example", FREE, zone="z1")
+    address(shop, "www.shop.example")
+    blog = second_project()
+
+    listed = shop.call_api("GET", f"{blog}/mail").json()
+    assert (listed["domains"], names(listed["unlinked"])) == ([], [FREE])
+    refused = shop.call_api("POST", f"{blog}/mail/shop.example/move")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "This domain's mail belongs to another project.")
+    assert names(shop.call("GET", "/mail").json()["domains"]) == ["shop.example"]
 
 
 def test_an_unknown_project_makes_no_domain(shop, mailcow, cloudflare):  # noqa: F811

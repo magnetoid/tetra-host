@@ -38,6 +38,18 @@ const deploy = (slug: string, app: string, now = start) =>
 const liveId = (slug: string, app: string, now = start) =>
   list(slug, app, now).filter((d) => d.liveAt).sort((a, b) => b.liveAt!.localeCompare(a.liveAt!))[0].id
 
+describe("a domain that opens another project's app", () => {
+  it("isn't offered, and can't be moved", () => {
+    const name = "harborcafe.example"
+    for (const area of ["mail", "dns"]) {
+      const at = `/console/projects/atlas-docs/${area}`
+      expect(JSON.stringify((call("GET", at).body as { unlinked: unknown }).unlinked)).not.toContain(name)
+      expect(call("POST", `${at}/${name}/move`).status).toBe(409)
+      expect(JSON.stringify(call("GET", `/console/projects/harbor-cafe/${area}`).body)).toContain(name)
+    }
+  })
+})
+
 describe("deployments", () => {
   it("runs a deployment to live and replaces the old version", () => {
     const started = deploy("harbor-cafe", "web", at(0)).body as Deployment

@@ -51,6 +51,11 @@ class ProjectMail(Out):
     can_set_up: list[str]
 
 
+def _is_on(domain: str, names: set[str]) -> bool:
+    """news.shop.example is on shop.example."""
+    return any(f".{domain}".endswith(f".{name}") for name in names)
+
+
 class ProjectMailService:
     def __init__(self, console: ConsoleService, session: AsyncSession) -> None:
         self.console = console
@@ -96,47 +101,51 @@ class ProjectMailService:
             by_hand=by_hand,
         )
 
-    async def _opening(self, project_id: str) -> tuple[set[str], set[str]]:
-        """The domains that open the project's apps: www.shop.example is on shop.example. Also
-        those of them where mail can be set up, which takes a zone or a proven address."""
-        hostnames = await self.session.scalars(
-            select(Domain.hostname).where(
+    async def _opening(self, project_id: str) -> tuple[set[str], set[str], set[str]]:
+        """The domains that open the project's apps: www.shop.example is on shop.example. Those of
+        them where mail can be set up, which takes a zone or a proven address. And the domains that
+        open apps of the team's other projects."""
+        rows = await self.session.execute(
+            select(Domain.hostname, Environment.project_id)
+            .join(WorkspaceApp, WorkspaceApp.external_id == Domain.project)
+            .join(Environment, Environment.id == WorkspaceApp.environment_id)
+            .where(
                 Domain.tenant_id == self.team,
                 Domain.status == DOMAIN_VERIFIED,
-                Domain.project.in_(
-                    select(WorkspaceApp.external_id)
-                    .join(Environment, Environment.id == WorkspaceApp.environment_id)
-                    .where(Environment.project_id == project_id)
-                ),
+                WorkspaceApp.tenant_id == self.team,
             )
         )
-        domains, for_mail = set(), set()
-        for hostname in hostnames:
+        domains, for_mail, elsewhere = set(), set(), set()
+        for hostname, opens_in in rows:
             try:
                 zone = await self.mail.teams_zone(self.session, self.team, hostname)
             except ProviderAPIError:
                 zone = None
-            domains.add(zone.name if zone else registrable_guess(hostname))
+            domain = zone.name if zone else registrable_guess(hostname)
+            if opens_in != project_id:
+                elsewhere.add(domain)
+                continue
+            domains.add(domain)
             # Mail is wanted on shop.example, not on www.shop.example.
             if zone or not hostname.startswith("www."):
                 for_mail.add(zone.name if zone else hostname)
-        return domains, for_mail
+        return domains, for_mail, elsewhere
 
     async def listing(self, slug: str) -> ProjectMail:
         project = await self.console.find_project(slug)
         everything = await self._all()
         domains, rows = await self._teams(everything)
-        opening, for_mail = await self._opening(project.id)
+        opening, for_mail, elsewhere = await self._opening(project.id)
         here, unlinked = [], []
         for domain in domains:
             row = rows.get(domain.domain_name)
             belongs_to = row.project_id if row else None
-            opens = any(f".{domain.domain_name}".endswith(f".{name}") for name in opening)
+            opens = _is_on(domain.domain_name, opening)
             if belongs_to == project.id:
                 here.append(await self._view(domain, by_hand=not opens))
             elif belongs_to is None and opens:
                 here.append(await self._view(domain, by_hand=False))
-            elif belongs_to is None:
+            elif belongs_to is None and not _is_on(domain.domain_name, elsewhere):
                 unlinked.append(await self._view(domain, by_hand=False))
         return ProjectMail(
             domains=here, unlinked=unlinked,
@@ -149,7 +158,12 @@ class ProjectMailService:
         domain = next((d for d in domains if d.domain_name == name.lower()), None)
         if domain is None:
             raise HTTPException(status_code=404, detail=NOT_FOUND)
+        opening, _, elsewhere = await self._opening(project.id)
         row = rows.get(domain.domain_name)
+        belongs_to = row.project_id if row else None
+        by_itself = _is_on(name.lower(), elsewhere) and not _is_on(name.lower(), opening)
+        if belongs_to not in (None, project.id) or (belongs_to is None and by_itself):
+            raise HTTPException(status_code=409, detail="This domain's mail belongs to another project.")
         if row is None:
             # Mail of the platform's own team from before the panel.
             row = TenantResource(
@@ -157,8 +171,6 @@ class ProjectMailService:
                 external_id=domain.domain_name, display_name=domain.domain_name,
             )
             self.session.add(row)
-        if row.project_id not in (None, project.id):
-            raise HTTPException(status_code=409, detail="This domain's mail belongs to another project.")
         row.project_id = project.id
         await self.session.flush()
         record(self.session, self.console.admin, "mail.project_add", f"{self.team}/{slug}", domain.domain_name)

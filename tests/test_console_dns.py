@@ -11,7 +11,7 @@ from app.modules.domains import dns_lookup
 from app.services.cloudflare import normalize_zone
 from tests.deploy_fakes import host  # noqa: F401
 from tests.mail_fakes import cloudflare, mailcow  # noqa: F401
-from tests.test_console_mail import address, own
+from tests.test_console_mail import address, own, second_project
 from tests.test_console_projects import shop  # noqa: F401
 
 
@@ -73,6 +73,18 @@ def test_a_spare_domain_is_taken_in_and_let_go(shop, mailcow, cloudflare):  # no
     assert shop.call("DELETE", "/dns/spare.example").status_code == 204
     assert listed(shop)["unlinked"] == ["spare.example"]
     assert shop.call("GET", "/dns", who=shop.people.other).status_code == 404
+
+
+def test_a_domain_another_project_uses_stays_there(shop, mailcow, cloudflare):  # noqa: F811
+    cloudflare.add_zone("z1", "shop.example")
+    own("acme", zone="z1")
+    address(shop, "www.shop.example")
+    blog = second_project()
+
+    assert shop.call_api("GET", f"{blog}/dns").json()["unlinked"] == []
+    refused = shop.call_api("POST", f"{blog}/dns/shop.example/move")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "This domain belongs to another project.")
+    assert shop.call_api("GET", f"{blog}/dns").json()["domains"] == []
 
 
 def test_the_platforms_own_team_isnt_offered_a_customers_zone(shop, mailcow, cloudflare):  # noqa: F811
