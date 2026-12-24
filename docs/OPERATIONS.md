@@ -106,7 +106,7 @@ systemctl restart tetra-host
   databases yet.
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
-- In the new console a database is a service of a project: "+ New", Database adds one to an
+- In the new console a database is a service of a project: "+ New service", Database adds one to an
   environment, and its row on Overview opens its own page (connection details on request,
   backups, restore, removal). The schedule is set once per environment, in the project's
   settings under Database backups; it writes the same `backup_cron` and `backup_keep` on each database
@@ -114,7 +114,7 @@ systemctl restart tetra-host
 - Databases made before projects sit in the shared "Databases" project. Sort them with Move a
   service in a project's General settings (`tetra project move`); a move is refused, with the
   variables named, while a `${{service.field}}` reference ties the service to its environment.
-- Apps from a template are added with "+ New", App from a template. Removing one keeps its
+- Apps from a template are added with "+ New service", App from a template. Removing one keeps its
   volumes unless "Also delete its data" is ticked (`tetra project rm-service --data`).
 - **Kept data.** Docker gives a volume to whatever is next started under the same name. So a removed app
   whose volumes are still there keeps its name: nobody can take it, on any way an app is made (table
