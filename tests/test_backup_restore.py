@@ -270,3 +270,27 @@ def test_a_deployment_waits_until_the_restore_is_done(world):
     assert run(work).restore_status == "ok"
     assert order[1] != "compose -p shop stop", "the data was back and the app started"
     assert "restore here snap-2" in world.said
+
+
+@pytest.mark.parametrize("broken", [None, "load"])
+def test_a_database_that_was_stopped_is_stopped_again(world, broken):
+    async def work():
+        tenant = await backed_up(world)
+        world.containers = [WEB, {**DATABASE, "State": {"Running": False}}]
+        if broken:
+            world.broken[broken] = [True]
+        return await restore(world, tenant, DB_KEY)
+
+    assert run(work).restore_status == ("error" if broken else "ok")
+    ups_and_downs = [s for s in world.said if s.startswith("compose")]
+    assert ups_and_downs[-2:] == ["compose -p shop start web", "compose -p shop stop db"]
+
+
+def test_an_app_that_was_stopped_altogether_stays_so(world):
+    async def work():
+        tenant = await backed_up(world)
+        world.containers = [{**part, "State": {"Running": False}} for part in (WEB, DATABASE)]
+        return await restore(world, tenant, DB_KEY)
+
+    assert run(work).restore_status == "ok"
+    assert [s for s in world.said if s.startswith("compose")][-1] == "compose -p shop stop db"

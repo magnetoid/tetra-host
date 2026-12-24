@@ -16,6 +16,9 @@ from app.models.backup import BackupStorage, BackupStore
 from app.services.restic import Repo, Restic, away, here
 from app.services.secrets import decrypt, encrypt
 
+# How long somebody who waits for an answer waits for the turn, in seconds.
+_A_MOMENT = 1.0
+
 _turns: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 
 
@@ -26,8 +29,27 @@ class BackupsNotReady(RuntimeError):
 @asynccontextmanager
 async def ones_turn() -> AsyncIterator[None]:
     """One backup, restore or tidying at a time, for the whole panel."""
-    async with _turns.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+    async with _turn():
         yield
+
+
+@asynccontextmanager
+async def turn_now(otherwise: str) -> AsyncIterator[None]:
+    """The turn for what somebody waits for. A copy can take hours, so ``otherwise`` says no."""
+    turn = _turn()
+    try:
+        async with asyncio.timeout(_A_MOMENT):
+            await turn.acquire()
+    except TimeoutError as exc:
+        raise BackupsNotReady(otherwise) from exc
+    try:
+        yield
+    finally:
+        turn.release()
+
+
+def _turn() -> asyncio.Lock:
+    return _turns.setdefault(asyncio.get_running_loop(), asyncio.Lock())
 
 
 @dataclass(frozen=True, slots=True)

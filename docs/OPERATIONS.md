@@ -159,9 +159,11 @@ installed on the server. Everything is encrypted before it is written.
   team's webhooks as `backup.failed` and `backup.copy_late`, once a day for each thing.
 - **A restore** (`tetra backup restore <project> <id> --app <name>`) backs up the present state first and
   puts that back if anything goes wrong. The app is offline meanwhile, and a deployment waits until it is
-  done. An interrupted restore goes back when the panel starts again. A database that doesn't start at all
+  done. An interrupted restore goes back when the panel starts again. If it
+  can't yet, that is tried each minute for an hour, and no other backup starts meanwhile. A database that doesn't start at all
   can't be backed up first, so it can't be restored from the panel. AI apps can look and start a backup, but not restore.
-- Backups made by hand stay off the server for 30 days at least. Changing the storage to another bucket
+- Backups made by hand stay off the server for 30 days at least. The storage can't be
+  changed to another bucket while a backup is made, copied or restored. Changing the storage to another bucket
   leaves those behind that are only in the old one; the panel asks first.
 - Removing an app with "Also delete its data" also removes its backups on this server. Those off it stay
   until their date. To erase one at once: `DELETE /api/v1/admin/backups/{id}`. The storage still

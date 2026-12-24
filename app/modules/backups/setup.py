@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.backup import ERROR, OK, Backup, BackupStorage, BackupStore, utc_now
-from app.modules.backups.stores import BackupsNotReady
+from app.modules.backups.stores import BackupsNotReady, turn_now
 from app.services.backblaze import Backblaze
 from app.services.http import ProviderAPIError
 from app.services.secrets import decrypt, encrypt
@@ -17,6 +17,7 @@ from app.services.secrets import decrypt, encrypt
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 # After so long without an answer nobody knows whether the storage is still protected.
 _SILENCE = timedelta(days=7)
+_BUSY = "A backup is being made, copied or restored. Change the storage when that is done."
 _REFUSED = "Backblaze doesn't accept this key. Is it still there, and was it typed whole?"
 
 
@@ -68,7 +69,8 @@ async def connect_storage(
     leave_old: bool = False,
 ) -> BackupStorage:
     """Asks Backblaze first: what can't be used isn't kept. ``leave_old``: backups that are only
-    in the bucket before this one may leave the panel."""
+    in the bucket before this one may leave the panel. Another bucket is saved at once, before
+    the next backup may start."""
     try:
         facts = await provider.look(key_id, secret, bucket)
     except ProviderAPIError as exc:
@@ -78,7 +80,17 @@ async def connect_storage(
     if problem := facts.why_unusable():
         raise BackupsNotReady(problem)
     storage = await the_storage(session)
-    if storage.bucket and (storage.bucket, storage.endpoint) != (bucket, facts.endpoint):
+
+    def use() -> BackupStorage:
+        storage.endpoint, storage.bucket = facts.endpoint, bucket
+        storage.key_id, storage.secret = key_id, encrypt(secret)
+        _judge(storage, facts.why_unprotected(bucket))
+        return storage
+
+    if not storage.bucket or (storage.bucket, storage.endpoint) == (bucket, facts.endpoint):
+        return use()
+    # A copy to the old bucket that ends later would be written down as one in the new bucket.
+    async with turn_now(_BUSY):
         only_there = await session.scalar(
             select(func.count()).select_from(Backup)
             .where(Backup.away_id != "", Backup.here_id == "")
@@ -87,9 +99,8 @@ async def connect_storage(
             many = "1 backup is" if only_there == 1 else f"{only_there} backups are"
             raise BackupsNotReady(f"{many} only in {storage.bucket}, and couldn't be restored here any more.")
         await _start_anew(session)
-    storage.endpoint, storage.bucket = facts.endpoint, bucket
-    storage.key_id, storage.secret = key_id, encrypt(secret)
-    _judge(storage, facts.why_unprotected(bucket))
+        use()
+        await session.commit()
     return storage
 
 

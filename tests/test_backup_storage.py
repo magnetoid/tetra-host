@@ -15,7 +15,7 @@ from app.modules.backups.setup import (
     connect_storage,
     new_recovery_key,
 )
-from app.modules.backups.stores import BackupsNotReady, stores_of
+from app.modules.backups.stores import BackupsNotReady, ones_turn, stores_of
 from app.services.backblaze import Backblaze
 from app.services.http import ProviderAPIError
 
@@ -204,3 +204,31 @@ def test_leaving_a_bucket_with_the_only_copies_must_be_meant():
         return kept, (await all_backups())[0].away_id
 
     assert run(work) == ("two", "")
+
+
+def test_the_bucket_isnt_changed_while_a_copy_goes_to_the_old_one(monkeypatch):
+    """The copy would be written down as if it were in the new one."""
+    monkeypatch.setattr("app.modules.backups.stores._A_MOMENT", 0.01)
+
+    async def change_to(endpoint):
+        async with session_scope() as session:
+            (await session.get(BackupStorage, 1)).endpoint = endpoint
+        async with session_scope() as session:
+            storage = await connect_storage(session, backblaze(), bucket="backups", key_id="id", secret="s")
+            # The next backup may start now, so it must find the new one already.
+            async with session_scope() as other:
+                return storage.bucket == (await other.get(BackupStorage, 1)).bucket
+
+    async def work():
+        await ready()
+        async with ones_turn():
+            with pytest.raises(BackupsNotReady, match="Change the storage when that is done"):
+                await change_to("https://s3.test")
+            async with session_scope() as session:
+                kept = (await session.get(BackupStorage, 1)).bucket
+        saved = await change_to("https://s3.test")
+        async with ones_turn():  # Another key of the same bucket harms nothing.
+            await change_to("https://s3.eu.test")
+        return kept, saved
+
+    assert run(work) == ("b", True)

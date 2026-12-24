@@ -7,6 +7,7 @@ either works or changes nothing.
 import asyncio
 import logging
 from collections.abc import Iterable
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -38,6 +39,10 @@ logger = logging.getLogger("tetra.backups")
 _tasks: set[asyncio.Task] = set()
 # Those of this process, which weren't cut off by a restart.
 _going: set[str] = set()
+# Since when those that were cut off can't go back, and how long that is tried again. Other
+# backups wait meanwhile, so it isn't tried for ever.
+_stuck: dict[str, datetime] = {}
+_PATIENCE = timedelta(hours=1)
 # A restore may use more of the disk than a backup, but never all of it.
 _KEEP_FREE_GB = 5
 
@@ -184,11 +189,15 @@ class Restores:
         return f"Not enough space, so nothing was changed: {-(-missing // GB)} GB more is needed."
 
     async def _go_back(
-        self, backup: Backup, before: Backup, name: str, running: list[str] | None, why: str
+        self, backup: Backup, before: Backup, name: str, running: list[str] | None, why: str,
+        *, again: bool = False,
     ) -> None:
+        """``again``: what may pass is raised, because somebody tries again."""
         try:
             await self._put(before, await self.runner.item_of(before), running)
         except PROBLEMS as exc:
+            if again and not isinstance(exc, BackupsNotReady):
+                raise
             logger.error("%s couldn't go back to before its restore: %s", backup.stack, exc)
             at = before.created_at.strftime("%d %B, %H:%M")
             said = (
@@ -212,7 +221,7 @@ class Restores:
 
     async def _put(self, backup: Backup, item: BackupItem, running: list[str] | None) -> None:
         """Make the item what the backup holds. ``running`` is None when nobody knows any more
-        what ran, and then all of it is started."""
+        what ran, and then all of it is started. Otherwise what didn't run doesn't afterwards."""
         stores = await stores_of(backup.tenant_id)
         repo, snapshot = stores.here, backup.here_id
         if not snapshot:
@@ -228,6 +237,8 @@ class Restores:
             await self._load(backup, item, repo, snapshot, running)
         if running is None or running:
             await self.engine.start_stack(backup.stack, running)
+        if item.database is not None and running is not None and item.service not in running:
+            await self.engine.stop_services(backup.stack, [item.service])
 
     async def _load(
         self, backup: Backup, item: BackupItem, repo: Repo, snapshot: str,
@@ -253,12 +264,14 @@ class Restores:
     # ── After a restart of the panel ─────────────────────────────────────
 
     async def recover(self) -> int:
-        """Restores that were cut off go back to the state before. Whoever calls it has the turn."""
+        """Restores that were cut off go back to the state before. Whoever calls it has the turn,
+        and calls it again when it raises: then one of them couldn't yet."""
         async with session_scope() as session:
             cut_off = list(await session.scalars(
                 select(Backup).where(Backup.restore_status == RUNNING)
             ))
         cut_off = [backup for backup in cut_off if backup.id not in _going]
+        problem = None
         for backup in cut_off:
             async with session_scope() as session:
                 app = await app_of(session, backup)
@@ -268,9 +281,19 @@ class Restores:
                     backup, "The panel restarted before anything was changed. Start the restore again."
                 )
             else:
-                async with being_restored(backup.stack):
-                    await self._go_back(
-                        backup, before, app.name if app else backup.stack, None,
-                        "The panel restarted during the restore.",
-                    )
+                now = self.runner.now()
+                since = _stuck.setdefault(backup.id, now)
+                try:
+                    async with being_restored(backup.stack):
+                        await self._go_back(
+                            backup, before, app.name if app else backup.stack, None,
+                            "The panel restarted during the restore.", again=now - since < _PATIENCE,
+                        )
+                except PROBLEMS as exc:
+                    logger.warning("%s can't go back to before its restore yet: %s", backup.stack, exc)
+                    problem = exc
+                    continue
+            _stuck.pop(backup.id, None)
+        if problem is not None:
+            raise problem
         return len(cut_off)

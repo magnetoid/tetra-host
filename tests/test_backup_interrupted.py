@@ -265,3 +265,72 @@ def test_a_restore_of_this_panel_isnt_taken_for_one_that_was_cut_off(world):
         return done, (await one(item=FILES_KEY, trigger="manual")).restore_status
 
     assert run(work) == (0, "ok")
+
+
+async def _cut_off_restore(world):
+    await backed_up(world)
+    backup, before = await one(item=FILES_KEY), await one(item=DB_KEY)
+    await change(before.id, item=FILES_KEY, trigger="before_restore", here_id="was")
+    await change(backup.id, restore_status="running", restore_before_id=before.id)
+
+
+def _minutes(world, monkeypatch):
+    monkeypatch.setattr(nightly, "BackupRunner", lambda: world.runner)
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+
+    async def minute():
+        nightly.start_work()
+        await nightly._worker
+        return (await one(item=FILES_KEY, trigger="manual")).restore_status
+
+    return minute
+
+
+@pytest.mark.parametrize("broken,problem", [
+    ("restore", ResticError("no answer")), ("compose -p shop start", "fail"),
+])
+def test_going_back_is_tried_each_minute_until_it_works(world, monkeypatch, broken, problem):
+    minute = _minutes(world, monkeypatch)
+
+    async def work():
+        await _cut_off_restore(world)
+        world.broken[broken] = problem
+        nightly.recover()
+        await nightly._worker
+        seen = [(await one(item=FILES_KEY, trigger="manual")).restore_status, await minute()]
+        world.broken.clear()
+        return [*seen, await minute()], await one(item=FILES_KEY, trigger="manual")
+
+    seen, backup = run(work)
+    assert seen == ["running", "running", "error"]
+    assert backup.restore_error.startswith("The restore failed. shop is as it was.")
+    assert world.said[-1] == "compose -p shop start"
+
+
+def test_going_back_is_given_up_after_an_hour_so_that_other_backups_go_on(world, monkeypatch):
+    minute = _minutes(world, monkeypatch)
+
+    async def work():
+        await _cut_off_restore(world)
+        world.broken["restore"] = ResticError("no answer")
+        nightly.recover()
+        await nightly._worker
+        world.now += timedelta(minutes=59)
+        seen = [await minute()]
+        world.now += timedelta(minutes=2)
+        return [*seen, await minute()], await one(item=FILES_KEY, trigger="manual"), nightly._half_done
+
+    seen, backup, half_done = run(work)
+    assert (seen, half_done) == (["running", "error"], False)
+    assert "Restore its backup of 24 December, 03:00 UTC." in backup.restore_error
+
+
+def test_what_can_never_go_back_isnt_tried_again(world):
+    async def work():
+        await _cut_off_restore(world)
+        world.containers = []
+        await Restores(world.runner).recover()
+        return await one(item=FILES_KEY, trigger="manual")
+
+    backup = run(work)
+    assert backup.restore_status == "error" and "The app is gone" in backup.restore_error
