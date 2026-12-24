@@ -1539,6 +1539,49 @@ def cmd_project_storage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parts_of(project: dict[str, Any], client: TetraClient, slug: str) -> list[tuple[str, Any]]:
+    """Mail, DNS and storage belong to a project as a whole, so they show with its production."""
+    if project["environment"]["kind"] != "production":
+        return []
+    return [
+        ("Mail", lambda: [
+            (d["name"], "on" if d["active"] else "off", f"{d['mailboxes']} mailboxes, {d['aliases']} aliases")
+            for d in client.project_mail(slug)["domains"]
+        ]),
+        ("DNS", lambda: [(d["name"], _KEPT[d["kept"]], "") for d in client.project_dns(slug)["domains"]]),
+        ("File storage", lambda: [(b["label"], "", b["name"]) for b in client.project_storage(slug)["buckets"]]),
+    ]
+
+
+def cmd_project_show(args: argparse.Namespace) -> int:
+    """All the services of a project, as its Overview in the panel lists them."""
+    client = client_from_config()
+    project = client.console_project(args.project, args.env)
+    print(f"{c(project['name'], '1')}  {project['environment']['name']}")
+
+    def group(title: str, rows: list[tuple[str, str, str]]) -> None:
+        if rows:
+            print("\n" + c(title, "1"))
+        for row in rows:
+            print("  " + "  ".join(part for part in row if part))
+
+    for title, kind in (("Apps", "app"), ("Databases", "database")):
+        group(title, [
+            (s["name"], s["state"], ", ".join(filter(None, (s["detail"], s["address"]))))
+            for s in project["services"] if s["kind"] == kind
+        ])
+    if not project["services"]:
+        print("\nNo apps or databases here yet.")
+    for title, read in _parts_of(project, client, args.project):
+        try:
+            group(title, read())
+        except TetraError as exc:
+            # 404: its plugin is off.
+            if exc.status != 404:
+                print(f"\n{c(title, '1')}\n  can't be read right now")
+    return 0
+
+
 def cmd_project_security(args: argparse.Namespace) -> int:
     marks = {"fix": c("✗", "31"), "ok": c("✓", "32"), "unknown": c("?", "33")}
     for check in client_from_config().project_security(args.project)["checks"]:
@@ -3389,6 +3432,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--env", default="production", help="the environment it is in now")
     sp.add_argument("--team")
     sp.set_defaults(func=cmd_project_move)
+    sp = projects.add_parser("show", help="all the services of a project: apps, databases, mail, DNS and storage")
+    sp.add_argument("project", help="its slug")
+    sp.add_argument("--env", default="production", help="environment slug (default: production)")
+    sp.set_defaults(func=cmd_project_show)
     sp = projects.add_parser("mail", help="a project's mail domains, or bring one in and take one out")
     sp.add_argument("project", help="its slug")
     which = sp.add_mutually_exclusive_group()

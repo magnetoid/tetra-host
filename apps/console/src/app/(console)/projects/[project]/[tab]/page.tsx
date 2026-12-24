@@ -1,4 +1,5 @@
 import { OverviewCards } from "@/components/project/overview-cards"
+import { AllPluginServices } from "@/components/project/plugin-services"
 import { ProjectFrame } from "@/components/project/project-frame"
 import { SwitchedOff } from "@/components/shell/not-available"
 import { openScreen } from "@/lib/open-screen"
@@ -14,6 +15,7 @@ export default async function TabPage({ params, searchParams }: Props) {
         openScreen(capabilities, "project_tabs", tab, {
           ...props,
           cards: <OverviewCards {...props} />,
+          pluginServices: <AllPluginServices {...props} />,
         }) ?? <SwitchedOff role={capabilities.person.role} />
       }
     </ProjectFrame>

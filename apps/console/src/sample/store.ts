@@ -39,7 +39,7 @@ export type StoredProject = {
   /** Their `id` is made up when they are read. */
   environments: (Omit<Environment, "id"> & { address: string | null })[]
   /** So is their `ref`. */
-  services: (Omit<Service, "ref"> & { env: string })[]
+  services: (Omit<Service, "ref" | "address"> & { env: string })[]
   mainApp: string | null
   deployments: StoredDeployment[]
   /** What the next deployment of an app brings. */

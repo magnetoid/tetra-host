@@ -78,22 +78,58 @@ it("leaves out what isn't known", async () => {
 
 it("lists services with their state", async () => {
   await open("harbor-cafe")
-  const services = within(screen.getByRole("region", { name: "Services" }))
-  expect(services.getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    "webNext.js app, 212 MB of memoryRunning•••",
-    "databasePostgres 17, 640 MB, backed up at 03:00Running•••",
+  const group = (name: string) => within(screen.getByRole("region", { name })).getAllByRole("listitem").map((l) => l.textContent)
+  expect(group("Apps")).toEqual([
+    "webNext.js app, 212 MB of memory · harbor-cafe.example (opens in a new tab)Running•••",
   ])
+  expect(group("Databases")).toEqual(["databasePostgres 17, 640 MB, backed up at 03:00Running•••"])
+})
+
+const groups = () =>
+  within(screen.getByRole("region", { name: "Services" })).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)
+
+it("lists mail, DNS and storage beside apps and databases, each leading to its own page", async () => {
+  await backend("/plugins/storage", { method: "PUT", body: { enabled: true } })
+  await open("harbor-cafe")
+  expect(groups()).toEqual(["Apps", "Databases", "Mail", "DNS", "File storage"])
+  // A group is replaced once its services are read, so it is looked up again each time.
+  const row = (group: string) => waitFor(() => within(within(screen.getByRole("region", { name: group })).getByRole("list")))
+  const mail = await row("Mail")
+  expect(mail.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/domains\/[^/]+\/mail$/))
+  expect(mail.getAllByRole("listitem")[0]).toHaveTextContent(/\d+ mailbox(es)?, \d+ forwards?On$/)
+  const dns = await row("DNS")
+  expect(dns.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/projects\/harbor-cafe\/dns\?domain=/))
+  expect(dns.getAllByRole("listitem")[0]).toHaveTextContent("Records kept in Cloudflare")
+  expect((await row("File storage")).getByRole("link", { name: "Menu photos" })).toBeInTheDocument()
+})
+
+it("leaves out storage while its plugin is off", async () => {
+  await open("harbor-cafe")
+  expect(groups()).toEqual(["Apps", "Databases", "Mail", "DNS"])
+})
+
+it("still lists the other services when mail doesn't answer", async () => {
+  refused.path = "/harbor-cafe/mail"
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  await open("harbor-cafe")
+  expect(await screen.findByText("Mail can't be read right now.")).toBeInTheDocument()
+  expect(await screen.findByText("Records kept in Cloudflare")).toBeInTheDocument()
+})
+
+it("shows only apps and databases outside production", async () => {
+  await open("harbor-cafe", { env: "new-menu" })
+  expect(groups()).not.toContain("Mail")
 })
 
 it("leads to a database's page only while Databases is on", async () => {
   const { unmount } = await open("harbor-cafe")
   const services = () => within(screen.getByRole("region", { name: "Services" }))
   expect(services().getByRole("link", { name: /database/ })).toHaveAttribute("href", "/projects/harbor-cafe/databases/db-harbor")
-  expect(services().queryByRole("link", { name: /web/ })).not.toBeInTheDocument()
+  expect(services().getByRole("link", { name: "web" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
   unmount()
   await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
   await open("harbor-cafe")
-  expect(services().queryByRole("link")).not.toBeInTheDocument()
+  expect(services().queryByRole("link", { name: /database/ })).not.toBeInTheDocument()
 })
 
 it("offers to roll back to a version that is still kept", async () => {

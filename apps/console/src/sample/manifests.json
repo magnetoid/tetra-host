@@ -85,6 +85,7 @@
           "kind": ""
         }
       ],
+      "overview_services": [],
       "overview_cards": [
         {
           "id": "core.logs",
@@ -277,6 +278,17 @@
           "kind": ""
         }
       ],
+      "overview_services": [
+        {
+          "id": "mail.mail",
+          "label": "Mail",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [
@@ -353,6 +365,17 @@
           "kind": ""
         }
       ],
+      "overview_services": [
+        {
+          "id": "domains.dns",
+          "label": "DNS",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [
@@ -409,6 +432,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [
         {
@@ -503,6 +527,7 @@
           "kind": ""
         }
       ],
+      "overview_services": [],
       "overview_cards": [
         {
           "id": "analytics.visitors",
@@ -570,6 +595,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [
         {
           "id": "uptime.uptime",
@@ -651,6 +677,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [
         {
           "id": "errors.errors",
@@ -684,6 +711,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [
         {
@@ -751,6 +779,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],
@@ -794,6 +823,7 @@
         }
       ],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],
@@ -846,17 +876,18 @@
           "kind": ""
         }
       ],
-      "overview_cards": [
+      "overview_services": [
         {
           "id": "storage.storage",
           "label": "File storage",
-          "order": 40,
+          "order": 30,
           "description": "",
           "roles": [],
           "for_git_apps": false,
           "kind": ""
         }
       ],
+      "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],
       "team_settings": [
@@ -913,6 +944,7 @@
           "kind": ""
         }
       ],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],
@@ -936,6 +968,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [
         {
@@ -1004,6 +1037,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],
@@ -1037,6 +1071,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],
@@ -1060,6 +1095,7 @@
     "contributes": {
       "menu": [],
       "project_tabs": [],
+      "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [],

@@ -13,7 +13,7 @@ import {
 
 import { findItem } from "./capabilities"
 
-type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
+type ProjectPlace = "project_tabs" | "overview_services" | "overview_cards" | "project_settings"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
 export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings">, segment: string): ReactElement | null

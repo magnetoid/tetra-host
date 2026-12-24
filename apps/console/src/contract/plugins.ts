@@ -7,6 +7,7 @@
 export const PLACES = [
   "menu",
   "project_tabs",
+  "overview_services",
   "overview_cards",
   "project_settings",
   "domain_tabs",

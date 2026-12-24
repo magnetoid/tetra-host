@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { AddApp } from "@/components/project/add-app"
 import { MakeLiveButton } from "@/components/project/make-live-button"
 import { OriginNote } from "@/components/project/origin-note"
+import { ServiceGroup, ServiceRows } from "@/components/project/service-group"
 import { ServiceMenu } from "@/components/project/service-menu"
 import { StatusDot } from "@/components/project/status-dot"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
@@ -20,17 +21,19 @@ import { requestTime } from "@/lib/request-time"
 import type { ProjectScreenProps } from "../registry"
 import { VersionHistory } from "./version-history"
 
-/** What is live, its last 30 days, what it runs on and what plugins say about it. Always about the main app. */
-export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
+/** All the project's services, then what is live of its main app, its last 30 days and what plugins say about it. */
+export async function OverviewScreen({ project, cards, pluginServices }: ProjectScreenProps) {
   const { slug, environment, services, mainApp } = project
   const capabilities = await getCapabilities()
   const { new_items: newItems, service_pages: pages } = capabilities.items
   const can = canChange(capabilities)
+  // Mail, DNS and storage belong to the project, not to one of its environments.
+  const others = environment.kind === "production" ? pluginServices : null
   if (!mainApp) {
     return (
       <div className="grid gap-5">
         <AddApp project={project} newItems={newItems} />
-        {services.length > 0 && <Services project={project} pages={pages} can={can} />}
+        {(services.length > 0 || others) && <Services project={project} pages={pages} can={can} others={others} />}
       </div>
     )
   }
@@ -66,6 +69,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
           </span>
         </p>
       )}
+      <Services project={project} newItems={newItems} pages={pages} can={can} others={others} />
       <Live project={project} origin={origin} state={service?.state ?? "unknown"} />
       {!preview && deployments.length > 0 && (
         <VersionHistory
@@ -78,10 +82,7 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
           now={requestTime().toISOString()}
         />
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <Services project={project} newItems={newItems} pages={pages} can={can} />
-        {environment.kind === "production" && cards}
-      </div>
+      {environment.kind === "production" && cards}
     </div>
   )
 }
@@ -89,10 +90,12 @@ export async function OverviewScreen({ project, cards }: ProjectScreenProps) {
 function Live({ project, origin, state }: { project: ProjectDetail; origin: Service["origin"]; state: Service["state"] }) {
   const { slug, environment, mainApp, live, address } = project
   const kind = environment.kind
+  // With more apps, whose version this is has to be said.
+  const whose = project.services.filter((s) => s.kind === "app").length > 1 ? `${mainApp}: ` : ""
   if (!live) {
     return (
       <Card>
-        <h2 className="text-base font-semibold">Nothing is live yet</h2>
+        <h2 className="text-base font-semibold">{whose}Nothing is live yet</h2>
         <p className="mt-1 text-muted-foreground">Deploy the app to put its first version online.</p>
       </Card>
     )
@@ -102,6 +105,7 @@ function Live({ project, origin, state }: { project: ProjectDetail; origin: Serv
     <Card>
       <h2 className="mb-3.5 flex items-center gap-2 text-base font-semibold">
         <StatusDot tone={state === "running" ? "ok" : "off"} />
+        {whose}
         {state === "stopped"
           ? "Stopped"
           : state === "unknown"
@@ -154,12 +158,12 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 
 const STATES: Record<Service["state"], string> = { running: "Running", stopped: "Stopped", unknown: "Unknown" }
 
-/** A service whose kind has a page, from a plugin that is on, leads to it. */
+/** A service whose kind has a page, from a plugin that is on, leads to it, and any other app to its deployments. */
 function pageOf(project: ProjectDetail, service: Service, pages: Item[]): string | null {
   const page = pages.find((item) => item.kind === service.kind)
-  return page
-    ? projectLink(project.slug, `${segmentOf(page)}/${encodeURIComponent(service.ref)}`, { env: project.environment.slug })
-    : null
+  const env = project.environment.slug
+  if (page) return projectLink(project.slug, `${segmentOf(page)}/${encodeURIComponent(service.ref)}`, { env })
+  return service.kind === "app" ? projectLink(project.slug, "deployments", { env, app: service.name, mainApp: project.mainApp }) : null
 }
 
 type Can = { change: boolean; databases: boolean }
@@ -187,9 +191,27 @@ function menuOf(project: ProjectDetail, service: Service, can: Can) {
 }
 
 function Services({
-  project, newItems, pages, can,
-}: { project: ProjectDetail; newItems?: Item[]; pages: Item[]; can: Can }) {
-  const { slug, environment, services } = project
+  project, newItems, pages, can, others,
+}: { project: ProjectDetail; newItems?: Item[]; pages: Item[]; can: Can; others: ReactNode }) {
+  const { slug, environment } = project
+  const rows = (kind: Service["kind"]) => project.services.filter((s) => s.kind === kind).map((s) => ({
+    id: s.id,
+    name: s.name,
+    href: pageOf(project, s, pages),
+    detail: s.address ? (
+      <>
+        {s.detail}
+        {" · "}
+        <a href={`https://${s.address}`} target="_blank" rel="noreferrer" className="text-link hover:underline">
+          {s.address}
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      </>
+    ) : s.detail,
+    state: { good: s.state === "running", label: STATES[s.state] },
+    menu: menuOf(project, s, can),
+  }))
+  const [apps, databases] = [rows("app"), rows("database")]
   return (
     <Card aria-labelledby="services">
       <div className="mb-3.5 flex items-center gap-3">
@@ -203,25 +225,11 @@ function Services({
           />
         )}
       </div>
-      <ul className="-mb-2 divide-y divide-border border-t border-border">
-        {services.map((s) => (
-          <li key={s.id} className="flex items-center gap-3 py-3">
-            <StatusDot tone={s.state === "running" ? "ok" : "off"} />
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">
-                {pageOf(project, s, pages) ? (
-                  <Link href={pageOf(project, s, pages)!} className="hover:underline">{s.name}</Link>
-                ) : (
-                  s.name
-                )}
-              </div>
-              <div className="text-[13px] text-muted-foreground">{s.detail}</div>
-            </div>
-            <span className="text-[13px] text-muted-foreground">{STATES[s.state]}</span>
-            {menuOf(project, s, can)}
-          </li>
-        ))}
-      </ul>
+      <div className="-mb-2">
+        {apps.length > 0 && <ServiceGroup title="Apps"><ServiceRows rows={apps} /></ServiceGroup>}
+        {databases.length > 0 && <ServiceGroup title="Databases"><ServiceRows rows={databases} /></ServiceGroup>}
+        {others}
+      </div>
     </Card>
   )
 }

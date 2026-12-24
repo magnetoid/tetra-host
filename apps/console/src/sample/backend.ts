@@ -123,6 +123,12 @@ function summary(project: StoredProject, now: Date): ProjectSummary {
   }
 }
 
+/** Where people open an app. */
+function opensAt(project: StoredProject, env: string, app: string): string | null {
+  if (app === project.mainApp) return project.environments.find((e) => e.slug === env)?.address ?? null
+  return `${env === "production" ? "" : `${env}-`}${app}.apps.example`
+}
+
 function detail(store: Store, project: StoredProject, envSlug: string, now: Date): Answer {
   const environment = project.environments.find((e) => e.slug === envSlug)
   if (!environment) return refuse(404, "This environment no longer exists.")
@@ -141,7 +147,9 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
     address: environment.address,
     services: services
       .filter((s) => s.kind !== "database" || isPluginOn(store, "databases"))
-      .map(({ env, ...s }) => ({ ...s, ref: s.kind === "database" ? s.id : s.name })),
+      .map(({ env, ...s }) => ({
+        ...s, ref: s.kind === "database" ? s.id : s.name, address: s.kind === "app" && s.everRan ? opensAt(project, env, s.name) : null,
+      })),
     mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
     live: live ? viewDeployment(live, all, now) : null,
   } satisfies ProjectDetail)
@@ -718,7 +726,7 @@ function moveService(
   }
   service.env = toEnv
   target.services.push(service)
-  return ok({ ...service, ref: service.kind === "database" ? service.id : service.name })
+  return ok({ ...service, ref: service.kind === "database" ? service.id : service.name, address: null })
 }
 
 /** Every service of the team, with its project and environment. */

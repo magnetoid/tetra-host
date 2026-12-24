@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn"
 export const PLACES: [Place, string][] = [
   ["menu", "Main menu"],
   ["project_tabs", "Project tabs"],
+  ["overview_services", "Services of a project"],
   ["overview_cards", "Project overview"],
   ["project_settings", "Project settings"],
   ["domain_tabs", "On a domain"],
