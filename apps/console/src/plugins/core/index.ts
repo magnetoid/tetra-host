@@ -22,7 +22,7 @@ import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
 import { ProfileScreen } from "./profile-screen"
 import { ProjectActivityScreen } from "./project-activity-screen"
-import { ProjectSettingsHome, SettingsHome } from "./settings-home"
+import { AppSettingsHome, ProjectSettingsHome, SettingsHome } from "./settings-home"
 import { TeamGeneral } from "./team-general"
 import { VariablesScreen } from "./variables-screen"
 import { VolumesSection } from "./volumes-section"
@@ -55,6 +55,7 @@ export const screens: Screens = {
   app_tabs: {
     "core.deployments": DeploymentsScreen,
     "core.variables": VariablesScreen,
+    "core.settings": AppSettingsHome,
   },
   app_settings: {
     "core.git": GitSection,

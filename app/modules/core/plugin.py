@@ -34,6 +34,7 @@ class CorePlugin:
             app_tabs=(
                 Item("core.deployments", "Deployments", 20, for_git_apps=True),
                 Item("core.variables", "Variables", 50),
+                Item("core.settings", "Settings", 60),
             ),
             app_settings=(
                 Item("core.git", "Git", 20, for_git_apps=True),

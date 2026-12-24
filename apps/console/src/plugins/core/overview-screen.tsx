@@ -6,6 +6,7 @@ import { MakeLiveButton } from "@/components/project/make-live-button"
 import { OriginNote } from "@/components/project/origin-note"
 import { ServiceGroup, ServiceRows } from "@/components/project/service-group"
 import { ServiceMenu } from "@/components/project/service-menu"
+import { wordFor } from "@/components/project/service-state"
 import { StatusDot } from "@/components/project/status-dot"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { NewMenu } from "@/components/shell/new-menu"
@@ -157,8 +158,6 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
-const STATES: Record<Service["state"], string> = { running: "Running", stopped: "Stopped", unknown: "Unknown" }
-
 /** A service whose kind has a page, from a plugin that is on, leads to it, and any other app to its deployments. */
 function pageOf(project: ProjectDetail, service: Service, pages: Item[]): string | null {
   const page = pages.find((item) => item.kind === service.kind)
@@ -209,7 +208,7 @@ function Services({
         </a>
       </>
     ) : s.detail,
-    state: { good: s.state === "running", label: STATES[s.state] },
+    state: { good: s.state === "running", label: wordFor(s.state) },
     menu: menuOf(project, s, can),
   }))
   const [apps, databases] = [rows("app"), rows("database")]

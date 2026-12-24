@@ -1,6 +1,7 @@
 import { cache } from "react"
 
 import { PLACES, segmentOf, type Capabilities, type Item, type Place } from "@/contract/plugins"
+import type { Service } from "@/contract/projects"
 
 import { api } from "./api-server"
 
@@ -21,3 +22,6 @@ export const getCapabilities = cache(async (): Promise<Capabilities> => {
 export function findItem(capabilities: Capabilities, place: Place, segment: string): Item | undefined {
   return capabilities.items[place].find((item) => segmentOf(item) === segment)
 }
+
+/** Some screens only make sense for an app that is deployed from Git. */
+export const fitsApp = (item: Item, app: Pick<Service, "origin">) => !item.for_git_apps || app.origin === "git"

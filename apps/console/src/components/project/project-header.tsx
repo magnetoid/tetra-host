@@ -2,12 +2,11 @@ import { Tabs } from "@/components/shell/tabs"
 import { Button } from "@/components/ui/button"
 import { LinkMenu } from "@/components/ui/link-menu"
 import { segmentOf, type Item } from "@/contract/plugins"
-import type { Environment, ProjectDetail } from "@/contract/projects"
+import type { ProjectDetail } from "@/contract/projects"
 import { projectLink } from "@/lib/project-link"
 
 import { DeployButton } from "./deploy-button"
-
-const KINDS: Environment["kind"][] = ["production", "staging", "preview"]
+import { environmentOptions } from "./environment-options"
 
 /** Name, environment, app and main actions, with the tabs below. The same on every tab. */
 export function ProjectHeader({
@@ -29,7 +28,7 @@ export function ProjectHeader({
   app: string | null
   picksApp: boolean
 }) {
-  const { slug, name, environment, environments, mainApp, address } = project
+  const { slug, name, environment, mainApp, address } = project
   const env = environment.slug
   const apps = project.services.filter((s) => s.kind === "app")
   const deploys = apps.find((s) => s.name === (picksApp ? app : mainApp))
@@ -41,13 +40,7 @@ export function ProjectHeader({
           <h1 className="max-w-full truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
           <LinkMenu
             label="Environment"
-            options={[...environments]
-              .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))
-              .map((e) => ({
-                label: e.kind === "preview" ? `${e.name} (preview)` : e.name,
-                href: projectLink(slug, path, { env: e.slug, app, mainApp, view }),
-                current: e.slug === env,
-              }))}
+            options={environmentOptions(project, (e) => projectLink(slug, path, { env: e, app, mainApp, view }))}
           />
           {picksApp && apps.length > 1 && (
             <LinkMenu

@@ -162,6 +162,15 @@
           "roles": [],
           "for_git_apps": false,
           "kind": ""
+        },
+        {
+          "id": "core.settings",
+          "label": "Settings",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
         }
       ],
       "app_settings": [

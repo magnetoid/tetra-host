@@ -3,10 +3,8 @@ import type { ReactNode } from "react"
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
 import type { Capabilities } from "@/contract/plugins"
-import type { ProjectDetail } from "@/contract/projects"
-import { api } from "@/lib/api-server"
 import { findItem, getCapabilities } from "@/lib/capabilities"
-import { isNotFound } from "@/lib/errors"
+import { findProject } from "@/lib/find-project"
 import { projectLink } from "@/lib/project-link"
 import { firstOfEach, type Search } from "@/lib/search"
 import type { ProjectScreenProps } from "@/plugins/registry"
@@ -16,23 +14,6 @@ import { ProjectHeader } from "./project-header"
 
 /** Tabs that show one app at a time. */
 const APP_TABS = new Set(["deployments", "activity", "variables", "settings"])
-
-const read = (slug: string, env?: string) =>
-  api<ProjectDetail>(`/console/projects/${encodeURIComponent(slug)}${env ? `?env=${encodeURIComponent(env)}` : ""}`)
-
-type Found = ProjectDetail | { missing: "project" | "environment"; reason: string }
-
-async function find(slug: string, env?: string): Promise<Found> {
-  try {
-    return await read(slug, env)
-  } catch (error) {
-    if (!isNotFound(error)) throw error
-    const projectExists = env !== undefined && (await read(slug).then(() => true, () => false))
-    return projectExists
-      ? { missing: "environment", reason: error.message }
-      : { missing: "project", reason: "Project not found." }
-  }
-}
 
 /** Finds the project, environment and app in the address and draws the header around a tab. */
 export async function ProjectFrame({
@@ -53,7 +34,7 @@ export async function ProjectFrame({
 }) {
   const searchParams = firstOfEach(search)
   const path = page ? "overview" : section ? `${tab}/${section}` : tab
-  const [capabilities, project] = await Promise.all([getCapabilities(), find(slug, searchParams.env)])
+  const [capabilities, project] = await Promise.all([getCapabilities(), findProject(slug, searchParams.env)])
   if ("missing" in project) {
     return (
       <Page>
