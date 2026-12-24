@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import { repository } from "./repository"
-import { expect, signIn, test } from "./start"
+import { appsInFreePlan, expect, signIn, test } from "./start"
 
 const state = (page: Page) => page.getByRole("region", { name: "Chosen deployment" }).getByRole("status")
 const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "App", exact: true }).getByRole("link", { name })
@@ -126,60 +126,65 @@ test("a project whose first version never ran can be deleted, but not by a membe
   await expect(page.getByRole("link", { name: "Add your first project" })).toBeVisible()
 })
 
-test("a project with an app, a database and one more app, by keyboard and by old links", async ({ page, team }) => {
-  const slug = `store-${Date.now() % 1000000}`
-  const [code, second] = [repository(slug), repository(`${slug}-api`)]
-  code.commit("First version")
-  second.commit("The first api")
-  await page.goto("/new/project")
-  await signIn(page, team.owner)
-  await page.getByLabel("Git repository").fill(code.address)
-  await page.getByRole("button", { name: "Deploy" }).click()
-  await expect(state(page)).toContainText("Live since")
-  const first = new URL(page.url()).searchParams.get("id")!
+test.describe("in a team that may have two apps", () => {
+  test.beforeEach(({ request }) => appsInFreePlan(request, 2))
+  test.afterEach(({ request }) => appsInFreePlan(request, 1))
 
-  const add = async (what: RegExp) => {
+  test("a project with an app, a database and one more app, by keyboard and by old links", async ({ page, team }) => {
+    const slug = `store-${Date.now() % 1000000}`
+    const [code, second] = [repository(slug), repository(`${slug}-api`)]
+    code.commit("First version")
+    second.commit("The first api")
+    await page.goto("/new/project")
+    await signIn(page, team.owner)
+    await page.getByLabel("Git repository").fill(code.address)
+    await page.getByRole("button", { name: "Deploy" }).click()
+    await expect(state(page)).toContainText("Live since")
+    const first = new URL(page.url()).searchParams.get("id")!
+
+    const add = async (what: RegExp) => {
+      await page.goto(`/projects/${slug}/overview`)
+      await page.getByRole("button", { name: "+ New service" }).click()
+      await page.getByRole("menuitem", { name: what }).click()
+      await expect(page.getByText(`Goes to ${slug}, Production.`)).toBeVisible()
+    }
+    await add(/^Database/)
+    await page.getByLabel("Name").fill("orders")
+    await page.getByRole("button", { name: "Create database" }).click()
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}/databases/`))
+    await add(/^App from Git/)
+    await page.getByLabel("Git repository").fill(second.address)
+    await page.getByRole("button", { name: "Deploy" }).click()
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}/apps/${slug}-api/deployments`))
+    await expect(state(page)).toContainText("Live since")
+
     await page.goto(`/projects/${slug}/overview`)
-    await page.getByRole("button", { name: "+ New service" }).click()
-    await page.getByRole("menuitem", { name: what }).click()
-    await expect(page.getByText(`Goes to ${slug}, Production.`)).toBeVisible()
-  }
-  await add(/^Database/)
-  await page.getByLabel("Name").fill("orders")
-  await page.getByRole("button", { name: "Create database" }).click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/databases/`))
-  await add(/^App from Git/)
-  await page.getByLabel("Git repository").fill(second.address)
-  await page.getByRole("button", { name: "Deploy" }).click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${slug}/apps/${slug}-api/deployments`))
-  await expect(state(page)).toContainText("Live since")
+    const apps = page.getByRole("region", { name: "Apps", exact: true })
+    await expect(apps.getByText(/^Live since/)).toHaveCount(2)
+    await expect(page.getByRole("region", { name: "Databases" }).getByRole("link", { name: "orders" })).toBeVisible()
+    await apps.getByRole("link", { name: `${slug}-api`, exact: true }).click()
 
-  await page.goto(`/projects/${slug}/overview`)
-  const apps = page.getByRole("region", { name: "Apps", exact: true })
-  await expect(apps.getByText(/^Live since/)).toHaveCount(2)
-  await expect(page.getByRole("region", { name: "Databases" }).getByRole("link", { name: "orders" })).toBeVisible()
-  await apps.getByRole("link", { name: `${slug}-api`, exact: true }).click()
+    // Every tab opens with the keyboard, and stays with this app.
+    for (const [name, address] of [["Deployments", "deployments"], ["Logs", "logs"], ["Domains", "domains"], ["Variables", "variables"], ["Settings", "settings/git"], ["Overview", "overview"]]) {
+      await tab(page, name).press("Enter")
+      await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/${address}`)
+      await expect(tab(page, name)).toHaveAttribute("aria-current", "page")
+    }
 
-  // Every tab opens with the keyboard, and stays with this app.
-  for (const [name, address] of [["Deployments", "deployments"], ["Logs", "logs"], ["Domains", "domains"], ["Variables", "variables"], ["Settings", "settings/git"], ["Overview", "overview"]]) {
-    await tab(page, name).press("Enter")
-    await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/${address}`)
-    await expect(tab(page, name)).toHaveAttribute("aria-current", "page")
-  }
+    // Addresses from before apps had pages.
+    await page.goto(`/projects/${slug}/deployments?id=${first}`)
+    await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}/deployments?id=${first}`)
+    await expect(page.getByRole("heading", { level: 2, name: "First version" })).toBeVisible()
+    await page.goto(`/projects/${slug}/variables?app=${slug}-api`)
+    await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/variables`)
 
-  // Addresses from before apps had pages.
-  await page.goto(`/projects/${slug}/deployments?id=${first}`)
-  await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}/deployments?id=${first}`)
-  await expect(page.getByRole("heading", { level: 2, name: "First version" })).toBeVisible()
-  await page.goto(`/projects/${slug}/variables?app=${slug}-api`)
-  await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/variables`)
-
-  // Its own page removes it, and leads back to the project.
-  await page.goto(`/projects/${slug}/apps/${slug}-api/settings/remove`)
-  await page.getByRole("button", { name: "Remove app" }).click()
-  const dialog = page.getByRole("alertdialog")
-  await dialog.getByLabel(`Type ${slug}-api to confirm`).fill(`${slug}-api`)
-  await dialog.getByRole("button", { name: "Remove" }).click()
-  await expect(page).toHaveURL(`/projects/${slug}/overview`)
-  await expect(apps.getByRole("listitem")).toHaveCount(1)
+    // Its own page removes it, and leads back to the project.
+    await page.goto(`/projects/${slug}/apps/${slug}-api/settings/remove`)
+    await page.getByRole("button", { name: "Remove app" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await dialog.getByLabel(`Type ${slug}-api to confirm`).fill(`${slug}-api`)
+    await dialog.getByRole("button", { name: "Remove" }).click()
+    await expect(page).toHaveURL(`/projects/${slug}/overview`)
+    await expect(apps.getByRole("listitem")).toHaveCount(1)
+  })
 })
