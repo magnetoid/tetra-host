@@ -5,12 +5,16 @@ import base64
 import getpass
 import json
 import os
+import socket
 import sys
+from datetime import datetime
 from typing import Any
+
+import httpx
 
 from tetra_cli import __version__
 from tetra_cli.client import TetraClient, TetraError
-from tetra_cli.config import load_config, save_config
+from tetra_cli.config import load_config, save_config, saved_key
 
 # ── output helpers ────────────────────────────────────────────────────────
 
@@ -64,6 +68,10 @@ def _pad(cell: str, width: int) -> str:
     return cell + " " * max(0, width - len(_plain(cell)))
 
 
+# How long a computer stays signed in, and what the panel says to a sign-in it no longer takes.
+LOGIN_DAYS = 90
+_RAN_OUT = {"Invalid session token.", "Admin session is no longer valid."}
+
 _PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 
 
@@ -95,10 +103,55 @@ def cmd_login(args: argparse.Namespace) -> int:
             client.login(email, password, code=code)
         else:
             raise
-    path = save_config(url, client.token)
     admin = client.me()
+    key_id, until = _keep_signed_in(client)
+    before_url, _, before_id = saved_key()
+    path = save_config(url, client.token, key_id)
+    if key_id and before_id and before_url == url:
+        _end_key(client, before_id)
     print(c("✓", "32") + f" logged in as {admin.get('email')} ({url})")
-    print(c(f"  token saved to {path}", "90"))
+    if key_id:
+        print(c(f"  this computer stays signed in until {until}. End it with `tetra logout`", "90"))
+    else:
+        print(c("  this lasts a few hours: the panel made no key for this computer", "90"))
+    print(c(f"  saved in {path}", "90"))
+    return 0
+
+
+def _keep_signed_in(client: TetraClient) -> tuple[str, str]:
+    """Swap the sign-in, which lasts hours, for a key of this computer that lasts LOGIN_DAYS.
+    The key's id and last day. Both are "" when the panel makes none, and the sign-in stays."""
+    computer = socket.gethostname().split(".")[0] or "a computer"
+    try:
+        made = client.create_token(f"tetra on {computer}", expires_in_days=LOGIN_DAYS)
+    except TetraError:
+        return "", ""
+    client.token = made["token"]
+    day = datetime.fromisoformat(made["expires_at"])
+    return made["id"], f"{day.day} {day:%B %Y}"
+
+
+def _end_key(client: TetraClient, key_id: str) -> bool:
+    """Whether the key is certainly ended. One the panel no longer has is."""
+    try:
+        client.revoke_token(key_id)
+    except TetraError as exc:
+        return exc.status in (401, 404)
+    except httpx.TransportError:
+        return False
+    return True
+
+
+def cmd_logout(args: argparse.Namespace) -> int:
+    url, key, key_id = saved_key()
+    ended = not key_id or _end_key(TetraClient(url, key), key_id)
+    save_config(url or load_config()["url"], "")
+    if not ended:
+        return die(
+            "signed out here, but the panel didn't answer, so the key still works. "
+            "End it in the panel, on your profile under API keys."
+        )
+    print(c("✓", "32") + " signed out")
     return 0
 
 
@@ -2603,12 +2656,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"tetra-cli {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
-    sp = sub.add_parser("login", help="authenticate and store a token")
+    sp = sub.add_parser("login", help="sign this computer in for 90 days, with a key of its own")
     sp.add_argument("--url")
     sp.add_argument("--email")
     sp.add_argument("--password")
     sp.add_argument("--code", help="two-factor authentication code (if 2FA is enabled)")
     sp.set_defaults(func=cmd_login)
+
+    sub.add_parser(
+        "logout", help="sign this computer out and end its key"
+    ).set_defaults(func=cmd_logout)
 
     sub.add_parser("whoami", help="show the current admin").set_defaults(func=cmd_whoami)
 
@@ -3547,8 +3604,17 @@ def main(argv: list[str] | None = None) -> int:
         result: Any = args.func(args)
         return int(result or 0)
     except TetraError as exc:
+        if exc.status == 401 and str(exc) in _RAN_OUT:
+            return die("Your sign-in has run out or was ended. Run `tetra login`.")
         suffix = f" (HTTP {exc.status})" if exc.status else ""
         return die(f"{exc}{suffix}")
+    except httpx.TimeoutException:
+        return die(
+            "the panel didn't answer in time. The work may still be going on, so look at the "
+            "result before you try again."
+        )
+    except httpx.TransportError:
+        return die("the panel can't be reached. Check the address and your connection.")
     except KeyboardInterrupt:
         return 130
 
