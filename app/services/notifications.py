@@ -29,8 +29,10 @@ DEPLOY_SUCCEEDED = "deploy.succeeded"
 DEPLOY_FAILED = "deploy.failed"
 APP_DOWN = "app.down"
 APP_UP = "app.up"
+BACKUP_FAILED = "backup.failed"
+BACKUP_COPY_LATE = "backup.copy_late"
 TEST_EVENT = "test"
-KNOWN_EVENTS = (DEPLOY_SUCCEEDED, DEPLOY_FAILED, APP_DOWN, APP_UP)
+KNOWN_EVENTS = (DEPLOY_SUCCEEDED, DEPLOY_FAILED, APP_DOWN, APP_UP, BACKUP_FAILED, BACKUP_COPY_LATE)
 
 
 def _normalize_events(events: str | None) -> str:

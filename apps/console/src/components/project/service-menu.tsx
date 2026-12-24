@@ -98,6 +98,7 @@ export function ServiceMenu({
             Also delete its data
           </label>
         )}
+        {data && <p className="mt-1.5 text-[13px] text-muted-foreground">Its backups on this server go too. Those off the server stay until their date.</p>}
         <label className="mt-4 grid gap-1.5 wrap-anywhere">
           Type {name} to confirm
           <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)}

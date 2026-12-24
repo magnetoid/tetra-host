@@ -436,9 +436,9 @@
       "overview_cards": [],
       "project_settings": [
         {
-          "id": "databases.backups",
-          "label": "Backups",
-          "order": 50,
+          "id": "databases.schedule",
+          "label": "Database backups",
+          "order": 51,
           "description": "",
           "roles": [],
           "for_git_apps": false,
@@ -494,6 +494,50 @@
         "most": 90
       }
     ]
+  },
+  {
+    "key": "backups",
+    "label": "Backups",
+    "description": "Every night a copy of each app's files and databases, on this server and off it",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "No app is backed up while this is off. Backups that exist are kept until their date.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_services": [],
+      "overview_cards": [],
+      "project_settings": [
+        {
+          "id": "backups.backups",
+          "label": "Backups",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "domain_tabs": [],
+      "team_settings": [],
+      "admin_sections": [
+        {
+          "id": "backups.backups",
+          "label": "Backups",
+          "order": 55,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    },
+    "settings": []
   },
   {
     "key": "analytics",

@@ -48,4 +48,6 @@ export const EVENTS = [
   { key: "deploy.failed", label: "A deployment failed" },
   { key: "app.down", label: "A site went down" },
   { key: "app.up", label: "A site came back" },
+  { key: "backup.failed", label: "A backup failed" },
+  { key: "backup.copy_late", label: "A backup has no copy off the server after a day" },
 ] as const

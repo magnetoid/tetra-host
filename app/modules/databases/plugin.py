@@ -12,7 +12,7 @@ class DatabasesPlugin:
         "Databases",
         "Postgres, MySQL, MariaDB and Redis with backups",
         contributes=Contributes(
-            project_settings=(Item("databases.backups", "Backups", 50),),
+            project_settings=(Item("databases.schedule", "Database backups", 51),),
             service_pages=(Item("databases.databases", "Database", 10, kind="database"),),
             new_items=(
                 Item("databases.database", "Database", 40, "Postgres, MySQL, MariaDB or Redis"),

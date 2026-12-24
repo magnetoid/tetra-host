@@ -8,7 +8,7 @@ export const screens: Screens = {
     "databases.databases": DatabasePage,
   },
   project_settings: {
-    "databases.backups": BackupsSection,
+    "databases.schedule": BackupsSection,
   },
   new_items: {
     "databases.database": NewDatabase,

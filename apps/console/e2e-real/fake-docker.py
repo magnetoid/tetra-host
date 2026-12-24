@@ -1,7 +1,8 @@
 """Stands in for `docker` in the browser tests: keeps images and stacks as files, runs nothing.
 
 An app "listens" where the backend under test does, so its health check is answered. One whose
-repository holds a file named `broken` stops right after it starts.
+repository holds a file named `broken` stops right after it starts, and one with `keeps-files` has
+a volume. restic, which keeps the backups, says that all went well.
 """
 
 import json
@@ -26,7 +27,7 @@ def main(args: list[str]) -> int:
             print("npm ERR! Cannot find module 'csv-parse'")
             return 1
         stored("image", args[args.index("-t") + 1]).write_text(
-            json.dumps({"broken": (source / "broken").exists(), "says": (source / "hello.txt").read_text().strip()})
+            json.dumps({"broken": (source / "broken").exists(), "keeps": (source / "keeps-files").exists(), "says": (source / "hello.txt").read_text().strip()})
         )
         return 0
     if args[:2] == ["image", "inspect"]:
@@ -37,7 +38,22 @@ def main(args: list[str]) -> int:
     if args[0] == "inspect":
         stack = json.loads(stored("stack", args[1]).read_text())
         status = "exited" if stack["broken"] else "running"
-        print(json.dumps([{"State": {"Status": status}, "NetworkSettings": {"Networks": {"n": {"IPAddress": "127.0.0.1"}}}}]))
+        volume = {"Type": "volume", "Name": f"{args[1]}_uploads", "Destination": "/app/uploads", "RW": True}
+        print(json.dumps([{
+            "State": {"Status": status, "Running": status == "running"},
+            "Config": {"Image": args[1], "Env": [], "Labels": {"com.docker.compose.service": "app"}},
+            "Mounts": [volume] if stack.get("keeps") else [],
+            "NetworkSettings": {"Networks": {"n": {"IPAddress": "127.0.0.1"}}},
+        }]))
+        return 0
+    if args[0] == "run" and any(part.startswith("restic/") for part in args):
+        if "backup" in args:
+            print(json.dumps({"message_type": "summary", "snapshot_id": "made-in-a-test", "total_files_processed": 1,
+                              "total_bytes_processed": 2048, "data_added": 1024}))
+        elif "du" in args:
+            print("2 /source")
+        elif "ls" in args:
+            print("photo.jpg")
         return 0
     if args[:2] == ["logs", "--timestamps"]:
         # The router's log. A test writes it.

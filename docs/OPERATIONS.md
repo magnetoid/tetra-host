@@ -102,13 +102,14 @@ systemctl restart tetra-host
   them at each database's `backup_cron` (UTC, daily 03:00 by default) and keeps the newest
   `backup_keep` scheduled ones. Manual backups stay until deleted.
 - Backups live on the same disk as the databases. Copy `data/db-backups` off the host
-  (rsync, restic or an R2 bucket) until off-host copies are built in.
+  (rsync, restic or a bucket): the Backups plugin below covers apps and the panel, not managed
+  databases yet.
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
 - In the new console a database is a service of a project: "+ New", Database adds one to an
   environment, and its row on Overview opens its own page (connection details on request,
   backups, restore, removal). The schedule is set once per environment, in the project's
-  settings under Backups; it writes the same `backup_cron` and `backup_keep` on each database
+  settings under Database backups; it writes the same `backup_cron` and `backup_keep` on each database
   (`tetra db schedule <project>/<env> --time HH:MM --days N`).
 - Databases made before projects sit in the shared "Databases" project. Sort them with Move a
   service in a project's General settings (`tetra project move`); a move is refused, with the
@@ -119,6 +120,74 @@ systemctl restart tetra-host
   into the new console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
   `/go/app/<name>` to its project.
+
+## Backups
+
+The Backups plugin (`app/modules/backups/`) copies each app's files and the databases inside it every
+night, first to this server and then to a storage off it. The panel itself is copied at 02:30 UTC, also
+while the plugin is off. restic does the work, in a container of its own (`restic/restic`), so nothing is
+installed on the server. Everything is encrypted before it is written.
+
+**Set it up once, as a platform admin** (Platform admin, Backups; `tetra backup status` shows how it stands):
+
+1. **The recovery key.** It opens the panel's own backup, which holds the keys of all the others. It is
+   shown once and must be typed again before any backup is made. Keep it outside the server, such as in a
+   password manager. **If the server and the key are both lost, nobody can open the backups.**
+2. **The storage**, a bucket at Backblaze B2. Pick the region when you open the account: it can't be changed
+   later. Make the bucket private, and let it keep old versions for 30 days or for good. Make an application
+   key for that bucket alone, without the right to delete files. Their command line lets
+   you name each right:
+
+   ```bash
+   b2 key create --bucket YOUR-BUCKET tetra-backups listBuckets,listFiles,readFiles,writeFiles
+   ```
+
+   Type the bucket, the key's ID and the key into the panel. It asks Backblaze what the key may do, now and
+   once a day, and says "Protected for 30 days" only when somebody who takes over this server couldn't
+   destroy the backups. Without a storage, backups are only on this server.
+
+**How it works from then on**
+
+- The time and the days are set for each environment, in the project's settings under Backups
+  (`tetra backup schedule <project>/<env>`): at first 03:00 UTC, 3 days here and 30 days off the server.
+- A known database (Postgres, MySQL, MariaDB) in an app is dumped by its own tool while it runs. Other
+  volumes are copied as files. "Copied as files, may not restore" means that the files look like those of a
+  database the panel doesn't know. An app can be paused while its files are copied.
+- Backups leave `BACKUP_KEEP_FREE_GB` (20) of the disk free, and restores 5 GB. A backup that doesn't fit goes straight to the
+  storage, and the panel says so.
+- A copy that failed is tried again every hour. A failed backup, and a copy that is a day late, go to the
+  team's webhooks as `backup.failed` and `backup.copy_late`, once a day for each thing.
+- **A restore** (`tetra backup restore <project> <id> --app <name>`) backs up the present state first and
+  puts that back if anything goes wrong. The app is offline meanwhile, and a deployment waits until it is
+  done. An interrupted restore goes back when the panel starts again. A database that doesn't start at all
+  can't be backed up first, so it can't be restored from the panel. AI apps can look and start a backup, but not restore.
+- Backups made by hand stay off the server for 30 days at least. Changing the storage to another bucket
+  leaves those behind that are only in the old one; the panel asks first.
+- Removing an app with "Also delete its data" also removes its backups on this server. Those off it stay
+  until their date. To erase one at once: `DELETE /api/v1/admin/backups/{id}`. The storage still
+  holds what was deleted for up to 30 days.
+
+**Not backed up:** managed databases (they have their own backups, see above), previews, folders of the server
+that an app uses from outside its stack, images, and mail. No backup is restored by itself to prove that it
+works yet: try one now and then. Bringing back a whole lost server is done by hand so far.
+
+**Opening the panel's backup by hand**, on any machine with Docker. Leave the variables without a value: then
+Docker takes them from your shell, and they aren't in the list of programs that run.
+
+```bash
+export RESTIC_REPOSITORY=s3:https://s3.REGION.backblazeb2.com/YOUR-BUCKET/panel
+read -rs RESTIC_PASSWORD && export RESTIC_PASSWORD            # the recovery key, with its dashes
+read -r AWS_ACCESS_KEY_ID && export AWS_ACCESS_KEY_ID         # the key's ID
+read -rs AWS_SECRET_ACCESS_KEY && export AWS_SECRET_ACCESS_KEY
+mkdir panel && docker run --rm -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID \
+  -e AWS_SECRET_ACCESS_KEY -v "$PWD/panel:/target" restic/restic:0.20.0 restore latest:/source --target /target
+```
+
+It holds `tetra_host.db`, `.env`, the consoles' settings and `stacks/`. With that database and `.env` in place,
+a panel can read every team's key and restore from the storage again. On this server the stores are in
+`BACKUP_DIR` (`data/backup-store`), one folder for each team and `panel`.
+
+Migration `0021_backups` adds the tables.
 
 ## Deployments
 

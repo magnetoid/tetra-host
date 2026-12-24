@@ -10,6 +10,7 @@ from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
 from app.models.app_settings import AppSettings
 from app.models.audit import AuditEvent
+from app.models.backup import Backup, BackupPlan, BackupStorage, BackupStore
 from app.models.billing import (
     AiUsageEvent,
     CreditTransaction,
@@ -46,6 +47,10 @@ __all__ = [
     "AppEnvVar",
     "AppSettings",
     "AuditEvent",
+    "Backup",
+    "BackupPlan",
+    "BackupStorage",
+    "BackupStore",
     "CreditTransaction",
     "DatabaseBackup",
     "DeployHook",

@@ -103,6 +103,12 @@ async def scheduler_loop(app) -> None:
     except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
         logger.exception("could not close interrupted database backups")
     try:
+        from app.modules.backups.nightly import recover
+
+        recover()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not put interrupted backups right")
+    try:
         from app.modules.apps.upkeep import keep_installed_templates_up
 
         await keep_installed_templates_up()
@@ -135,6 +141,14 @@ async def scheduler_loop(app) -> None:
         except Exception:  # noqa: BLE001 — a backup error must never kill the loop
             logger.exception("database backup tick failed")
         try:
+            from app.modules.backups.nightly import tick as back_up
+
+            queued = await back_up(tick, app.state.http_client)
+            if queued:
+                logger.info("%d backup(s) wait", queued)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("backup tick failed")
+        try:
             from app.modules.analytics.counting import count_new
 
             await count_new()
@@ -165,3 +179,6 @@ async def stop_scheduler(app) -> None:
             await task
         except asyncio.CancelledError:
             pass
+    from app.modules.backups.nightly import stop_work
+
+    await stop_work()

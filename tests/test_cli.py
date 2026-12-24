@@ -2177,3 +2177,85 @@ def test_project_storage_lists_buckets(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     assert main(["project", "storage", "shop"]) == 0
     assert "photos  acme-photos  https://r2.example" in capsys.readouterr().out
+
+
+def _backups_panel(monkeypatch, sent):
+    last = {
+        "id": "b1234567-x", "app": "shop", "item": "files:u", "label": "Files", "status": "ok", "error": "",
+        "note": "", "size_bytes": 2048, "here": True, "away": False, "away_status": "error",
+        "away_error": "No answer.", "suspicious": False, "restore_error": "",
+        "created_at": "2026-12-24T03:00:00Z",
+    }
+    plan = {"time": "03:00", "days_here": 3, "days_away": 30, "paused_apps": ["blog"]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if request.method != "GET":
+            sent.append((request.method, path, json.loads(request.content)))
+        if path == "/teams":
+            return httpx.Response(200, json={"teams": [{"id": "t1", "slug": "acme", "name": "Acme"}]})
+        if path.endswith("/environments"):
+            return httpx.Response(200, json=[{"id": "env-1", "slug": "production"}])
+        if path == "/backups/history":
+            return httpx.Response(200, json=[last])
+        if path == "/backups/plan":
+            return httpx.Response(200, json=json.loads(request.content))
+        if path == "/backups" and request.method == "POST":
+            return httpx.Response(202, json=[last, last])
+        if path == "/backups":
+            assert request.url.params["environment_id"] == "env-1"
+            items = [{"key": "files:u", "kind": "files", "label": "Files", "last": last},
+                     {"key": "database:db", "kind": "postgres", "label": "PostgreSQL", "last": None}]
+            return httpx.Response(200, json={
+                "plan": plan, "apps": [{"app": "shop", "name": "shop", "paused": False, "items": items}]})
+        return httpx.Response(202, json=last)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.cli._default_team", lambda client, team: "t1")
+
+
+def test_backup_list_now_and_schedule(monkeypatch, capsys):
+    sent = []
+    _backups_panel(monkeypatch, sent)
+    assert main(["backup", "list", "shop"]) == 0
+    out = capsys.readouterr().out
+    assert "b1234567" in out and "failed, trying again" in out and "not backed up yet" in out
+    assert main(["backup", "now", "shop", "--days", "90"]) == 0
+    assert main(["backup", "schedule", "shop"]) == 0
+    assert "every day at 03:00 UTC" in capsys.readouterr().out
+    assert main(["backup", "schedule", "shop", "--time", "04:00", "--pause", "shop", "--no-pause", "blog"]) == 0
+    assert sent == [
+        ("POST", "/backups", {"days_away": 90}),
+        ("PUT", "/backups/plan",
+         {"time": "04:00", "days_here": 3, "days_away": 30, "paused_apps": ["shop"]}),
+    ]
+
+
+def test_backup_restore_needs_the_name_of_the_app(monkeypatch, capsys):
+    sent = []
+    _backups_panel(monkeypatch, sent)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    # --yes skips the question, not the name.
+    assert main(["backup", "restore", "shop", "b12", "--yes"]) == 1
+    assert "--app shop" in capsys.readouterr().err
+    assert main(["backup", "restore", "shop", "b12", "--app", "shp", "--yes"]) == 1
+    assert main(["backup", "restore", "shop", "b12", "--app", "shop"]) == 1
+    assert main(["backup", "restore", "shop", "zzz", "--app", "shop", "--yes"]) == 1
+    assert sent == []
+    assert main(["backup", "restore", "shop", "b12", "--app", "shop", "--yes"]) == 0
+    assert sent == [("POST", "/backups/b1234567-x/restore", {"confirm": "shop"})]
+
+
+def test_backup_status_for_platform_admins(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/admin/backups"
+        return httpx.Response(200, json={
+            "recovery_key_confirmed_at": None, "panel": [], "free_bytes": 1024**3,
+            "storage": {"connected": False, "bucket": "", "protected": False, "problem": ""},
+            "teams": [{"team": "Acme", "last_at": None, "failed": 2, "late": 0, "here_bytes": 10, "away_bytes": 0}],
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["backup", "status"]) == 0
+    out = capsys.readouterr().out
+    assert "not confirmed yet" in out and "nothing is kept off the server" in out and "Acme" in out

@@ -8,6 +8,7 @@ import type { ProjectDetail } from "@/contract/projects"
 import * as addons from "./addons"
 import * as ai from "./ai"
 import * as analytics from "./analytics"
+import * as backups from "./backups"
 import * as core from "./core"
 import * as cron from "./cron"
 import * as databases from "./databases"
@@ -72,7 +73,7 @@ export type Screens = {
 
 /** The only file that knows which plugin folders exist. */
 const PLUGINS: Record<string, { screens: Screens; icons?: Record<string, LucideIcon> }> = {
-  addons, ai, analytics, core, cron, databases, domains, errors, mail, mcp, security, storage, templates, uptime, usage,
+  addons, ai, analytics, backups, core, cron, databases, domains, errors, mail, mcp, security, storage, templates, uptime, usage,
 }
 
 /** The icon beside an item of the menu, from its plugin's `icons`. */

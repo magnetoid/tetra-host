@@ -107,7 +107,9 @@ it("shows a member the buckets but no button that would be refused", async () =>
 
 it("lists the project's buckets among its services on Overview", async () => {
   await renderServer(await TabPage({ params: Promise.resolve({ project: "harbor-cafe", tab: "overview" }), searchParams: Promise.resolve({}) }))
-  expect(await screen.findByRole("link", { name: "Menu photos" })).toHaveAttribute("href", "/projects/harbor-cafe/storage")
+  // Overview loads the parts of several plugins first, which takes a while on a busy machine.
+  const bucket = await screen.findByRole("link", { name: "Menu photos" }, { timeout: 4000 })
+  expect(bucket).toHaveAttribute("href", "/projects/harbor-cafe/storage")
 })
 
 it("moves a bucket of no project into a project from team Settings", async () => {

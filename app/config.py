@@ -134,6 +134,12 @@ class Settings(BaseSettings):
     # one folder per tenant and database. Platform-scope tenants are not limited.
     database_backup_dir: str = "data/db-backups"
     max_databases_per_tenant: int = 3
+    # Backups of apps and of the panel (app/modules/backups): the encrypted stores on this
+    # server, one folder per team, and a folder for what is being copied at the moment.
+    backup_dir: str = "data/backup-store"
+    backup_work_dir: str = "data/backup-work"
+    # Backups leave at least this much of the disk free. A full disk would stop every app.
+    backup_keep_free_gb: int = 20
     # Mail platform (Phase 2, ADR 0015). MAIL_HOSTNAME is the MX target (the dedicated
     # Mailcow host FQDN) — empty skips the MX record in DNS automation. SPF/DMARC
     # contents are configurable so an ESP include can be added. A non-zero
