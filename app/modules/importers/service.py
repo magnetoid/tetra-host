@@ -63,7 +63,7 @@ from app.modules.importers.host import HostOps, probe_port, probe_upstream
 from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.http import ProviderAPIError
-from app.services.placement import why_taken
+from app.services.placement import taken, why_taken
 from app.services.secrets import decrypt, encrypt
 from app.services.stack_names import is_reserved, stack_owner
 
@@ -120,6 +120,11 @@ def default_stacks_dir() -> str:
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _stage_name(project: str) -> str:
+    """The stack of the trial copy."""
+    return f"{project}-staging"
 
 
 def _imported_tag(project: str, service: str, source_ref: str) -> str:
@@ -289,6 +294,8 @@ class CoolifyImporter:
                 }
             )
 
+        await self._ensure_no_volume_lost(session, tenant_id, project, volumes)
+
         if base.get("routes"):
             proxy = await self.host.coolify_proxy_url()
             if proxy is None:
@@ -319,7 +326,7 @@ class CoolifyImporter:
         summary = {
             **run_like,
             "files_dir": self._files_dir(project),
-            "stage_project": f"{project}-staging",
+            "stage_project": _stage_name(project),
             "stage_port_offset": STAGE_PORT_OFFSET,
             "services": prod.services,
             "background": first.background,
@@ -391,8 +398,8 @@ class CoolifyImporter:
             raise ImporterError("A name can't end in _domains. Choose another name.", 422)
         if await stack_owner(session, project) is not None:
             raise ImporterError(f"An engine app named '{project}' already exists.", 409)
-        if reason := await why_taken(session, tenant_id, project):
-            raise ImporterError(reason, 409)
+        for name in (project, _stage_name(project)):
+            await self._ensure_still_free(session, tenant_id, name)
         active = await session.scalar(
             select(ImportRun).where(
                 ImportRun.source_ref == app_uuid,
@@ -403,6 +410,35 @@ class CoolifyImporter:
             raise ImporterError(
                 f"Import run {active.id} for this app is {active.state}.", 409
             )
+
+    @staticmethod
+    async def _ensure_still_free(session: AsyncSession, tenant_id: str, name: str) -> None:
+        """Before anything is stopped, copied or started under it."""
+        if reason := await why_taken(session, tenant_id, name):
+            raise ImporterError(reason, 409)
+
+    async def _ensure_no_volume_lost(
+        self, session: AsyncSession, tenant_id: str, project: str, volumes: list[dict[str, Any]]
+    ) -> None:
+        """The copy empties the volumes it goes to. Those that are there already may only be from
+        an import of the same app before this one."""
+        before = await session.scalar(
+            select(ImportRun.id).where(
+                ImportRun.tenant_id == tenant_id, ImportRun.project == project,
+                ImportRun.state != IMPORT_PLANNED,
+            ).limit(1)
+        )
+        if before is not None:
+            return
+        try:
+            there = await self.engine.existing_volumes(
+                [name for vol in volumes for name in (vol["target"], vol["stage_target"]) if name]
+            )
+        except DockerEngineError as exc:
+            raise ImporterError(f"Could not look at the volumes: {exc.message}", 502) from exc
+        if there:
+            logger.warning("import as '%s' is refused: volumes are there: %s", project, ", ".join(there))
+            raise ImporterError(taken(project), 409)
 
     async def _coolify_info(self, app_uuid: str) -> dict[str, Any]:
         if self.coolify is None or not self.coolify.is_configured():
@@ -568,6 +604,7 @@ class CoolifyImporter:
         summary = dict(run.summary)
         compose_text, env_text = self._secrets(run)
         stage_yaml, _ = self._build(summary, compose_text, env_text, stage=True)
+        await self._ensure_still_free(session, run.tenant_id, summary["stage_project"])
         await self._prepare(session, run)
         try:
             await self.engine.remove_stack(summary["stage_project"])
@@ -596,6 +633,7 @@ class CoolifyImporter:
         summary = dict(run.summary)
         compose_text, env_text = self._secrets(run)
         prod_yaml, _ = self._build(summary, compose_text, env_text, stage=False)
+        await self._ensure_still_free(session, run.tenant_id, run.project)
         baseline = await self._source_snapshot(run)
         if not any(v.startswith("http:") for v in baseline.values()):
             raise ImporterError(f"The Coolify app is not serving HTTP right now: {baseline}", 409)

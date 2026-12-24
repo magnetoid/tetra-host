@@ -331,9 +331,12 @@ def test_volumes_of_a_stack_are_those_it_made_and_those_it_uses():
 
 
 def test_leftover_volumes_are_those_a_new_stack_would_get():
-    there = {"blog_db": "blog", "blog_files": "", "blog_x_db": "blog_x", "shop_db": "shop"}
+    """Compose joins the name and the key with "_", so "blog" with "x_db" meets "blog_x" with "db"."""
+    there = {"blog_db": "blog", "blog_files": "", "blog_x_db": "blog_x", "blog_y": "", "shop_db": "shop"}
+    compose = "services: {}\nvolumes: {files: {}, x_db: }\n"
     engine, _ = _with_volumes(there)
-    assert asyncio.run(engine.leftover_volumes("blog")) == ["blog_db", "blog_files"]
+    assert asyncio.run(engine.leftover_volumes("blog", compose)) == ["blog_db", "blog_files", "blog_x_db"]
+    assert asyncio.run(engine.leftover_volumes("news", "services: {}")) == []
 
 
 def test_removing_volumes_says_which_are_still_there():

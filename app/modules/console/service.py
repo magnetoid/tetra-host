@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections import Counter, defaultdict
@@ -50,7 +51,7 @@ from app.services.app_origin import app_origin, origin_from
 from app.services.app_turns import one_at_a_time
 from app.services.audit import record
 from app.services.deployment_history import forget_app, remove_app_data
-from app.services.docker_engine import DockerEngineError
+from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
 from app.services.stack_names import name_holder
@@ -455,8 +456,12 @@ class ConsoleService:
         parts, note = [], ""
         if service.ever_ran:
             try:
-                parts = view.view_parts(await self.deploys.engine.stack_ps(app.external_id))
-            except DockerEngineError as exc:
+                if service.state == "unknown":  # Docker has just kept silent.
+                    raise TimeoutError
+                parts = view.view_parts(await asyncio.wait_for(
+                    self.deploys.engine.stack_ps(app.external_id), LIST_STACKS_SECONDS
+                ))
+            except (DockerEngineError, TimeoutError) as exc:
                 logger.info("console: parts of '%s' not read: %s", app.external_id, exc)
                 note = "The server couldn't be asked for the parts just now."
         return view.AppDetailOut(

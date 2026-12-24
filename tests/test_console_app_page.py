@@ -1,6 +1,7 @@
 """`/api/v1/console/projects/{slug}/apps/{app}`: what the page of one app opens with."""
 
 import asyncio
+import time
 
 import pytest
 
@@ -99,6 +100,18 @@ def test_a_silent_docker(shop, containers):  # noqa: F811
     seen = shop.call("GET", "/apps/shop").json()
     assert (seen["parts"], seen["partsNote"], seen["service"]["state"]) == ([], NOT_READ, "unknown")
     assert seen["live"]["commit"] == FIRST
+
+
+def test_a_docker_that_never_answers(shop, containers, monkeypatch):  # noqa: F811
+    async def hangs(self, project):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(DockerEngine, "stack_ps", hangs)
+    monkeypatch.setattr("app.modules.console.service.LIST_STACKS_SECONDS", 0.05, raising=False)
+    started = time.monotonic()
+    seen = shop.call("GET", "/apps/shop").json()
+    assert (seen["parts"], seen["partsNote"]) == ([], NOT_READ)
+    assert time.monotonic() - started < 15
 
 
 def test_an_app_that_never_ran(client, shop, containers):  # noqa: F811

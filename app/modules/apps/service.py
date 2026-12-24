@@ -159,7 +159,7 @@ class AppsService:
         project = sanitize_project_name(name or slug)
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
         # An app removed before the panel remembered what is left. Whose it was, nobody can say.
-        if left := await self.engine.leftover_volumes(project):
+        if left := await self.engine.leftover_volumes(project, compose):
             logger.warning("'%s' is refused: volumes are left: %s", project, ", ".join(left))
             raise DockerEngineError(message=taken(project), code=409)
 

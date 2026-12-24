@@ -121,10 +121,11 @@ systemctl restart tetra-host
   `kept_data`, `app/services/kept_data.py`). The project's Overview lists it, and owners and admins delete the
   data there (`tetra project delete-data SLUG NAME --yes`). Its backups on this server go too. A project or
   environment can't be deleted before that. When Docker can't say what is left, the name stays taken.
-  Volumes of apps removed before migration `0022_kept_data` are in no list. A template isn't installed under
-  their name, and the panel's log names the volumes. Look at one with
-  `docker volume inspect <name>`, and remove it by hand only when you know whose it was:
-  `docker volume ls --filter label=com.docker.compose.project=<app>`.
+  Volumes of apps removed before migration `0022_kept_data` are in no list. A template or an import isn't put
+  where such volumes are, and the panel's log names them. Docker joins the app and the volume with "_", so the
+  volume in the way can be of an app with a shorter name: `wiki` with `db_data` and `wiki_db` with `data` are the
+  same volume. Look at one with `docker volume inspect <name>`, and remove it by hand only when you know whose it
+  was: `docker volume ls --filter label=com.docker.compose.project=<app>`.
 - The classic dashboard's `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` now lead
   into the new console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through

@@ -88,6 +88,35 @@ def test_nobody_gets_the_data_of_a_removed_app(client, people, imported):
     assert not is_there()
 
 
+def test_two_names_that_docker_joins_the_same_way(client, people, monkeypatch):
+    """"a" with the volume "b_data" and "a_b" with "data" are both "a_b_data"."""
+    texts = {"long": COMPOSE.replace("data", "b_data").replace("/b_data", "/data"), "short": COMPOSE}
+
+    async def get_template(self, slug):
+        return AppTemplate(slug=slug, name="Wiki", compose_b64=base64.b64encode(texts[slug].encode()).decode())
+
+    monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", get_template)
+
+    def install(who, slug, name):
+        return client.post("/api/v1/apps/install", headers=who, json={"slug": slug, "name": name})
+
+    try:
+        assert install(people.owner, "long", APP).status_code == 200
+        assert f"{APP}_b_data" in docker("volume", "ls", "-q").split()
+        assert install(people.other, "short", f"{APP}_b").status_code == 409
+        in_app("echo ours > /data/secret")
+        # Why the panel has to say no: Compose gives the volume away.
+        subprocess.run(
+            ["docker", "compose", "-p", f"{APP}_b", "-f", "-", "up", "-d"], input=COMPOSE, text=True, check=True
+        )
+        [other] = docker("ps", "-q", "--filter", f"label=com.docker.compose.project={APP}_b").split()
+        assert docker("exec", other, "cat", "/data/secret") == "ours"
+    finally:
+        subprocess.run(["docker", "compose", "-p", f"{APP}_b", "down"], check=False)
+        subprocess.run(["docker", "compose", "-p", APP, "down"], check=False)
+        subprocess.run(["docker", "volume", "rm", "--force", f"{APP}_b_data"], check=False)
+
+
 def test_an_app_that_doesnt_start_leaves_no_data(client, people, monkeypatch):
     broken = COMPOSE.replace("  web:", "  no:\n    image: busybox:no-such-version\n    volumes: [\"data:/data\"]\n  web:")
     good = COMPOSE

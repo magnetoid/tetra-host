@@ -18,6 +18,7 @@ from typing import IO, Any
 
 from app.config import get_settings
 from app.services.child_env import child_env
+from app.services.compose_guard import volume_names
 
 logger = logging.getLogger(__name__)
 
@@ -500,16 +501,20 @@ class DockerEngine:
             if stack == project or (not stack and name in used)
         )
 
-    async def leftover_volumes(self, project: str) -> list[str]:
-        """What a stack that is new under this name would find and take for its own. Only for
-        saying no: a volume without a label may be another app's whose name begins the same."""
+    async def leftover_volumes(self, project: str, compose_yaml: str) -> list[str]:
+        """What a stack that is new under this name would find and take for its own. Compose gives
+        it a volume of the right name whoever made it, and "blog" with a volume "x_db" makes the
+        same name as "blog_x" with "db"."""
         project = sanitize_project_name(project)
+        wanted = volume_names(project, compose_yaml)
         return sorted(
             name for name, stack in (await self._all_volumes()).items()
-            if stack == project or (not stack and name.startswith(f"{project}_"))
+            if stack == project or name in wanted
         )
 
     async def existing_volumes(self, names: list[str]) -> list[str]:
+        if not names:
+            return []
         there = await self._all_volumes()
         return sorted(name for name in names if name in there)
 

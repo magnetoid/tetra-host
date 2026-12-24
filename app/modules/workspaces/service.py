@@ -24,6 +24,7 @@ from app.models import (
     AuditEvent,
     Deployment,
     Environment,
+    KeptData,
     ManagedDatabase,
     PreviewEnv,
     Tenant,
@@ -481,12 +482,14 @@ class WorkspaceService:
         app.environment_id = env.id
 
     async def _drop_empty_previews(self) -> None:
-        """The environments that sync made for branches that no longer have a preview."""
+        """The environments that sync made for branches that no longer have a preview. One that
+        holds the data of a removed app stays, or nobody could find that data again."""
         for env in await self.session.scalars(
             select(Environment).where(
                 Environment.kind == ENV_PREVIEW,
                 Environment.slug.startswith(PREVIEW_SLUG, autoescape=True),
                 Environment.id.not_in(select(WorkspaceApp.environment_id)),
+                Environment.id.not_in(select(KeptData.environment_id)),
             )
         ):
             await self.session.delete(env)

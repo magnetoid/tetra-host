@@ -9,10 +9,11 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AuditEvent, KeptData, PreviewEnv, WorkspaceApp
+from app.models import AuditEvent, Environment, KeptData, PreviewEnv, WorkspaceApp
 from app.modules.databases.service import DatabasesService
 from app.modules.deploys.service import DeploysService
 from app.modules.importers.service import CoolifyImporter, ImporterError
+from app.modules.workspaces.service import WorkspaceService
 from app.services import kept_data, removals
 from app.services.app_catalog import AppTemplate
 from app.services.docker_engine import DockerEngine, DockerEngineError
@@ -177,6 +178,21 @@ def test_an_import_cant_take_the_name(kept):
     assert asyncio.run(ask("acme")) == OWN
 
 
+def test_an_imports_trial_copy_cant_take_the_name(kept):
+    """The trial copy runs beside the live app, under the name with "-staging"."""
+
+    async def main():
+        async with session_scope() as session:
+            await kept_data.keep(session, await team_id("other"), "bakery-staging", "", ["bakery-staging_data"])
+            with pytest.raises(ImporterError) as refused:
+                await CoolifyImporter()._ensure_free(session, await team_id("acme"), "u" * 24, "bakery")
+            return refused.value
+
+    error = asyncio.run(main())
+    assert error.status_code == 409
+    assert error.message == "The name 'bakery-staging' is taken. Choose another name."
+
+
 def test_a_new_project_gets_another_name(kept):
     async def write():
         async with session_scope() as session:
@@ -233,6 +249,16 @@ def test_volumes_that_nobody_knows_of_refuse_a_template_too(kept, volumes):  # n
     for who in (kept.shop.people.owner, kept.shop.people.other):
         _refused(kept.install(who, "notes"), message)
     assert kept.shop.host.did == []
+
+
+@pytest.mark.parametrize("label", ["wiki", ""])
+def test_a_name_with_an_underscore_cant_reach_the_data(kept, volumes, label):  # noqa: F811
+    """"wiki" with the volume "db_data" and "wiki_db" with "data" are the same volume to Docker."""
+    volumes.there = {"wiki_db_data": label}
+    _refused(kept.install(kept.shop.people.other, "wiki_db"), "The name 'wiki_db' is taken. Choose another name.")
+    assert kept.shop.host.did == []
+    volumes.there = {"wiki_db_files": "wiki"}
+    assert kept.install(kept.shop.people.other, "wiki_db").status_code == 200
 
 
 def test_a_template_that_doesnt_start_leaves_nothing(kept, volumes, monkeypatch):  # noqa: F811
@@ -350,3 +376,26 @@ def test_an_environment_with_kept_data_stays(client, shop, volumes):  # noqa: F8
     refused = shop.call("DELETE", "/environments/staging")
     assert refused.status_code == 409
     assert refused.json()["detail"] == "Delete the kept data of removed apps in this environment first."
+
+
+def test_a_previews_environment_stays_while_it_holds_data(client, shop, volumes):  # noqa: F811
+    """Such an environment goes by itself when nothing runs in it."""
+
+    async def main():
+        async with session_scope() as session:
+            team = await team_id("acme")
+            production = await session.get(Environment, _environment)
+            env = Environment(
+                tenant_id=team, project_id=production.project_id, slug="preview-menu", name="menu", kind="preview"
+            )
+            session.add(env)
+            await session.flush()
+            row = await kept_data.keep(session, team, "old", env.id, ["old_data"])
+            await WorkspaceService(session).sync()
+            there = await session.scalar(select(Environment.slug).where(Environment.id == env.id))
+            await session.delete(row)
+            await WorkspaceService(session).sync()
+            return there, await session.scalar(select(Environment.slug).where(Environment.id == env.id))
+
+    _environment = _environment_of("shop")
+    assert asyncio.run(main()) == ("preview-menu", None)
