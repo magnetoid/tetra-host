@@ -2,9 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { Toaster } from "@/components/ui/toaster"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { appTab } from "@/test/app-pages"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 async function open(project: string, search: Record<string, string> = {}) {
-  const page = await TabPage({ params: Promise.resolve({ project, tab: "variables" }), searchParams: Promise.resolve(search) })
+  const page = await appTab(project, "variables", search)
   return renderServer(<>{page}<Toaster /></>)
 }
 const rows = () =>

@@ -56,6 +56,7 @@ describe("the header", () => {
     await open("atlas-docs", "web", "variables", { env: "staging" })
     expect(nav("App").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Deployments", "/projects/atlas-docs/apps/web/deployments?env=staging"],
+      ["Logs", "/projects/atlas-docs/apps/web/logs?env=staging"],
       ["Domains", "/projects/atlas-docs/apps/web/domains?env=staging"],
       ["Variables", "/projects/atlas-docs/apps/web/variables?env=staging"],
       ["Settings", "/projects/atlas-docs/apps/web/settings?env=staging"],

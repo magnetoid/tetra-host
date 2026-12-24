@@ -75,10 +75,8 @@ class SecurityChecks:
 
     @staticmethod
     def _path(slug: str, tab: str, app: WorkspaceApp, env: Environment) -> str:
-        query = {"app": app.external_id}
-        if env.slug != ENV_PRODUCTION:
-            query["env"] = env.slug
-        return f"/projects/{quote(slug)}/{tab}?{urlencode(query)}"
+        query = "" if env.slug == ENV_PRODUCTION else f"?{urlencode({'env': env.slug})}"
+        return f"/projects/{quote(slug)}/apps/{quote(app.external_id)}/{tab}{query}"
 
     async def _templates(self, slug: str, apps: list[tuple[WorkspaceApp, Environment]]) -> Check:
         """Apps installed before the panel refused such templates (``services/compose_guard.py``)."""

@@ -16,7 +16,7 @@ import type { Deployment, ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
 import { formatDay, formatSeconds, isRunning, shortCommit, versionName } from "@/lib/format"
-import { projectLink } from "@/lib/project-link"
+import { appLink, projectLink } from "@/lib/project-link"
 import { requestTime } from "@/lib/request-time"
 
 import type { ProjectScreenProps } from "../registry"
@@ -53,7 +53,7 @@ export async function OverviewScreen({ project, cards, pluginServices }: Project
           <p className="min-w-0 flex-[1_1_200px] wrap-anywhere">
             You're looking at the {environment.name} branch. Visitors don't see this version.
           </p>
-          {project.live && origin === "git" && <MakeLiveButton project={slug} env={environment.slug} mainApp={mainApp} />}
+          {project.live && origin === "git" && <MakeLiveButton project={slug} env={environment.slug} />}
         </div>
       )}
       {coming && (
@@ -63,7 +63,7 @@ export async function OverviewScreen({ project, cards, pluginServices }: Project
           <span className="min-w-0 truncate">
             Deploying now:{" "}
             <Link
-              href={projectLink(slug, "deployments", { env: environment.slug, app: mainApp, mainApp, id: coming.id })}
+              href={appLink(slug, mainApp, "deployments", { env: environment.slug, id: coming.id })}
               className="text-link hover:underline"
             >
               {versionName(coming)}
@@ -78,7 +78,6 @@ export async function OverviewScreen({ project, cards, pluginServices }: Project
           project={slug}
           env={environment.slug}
           app={mainApp}
-          mainApp={mainApp}
           deployments={deployments}
           fromGit={origin === "git"}
           now={requestTime().toISOString()}
@@ -136,7 +135,7 @@ function Live({ project, origin, state }: { project: ProjectDetail; origin: Serv
       <div className="mt-4">
         {origin === "git" ? (
           <Link
-            href={projectLink(slug, "deployments", { env: environment.slug, app: mainApp, mainApp, id: live.id })}
+            href={appLink(slug, live.app, "deployments", { env: environment.slug, id: live.id })}
             className="text-link hover:underline"
           >
             See the build log
@@ -163,7 +162,7 @@ function pageOf(project: ProjectDetail, service: Service, pages: Item[]): string
   const page = pages.find((item) => item.kind === service.kind)
   const env = project.environment.slug
   if (page) return projectLink(project.slug, `${segmentOf(page)}/${encodeURIComponent(service.ref)}`, { env })
-  return service.kind === "app" ? projectLink(project.slug, "deployments", { env, app: service.name, mainApp: project.mainApp }) : null
+  return service.kind === "app" ? appLink(project.slug, service.name, service.origin === "git" ? "deployments" : "logs", { env }) : null
 }
 
 type Can = { change: boolean; databases: boolean }

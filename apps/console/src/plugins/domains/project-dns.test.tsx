@@ -50,7 +50,7 @@ it("says what a record is for, with a link to the tab that manages it", async ()
   expect(screen.getByRole("link", { name: "Brings mail to harborcafe.example" }))
     .toHaveAttribute("href", "/projects/harbor-cafe/mail?mail=harborcafe.example")
   expect(screen.getAllByRole("link", { name: "Opens web in Harbor Cafe" })[0])
-    .toHaveAttribute("href", "/projects/harbor-cafe/domains?app=web")
+    .toHaveAttribute("href", "/projects/harbor-cafe/apps/web/domains")
 })
 
 it("gives the name servers to set while they are not set yet", async () => {

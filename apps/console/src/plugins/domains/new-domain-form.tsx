@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select"
 import type { Address } from "@/contract/domains"
 import type { ProjectDetail } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 import { AddAddress } from "./add-address"
 import { AddressList } from "./address-list"
@@ -58,8 +58,8 @@ export function NewDomainForm({
       </section>
     )
   }
-  if (project && added) {
-    const home = projectLink(project.slug, "domains", { env: project.environment.slug, app, mainApp: project.mainApp })
+  if (project && app && added) {
+    const home = appLink(project.slug, app, "domains", { env: project.environment.slug })
     return (
       <section className="max-w-[720px]">
         <h2 className="text-base font-semibold">Connect it</h2>

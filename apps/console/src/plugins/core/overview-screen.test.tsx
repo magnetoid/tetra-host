@@ -50,7 +50,7 @@ it("shows what is live", async () => {
   expect(fact("From")).toHaveTextContent("main branch, commit 30fa97b")
   expect(fact("Deployed")).toHaveTextContent("13 Dec by Sam Reed, in 48 seconds")
   expect(screen.getByRole("link", { name: "See the build log" })).toHaveAttribute(
-    "href", expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=d\d+$/),
+    "href", expect.stringMatching(/^\/projects\/harbor-cafe\/apps\/web\/deployments\?id=d\d+$/),
   )
 })
 
@@ -125,7 +125,7 @@ it("leads to a database's page only while Databases is on", async () => {
   const { unmount } = await open("harbor-cafe")
   const services = () => within(screen.getByRole("region", { name: "Services" }))
   expect(services().getByRole("link", { name: /database/ })).toHaveAttribute("href", "/projects/harbor-cafe/databases/db-harbor")
-  expect(services().getByRole("link", { name: "web" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
+  expect(services().getByRole("link", { name: "web" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/deployments")
   unmount()
   await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
   await open("harbor-cafe")
@@ -167,7 +167,7 @@ it("explains a failure and leads to its log", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Import notes from a file, failed on 15 Dec" }))
   expect(screen.getByText("Failed on 15 Dec. It never reached visitors.")).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "See what went wrong" })).toHaveAttribute(
-    "href", expect.stringMatching(/field-notes\/deployments\?id=d\d+$/),
+    "href", expect.stringMatching(/field-notes\/apps\/web\/deployments\?id=d\d+$/),
   )
 })
 
@@ -179,7 +179,7 @@ it("leads from joined versions to the list", async () => {
   vi.setSystemTime(now.getTime() + 24 * 60 * 60 * 1000)
   await open("harbor-cafe")
   await userEvent.click(screen.getByRole("button", { name: /^2 versions/ }))
-  expect(screen.getByRole("link", { name: "See these versions" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
+  expect(screen.getByRole("link", { name: "See these versions" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/deployments")
 })
 
 it("leads from joined failures to the list", async () => {
@@ -191,13 +191,13 @@ it("leads from joined failures to the list", async () => {
   await open("field-notes")
   await userEvent.click(screen.getByRole("button", { name: "2 deployments, failed on 15 Dec" }))
   expect(screen.getByText("They failed close together and never reached visitors.")).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "See these deployments" })).toHaveAttribute("href", "/projects/field-notes/deployments")
+  expect(screen.getByRole("link", { name: "See these deployments" })).toHaveAttribute("href", "/projects/field-notes/apps/web/deployments")
 })
 
 it("says when a new version is on its way", async () => {
   const { id } = await backend<{ id: string }>("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
   const { unmount } = await open("harbor-cafe")
-  expect(screen.getByRole("link", { name: "Winter drinks" })).toHaveAttribute("href", `/projects/harbor-cafe/deployments?id=${id}`)
+  expect(screen.getByRole("link", { name: "Winter drinks" })).toHaveAttribute("href", `/projects/harbor-cafe/apps/web/deployments?id=${id}`)
   expect(screen.getByText(/^Deploying now:/)).toBeInTheDocument()
   unmount()
   vi.setSystemTime(now.getTime() + 60_000)
@@ -216,8 +216,8 @@ it("shows a card for each plugin that is on, in order", async () => {
 it("shows the newest log lines, and leads to the errors", async () => {
   await open("harbor-cafe")
   expect(within(screen.getByRole("list", { name: "Newest lines" })).getAllByRole("listitem")).toHaveLength(5)
-  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/activity?level=error")
-  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/activity")
+  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs?level=error")
+  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs")
 })
 
 it("still shows the other cards when one fails", async () => {
@@ -236,7 +236,7 @@ it("makes a preview live", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Make it live" }))
   expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/make-live", { method: "POST", body: { env: "new-menu" } })
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=/)),
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/harbor-cafe\/apps\/web\/deployments\?id=/)),
   )
 })
 

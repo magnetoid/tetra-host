@@ -34,7 +34,7 @@ it("makes a project named after the repository and opens its first deployment", 
     }],
   ])
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/corner-shop\/deployments\?app=corner-shop&id=d\d+$/)),
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/corner-shop\/apps\/corner-shop\/deployments\?id=d\d+$/)),
   )
   expect(deploy()).toBeDisabled()
 })
@@ -51,7 +51,7 @@ it("adds an app to the project and environment it was opened from", async () => 
     { method: "POST", body: { name: "Finder", repository: "github.com/acme/search", branch: "main" } },
   ])
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith(expect.stringContaining("/projects/atlas-docs/deployments?env=staging&app=finder&id=")),
+    expect(router.push).toHaveBeenCalledWith(expect.stringContaining("/projects/atlas-docs/apps/finder/deployments?env=staging&id=")),
   )
 })
 

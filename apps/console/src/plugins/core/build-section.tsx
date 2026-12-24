@@ -1,8 +1,8 @@
 import { SettingsSection } from "@/components/project/settings-section"
 
-import type { ProjectScreenProps } from "../registry"
+import type { AppScreenProps } from "../registry"
 
-export async function BuildSection({ project, app }: ProjectScreenProps) {
+export async function BuildSection({ project, app }: AppScreenProps) {
   return (
     <SettingsSection
       title="Build"

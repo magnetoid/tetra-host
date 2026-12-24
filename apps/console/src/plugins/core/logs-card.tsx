@@ -5,13 +5,13 @@ import { StatusDot } from "@/components/project/status-dot"
 import type { LogsCard as Newest } from "@/contract/projects"
 import { cn } from "@/lib/cn"
 import { appRows } from "@/lib/log-lines"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
 
 /** The last few lines of the main app. The whole log is one click away. */
 export async function LogsCard({ project }: ProjectScreenProps) {
-  const logs = projectLink(project.slug, "activity", { env: project.environment?.slug })
+  const logs = (level?: "error") => appLink(project.slug, project.mainApp ?? "", "logs", { env: project.environment.slug, level })
   return (
     <Card<Newest> title="Latest log lines" project={project} segment="logs">
       {({ note, lines, errors, checked }) => {
@@ -21,7 +21,7 @@ export async function LogsCard({ project }: ProjectScreenProps) {
             <p>
               <StatusDot tone={errors ? "error" : "ok"} className="mr-2" />
               {errors ? (
-                <Link href={`${logs}${logs.includes("?") ? "&" : "?"}level=error`} className="text-link underline">
+                <Link href={logs("error")} className="text-link underline">
                   {`${errors} ${errors === 1 ? "error" : "errors"}`}
                 </Link>
               ) : "No errors"}
@@ -41,7 +41,7 @@ export async function LogsCard({ project }: ProjectScreenProps) {
               ))}
             </ol>
             <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
-              <Link href={logs} className="text-link hover:underline">See all logs</Link>
+              <Link href={logs()} className="text-link hover:underline">See all logs</Link>
               <span className="text-[13px] text-muted-foreground">Times in UTC</span>
             </div>
           </>

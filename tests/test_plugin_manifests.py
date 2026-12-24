@@ -81,7 +81,7 @@ def _of_an_app(place: str) -> list[tuple[str, bool]]:
 
 def test_what_the_page_of_an_app_has():
     assert _of_an_app("app_tabs") == [
-        ("core.deployments", True), ("domains.domains", False), ("core.variables", False),
+        ("core.deployments", True), ("core.logs", False), ("domains.domains", False), ("core.variables", False),
         ("core.settings", False),
     ]
     assert _of_an_app("app_settings") == [

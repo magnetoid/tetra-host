@@ -11,10 +11,8 @@ export function SettingsHome(): never {
   redirect("/settings/plugins")
 }
 
-export function ProjectSettingsHome({ project, app }: ProjectScreenProps): never {
-  redirect(
-    projectLink(project.slug, "settings/general", { env: project.environment.slug, app, mainApp: project.mainApp }),
-  )
+export function ProjectSettingsHome({ project }: ProjectScreenProps): never {
+  redirect(projectLink(project.slug, "settings/general", { env: project.environment.slug }))
 }
 
 /** The first section that this app has. */

@@ -45,7 +45,7 @@ export function AppHeader({ project, service, tabs, tab }: {
               </Button>
             )}
             {service.origin === "git" && (
-              <DeployButton key={`${env} ${service.name}`} project={slug} env={env} app={service.name} mainApp={project.mainApp} label="Deploy" />
+              <DeployButton key={`${env} ${service.name}`} project={slug} env={env} app={service.name} label="Deploy" />
             )}
           </div>
         </div>

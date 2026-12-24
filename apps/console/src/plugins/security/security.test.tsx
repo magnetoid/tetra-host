@@ -26,7 +26,7 @@ const part = (name: string) => within(screen.getByRole("region", { name }))
 it("puts what needs attention first, with the way to put it right", async () => {
   await open("field-notes")
   const network = part("Needs attention").getByRole("heading", { name: "Apps share a network with other apps" }).closest("li")!
-  expect(within(network).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^\/projects\/field-notes\/deployments\?app=/))
+  expect(within(network).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^\/projects\/field-notes\/apps\/web\/deployments$/))
   expect(part("In order").getByText("No app can reach the server itself")).toBeInTheDocument()
 })
 

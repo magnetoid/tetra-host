@@ -50,7 +50,7 @@ it("move_lists_blocking_variables", async () => {
   await userEvent.click(move().getByRole("button", { name: "Move" }))
   const alert = within(await move().findByRole("alert"))
   expect(alert.getByText("Change these variables first: they only work inside one environment.")).toBeInTheDocument()
-  expect(alert.getByRole("link", { name: "web DATABASE_URL" })).toHaveAttribute("href", "/projects/harbor-cafe/variables")
+  expect(alert.getByRole("link", { name: "web DATABASE_URL" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/variables")
 })
 
 it("picks another service once the one moved is gone", async () => {

@@ -49,27 +49,9 @@
           "kind": ""
         },
         {
-          "id": "core.deployments",
-          "label": "Deployments",
-          "order": 20,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        },
-        {
           "id": "core.activity",
           "label": "Activity",
           "order": 30,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        },
-        {
-          "id": "core.variables",
-          "label": "Variables",
-          "order": 60,
           "description": "",
           "roles": [],
           "for_git_apps": false,
@@ -106,42 +88,6 @@
           "roles": [],
           "for_git_apps": false,
           "kind": ""
-        },
-        {
-          "id": "core.git",
-          "label": "Git",
-          "order": 20,
-          "description": "",
-          "roles": [],
-          "for_git_apps": true,
-          "kind": ""
-        },
-        {
-          "id": "core.build",
-          "label": "Build",
-          "order": 30,
-          "description": "",
-          "roles": [],
-          "for_git_apps": true,
-          "kind": ""
-        },
-        {
-          "id": "core.health-check",
-          "label": "Health check",
-          "order": 40,
-          "description": "",
-          "roles": [],
-          "for_git_apps": true,
-          "kind": ""
-        },
-        {
-          "id": "core.volumes",
-          "label": "Volumes",
-          "order": 45,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
         }
       ],
       "app_tabs": [
@@ -152,6 +98,15 @@
           "description": "",
           "roles": [],
           "for_git_apps": true,
+          "kind": ""
+        },
+        {
+          "id": "core.logs",
+          "label": "Logs",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
           "kind": ""
         },
         {
@@ -417,15 +372,6 @@
         }
       ],
       "project_tabs": [
-        {
-          "id": "domains.domains",
-          "label": "Domains",
-          "order": 50,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        },
         {
           "id": "domains.dns",
           "label": "DNS",

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { AppAdded } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 /** "shop" from "github.com/acme/shop.git" */
 const nameFrom = (repository: string) => /[/:]([^/:]+?)(?:\.git)?\/*$/.exec(repository.trim())?.[1] ?? ""
@@ -51,7 +51,7 @@ export function NewProjectForm({
         { method: "POST", body: { name, repository, branch } },
       )
       // Stays busy until the new page is there.
-      return router.push(projectLink(slug, "deployments", { env: place, app, id: deploymentId }))
+      return router.push(appLink(slug, app, "deployments", { env: place, id: deploymentId }))
     } catch (error) {
       setProblem(reasonOf(error))
     }

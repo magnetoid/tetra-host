@@ -42,10 +42,8 @@ def _app_path(opens: Opens) -> str:
     service = opens.service
     if service is None:
         return ""
-    query = {"app": opens.stack}
-    if service.environment_slug != ENV_PRODUCTION:
-        query["env"] = service.environment_slug
-    return f"/projects/{quote(service.project_slug)}/domains?{urlencode(query)}"
+    env = "" if service.environment_slug == ENV_PRODUCTION else f"?{urlencode({'env': service.environment_slug})}"
+    return f"/projects/{quote(service.project_slug)}/apps/{quote(opens.stack)}/domains{env}"
 
 
 def use_of(

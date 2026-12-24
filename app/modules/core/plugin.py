@@ -18,21 +18,16 @@ class CorePlugin:
             ),
             project_tabs=(
                 Item("core.overview", "Overview", 10),
-                Item("core.deployments", "Deployments", 20),
                 Item("core.activity", "Activity", 30),
-                Item("core.variables", "Variables", 60),
                 Item("core.settings", "Settings", 70),
             ),
             overview_cards=(Item("core.logs", "Latest log lines", 35),),
             project_settings=(
                 Item("core.general", "General", 10),
-                Item("core.git", "Git", 20, for_git_apps=True),
-                Item("core.build", "Build", 30, for_git_apps=True),
-                Item("core.health-check", "Health check", 40, for_git_apps=True),
-                Item("core.volumes", "Volumes", 45),
             ),
             app_tabs=(
                 Item("core.deployments", "Deployments", 20, for_git_apps=True),
+                Item("core.logs", "Logs", 30),
                 Item("core.variables", "Variables", 50),
                 Item("core.settings", "Settings", 60),
             ),

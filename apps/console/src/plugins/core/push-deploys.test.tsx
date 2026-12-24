@@ -2,9 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import SectionPage from "@/app/(console)/projects/[project]/settings/[section]/page"
 import { Toaster } from "@/components/ui/toaster"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { appSettings } from "@/test/app-pages"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -20,15 +20,15 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 
-async function open(project: string) {
-  const page = await SectionPage({ params: Promise.resolve({ project, section: "git" }), searchParams: Promise.resolve({}) })
+async function open(project: string, app = "web") {
+  const page = await appSettings(project, "git", { app })
   return renderServer(<>{page}<Toaster /></>)
 }
 const PATH = "/console/projects/spring-campaign/settings/git/pushes?env=production&app=landing"
 
 it("turns on deploys on push and shows the secret once", async () => {
   await backend("/console/projects/spring-campaign/apps", { method: "POST", body: { name: "landing", repository: "github.com/northlight/landing", branch: "main" } })
-  await open("spring-campaign")
+  await open("spring-campaign", "landing")
   const part = within(screen.getByRole("region", { name: "Deploy on push" }))
   expect(part.getByText(/aren't deployed on their own/)).toBeInTheDocument()
   await userEvent.click(part.getByRole("checkbox", { name: "Also make a preview of each other branch" }))

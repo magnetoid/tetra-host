@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import SectionPage from "@/app/(console)/projects/[project]/settings/[section]/page"
 import { Toaster } from "@/components/ui/toaster"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { appSettings } from "@/test/app-pages"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -24,6 +25,7 @@ async function open(project: string, section: string, search: Record<string, str
   const page = await SectionPage({ params: Promise.resolve({ project, section }), searchParams: Promise.resolve(search) })
   return renderServer(<>{page}<Toaster /></>)
 }
+const openApp = async (...asked: Parameters<typeof appSettings>) => renderServer(<>{await appSettings(...asked)}<Toaster /></>)
 const sections = () =>
   within(screen.getByRole("navigation", { name: "Project settings" })).getAllByRole("link").map((l) => l.textContent)
 const save = () => screen.getByRole("button", { name: "Save changes" })
@@ -31,27 +33,11 @@ const save = () => screen.getByRole("button", { name: "Save changes" })
 describe("sections", () => {
   it("follow the plugins that are on", async () => {
     const { unmount } = await open("harbor-cafe", "general")
-    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Volumes", "Backups", "Database backups", "Uptime", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Backups", "Database backups", "Uptime", "Cron jobs"])
     unmount()
     await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
     await open("harbor-cafe", "general")
     expect(sections()).not.toContain("Database backups")
-  })
-
-  it("leave out what needs Git for an imported app and for a project without one", async () => {
-    const { unmount } = await open("old-journal", "general")
-    expect(sections()).toEqual(["General", "Volumes", "Backups", "Database backups", "Uptime", "Cron jobs"])
-    unmount()
-    await open("spring-campaign", "general")
-    expect(sections()).toEqual(["General", "Volumes", "Backups", "Database backups", "Uptime", "Cron jobs"])
-  })
-
-  it("explain why when one is opened by its address", async () => {
-    const { unmount } = await open("old-journal", "build")
-    expect(screen.getByText("Imported from another server. Deploying from Git isn't available for this app.")).toBeInTheDocument()
-    unmount()
-    await open("spring-campaign", "git")
-    expect(screen.getByText("Add an app to put this project online.")).toBeInTheDocument()
   })
 })
 
@@ -60,15 +46,14 @@ describe("form", () => {
     ["git", ["Git repository", "Branch to deploy"]],
     ["build", ["Folder", "Build command", "Start command"]],
     ["health-check", ["Page to check", "Give up after"]],
-    ["schedule", ["Back up every day at", "Keep backups for"]],
-  ])("shows the fields of %s", async (section, labels) => {
-    await open("harbor-cafe", section)
+  ])("shows the fields of an app's %s", async (section, labels) => {
+    await openApp("harbor-cafe", section)
     for (const label of labels) expect(screen.getByLabelText(label)).not.toHaveValue("")
     expect(save()).toBeDisabled()
   })
 
   it("saves only what changed, for the picked app", async () => {
-    await open("atlas-docs", "build", { app: "api" })
+    await openApp("atlas-docs", "build", { app: "api" })
     const folder = screen.getByLabelText("Folder")
     await userEvent.clear(folder)
     await userEvent.type(folder, "/api")
@@ -103,7 +88,7 @@ describe("form", () => {
   })
 
   it("shows why it was refused and keeps what was typed", async () => {
-    await open("harbor-cafe", "health-check")
+    await openApp("harbor-cafe", "health-check")
     const path = screen.getByLabelText("Page to check")
     await userEvent.clear(path)
     await userEvent.type(path, "health{Enter}")

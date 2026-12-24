@@ -27,8 +27,9 @@ it("builds the menu in order", () => {
 
 it("builds the tabs in order", () => {
   expect(labels([], "project_tabs")).toEqual([
-    "Overview", "Deployments", "Activity", "Analytics", "Domains", "DNS", "Mail", "Storage", "Security", "Variables", "Settings",
+    "Overview", "Activity", "Analytics", "DNS", "Mail", "Storage", "Security", "Settings",
   ])
+  expect(labels([], "app_tabs")).toEqual(["Deployments", "Logs", "Domains", "Variables", "Settings"])
 })
 
 it("removes everything a switched-off plugin adds", () => {
