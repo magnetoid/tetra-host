@@ -11,6 +11,12 @@ import { router } from "@/test/navigation"
 
 import { PluginManager } from "./plugin-manager"
 
+// Shop needs Stock.
+vi.mock("@/sample/manifests", async (original) => {
+  const real = await original<typeof import("@/sample/manifests")>()
+  const { PAIR } = await import("@/sample/pair")
+  return { ...real, MANIFESTS: [...real.MANIFESTS, ...PAIR] }
+})
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
@@ -46,7 +52,7 @@ const sent = () => api.mock.calls.map(([path, init]) => [path, (init as { body: 
 
 it("has a switch for every plugin but not for the core", () => {
   open()
-  expect(screen.getAllByRole("switch")).toHaveLength(13)
+  expect(screen.getAllByRole("switch")).toHaveLength(14)
   expect(screen.queryByRole("switch", { name: "Core" })).not.toBeInTheDocument()
   expect(toggle("Analytics")).toBeChecked()
   expect(toggle("File storage")).not.toBeChecked()
@@ -78,30 +84,30 @@ it("asks first when something stops, and sends nothing after Cancel", async () =
 
 it("switches off what depends on a plugin together with it", async () => {
   open()
-  await userEvent.click(toggle("Domains"))
+  await userEvent.click(toggle("Stock"))
   await userEvent.click(
-    within(screen.getByRole("alertdialog", { name: "Mail needs Domains. Switch off both?" })).getByRole("button", {
+    within(screen.getByRole("alertdialog", { name: "Shop needs Stock. Switch off both?" })).getByRole("button", {
       name: "Switch off both",
     }),
   )
-  await waitFor(() => expect(sent()).toEqual([["/plugins/domains", { enabled: false, with: ["mail"] }]]))
-  expect(toggle("Mail")).not.toBeChecked()
+  await waitFor(() => expect(sent()).toEqual([["/plugins/stock", { enabled: false, with: ["shop"] }]]))
+  expect(toggle("Shop")).not.toBeChecked()
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }))
-  await waitFor(() => expect(toggle("Mail")).toBeChecked())
-  expect(toggle("Domains")).toBeChecked()
+  await waitFor(() => expect(toggle("Shop")).toBeChecked())
+  expect(toggle("Stock")).toBeChecked()
 })
 
 it("switches on what a plugin needs first", async () => {
-  store.off.add("domains").add("mail")
+  store.off.add("stock").add("shop")
   open()
-  await userEvent.click(toggle("Mail"))
+  await userEvent.click(toggle("Shop"))
   await userEvent.click(
-    within(screen.getByRole("alertdialog", { name: "Mail needs Domains. Switch on both?" })).getByRole("button", {
+    within(screen.getByRole("alertdialog", { name: "Shop needs Stock. Switch on both?" })).getByRole("button", {
       name: "Switch on both",
     }),
   )
   await waitFor(() =>
-    expect(sent()).toEqual([["/plugins/domains", { enabled: true }], ["/plugins/mail", { enabled: true }]]),
+    expect(sent()).toEqual([["/plugins/stock", { enabled: true }], ["/plugins/shop", { enabled: true }]]),
   )
 })
 

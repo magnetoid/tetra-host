@@ -787,9 +787,9 @@ def cmd_dns_zones(args: argparse.Namespace) -> int:
 
 def cmd_dns_records(args: argparse.Namespace) -> int:
     data = client_from_config().dns(zone=args.zone)
-    rows = [[r["id"][:16], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", ""))]
+    rows = [[r["id"][:16], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", "")), (r.get("use") or {}).get("label", "")]
             for r in data.get("records", [])]
-    print_table(["RECORD", "TYPE", "NAME", "CONTENT", "TTL"], rows)
+    print_table(["RECORD", "TYPE", "NAME", "CONTENT", "TTL", "FOR"], rows)
     return 0
 
 
@@ -1432,6 +1432,81 @@ def cmd_project_move(args: argparse.Namespace) -> int:
     service_id, name = _service(client, args.project, args.env, args.service, args.team)
     client.move_service(args.project, service_id, _environment_id(client, args.to, args.team), env=args.env)
     print(c("✓", "32") + f" {name} moved to {args.to}")
+    return 0
+
+
+def cmd_project_mail(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    if args.add:
+        client.move_mail_domain(args.project, args.add)
+        print(c("✓", "32") + f" the mail of {args.add} is now in {args.project}")
+        return 0
+    if args.remove:
+        client.let_mail_domain_go(args.project, args.remove)
+        print(c("✓", "32") + f" the mail of {args.remove} is no longer in {args.project}; its mailboxes stay")
+        return 0
+    mail = client.project_mail(args.project)
+    for title, domains in (("In this project", mail["domains"]), ("In no project", mail["unlinked"])):
+        if domains:
+            print(c(title, "1"))
+            for d in domains:
+                print(f"  {d['name']}  {d['mailboxes']} mailboxes, {d['aliases']} aliases")
+    if mail["canSetUp"]:
+        print(c("Mail can be set up on", "1"))
+        for name in mail["canSetUp"]:
+            print(f"  {name}  tetra mail domain add {name} --project {args.project}")
+    if not any(mail.values()):
+        print("No mail in this project, and no domain to set it up on yet.")
+    return 0
+
+
+_KEPT = {"cloudflare": "at Cloudflare, managed here", "elsewhere": "kept elsewhere", "unknown": "can't tell now"}
+
+
+def cmd_project_dns(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    if args.add:
+        client.move_dns_domain(args.project, args.add)
+        print(c("✓", "32") + f" {args.add} is now in {args.project}")
+        return 0
+    if args.remove:
+        client.let_dns_domain_go(args.project, args.remove)
+        print(c("✓", "32") + f" {args.remove} is no longer in {args.project}; its records stay")
+        return 0
+    dns = client.project_dns(args.project, args.domain)
+    for domain in dns["domains"]:
+        print(f"{c(domain['name'], '1')}  {_KEPT[domain['kept']]}")
+    place = dns["open"]
+    if place:
+        now = place["nameServersNow"]
+        print(f"\nName servers of {place['name']} now: " + ("no answer" if now is None else ", ".join(now) or "none"))
+        if place["kept"] == "cloudflare" and not place["active"]:
+            print("Set these where the domain was bought: " + ", ".join(place["nameServers"]))
+    if dns["unlinked"]:
+        print("\nIn no project: " + ", ".join(dns["unlinked"]))
+    if not dns["domains"] and not dns["unlinked"]:
+        print("No domain in this project yet.")
+    return 0
+
+
+def cmd_project_storage(args: argparse.Namespace) -> int:
+    storage = client_from_config().project_storage(args.project)
+    for title, buckets in (("In this project", storage["buckets"]), ("In no project", storage["unlinked"])):
+        if buckets:
+            print(c(title, "1"))
+            for bucket in buckets:
+                print(f"  {bucket['label']}  {bucket['name']}  {bucket['endpoint']}")
+    if not storage["buckets"] and not storage["unlinked"]:
+        print("No buckets yet." if storage["configured"] else "File storage isn't set up on this platform yet.")
+    return 0
+
+
+def cmd_project_security(args: argparse.Namespace) -> int:
+    marks = {"fix": c("✗", "31"), "ok": c("✓", "32"), "unknown": c("?", "33")}
+    for check in client_from_config().project_security(args.project)["checks"]:
+        print(f"{marks[check['state']]} {c(check['title'], '1')}\n    {check['text']}")
+        for found in check["found"]:
+            print(f"    - {found['name']} {found['detail']}".rstrip())
     return 0
 
 
@@ -2193,7 +2268,7 @@ def _print_mail_dns_report(body: dict) -> None:
 
 def cmd_mail_domain_add(args: argparse.Namespace) -> int:
     body = client_from_config().create_mail_domain(
-        args.domain, description=args.description, quota_mb=args.quota_mb
+        args.domain, description=args.description, quota_mb=args.quota_mb, project=args.project
     )
     print(c("✓", "32") + f" mail domain {body.get('domain')} created")
     if body.get("relay_assigned"):
@@ -2573,6 +2648,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("domain")
     sp.add_argument("--description", default="")
     sp.add_argument("--quota-mb", type=int, default=10240)
+    sp.add_argument("--project", default="", help="the project it belongs to (its slug)")
     sp.set_defaults(func=cmd_mail_domain_add)
     sp = domain.add_parser("rm", help="delete a mail domain")
     sp.add_argument("domain")
@@ -3271,6 +3347,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--env", default="production", help="the environment it is in now")
     sp.add_argument("--team")
     sp.set_defaults(func=cmd_project_move)
+    sp = projects.add_parser("mail", help="a project's mail domains, or bring one in and take one out")
+    sp.add_argument("project", help="its slug")
+    which = sp.add_mutually_exclusive_group()
+    which.add_argument("--add", metavar="DOMAIN", help="bring in a mail domain of no project")
+    which.add_argument("--remove", metavar="DOMAIN", help="take one out; its mailboxes stay")
+    sp.set_defaults(func=cmd_project_mail)
+    sp = projects.add_parser("dns", help="a project's domains and where their DNS is kept")
+    sp.add_argument("project", help="its slug")
+    which = sp.add_mutually_exclusive_group()
+    which.add_argument("--domain", help="which of its domains to tell more about")
+    which.add_argument("--add", metavar="DOMAIN", help="bring in a domain of no project")
+    which.add_argument("--remove", metavar="DOMAIN", help="take one out; its records stay")
+    sp.set_defaults(func=cmd_project_dns)
+    sp = projects.add_parser("storage", help="a project's file storage")
+    sp.add_argument("project", help="its slug")
+    sp.set_defaults(func=cmd_project_storage)
+    sp = projects.add_parser("security", help="what to put right in a project, the worst first")
+    sp.add_argument("project", help="its slug")
+    sp.set_defaults(func=cmd_project_security)
     sp = projects.add_parser("rm-service", help="remove one service of a project")
     sp.add_argument("project")
     sp.add_argument("service", help="its name, as the console shows it")

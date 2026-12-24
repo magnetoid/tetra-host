@@ -511,7 +511,10 @@ def test_mail_domain_and_records_are_read_tools():
         assert response["result"].get("isError") is not True
     assert paths == [("GET", "/api/v1/mail/domains/acme.test")] * 2
     # Adding the missing records is a DNS write, and DNS writes are not on MCP (ADR 0012).
-    assert not any("records" in n and n != "mail_records" for n in tools)
+    writable = MCPServer(make_client(handler), allow_writes=True)
+    everything = {t["name"] for t in writable.handle_message(_rpc("tools/list"))["result"]["tools"]}
+    assert {n for n in everything if "records" in n} == {"mail_records", "dns_records"}
+    assert {"mail_records", "dns_records"} <= set(tools)
 
 
 def test_app_logs_can_be_narrowed_down():
@@ -642,3 +645,40 @@ def test_analytics_of_all_apps_or_of_one(arguments, path, period):
     server = MCPServer(make_client(handler))
     answer = server.handle_message(_rpc("tools/call", {"name": "analytics", "arguments": arguments}))["result"]
     assert not answer.get("isError") and "9" in answer["content"][0]["text"]
+
+
+def test_project_security_is_a_read_tool():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/security")
+        return httpx.Response(200, json={"checks": []})
+
+    server = MCPServer(make_client(handler))
+    done = server.handle_message(_rpc("tools/call", {"name": "project_security", "arguments": {"project": "shop"}}))
+    assert done["result"].get("isError") is not True
+
+
+def test_project_mail_is_a_read_tool():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/mail")
+        return httpx.Response(200, json={"domains": [], "unlinked": [], "canSetUp": []})
+
+    server = MCPServer(make_client(handler))
+    done = server.handle_message(_rpc("tools/call", {"name": "project_mail", "arguments": {"project": "shop"}}))
+    assert done["result"].get("isError") is not True
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "asked"),
+    [
+        ("dns_records", {"zone": "z1"}, "/dns?zone=z1"),
+        ("project_dns", {"project": "shop", "domain": "a.example"}, "/console/projects/shop/dns?domain=a.example"),
+        ("project_storage", {"project": "shop"}, "/console/projects/shop/storage"),
+    ],
+)
+def test_dns_and_storage_are_read_tools(tool, arguments, asked):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.raw_path.decode()) == ("GET", f"/api/v1{asked}")
+        return httpx.Response(200, json={})
+
+    done = MCPServer(make_client(handler)).handle_message(_rpc("tools/call", {"name": tool, "arguments": arguments}))
+    assert done["result"].get("isError") is not True

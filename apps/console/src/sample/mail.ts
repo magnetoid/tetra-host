@@ -1,8 +1,8 @@
 import type { DomainMail } from "@/contract/domains"
-import type { AppPassword, HeldMessage, MailAlias, Mailbox, MailRecordCheck, MailUsage } from "@/contract/mail"
+import type { AppPassword, HeldMessage, MailAlias, Mailbox, MailRecordCheck, MailUsage, ProjectMail, ProjectMailDomain } from "@/contract/mail"
 
 import { ok, refuse, type Answer } from "./answer"
-import type { Store } from "./store"
+import type { Store, StoredProject } from "./store"
 
 /** The sample platform's mail server and the records its domains need, as the backend's settings would say. */
 const HOST = "mail.northlight.example"
@@ -19,7 +19,8 @@ const TAKEN = "This domain already has mail set up."
 const NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 
 export type SampleMail = {
-  domains: { name: string; active: boolean }[]
+  /** `project` is null for one that belongs to the team alone. */
+  domains: { name: string; active: boolean; project: string | null }[]
   mailboxes: Mailbox[]
   aliases: MailAlias[]
   held: HeldMessage[]
@@ -32,7 +33,7 @@ const mailbox = (username: string, name: string, quotaMb: number, usedPercent: n
 })
 
 export const sampleMail = (now: Date): SampleMail => ({
-  domains: [{ name: "harborcafe.example", active: true }, { name: "northlight.example", active: true }],
+  domains: [{ name: "harborcafe.example", active: true, project: null }, { name: "northlight.example", active: true, project: null }],
   mailboxes: [
     mailbox("hello@harborcafe.example", "Front desk", 3072, 18, 412),
     mailbox("ops@northlight.example", "Operations", 5120, 41, 2210),
@@ -131,7 +132,9 @@ export function mail(store: Store, method: string, parts: string[], query: (name
     const name = String(data.domain ?? "").trim().toLowerCase()
     if (!isTeams(store, name)) return refuse(403, NOT_YOURS)
     if (hasDomain(name)) return refuse(409, TAKEN)
-    m.domains.push({ name, active: true })
+    const project = String(data.project ?? "") || null
+    if (project && !store.projects.some((p) => p.slug === project)) return refuse(404, "Project not found.")
+    m.domains.push({ name, active: true, project })
     return ok({ domain: name, dkim_name: `dkim._domainkey.${name}`, dkim_txt: dkim(name), relay_assigned: false, ...addMissing(store, name) })
   }
   if (at("GET mail/domains/*")) {
@@ -224,6 +227,46 @@ export function mail(store: Store, method: string, parts: string[], query: (name
     return ok({ ok: true, message: `${ids.length} held.` })
   }
   return refuse(404, "Not found.")
+}
+
+/** `console/projects/{slug}/mail…`, or null for any other address. `rest` is what comes after `mail`. */
+export function projectMail(store: Store, project: StoredProject, method: string, rest: string[]): Answer | null {
+  const [name, action] = rest
+  const { domains } = store.mail
+  // www.shop.example is on shop.example, and all mail there is the project's by itself.
+  const openingOf = (its: boolean) => [...new Set(store.addresses
+    .filter((a) => (a.project === project.slug) === its && a.step !== "waiting")
+    .map((a) => zoneOf(store, a.hostname)?.name ?? a.hostname))]
+  const [opening, elsewhere] = [openingOf(true), openingOf(false)]
+  const isOn = (domain: string, names: string[]) => names.some((n) => `.${domain}`.endsWith(`.${n}`))
+  const opens = (domain: string) => isOn(domain, opening)
+  const isAnothers = (d: SampleMail["domains"][number]) =>
+    d.project ? d.project !== project.slug : isOn(d.name, elsewhere) && !opens(d.name)
+  const view = (d: SampleMail["domains"][number], byHand: boolean): ProjectMailDomain => {
+    const { mailboxes, aliases } = mailSummaries(store.mail).find((s) => s.domain_name === d.name)!
+    return { name: d.name, active: d.active, mailboxes, aliases, keptHere: !!zoneOf(store, d.name), byHand }
+  }
+  if (method === "GET" && !name) {
+    const here = (d: SampleMail["domains"][number]) => d.project === project.slug || (!d.project && opens(d.name))
+    return ok({
+      domains: domains.filter(here).map((d) => view(d, !opens(d.name))),
+      unlinked: domains.filter((d) => !here(d) && !isAnothers(d)).map((d) => view(d, false)),
+      canSetUp: opening.filter((n) => !n.startsWith("www.") && !domains.some((d) => d.name === n)).sort(),
+    } satisfies ProjectMail)
+  }
+  const domain = domains.find((d) => d.name === name?.toLowerCase())
+  if (method === "POST" && action === "move") {
+    if (!domain) return refuse(404, NOT_FOUND)
+    if (isAnothers(domain)) return refuse(409, "This domain's mail belongs to another project.")
+    domain.project = project.slug
+    return ok(view(domain, true))
+  }
+  if (method === "DELETE" && name && !action) {
+    if (domain?.project !== project.slug) return refuse(404, NOT_FOUND)
+    domain.project = null
+    return { status: 204, body: null }
+  }
+  return null
 }
 
 /** Adds the domain's missing mail records to its zone, as the backend does: a different one is left. */

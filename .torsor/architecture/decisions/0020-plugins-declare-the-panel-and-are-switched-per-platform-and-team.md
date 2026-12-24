@@ -8,7 +8,7 @@ links:
 - 0012-mcp-is-the-third-product-surface-writes-are-double-gated-allow-writes-confirm
 - 0019-team-project-environment-service-hierarchy-domains-are-account-level
 created: '2026-12-15T00:00:00'
-updated: '2026-12-15T00:00:00'
+updated: '2026-12-24T00:00:00'
 rules:
 - id: tetra-plugins-declare-the-panel
   description: A plugin's manifest (PluginMeta in app/plugins.py) is the only way to add to the new
@@ -47,6 +47,9 @@ level of switches for now (the installation), with plan and organisation levels 
    AI keys already handed out keep working, and the question before switching off says so.
 8. **Parity (ADR 0012).** `tetra plugins list|on|off`, with `--platform` for platform admins. MCP lists
    plugins but can't switch them.
+9. **Domains, DNS and Mail are core** (owner, 2026-12-24). They were switchable plugins at first. The
+   panel can't open an app without DNS, and mail belongs to a project's domains. They still declare a
+   manifest; old rows and `PLUGINS_DISABLED` don't switch them off.
 
 ## Consequences
 - A platform admin's own work (`admin_sections`, importers, prices) depends only on the platform's

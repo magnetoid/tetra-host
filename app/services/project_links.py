@@ -1,4 +1,4 @@
-"""Cron jobs, uptime checks, buckets and AI keys that belong to a project.
+"""Cron jobs, uptime checks, buckets, AI keys, DNS zones and mail domains that belong to a project.
 
 All were the team's alone before projects had them, and those keep no project: the console offers
 them to the team's projects.
@@ -34,7 +34,7 @@ async def project_slugs(session: AsyncSession, tenant_id: str) -> dict[str, str]
 
 
 async def unlink_project(session: AsyncSession, project_id: str) -> None:
-    """A project is going: its jobs, checks, buckets and keys keep working, in no project."""
+    """A project is going: its jobs, checks, buckets, keys and mail keep working, in no project."""
     for model in (ScheduledJob, UptimeMonitor, TenantResource):
         await session.execute(
             update(model).where(model.project_id == project_id).values(project_id=None)

@@ -24,7 +24,6 @@ from app.modules.workspaces.service import AppRow, WorkspaceService
 from app.services.cloudflare import CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import MailcowDomain
-from app.services.plugin_state import PLATFORM, PluginStateService
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -204,12 +203,7 @@ class DomainsOverviewService:
 
     async def load(self, tenant_id: str | None) -> DomainsOverview:
         zones, dns_state = await self._zones(tenant_id)
-        providers = [dns_state]
-        mail: list[MailcowDomain] = []
-        plugins = PluginStateService(self.session, self.request.state.settings)
-        if await plugins.is_on("mail", tenant_id or PLATFORM):
-            mail, mail_state = await self._mail(tenant_id)
-            providers.append(mail_state)
+        mail, mail_state = await self._mail(tenant_id)
         hostnames = await DomainsService().list_for_tenant(self.session, tenant_id)
         rows = (
             await WorkspaceService(self.session).list_apps(tenant_id=tenant_id)
@@ -218,7 +212,7 @@ class DomainsOverviewService:
         )
         return DomainsOverview(
             domains=build_overview(zones, mail, hostnames, _service_refs(rows)),
-            providers=providers,
+            providers=[dns_state, mail_state],
         )
 
     async def get(self, tenant_id: str | None, name: str) -> DomainEntry | None:

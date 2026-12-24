@@ -83,9 +83,15 @@ def test_plugins_cannot_need_each_other_in_a_circle():
 
 def test_switchable_plugins():
     assert {m.key for m in registry.switchable()} == {
-        "domains", "mail", "databases", "analytics", "errors", "uptime", "cron", "templates",
-        "storage", "ai", "addons", "usage", "importers", "mcp",
+        "databases", "analytics", "errors", "uptime", "cron", "templates",
+        "storage", "security", "ai", "addons", "usage", "importers", "mcp",
     }
+
+
+def test_domains_dns_and_mail_are_part_of_the_system():
+    for key in ("domains", "mail"):
+        meta = registry.get(key)
+        assert meta is not None and meta.core
 
 
 def test_the_old_menu_is_unchanged():
@@ -101,7 +107,8 @@ def test_the_console_reads_these_manifests():
     After an intended change: UPDATE_SNAPSHOTS=1 pytest tests/test_plugin_manifests.py
     """
     manifests = []
-    for meta in [registry.get("core"), *registry.switchable()]:
+    shown = [p.meta for p in registry.plugins() if not p.meta.core or p.meta.contributes != Contributes()]
+    for meta in sorted(shown, key=lambda meta: not meta.core):
         fields = asdict(meta)
         del fields["nav_label"], fields["nav_href"]
         manifests.append(fields)

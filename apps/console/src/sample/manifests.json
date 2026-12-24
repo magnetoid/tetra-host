@@ -259,15 +259,23 @@
     "label": "Mail",
     "description": "Mailboxes and forwarding on your domains",
     "version": "1.0.0",
-    "requires": [
-      "domains"
-    ],
+    "requires": [],
     "audience": "team",
-    "core": false,
+    "core": true,
     "pauses": "",
     "contributes": {
       "menu": [],
-      "project_tabs": [],
+      "project_tabs": [
+        {
+          "id": "mail.mail",
+          "label": "Mail",
+          "order": 57,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [
@@ -309,7 +317,7 @@
     "version": "1.0.0",
     "requires": [],
     "audience": "team",
-    "core": false,
+    "core": true,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -328,6 +336,15 @@
           "id": "domains.domains",
           "label": "Domains",
           "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "domains.dns",
+          "label": "DNS",
+          "order": 53,
           "description": "",
           "roles": [],
           "for_git_apps": false,
@@ -701,7 +718,17 @@
     "pauses": "",
     "contributes": {
       "menu": [],
-      "project_tabs": [],
+      "project_tabs": [
+        {
+          "id": "storage.storage",
+          "label": "Storage",
+          "order": 58,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "overview_cards": [
         {
           "id": "storage.storage",
@@ -713,17 +740,7 @@
           "kind": ""
         }
       ],
-      "project_settings": [
-        {
-          "id": "storage.storage",
-          "label": "File storage",
-          "order": 75,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        }
-      ],
+      "project_settings": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -753,6 +770,38 @@
           "kind": ""
         }
       ],
+      "service_pages": []
+    }
+  },
+  {
+    "key": "security",
+    "label": "Security",
+    "description": "What to put right in a project so that nobody gets in who shouldn't",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [
+        {
+          "id": "security.security",
+          "label": "Security",
+          "order": 59,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "overview_cards": [],
+      "project_settings": [],
+      "domain_tabs": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "account_sections": [],
+      "new_items": [],
       "service_pages": []
     }
   },

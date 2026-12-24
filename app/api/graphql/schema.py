@@ -13,7 +13,6 @@ from typing import Any
 
 import strawberry
 from fastapi import Request
-from graphql import GraphQLError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from strawberry.fastapi import GraphQLRouter
@@ -28,7 +27,6 @@ from app.modules.auth.service import AuthService
 from app.modules.dns.service import DnsService
 from app.modules.mail.service import MailService
 from app.services.http import ProviderAPIError
-from app.services.plugin_state import PluginDisabled, PluginStateService
 
 
 # ── Auth context ──────────────────────────────────────────────────────────
@@ -66,20 +64,6 @@ def require_admin(info: strawberry.Info) -> AdminUser:
     return admin
 
 
-def _plugins(info: strawberry.Info) -> PluginStateService:
-    return PluginStateService(info.context["session"], info.context["request"].state.settings)
-
-
-async def require_plugin(info: strawberry.Info, key: str, admin: AdminUser) -> None:
-    """The same answer as REST gives for a plugin that is off, as a GraphQL error."""
-    try:
-        await _plugins(info).ensure_on(key, admin.tenant_id)
-    except PluginDisabled as exc:
-        raise GraphQLError(
-            exc.message, extensions={"code": "plugin_disabled", "plugin": exc.key}
-        ) from exc
-
-
 def _provider(name: str, configured: bool, detail: str) -> types.Provider:
     return types.Provider(name=name, status="connected" if configured else "not_configured", detail=detail)
 
@@ -93,7 +77,6 @@ class Query:
         request = info.context["request"]
         session = info.context["session"]
         apps_service = AppsService(request)
-        plugins = _plugins(info)
 
         providers: list[types.Provider] = []
         domains: list[Any] = []
@@ -102,27 +85,25 @@ class Query:
         apps = await apps_service.list_installed_for_tenant(session, admin.tenant_id)
         providers.append(_provider("Tetra Engine", True, f"{len(apps)} apps"))
 
-        if await plugins.is_on("mail", admin.tenant_id):
-            mail_service = MailService(request)
-            try:
-                domains, _mailboxes = await mail_service.load_for_tenant(session, admin.tenant_id)
-                configured = mail_service.client.is_configured()
-                providers.append(
-                    _provider("Mailcow", configured, f"{len(domains)} domains" if configured else "Credentials missing")
-                )
-            except ProviderAPIError as exc:
-                providers.append(types.Provider(name="Mailcow", status="degraded", detail=str(exc)))
+        mail_service = MailService(request)
+        try:
+            domains, _mailboxes = await mail_service.load_for_tenant(session, admin.tenant_id)
+            configured = mail_service.client.is_configured()
+            providers.append(
+                _provider("Mailcow", configured, f"{len(domains)} domains" if configured else "Credentials missing")
+            )
+        except ProviderAPIError as exc:
+            providers.append(types.Provider(name="Mailcow", status="degraded", detail=str(exc)))
 
-        if await plugins.is_on("domains", admin.tenant_id):
-            dns_service = DnsService(request)
-            try:
-                zones, _records, _selected = await dns_service.load_for_tenant(session, admin.tenant_id)
-                configured = dns_service.client.is_configured()
-                providers.append(
-                    _provider("Cloudflare", configured, f"{len(zones)} DNS zones" if configured else "Token missing")
-                )
-            except ProviderAPIError as exc:
-                providers.append(types.Provider(name="Cloudflare", status="degraded", detail=str(exc)))
+        dns_service = DnsService(request)
+        try:
+            zones, _records, _selected = await dns_service.load_for_tenant(session, admin.tenant_id)
+            configured = dns_service.client.is_configured()
+            providers.append(
+                _provider("Cloudflare", configured, f"{len(zones)} DNS zones" if configured else "Token missing")
+            )
+        except ProviderAPIError as exc:
+            providers.append(types.Provider(name="Cloudflare", status="degraded", detail=str(exc)))
 
         admin_count = await session.scalar(
             select(func.count()).select_from(AdminUser).where(AdminUser.tenant_id == admin.tenant_id)
@@ -143,7 +124,6 @@ class Query:
     @strawberry.field(description="DNS zones + records for the current tenant.")
     async def dns(self, info: strawberry.Info) -> types.Dns:
         admin = require_admin(info)
-        await require_plugin(info, "domains", admin)
         service = DnsService(info.context["request"])
         zones, records, selected = await service.load_for_tenant(info.context["session"], admin.tenant_id)
         return types.Dns(
@@ -155,7 +135,6 @@ class Query:
     @strawberry.field(description="Mail domains + mailboxes for the current tenant.")
     async def mail(self, info: strawberry.Info) -> types.Mail:
         admin = require_admin(info)
-        await require_plugin(info, "mail", admin)
         service = MailService(info.context["request"])
         domains, mailboxes = await service.load_for_tenant(info.context["session"], admin.tenant_id)
         return types.Mail(

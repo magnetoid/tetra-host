@@ -18,6 +18,7 @@ from app.modules.mcp.plugin import McpPlugin
 from app.modules.oidc.plugin import OIDCPlugin
 from app.modules.public.plugin import PublicPlugin
 from app.modules.reseller.plugins import addons, ai, storage
+from app.modules.security.plugin import plugin as security
 from app.modules.uptime.plugin import plugin as uptime
 from app.modules.workspaces.plugin import WorkspacesPlugin
 from app.plugins import registry
@@ -39,7 +40,7 @@ def load_plugins() -> None:
     registry.add(DeploysPlugin())
     registry.add(ConsolePlugin())
     registry.add(DatabasesPlugin())
-    for plugin in (analytics, uptime, errors, cron, templates, usage, storage, ai, addons):
+    for plugin in (analytics, uptime, errors, cron, templates, usage, storage, security, ai, addons):
         registry.add(plugin)
     registry.add(ImportersPlugin())
     registry.add(McpPlugin())

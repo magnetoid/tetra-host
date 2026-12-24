@@ -65,3 +65,17 @@ export type AppPasswordMade = { app_name: string; password: string }
 
 /** How each record fared when records were added. */
 export type RecordsAdded = { dns_zone: string; dns_records: { name: string; record_type: string; status: string; detail: string }[] }
+
+/**
+ * One mail domain in `GET /console/projects/{slug}/mail`. `keptHere` when its DNS is in the team's Cloudflare.
+ * `byHand` when somebody put it into the project, and it isn't there because it opens an app.
+ */
+export type ProjectMailDomain = {
+  name: string; active: boolean; mailboxes: number; aliases: number; keptHere: boolean; byHand: boolean
+}
+
+/**
+ * Answer of `GET /console/projects/{slug}/mail`. `unlinked` are the team's mail domains of no project.
+ * `canSetUp` are domains that open the project's apps and have no mail yet.
+ */
+export type ProjectMail = { domains: ProjectMailDomain[]; unlinked: ProjectMailDomain[]; canSetUp: string[] }

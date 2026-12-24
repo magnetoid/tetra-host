@@ -132,9 +132,12 @@ class MailResponse(BaseModel):
 
 
 class MailDomainCreateRequest(BaseModel):
+    """``project`` is the address of the project it belongs to, "" for the team's own."""
+
     domain: str
     description: str = ""
     quota_mb: int = Field(default=10240, ge=1, le=1048576)
+    project: str = ""
 
 
 class MailDnsRecordReport(BaseModel):
@@ -267,6 +270,14 @@ class DNSZoneSummary(BaseModel):
     paused: bool
 
 
+class DNSRecordUse(BaseModel):
+    """What a record is for. ``path`` is the console's page that manages it, or ""."""
+
+    kind: str  # app | mail | proof
+    label: str
+    path: str = ""
+
+
 class DNSRecordSummary(BaseModel):
     id: str
     type: str
@@ -275,6 +286,8 @@ class DNSRecordSummary(BaseModel):
     ttl: int
     proxied: bool | None = None
     priority: int | None = None
+    # Null for a record the panel knows nothing about.
+    use: DNSRecordUse | None = None
 
 
 class DNSResponse(BaseModel):

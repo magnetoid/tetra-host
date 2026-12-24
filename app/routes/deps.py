@@ -91,20 +91,6 @@ async def require_manager(current_admin: AdminUser = Depends(require_admin)) -> 
     return current_admin
 
 
-def require_plugin_page(key: str) -> Callable[..., Awaitable[None]]:
-    """The old panel's counterpart of ``require_plugin``: 404 when the plugin is off."""
-
-    async def guard(
-        request: Request,
-        current_admin: AdminUser = Depends(require_admin),
-        session: AsyncSession = DB_SESSION,
-    ) -> None:
-        state = PluginStateService(session, request.state.settings)
-        await state.ensure_on(key, current_admin.tenant_id)
-
-    return guard
-
-
 async def require_platform_admin(
     request: Request,
     current_admin: AdminUser = Depends(require_admin),

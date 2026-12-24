@@ -193,6 +193,7 @@ class MailService:
         *,
         description: str = "",
         quota_mb: int = 10240,
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         self._require_actions()
         domain = domain.strip().lower()
@@ -225,7 +226,7 @@ class MailService:
                 TenantResource(
                     tenant_id=tenant_id, provider=PROVIDER_MAILCOW,
                     resource_type=RESOURCE_TYPE_MAIL_DOMAIN, external_id=domain,
-                    display_name=domain,
+                    display_name=domain, project_id=project_id,
                 )
             )
             await session.flush()

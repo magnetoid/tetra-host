@@ -58,6 +58,8 @@ export type StoredZone = {
   settings: ZoneSettings
   /** Its records and numbers can't be read. */
   broken: boolean
+  /** Put into this project by hand. */
+  project?: string
 }
 
 /** An own address of an app, and how far it has come. */

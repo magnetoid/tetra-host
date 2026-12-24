@@ -4,7 +4,7 @@ from dataclasses import fields
 
 import pytest
 
-from app.plugins import Contributes
+from app.plugins import Contributes, DeclaredPlugin, PluginMeta, registry
 from tests.plugin_people import seed_people
 
 API = "/api/v1"
@@ -43,7 +43,7 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     assert body["person"] == {
         "name": "Acme Owner", "email": "owner@acme.example", "role": "owner", "photo": "",
     }
-    assert "mail" in body["plugins"] and "importers" not in body["plugins"]
+    assert "uptime" in body["plugins"] and "importers" not in body["plugins"]
     assert [item["id"] for item in body["items"]["menu"]] == [
         "core.projects", "domains.domains", "analytics.analytics", "core.activity", "usage.usage",
         "core.settings",
@@ -78,28 +78,37 @@ def test_a_plugin_is_listed_as_it_is_declared(client, people):
 
 
 def test_a_member_can_look_but_not_switch(client, people):
-    assert switches(client, people.member)["mail"] is True
-    refused = switch(client, people.member, "mail", False)
+    assert switches(client, people.member)["uptime"] is True
+    refused = switch(client, people.member, "uptime", False)
     assert (refused.status_code, refused.json()["detail"]) == (
         403, "Only owners and admins can change this.",
     )
-    assert switches(client, people.member)["mail"] is True
+    assert switches(client, people.member)["uptime"] is True
 
 
 def test_an_admin_switches_a_plugin_for_their_team_only(client, people):
-    answer = switch(client, people.admin, "domains", False, "mail")
+    answer = switch(client, people.admin, "uptime", False)
     assert answer.status_code == 200, answer.text
     assert {p["key"]: p["enabled"] for p in answer.json()} == switches(client, people.owner)
     body = capabilities(client, people.member)
-    assert not [i for i in ids(body) if i.startswith(("domains.", "mail."))]
-    assert not {"domains", "mail"} & set(body["plugins"])
-    assert {"domains.domains", "mail.mailbox"} <= ids(capabilities(client, people.other))
+    assert not [i for i in ids(body) if i.startswith("uptime.")]
+    assert "uptime" not in body["plugins"]
+    assert "uptime.uptime" in ids(capabilities(client, people.other))
 
 
-def test_a_refusal_gives_the_reason(client, people):
-    refused = client.put(f"{API}/plugins/domains", headers=people.owner, json={"enabled": False})
-    assert (refused.status_code, refused.json()["detail"]) == (409, "Mail needs Domains.")
-    assert switches(client, people.owner)["domains"] is True
+def test_a_refusal_gives_the_reason(client, people, monkeypatch):
+    stock, shop = PluginMeta("stock", "Stock", ""), PluginMeta("shop", "Shop", "", requires=("stock",))
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(stock), DeclaredPlugin(shop)])
+    refused = client.put(f"{API}/plugins/stock", headers=people.owner, json={"enabled": False})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Shop needs Stock.")
+    assert switches(client, people.owner)["stock"] is True
+
+
+def test_domains_and_mail_have_no_switch(client, people):
+    assert not {"domains", "mail"} & set(switches(client, people.owner))
+    for key in ("domains", "mail"):
+        assert client.put(f"{API}/plugins/{key}", headers=people.owner, json={"enabled": False}).status_code == 409
+    assert {"domains.domains", "domains.dns", "mail.mail"} <= ids(capabilities(client, people.owner))
 
 
 def test_a_plugin_off_for_the_platform_is_invisible_to_teams(client, people):
@@ -113,7 +122,7 @@ def test_a_plugin_off_for_the_platform_is_invisible_to_teams(client, people):
 
 def test_platform_endpoints_need_a_platform_admin(client, people):
     assert client.get(f"{API}/admin/plugins", headers=people.owner).status_code == 403
-    assert switch(client, people.owner, "mail", False, path="/admin/plugins").status_code == 403
+    assert switch(client, people.owner, "uptime", False, path="/admin/plugins").status_code == 403
     assert switches(client, people.platform, "/admin/plugins")["importers"] is True
 
 
@@ -138,8 +147,8 @@ def test_everyone_gets_their_own_account_sections(client, people):
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("GET", "/meta/capabilities"), ("GET", "/plugins"), ("PUT", "/plugins/mail"),
-        ("GET", "/admin/plugins"), ("PUT", "/admin/plugins/mail"),
+        ("GET", "/meta/capabilities"), ("GET", "/plugins"), ("PUT", "/plugins/uptime"),
+        ("GET", "/admin/plugins"), ("PUT", "/admin/plugins/uptime"),
     ],
 )
 def test_all_five_need_a_sign_in(client, method, path):

@@ -12,6 +12,12 @@ import { createStore, type Store } from "@/sample/store"
 
 import { PlatformPluginsScreen } from "./platform-plugins-screen"
 
+// Shop needs Stock.
+vi.mock("@/sample/manifests", async (original) => {
+  const real = await original<typeof import("@/sample/manifests")>()
+  const { PAIR } = await import("@/sample/pair")
+  return { ...real, MANIFESTS: [...real.MANIFESTS, ...PAIR] }
+})
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const client = vi.hoisted(() => vi.fn())
 const server = vi.hoisted(() => vi.fn())
@@ -57,27 +63,27 @@ it("asks before switching off for every team", async () => {
 
 it("sends the change to the platform's address", async () => {
   await open()
-  await userEvent.click(toggle("Mail"))
+  await userEvent.click(toggle("Shop"))
   await userEvent.click(screen.getByRole("button", { name: "Switch off" }))
   await waitFor(() =>
-    expect(client.mock.calls).toEqual([["/admin/plugins/mail", { method: "PUT", body: { enabled: false } }]]),
+    expect(client.mock.calls).toEqual([["/admin/plugins/shop", { method: "PUT", body: { enabled: false } }]]),
   )
 })
 
 it("says that others go for every team too", async () => {
   await open()
-  await userEvent.click(toggle("Domains"))
+  await userEvent.click(toggle("Stock"))
   expect(
-    screen.getByRole("alertdialog", { name: "Mail needs Domains. Switch off both for every team?" }),
+    screen.getByRole("alertdialog", { name: "Shop needs Stock. Switch off both for every team?" }),
   ).toBeInTheDocument()
 })
 
 it("can't change a plugin the server settings switched off", async () => {
-  locked = ["mail"]
+  locked = ["shop"]
   await open()
-  expect(toggle("Mail")).toBeDisabled()
-  expect(toggle("Mail")).toHaveAccessibleDescription("Switched off in the server's settings.")
-  expect(toggle("Domains")).toBeEnabled()
+  expect(toggle("Shop")).toBeDisabled()
+  expect(toggle("Shop")).toHaveAccessibleDescription("Switched off in the server's settings.")
+  expect(toggle("Stock")).toBeEnabled()
 })
 
 it("opens at the first section", async () => {
@@ -88,7 +94,7 @@ it("shows the section beside the list of sections", async () => {
   await renderServer(await section("plugins"))
   expect(screen.getByRole("heading", { level: 1, name: "Platform admin" })).toBeInTheDocument()
   expect(within(screen.getByRole("navigation", { name: "Platform admin" })).getByRole("link", { current: "page" })).toHaveTextContent("Plugins")
-  expect(toggle("Mail")).toBeInTheDocument()
+  expect(toggle("Shop")).toBeInTheDocument()
 })
 
 it.each(["owner", "admin", "member"] as const)("is closed to %s", async (other) => {

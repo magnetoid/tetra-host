@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { resetSampleStore } from "@/lib/api-server"
 import type { Redirected } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -41,13 +41,4 @@ it("says so when there is no such domain or tab", async () => {
   unmount()
   await open("harborcafe.example", "nothing")
   expect(screen.getByRole("heading", { name: /This page isn't available/ })).toBeInTheDocument()
-})
-
-it("has nothing to open when Domains is off", async () => {
-  await backend("/plugins/domains", { method: "PUT", body: { enabled: false, with: ["mail"] } })
-  const { unmount } = await open("harborcafe.example", "dns")
-  expect(screen.getByRole("heading", { name: /Its plugin may be switched off/ })).toBeInTheDocument()
-  unmount()
-  await renderServer(await DomainHome({ params: Promise.resolve({ name: "harborcafe.example" }) }))
-  expect(screen.getByRole("heading", { name: /Its plugin may be switched off/ })).toBeInTheDocument()
 })

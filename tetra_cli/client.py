@@ -709,6 +709,10 @@ class TetraClient:
     def domains(self, project: str | None = None) -> Any:
         return self._request("GET", "/domains", params={"project": project} if project else None)
 
+    def project_security(self, project: str) -> Any:
+        """What to put right in a project, the worst first."""
+        return self._request("GET", f"/console/projects/{quote(project, safe='')}/security")
+
     def domains_overview(self) -> Any:
         """Account-level domains joined by apex: DNS zone, mail and routed hostnames."""
         return self._request("GET", "/domains/overview")
@@ -847,12 +851,46 @@ class TetraClient:
         return self._request("GET", "/mail", params={"refresh": "1"} if refresh else None)
 
     def create_mail_domain(
-        self, domain: str, *, description: str = "", quota_mb: int = 10240
+        self, domain: str, *, description: str = "", quota_mb: int = 10240, project: str = ""
     ) -> Any:
+        body: dict[str, Any] = {"domain": domain, "description": description, "quota_mb": quota_mb}
+        if project:
+            body["project"] = project
+        return self._request("POST", "/mail/domains", json_body=body)
+
+    def project_mail(self, project: str) -> Any:
+        """A project's mail domains, the team's of no project, and where mail can be set up."""
+        return self._request("GET", f"/console/projects/{quote(project, safe='')}/mail")
+
+    def project_dns(self, project: str, domain: str | None = None) -> Any:
+        """A project's domains, and where the DNS of one of them is kept."""
+        path = f"/console/projects/{quote(project, safe='')}/dns"
+        return self._request("GET", path + (f"?domain={quote(domain, safe='')}" if domain else ""))
+
+    def move_dns_domain(self, project: str, domain: str) -> Any:
         return self._request(
-            "POST",
-            "/mail/domains",
-            json_body={"domain": domain, "description": description, "quota_mb": quota_mb},
+            "POST", f"/console/projects/{quote(project, safe='')}/dns/{quote(domain, safe='')}/move"
+        )
+
+    def let_dns_domain_go(self, project: str, domain: str) -> Any:
+        """Out of the project. Its records stay."""
+        return self._request(
+            "DELETE", f"/console/projects/{quote(project, safe='')}/dns/{quote(domain, safe='')}"
+        )
+
+    def project_storage(self, project: str) -> Any:
+        """A project's buckets and the team's of no project."""
+        return self._request("GET", f"/console/projects/{quote(project, safe='')}/storage")
+
+    def move_mail_domain(self, project: str, domain: str) -> Any:
+        return self._request(
+            "POST", f"/console/projects/{quote(project, safe='')}/mail/{quote(domain, safe='')}/move"
+        )
+
+    def let_mail_domain_go(self, project: str, domain: str) -> Any:
+        """Out of the project. Its mailboxes and messages stay."""
+        return self._request(
+            "DELETE", f"/console/projects/{quote(project, safe='')}/mail/{quote(domain, safe='')}"
         )
 
     def delete_mail_domain(self, domain: str) -> Any:

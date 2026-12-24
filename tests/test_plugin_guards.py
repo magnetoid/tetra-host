@@ -9,8 +9,6 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.main import app
 from app.models import Domain, PluginSwitch, Tenant, UptimeMonitor
-from app.modules.dns.service import DnsService
-from app.modules.mail.service import MailService
 from app.plugins import registry
 from tests.plugin_people import PASSWORD, seed_people
 
@@ -19,18 +17,15 @@ API = "/api/v1"
 # (the operations, the plugin, at which level it is asked for). "platform" is for the work of
 # platform admins, which doesn't depend on what their own team switched off.
 PLUGIN_ROUTES = [
-    (r"\w+ /dns(/|$)", "domains", "team"),
-    (r"\w+ /domains(/|$)", "domains", "team"),
-    (r"\w+ /console/projects/\{slug\}/domains$", "domains", "team"),
     (r"GET /console/projects/\{slug\}/(analytics|cards/visitors)$", "analytics", "team"),
     (r"GET /console/analytics$", "analytics", "team"),
     (r"GET /console/projects/\{slug\}/(cards/errors|errors/\{issue_id\}/explain)$", "errors", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/uptime|uptime(/.*)?)$", "uptime", "team"),
     (r"\w+ /console/projects/\{slug\}/cron-jobs(/.*)?$", "cron", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/storage|storage(/.*)?)$", "storage", "team"),
+    (r"GET /console/projects/\{slug\}/security$", "security", "team"),
     (r"\w+ /console/projects/\{slug\}/ai-access(/.*)?$", "ai", "team"),
     (r"\w+ /console/ai-apps(/|$)", "mcp", "team"),
-    (r"\w+ /mail(/|$)", "mail", "team"),
     (r"\w+ /databases(/|$)", "databases", "team"),
     (r"GET /apps/\{project\}/analytics$", "analytics", "team"),
     (r"GET /apps/\{project\}/errors(/|$)", "errors", "team"),
@@ -58,12 +53,13 @@ CORE_ROUTES = [
     r"\w+ /plugins(/|$)",
     r"GET /(admin|admin/overview)$",
     r"\w+ /admin/plugins(/|$)",
+    r"\w+ /(dns|domains|mail)(/|$)",
     r"GET /apps$",
     r"DELETE /apps/\{project\}$",
     r"GET /apps/\{project\}/(compute|logs|volumes)$",
     r"POST /apps/\{project\}/(start|stop|restart)$",
     r"\w+ /(deploys|deploy-hooks|previews)(/|$)",
-    r"\w+ /console/projects(?!/\{slug\}/(domains|analytics|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|ai-access.*)$)(/|$)",
+    r"\w+ /console/projects(?!/\{slug\}/(analytics|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|security|ai-access.*)$)(/|$)",
     r"\w+ /console/(activity|team)$",
     r"\w+ /(team|teams|sso)(/|$)",
     r"\w+ /(tenants|tenant-admins|tenant-resources)(/|$)",
@@ -167,7 +163,7 @@ def test_a_team_switch_leaves_platform_work_alone(client, people):
 
 def test_core_works_with_every_plugin_off(client, people):
     switch_off(*everything())
-    for path in ("/auth/me", "/dashboard", "/apps", "/deploys", "/teams", "/team", "/account/tokens"):
+    for path in ("/auth/me", "/dashboard", "/apps", "/deploys", "/dns", "/domains", "/mail", "/teams", "/team", "/account/tokens"):
         answer = client.get(API + path, headers=people.owner)
         assert answer.status_code == 200, (path, answer.text)
 
@@ -183,103 +179,63 @@ def test_visitors_are_not_affected(client, people):
 
 
 def test_sign_in_is_checked_first(client, people):
-    switch_off("mail")
-    assert client.get(f"{API}/mail").status_code == 401
+    switch_off("uptime")
+    assert client.get(f"{API}/account/monitors").status_code == 401
+
+
+def test_domains_dns_and_mail_need_a_sign_in(client):
+    wrong = {}
+    for operation in operations():
+        method, path = operation.split(" ", 1)
+        if re.match(r"/(dns|domains|mail|console/projects/\{slug\}/(dns|domains|mail))(/|$)", path):
+            answer = client.request(method, API + re.sub(r"\{\w+\}", "x", path), json={})
+            if answer.status_code != 401:
+                wrong[operation] = answer.status_code
+    assert wrong == {}
 
 
 def test_the_other_team_keeps_its_plugin(client, people):
-    switch_off("mail", team="acme")
-    assert client.get(f"{API}/mail", headers=people.other).status_code == 200
+    switch_off("uptime", team="acme")
+    assert client.get(f"{API}/account/monitors", headers=people.other).status_code == 200
 
 
 def test_the_reason_says_who_can_switch_it_on(client, people):
-    switch_off("mail", team="acme")
-    answer = client.get(f"{API}/mail", headers=people.member)
+    switch_off("uptime", team="acme")
+    answer = client.get(f"{API}/account/monitors", headers=people.member)
     assert (answer.status_code, answer.json()["detail"]) == (
-        404, "Mail is switched off. An owner or admin can switch it on in Settings, Plugins.",
+        404, "Uptime is switched off. An owner or admin can switch it on in Settings, Plugins.",
     )
     assert answer.json()["request_id"]
-    switch_off("mail")
-    answer = client.get(f"{API}/mail", headers=people.member)
-    assert (answer.status_code, answer.json()["detail"]) == (404, "Mail isn't available here.")
+    switch_off("uptime")
+    answer = client.get(f"{API}/account/monitors", headers=people.member)
+    assert (answer.status_code, answer.json()["detail"]) == (404, "Uptime isn't available here.")
 
 
-def test_graphql_dns_and_mail(client, people):
-    switch_off("mail", "domains", team="acme")
-    for field, key, query in (
-        ("mail", "mail", "{ mail { domains { domainName } } }"),
-        ("dns", "domains", "{ dns { selectedZone } }"),
-    ):
-        body = client.post("/graphql", headers=people.owner, json={"query": query}).json()
-        assert body["data"] is None, field
-        assert body["errors"][0]["extensions"] == {"code": "plugin_disabled", "plugin": key}
-        assert not client.post("/graphql", headers=people.other, json={"query": query}).json().get(
-            "errors"
-        )
-
-
-@pytest.fixture
-def no_provider_calls(monkeypatch):
-    """Being asked at all is the failure, not what the provider would answer."""
-
-    def called(*_args, **_kwargs):
-        raise AssertionError("asked a provider whose plugin is off")
-
-    monkeypatch.setattr(MailService, "__init__", called)
-    monkeypatch.setattr(DnsService, "load_for_tenant", called)
-
-
-def test_mixed_pages_leave_out_what_is_off(client, people, no_provider_calls):
+def test_the_dashboard_leaves_out_what_is_off(client, people):
     asyncio.run(_add_for_acme(UptimeMonitor, url="https://shop.example", status="up"))
-    switch_off("mail", "domains", "uptime", team="acme")
+    switch_off("uptime", team="acme")
     dashboard = client.get(f"{API}/dashboard", headers=people.owner)
     assert dashboard.status_code == 200, dashboard.text
-    assert [p["name"] for p in dashboard.json()["providers"]] == ["Tetra Engine"]
+    assert [p["name"] for p in dashboard.json()["providers"]] == ["Tetra Engine", "Mailcow", "Cloudflare"]
     metrics = dashboard.json()["metrics"]
-    assert (metrics["mail_domains"], metrics["mailboxes"], metrics["dns_zones"]) == (0, 0, 0)
     assert (metrics["monitors_total"], metrics["monitors_up"]) == (0, 0)
 
-    query = "{ dashboard { providers { name } metrics { mailDomains dnsZones } } }"
-    body = client.post("/graphql", headers=people.owner, json={"query": query}).json()
-    assert body["data"]["dashboard"] == {
-        "providers": [{"name": "Tetra Engine"}], "metrics": {"mailDomains": 0, "dnsZones": 0},
-    }
 
-
-def test_the_domains_list_works_without_mail(client, people, no_provider_calls):
-    switch_off("mail", team="acme")
-    answer = client.get(f"{API}/domains/overview", headers=people.owner)
-    assert answer.status_code == 200, answer.text
-    assert [p["name"] for p in answer.json()["providers"]] == ["Cloudflare"]
-
-
-def open_old_panel(client) -> str:
-    """Sign in to the old server-rendered panel as Acme's owner; answers its first page."""
+def test_the_old_pages_have_dns_and_mail(client, people):
     token = re.search(r'name="csrf_token" value="([^"]+)"', client.get("/auth/login").text)[1]
-    answer = client.post(
+    page = client.post(
         "/auth/login",
         data={
             "email": "owner@acme.example", "password": PASSWORD, "csrf_token": token,
             "next_url": "/dashboard",
         },
-    )
-    assert answer.status_code == 200, answer.text
-    return answer.text
-
-
-def test_the_old_pages_and_their_links(client, people):
-    page = open_old_panel(client)
+    ).text
     assert 'href="/mail"' in page and 'href="/dns"' in page
-    switch_off("mail", "domains", team="acme")
-    page = client.get("/dashboard").text
-    assert 'href="/mail"' not in page and 'href="/dns"' not in page
-    assert "Mailcow mailbox count" not in page and "Cloudflare zone inventory" not in page
+    assert "Mailcow mailbox count" in page and "Cloudflare zone inventory" in page
     for path in ("/mail", "/dns"):
-        answer = client.get(path)
-        assert (answer.status_code, answer.json()["code"]) == (404, "plugin_disabled")
+        assert client.get(path).status_code == 200
 
 
 def test_the_old_pages_still_ask_for_a_sign_in_first(client):
-    switch_off("mail")
     answer = client.get("/mail", follow_redirects=False)
     assert (answer.status_code, answer.headers["location"]) == (303, "/auth/login?next=/mail")

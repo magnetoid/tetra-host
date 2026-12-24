@@ -54,6 +54,13 @@ async def refusal(switching) -> tuple[int, str]:
     return caught.value.status_code, caught.value.message
 
 
+@pytest.fixture
+def pair(monkeypatch):
+    """Two plugins of which one needs the other. None of the panel's own does today."""
+    stock, shop = PluginMeta("stock", "Stock", ""), PluginMeta("shop", "Shop", "", requires=("stock",))
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(stock), DeclaredPlugin(shop)])
+
+
 def state(views) -> dict[str, bool]:
     return {view.meta.key: view.enabled for view in views}
 
@@ -70,59 +77,59 @@ def test_everything_is_on_without_rows():
 
 def test_a_team_switch_reaches_only_that_team():
     async def scenario(service, actor):
-        await service.switch("mail", enabled=False, tenant_id=ACME, actor=actor)
-        assert state(await service.for_team(ACME))["mail"] is False
-        assert await service.is_on("mail", ACME) is False
-        assert state(await service.for_team(OTHER))["mail"] is True
-        assert state(await service.for_platform())["mail"] is True
+        await service.switch("uptime", enabled=False, tenant_id=ACME, actor=actor)
+        assert state(await service.for_team(ACME))["uptime"] is False
+        assert await service.is_on("uptime", ACME) is False
+        assert state(await service.for_team(OTHER))["uptime"] is True
+        assert state(await service.for_platform())["uptime"] is True
 
     run(scenario)
 
 
 def test_the_platform_switch_reaches_every_team():
     async def scenario(service, actor):
-        await service.switch("mail", enabled=False, tenant_id=PLATFORM, actor=actor)
+        await service.switch("uptime", enabled=False, tenant_id=PLATFORM, actor=actor)
         for tenant in (ACME, OTHER):
-            assert await service.is_on("mail", tenant) is False
-            assert "mail" not in state(await service.for_team(tenant))
+            assert await service.is_on("uptime", tenant) is False
+            assert "uptime" not in state(await service.for_team(tenant))
             assert await refusal(
-                service.switch("mail", enabled=True, tenant_id=tenant, actor=actor)
+                service.switch("uptime", enabled=True, tenant_id=tenant, actor=actor)
             ) == (404, "Plugin not found.")
 
     run(scenario)
 
 
-def test_a_plugin_is_off_when_one_it_needs_is_off():
+def test_a_plugin_is_off_when_one_it_needs_is_off(pair):
     async def scenario(service, actor):
-        service.session.add(PluginSwitch(plugin_key="domains", enabled=False))
+        service.session.add(PluginSwitch(plugin_key="stock", enabled=False))
         await service.session.flush()
-        assert await service.is_on("mail", ACME) is False
+        assert await service.is_on("shop", ACME) is False
 
     run(scenario)
 
 
-def test_switching_off_names_what_needs_it():
+def test_switching_off_names_what_needs_it(pair):
     async def scenario(service, actor):
         assert await refusal(
-            service.switch("domains", enabled=False, tenant_id=ACME, actor=actor)
-        ) == (409, "Mail needs Domains.")
-        assert await service.is_on("domains", ACME)
-        await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
+            service.switch("stock", enabled=False, tenant_id=ACME, actor=actor)
+        ) == (409, "Shop needs Stock.")
+        assert await service.is_on("stock", ACME)
+        await service.switch("stock", enabled=False, tenant_id=ACME, actor=actor, together=["shop"])
         now = state(await service.for_team(ACME))
-        assert (now["domains"], now["mail"]) == (False, False)
+        assert (now["stock"], now["shop"]) == (False, False)
 
     run(scenario)
 
 
-def test_switching_on_needs_what_it_needs():
+def test_switching_on_needs_what_it_needs(pair):
     async def scenario(service, actor):
-        await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
+        await service.switch("stock", enabled=False, tenant_id=ACME, actor=actor, together=["shop"])
         assert await refusal(
-            service.switch("mail", enabled=True, tenant_id=ACME, actor=actor)
-        ) == (409, "Mail needs Domains.")
-        await service.switch("domains", enabled=True, tenant_id=ACME, actor=actor)
-        await service.switch("mail", enabled=True, tenant_id=ACME, actor=actor)
-        assert await service.is_on("mail", ACME)
+            service.switch("shop", enabled=True, tenant_id=ACME, actor=actor)
+        ) == (409, "Shop needs Stock.")
+        await service.switch("stock", enabled=True, tenant_id=ACME, actor=actor)
+        await service.switch("shop", enabled=True, tenant_id=ACME, actor=actor)
+        assert await service.is_on("shop", ACME)
 
     run(scenario)
 
@@ -158,23 +165,23 @@ def test_a_team_cannot_switch_a_plugin_for_platform_admins():
     run(scenario)
 
 
-def test_changes_are_in_the_audit_log_once():
+def test_changes_are_in_the_audit_log_once(pair):
     async def scenario(service, actor):
         for _ in range(2):
             await service.switch(
-                "domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"]
+                "stock", enabled=False, tenant_id=ACME, actor=actor, together=["shop"]
             )
         await service.switch("uptime", enabled=False, tenant_id=PLATFORM, actor=actor)
         await service.switch("uptime", enabled=True, tenant_id=PLATFORM, actor=actor)
         events = (await service.session.scalars(select(AuditEvent))).all()
         assert sorted((e.action, e.target, e.actor_email) for e in events) == [
-            ("plugin.switch_off", "acme/domains", "owner@acme.example"),
-            ("plugin.switch_off", "acme/mail", "owner@acme.example"),
+            ("plugin.switch_off", "acme/shop", "owner@acme.example"),
+            ("plugin.switch_off", "acme/stock", "owner@acme.example"),
             ("plugin.switch_off", "platform/uptime", "owner@acme.example"),
             ("plugin.switch_on", "platform/uptime", "owner@acme.example"),
         ]
         row = await service.session.scalar(
-            select(PluginSwitch).where(PluginSwitch.plugin_key == "mail")
+            select(PluginSwitch).where(PluginSwitch.plugin_key == "shop")
         )
         assert row.changed_by == "owner@acme.example" and row.changed_at is not None
 
@@ -208,6 +215,20 @@ def test_unknown_names_in_the_server_setting_are_logged_and_ignored(caplog, monk
         assert await service.is_on("core", ACME)
 
     run(scenario, disabled=" uptme, core ,Cron,")
+
+
+def test_domains_and_mail_stay_on_whatever_was_switched_off_before():
+    """They could be switched off once, and those rows may still be there."""
+    async def scenario(service, actor):
+        service.session.add_all(PluginSwitch(plugin_key=key, enabled=False) for key in ("domains", "mail"))
+        await service.session.flush()
+        assert await service.is_on("domains", ACME) and await service.is_on("mail", ACME)
+        for key in ("domains", "mail"):
+            assert (await refusal(service.switch(key, enabled=False, tenant_id=ACME, actor=actor)))[1] == (
+                "The core can't be switched off."
+            )
+
+    run(scenario, disabled="mail")
 
 
 def test_a_row_for_a_removed_plugin_is_ignored():
@@ -263,9 +284,9 @@ def test_items_are_sorted_and_only_for_who_may_see_them(monkeypatch):
         assert [i.label for i in owner["menu"]] == [
             "Projects", "Domains", "Analytics", "Activity", "Usage", "Settings",
         ]
-        await service.switch("domains", enabled=False, tenant_id=ACME, actor=actor, together=["mail"])
+        await service.switch("analytics", enabled=False, tenant_id=ACME, actor=actor)
         menu = (await service.items(ACME, "owner"))["menu"]
-        assert [i.label for i in menu] == ["Projects", "Analytics", "Activity", "Usage", "Settings"]
+        assert [i.label for i in menu] == ["Projects", "Domains", "Activity", "Usage", "Settings"]
 
     run(scenario)
 
@@ -290,14 +311,14 @@ def test_admin_items_follow_the_platform_not_the_team(monkeypatch):
     run(scenario)
 
 
-def test_paused_lists_teams():
+def test_paused_lists_teams(pair):
     async def scenario(service, actor):
         assert (await service.paused("cron")).covers(ACME) is False
         await service.switch("cron", enabled=False, tenant_id=ACME, actor=actor)
         paused = await service.paused("cron")
         assert paused.covers(ACME) and not paused.covers(OTHER) and not paused.everywhere
-        await service.switch("domains", enabled=False, tenant_id=OTHER, actor=actor, together=["mail"])
-        assert (await service.paused("mail")).covers(OTHER)
+        await service.switch("stock", enabled=False, tenant_id=OTHER, actor=actor, together=["shop"])
+        assert (await service.paused("shop")).covers(OTHER)
         await service.switch("cron", enabled=False, tenant_id=PLATFORM, actor=actor)
         assert (await service.paused("cron")).covers(OTHER)
 

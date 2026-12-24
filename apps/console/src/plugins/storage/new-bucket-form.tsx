@@ -68,7 +68,7 @@ export function NewBucketForm({ projects, project }: { projects: { slug: string;
           text="Copy these now and keep them with your app's settings. The secret isn't shown again."
           value={credentialsOf(made)}
           what="Credentials"
-          onDone={() => router.push(projectLink(into, "settings/storage"))}
+          onDone={() => router.push(projectLink(into, "storage"))}
         />
       )}
     </>
