@@ -17,9 +17,10 @@ from app.config import get_settings
 from app.models import Deployment, TenantResource
 from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import KIND_APP
+from app.models.workspace import KIND_APP, WorkspaceApp
 from app.modules.domains.service import DomainsService
 from app.modules.workspaces.service import WorkspaceService
+from app.services import kept_data
 from app.services.app_catalog import (
     AppCatalog,
     AppTemplate,
@@ -239,7 +240,12 @@ class AppsService:
 
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
+        environment_id = await self._environment_of(session, tenant_id, clean_project)
+        had = await self.engine.stack_volumes(clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)
+        left = await self._volumes_left(had, remove=volumes)
+        if left:
+            await kept_data.keep(session, tenant_id, clean_project, environment_id, left)
         await DomainsService.for_request(self.request).remove_app(session, tenant_id, clean_project)
         await session.execute(
             delete(TenantResource).where(
@@ -258,9 +264,30 @@ class AppsService:
             )
         )
         await remove_app_data(session, tenant_id, clean_project)
-        if volumes:
+        if volumes and not left:
             await data_is_gone(session, tenant_id, clean_project)
         return result
+
+    async def _volumes_left(self, had: list[str], *, remove: bool) -> list[str]:
+        """When Docker can't say, they are taken to be there: a name that is free by mistake would
+        give one team's data to another."""
+        if not had:
+            return []
+        try:
+            return await (self.engine.remove_volumes(had) if remove else self.engine.existing_volumes(had))
+        except DockerEngineError as exc:
+            logger.warning("couldn't see which of %s are left: %s", ", ".join(had), exc)
+            return had
+
+    @staticmethod
+    async def _environment_of(session: AsyncSession, tenant_id: str | None, project: str) -> str:
+        where = select(WorkspaceApp.environment_id).where(
+            WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
+        )
+        if (found := await session.scalar(where)) is None:
+            await WorkspaceService(session).sync()
+            found = await session.scalar(where)
+        return found or ""
 
     async def logs_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, *, tail: int = 200,
