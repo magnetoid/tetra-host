@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from "react"
 
 import type { DomainEntry } from "@/contract/domains"
 import type { Place, Role } from "@/contract/plugins"
-import type { ProjectDetail } from "@/contract/projects"
+import type { ProjectDetail, Service } from "@/contract/projects"
 
 import * as addons from "./addons"
 import * as ai from "./ai"
@@ -32,6 +32,9 @@ export type ProjectScreenProps = {
   /** On Overview: the groups of services that plugins add. */
   pluginServices?: ReactNode
 }
+
+/** Anything on the page of one app. `cards` is for its Overview only. */
+export type AppScreenProps = ProjectScreenProps & { app: string; service: Service }
 
 /** A screen of the menu on the left. */
 export type MenuScreenProps = { searchParams: Record<string, string | undefined> }
@@ -67,6 +70,9 @@ export type Screens = {
   overview_services?: Record<string, ComponentType<ProjectScreenProps>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>
+  app_tabs?: Record<string, ComponentType<AppScreenProps>>
+  app_settings?: Record<string, ComponentType<AppScreenProps>>
+  app_cards?: Record<string, ComponentType<AppScreenProps>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
   service_pages?: Record<string, ComponentType<ServicePageProps>>
 }

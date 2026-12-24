@@ -13,6 +13,7 @@ export const icons = { "domains.domains": Globe }
 
 export const screens: Screens = {
   menu: { "domains.domains": DomainsPage },
+  app_tabs: { "domains.domains": ProjectDomains },
   project_tabs: { "domains.domains": ProjectDomains, "domains.dns": ProjectDnsTab },
   overview_services: { "domains.dns": DnsServices },
   domain_tabs: { "domains.dns": DnsTab, "domains.web": WebTab },

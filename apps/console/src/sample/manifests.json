@@ -144,6 +144,65 @@
           "kind": ""
         }
       ],
+      "app_tabs": [
+        {
+          "id": "core.deployments",
+          "label": "Deployments",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true,
+          "kind": ""
+        },
+        {
+          "id": "core.variables",
+          "label": "Variables",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "app_settings": [
+        {
+          "id": "core.git",
+          "label": "Git",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true,
+          "kind": ""
+        },
+        {
+          "id": "core.build",
+          "label": "Build",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true,
+          "kind": ""
+        },
+        {
+          "id": "core.health-check",
+          "label": "Health check",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true,
+          "kind": ""
+        },
+        {
+          "id": "core.volumes",
+          "label": "Volumes",
+          "order": 45,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -291,6 +350,9 @@
       ],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [
         {
           "id": "mail.mail",
@@ -378,6 +440,19 @@
       ],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [
+        {
+          "id": "domains.domains",
+          "label": "Domains",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [
         {
           "id": "domains.dns",
@@ -445,6 +520,9 @@
           "kind": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -520,6 +598,9 @@
           "kind": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [
@@ -584,6 +665,9 @@
         }
       ],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -662,6 +746,9 @@
           "kind": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -734,6 +821,9 @@
         }
       ],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -768,6 +858,9 @@
           "kind": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -826,6 +919,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -870,6 +966,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [
@@ -933,6 +1032,9 @@
       ],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -991,6 +1093,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -1025,6 +1130,9 @@
           "kind": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -1084,6 +1192,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -1118,6 +1229,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -1142,6 +1256,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],

@@ -11,9 +11,9 @@ export const getCapabilities = cache(async (): Promise<Capabilities> => {
     import("@/plugins/registry"),
     api<Capabilities>("/meta/capabilities"),
   ])
-  // The backend may be newer than this console. A link must never lead nowhere.
+  // The backend may be newer than this console, or for a moment older. A link must never lead nowhere.
   const items = Object.fromEntries(
-    PLACES.map((place) => [place, capabilities.items[place].filter((item) => screenFor(place, item.id))]),
+    PLACES.map((place) => [place, (capabilities.items[place] ?? []).filter((item) => screenFor(place, item.id))]),
   ) as Capabilities["items"]
   return { ...capabilities, items }
 })

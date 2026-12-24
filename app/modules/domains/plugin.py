@@ -18,6 +18,7 @@ class DomainsPlugin:
         contributes=Contributes(
             menu=(Item("domains.domains", "Domains", 20),),
             project_tabs=(Item("domains.domains", "Domains", 50), Item("domains.dns", "DNS", 53)),
+            app_tabs=(Item("domains.domains", "Domains", 40),),
             overview_services=(Item("domains.dns", "DNS", 20),),
             domain_tabs=(Item("domains.dns", "DNS", 10), Item("domains.web", "Web", 20)),
             new_items=(

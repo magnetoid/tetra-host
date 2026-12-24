@@ -52,6 +52,16 @@ export const screens: Screens = {
     "core.health-check": HealthCheckSection,
     "core.volumes": VolumesSection,
   },
+  app_tabs: {
+    "core.deployments": DeploymentsScreen,
+    "core.variables": VariablesScreen,
+  },
+  app_settings: {
+    "core.git": GitSection,
+    "core.build": BuildSection,
+    "core.health-check": HealthCheckSection,
+    "core.volumes": VolumesSection,
+  },
   team_settings: {
     "core.general": TeamGeneral,
     "core.members": MembersScreen,
