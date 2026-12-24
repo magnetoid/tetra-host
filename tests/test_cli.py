@@ -1,10 +1,12 @@
 import csv
 import io
 import json
+import os
 
 import httpx
 import pytest
 
+from tetra_cli import cli
 from tetra_cli.cli import build_parser, main
 from tetra_cli.client import TetraClient, TetraError
 
@@ -2259,3 +2261,217 @@ def test_backup_status_for_platform_admins(monkeypatch, capsys):
     assert main(["backup", "status"]) == 0
     out = capsys.readouterr().out
     assert "not confirmed yet" in out and "nothing is kept off the server" in out and "Acme" in out
+
+
+# ── signing in lasts ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def panel(monkeypatch, tmp_path):
+    """A panel that remembers what it was asked, and the settings folder of this computer."""
+    monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("TETRA_API_URL", raising=False)
+    monkeypatch.delenv("TETRA_TOKEN", raising=False)
+    monkeypatch.setattr("tetra_cli.cli.socket.gethostname", lambda: "olive-laptop.local")
+
+    class Panel:
+        asked: list[tuple[str, str, str, dict]] = []
+        keys = 0
+        refuse_keys = 0
+        refuse_revoke = 0
+        folder = tmp_path
+
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            path = request.url.path.removeprefix("/api/v1")
+            body = json.loads(request.content) if request.content else {}
+            self.asked.append(
+                (request.method, path, request.headers.get("authorization", ""), body)
+            )
+            if path == "/auth/login":
+                return httpx.Response(200, json={"token": "short", "admin": {}})
+            if path == "/account/tokens":
+                if self.refuse_keys:
+                    return httpx.Response(self.refuse_keys, json={"detail": "Not now."})
+                self.keys += 1
+                return httpx.Response(
+                    201,
+                    json={
+                        "id": f"key-{self.keys}", "token": f"tetra_long{self.keys}",
+                        "expires_at": "2027-03-24T10:00:00Z",
+                    },
+                )
+            if path.startswith("/account/tokens/"):
+                if self.refuse_revoke:
+                    return httpx.Response(self.refuse_revoke, json={"detail": "Token not found."})
+                return httpx.Response(200, json={"ok": True})
+            return httpx.Response(200, json={"email": "olive@acme.example"})
+
+        def saved(self) -> dict:
+            return json.loads((tmp_path / "config.json").read_text())
+
+    here = Panel()
+    here.asked = []
+    real = TetraClient
+    monkeypatch.setattr(
+        "tetra_cli.cli.TetraClient",
+        lambda url, token="": real(url, token, transport=httpx.MockTransport(here)),
+    )
+    return here
+
+
+LOGIN = ["login", "--url", "http://panel.test", "--email", "olive@acme.example", "--password", "secretpass"]
+
+
+def test_login_keeps_a_key_of_90_days(panel, capsys):
+    assert main(LOGIN) == 0
+    made = [a for a in panel.asked if a[1] == "/account/tokens"]
+    assert made == [
+        ("POST", "/account/tokens", "Bearer short", {"name": "tetra on olive-laptop", "expires_in_days": 90})
+    ]
+    assert panel.saved() == {"url": "http://panel.test", "token": "tetra_long1", "token_id": "key-1"}
+    said = capsys.readouterr().out
+    assert "24 March 2027" in said
+    assert "tetra_long1" not in said and "secretpass" not in said
+    assert (panel.folder / "config.json").stat().st_mode & 0o077 == 0
+
+
+def _ended(panel) -> list[tuple[str, str]]:
+    return [a[1:3] for a in panel.asked if a[0] == "DELETE"]
+
+
+OLD_KEY = ("/account/tokens/key-1", "Bearer tetra_long1")
+
+
+def test_a_new_login_ends_this_computers_old_key_with_that_key_itself(panel):
+    """The new sign-in may be another person's, who can't end it."""
+    main(LOGIN)
+    assert main(LOGIN) == 0
+    assert _ended(panel) == [OLD_KEY]
+    assert panel.saved()["token"] == "tetra_long2"
+
+
+def test_the_old_key_ends_even_when_the_new_login_gets_none(panel):
+    main(LOGIN)
+    panel.refuse_keys = 403
+    assert main(LOGIN) == 0
+    assert _ended(panel) == [OLD_KEY]
+
+
+def test_an_old_key_that_is_already_gone_doesnt_stop_a_login(panel, capsys):
+    main(LOGIN)
+    panel.refuse_revoke = 401
+    assert main(LOGIN) == 0
+    assert "still works" not in capsys.readouterr().err
+
+
+def test_a_login_says_when_the_old_key_could_not_be_ended(panel, capsys):
+    main(LOGIN)
+    panel.refuse_revoke = 503
+    assert main(LOGIN) == 0
+    err = capsys.readouterr().err
+    assert "still works" in err and "API keys" in err and "tetra_" not in err
+    assert panel.saved()["token"] == "tetra_long2"
+
+
+def test_the_old_key_of_another_panel_ends_there(panel, monkeypatch):
+    main(LOGIN)
+    asked = []
+    known = cli.TetraClient
+    monkeypatch.setattr(
+        "tetra_cli.cli.TetraClient", lambda url, token="": asked.append((url, token)) or known(url, token)
+    )
+    main(["login", "--url", "https://other.test", *LOGIN[3:]])
+    assert asked[-1] == (LOGIN[2].rstrip("/"), "tetra_long1")
+    assert _ended(panel) == [OLD_KEY]
+
+
+def test_login_works_for_12_hours_when_no_key_can_be_made(panel, capsys):
+    panel.refuse_keys = 403
+    assert main(LOGIN) == 0
+    assert panel.saved() == {"url": "http://panel.test", "token": "short"}
+    assert "a few hours" in capsys.readouterr().out
+
+
+def test_logout_ends_the_key_and_forgets_it(panel, capsys):
+    main(LOGIN)
+    assert main(["logout"]) == 0
+    assert panel.asked[-1][:3] == ("DELETE", "/account/tokens/key-1", "Bearer tetra_long1")
+    assert panel.saved() == {"url": "http://panel.test", "token": ""}
+    assert main(["whoami"]) == 1
+    assert "tetra login" in capsys.readouterr().err
+
+
+def test_logout_ends_the_saved_key_not_the_one_in_the_environment(panel, monkeypatch):
+    main(LOGIN)
+    monkeypatch.setenv("TETRA_TOKEN", "tetra_of_ci")
+    main(["logout"])
+    assert panel.asked[-1][:3] == ("DELETE", "/account/tokens/key-1", "Bearer tetra_long1")
+
+
+def test_logout_says_when_the_key_could_not_be_ended(panel, capsys):
+    main(LOGIN)
+    panel.refuse_revoke = 503
+    assert main(["logout"]) == 1
+    assert "API keys" in capsys.readouterr().err
+    assert panel.saved()["token"] == ""
+
+
+def test_a_login_that_ran_out_says_what_to_do(monkeypatch, capsys):
+    refused = lambda request: httpx.Response(401, json={"detail": "Invalid session token."})  # noqa: E731
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(refused))
+    assert main(["whoami"]) == 1
+    said = capsys.readouterr().err
+    assert "Your sign-in has run out or was ended. Run `tetra login`." in said
+
+
+def test_a_wrong_password_isnt_called_a_sign_in_that_ran_out(monkeypatch, capsys):
+    refused = lambda request: httpx.Response(401, json={"detail": "Wrong email or password."})  # noqa: E731
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(refused))
+    main(["whoami"])
+    assert "Wrong email or password." in capsys.readouterr().err
+
+
+def test_the_key_of_a_login_works_on_the_real_panel(panel, client, monkeypatch):
+    def through(request: httpx.Request) -> httpx.Response:
+        answer = client.request(
+            request.method, request.url.path, content=request.content, headers=dict(request.headers)
+        )
+        return httpx.Response(answer.status_code, content=answer.content)
+
+    real = TetraClient
+    monkeypatch.setattr(
+        "tetra_cli.cli.TetraClient",
+        lambda url, token="": real(url, token, transport=httpx.MockTransport(through)),
+    )
+    login = ["login", "--url", "http://testserver", "--email", os.environ["ADMIN_BOOTSTRAP_EMAIL"],
+             "--password", os.environ["ADMIN_BOOTSTRAP_PASSWORD"]]
+    assert main(login) == 0
+    old = panel.saved()["token"]
+    assert main(login) == 0
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old}"}).status_code == 401
+    key = panel.saved()["token"]
+    assert key.startswith("tetra_") and main(["whoami"]) == 0
+    assert main(["logout"]) == 0
+    again = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {key}"})
+    assert again.status_code == 401
+
+
+def test_logout_without_a_network_still_signs_out_here(panel, capsys, monkeypatch):
+    main(LOGIN)
+
+    def nobody(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr("tetra_cli.cli.TetraClient", lambda url, token="": make_client(nobody, token))
+    assert main(["logout"]) == 1
+    assert "still works" in capsys.readouterr().err
+    assert panel.saved()["token"] == ""
+
+
+def test_a_panel_that_cant_be_reached_is_said_in_a_line(monkeypatch, capsys):
+    def nobody(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(nobody))
+    assert main(["whoami"]) == 1
+    assert "the panel can't be reached" in capsys.readouterr().err
