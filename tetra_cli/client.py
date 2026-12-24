@@ -209,6 +209,12 @@ class TetraClient:
             json_body={"enabled": enabled, "with": list(together)},
         )
 
+    def plugin_settings(self, key: str) -> Any:
+        return self._request("GET", f"/plugins/{key}/settings")
+
+    def change_plugin_settings(self, key: str, changes: dict[str, str]) -> Any:
+        return self._request("PATCH", f"/plugins/{key}/settings", json_body=changes)
+
     # ── Team / RBAC ────────────────────────────────────────────────────────
     def team(self) -> Any:
         return self._request("GET", "/team")

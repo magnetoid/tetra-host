@@ -62,6 +62,26 @@ test("Domains and Mail are part of the system and have no switch", async ({ page
   await expect(menu(page, "Domains")).toBeVisible()
 })
 
+test("each plugin has a page with settings the server keeps", async ({ page, team }) => {
+  await page.goto("/settings/plugins")
+  await signIn(page, team.owner)
+  await page.getByRole("link", { name: "Analytics settings" }).click()
+  await expect(page).toHaveURL("/settings/plugins/analytics")
+  const addresses = page.getByLabel("Don't count visits from")
+  await page.getByLabel("Keep numbers for").selectOption("30 days")
+  await addresses.fill("office")
+  await page.getByRole("button", { name: "Save changes" }).click()
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Don't count visits from: office isn't an IP address.")
+  await addresses.fill("203.0.113.7")
+  await page.getByRole("button", { name: "Save changes" }).click()
+  await expect(page.getByText("Changes saved")).toBeVisible()
+  await page.reload()
+  await expect(addresses).toHaveValue("203.0.113.7")
+  await expect(page.getByLabel("Keep numbers for")).toHaveValue("30")
+  await page.goto("/activity")
+  await expect(page.getByText(/changed the settings of/).first()).toBeVisible()
+})
+
 test("a member sees the switches but can't use them", async ({ page, team }) => {
   await page.goto("/settings/plugins")
   await signIn(page, team.member)

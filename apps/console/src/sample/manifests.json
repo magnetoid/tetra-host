@@ -252,7 +252,8 @@
         }
       ],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "mail",
@@ -308,7 +309,8 @@
         }
       ],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "domains",
@@ -392,7 +394,8 @@
         }
       ],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "databases",
@@ -444,7 +447,29 @@
           "kind": "database"
         }
       ]
-    }
+    },
+    "settings": [
+      {
+        "key": "backup_time",
+        "label": "Back up new databases at",
+        "default": "03:00",
+        "kind": "time",
+        "help": "Every day, in UTC. Databases you have keep their time, which is in their project's settings.",
+        "choices": [],
+        "least": 0,
+        "most": 0
+      },
+      {
+        "key": "backup_keep",
+        "label": "Backups to keep of a new database",
+        "default": "7",
+        "kind": "number",
+        "help": "One is made each day, and the oldest are deleted.",
+        "choices": [],
+        "least": 1,
+        "most": 90
+      }
+    ]
   },
   {
     "key": "analytics",
@@ -496,7 +521,42 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": [
+      {
+        "key": "keep_days",
+        "label": "Keep numbers for",
+        "default": "90",
+        "kind": "choice",
+        "help": "Older ones are deleted every night.",
+        "choices": [
+          {
+            "value": "30",
+            "label": "30 days"
+          },
+          {
+            "value": "60",
+            "label": "60 days"
+          },
+          {
+            "value": "90",
+            "label": "90 days"
+          }
+        ],
+        "least": 0,
+        "most": 0
+      },
+      {
+        "key": "own_addresses",
+        "label": "Don't count visits from",
+        "default": "",
+        "kind": "addresses",
+        "help": "IP addresses of your office or home, separated by commas. Their requests still count, but not as page views or visitors.",
+        "choices": [],
+        "least": 0,
+        "most": 0
+      }
+    ]
   },
   {
     "key": "uptime",
@@ -548,7 +608,36 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": [
+      {
+        "key": "failures",
+        "label": "Call a site down after",
+        "default": "1",
+        "kind": "choice",
+        "help": "Sites are checked once a minute. A higher number leaves out short hiccups, and alerts come later.",
+        "choices": [
+          {
+            "value": "1",
+            "label": "1 failed check"
+          },
+          {
+            "value": "2",
+            "label": "2 failed checks in a row"
+          },
+          {
+            "value": "3",
+            "label": "3 failed checks in a row"
+          },
+          {
+            "value": "5",
+            "label": "5 failed checks in a row"
+          }
+        ],
+        "least": 0,
+        "most": 0
+      }
+    ]
   },
   {
     "key": "errors",
@@ -580,7 +669,8 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "cron",
@@ -622,7 +712,32 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": [
+      {
+        "key": "patience",
+        "label": "Wait for an answer",
+        "default": "30",
+        "kind": "choice",
+        "help": "A job that hasn't answered by then counts as failed.",
+        "choices": [
+          {
+            "value": "10",
+            "label": "10 seconds"
+          },
+          {
+            "value": "30",
+            "label": "30 seconds"
+          },
+          {
+            "value": "60",
+            "label": "60 seconds"
+          }
+        ],
+        "least": 0,
+        "most": 0
+      }
+    ]
   },
   {
     "key": "templates",
@@ -654,7 +769,8 @@
         }
       ],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "usage",
@@ -705,7 +821,8 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "storage",
@@ -771,7 +888,8 @@
         }
       ],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "security",
@@ -803,7 +921,8 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "ai",
@@ -859,7 +978,19 @@
         }
       ],
       "service_pages": []
-    }
+    },
+    "settings": [
+      {
+        "key": "most",
+        "label": "Largest monthly limit of a key, in dollars",
+        "default": "0",
+        "kind": "number",
+        "help": "For new keys and changed limits. 0 means any limit.",
+        "choices": [],
+        "least": 0,
+        "most": 100000
+      }
+    ]
   },
   {
     "key": "addons",
@@ -891,7 +1022,8 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "importers",
@@ -913,7 +1045,8 @@
       "account_sections": [],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": []
   },
   {
     "key": "mcp",
@@ -945,6 +1078,27 @@
       ],
       "new_items": [],
       "service_pages": []
-    }
+    },
+    "settings": [
+      {
+        "key": "changes",
+        "label": "What AI apps may do",
+        "default": "yes",
+        "kind": "choice",
+        "help": "Holds for every AI app of everybody in the team, also those already connected.",
+        "choices": [
+          {
+            "value": "yes",
+            "label": "Look, and make changes when their person allows it"
+          },
+          {
+            "value": "no",
+            "label": "Only look"
+          }
+        ],
+        "least": 0,
+        "most": 0
+      }
+    ]
   }
 ]

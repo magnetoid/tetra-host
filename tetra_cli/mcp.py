@@ -213,6 +213,14 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.plugins(),
     },
     {
+        "name": "plugin_settings",
+        "description": "What the team set for one plugin, by the setting's key. `list_plugins` says what "
+                       "each setting is. Changing them is done by a person.",
+        "inputSchema": _schema({"plugin": {"type": "string", "description": "The plugin's key"}}, ["plugin"]),
+        "write": False,
+        "handler": lambda c, a: c.plugin_settings(a["plugin"]),
+    },
+    {
         "name": "app_logs",
         "description": "Runtime container logs for an app.",
         "inputSchema": _schema(

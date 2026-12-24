@@ -23,6 +23,7 @@ from app.config import get_settings
 from app.models import UptimeMonitor
 from app.models.uptime import HISTORY_DAYS, UPTIME_DOWN, UPTIME_UNKNOWN, UPTIME_UP, UptimeChange
 from app.services.notifications import NotificationService
+from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,12 @@ class UptimeService:
         """Probe one monitor, persist the result, and alert on a transition."""
         previous = monitor.status
         current, latency, detail = await self.probe(monitor.url)
+        monitor.failures = (monitor.failures or 0) + 1 if current == UPTIME_DOWN else 0
+        if current == UPTIME_DOWN != previous:
+            chosen = await plugin_settings(self.session, "uptime", monitor.tenant_id)
+            if monitor.failures < int(chosen["failures"]):
+                # Not down yet: the team wants to see it fail more often first.
+                current = previous
         monitor.status = current
         monitor.last_checked_at = datetime.now(UTC)
         monitor.last_latency_ms = latency

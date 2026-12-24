@@ -420,6 +420,31 @@ def cmd_plugins_switch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_plugins_settings(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    plugin = next((p for p in client.plugins() if p["key"] == args.plugin), None)
+    if plugin is None:
+        return die(f"no plugin called {args.plugin}; `tetra plugins list` shows them")
+    changes = {}
+    for pair in args.change:
+        name, equals, value = pair.partition("=")
+        if not equals:
+            return die(f"write a change as setting=value, not {pair}")
+        changes[name] = value
+    values = (
+        client.change_plugin_settings(args.plugin, changes) if changes
+        else client.plugin_settings(args.plugin)
+    )
+    if not plugin["settings"]:
+        print(c(f"{plugin['label']} has nothing to set.", "90"))
+        return 0
+    print_table(["SETTING", "VALUE", "WHAT IT IS", "CHOICES"], [
+        [s["key"], values[s["key"]] or "none", s["label"], " | ".join(x["value"] for x in s["choices"])]
+        for s in plugin["settings"]
+    ])
+    return 0
+
+
 def _ai_apps_note(member: dict) -> str:
     count = member.get("ai_apps") or 0
     return c(f"  {count} AI app{'' if count == 1 else 's'}", "90") if count else ""
@@ -3189,6 +3214,10 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--yes", action="store_true")
         sp.add_argument("--platform", action="store_true", help="for every team (platform-admin)")
         sp.set_defaults(func=func, enabled=name == "on")
+    sp = plugins.add_parser("settings", help="see what your team set for a plugin, or change it")
+    sp.add_argument("plugin", help="its key, as `tetra plugins list` shows it")
+    sp.add_argument("change", nargs="*", metavar="setting=value")
+    sp.set_defaults(func=cmd_plugins_settings)
 
     team = sub.add_parser(
         "team", help="team & access — invite members, manage roles"

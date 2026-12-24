@@ -26,6 +26,7 @@ const SCREENS = {
   "New project": "/new/project",
   "Project settings": "/projects/harbor-cafe/settings/general",
   Plugins: "/settings/plugins",
+  "A plugin": "/settings/plugins/analytics",
   "Platform overview": "/admin/overview",
   "Platform teams": "/admin/teams",
   "Platform admins": "/admin/admins",

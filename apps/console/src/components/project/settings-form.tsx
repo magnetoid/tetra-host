@@ -16,10 +16,10 @@ export type Field = {
   help?: string
   type?: "text" | "time" | "number" | "email"
   /** Pick one of these instead of typing. */
-  options?: string[]
+  options?: (string | { value: string; label: string })[]
 }
 
-/** Edits one section of a project's settings, at `path`. Only what changed is sent. */
+/** Edits one section of settings, at `path`. Only what changed is sent. */
 export function SettingsForm({
   path,
   fields,
@@ -76,7 +76,10 @@ export function SettingsForm({
               aria-describedby={help && `${id}-${name}-help`}
               onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
             >
-              {options.map((option) => <option key={option}>{option}</option>)}
+              {options.map((option) => {
+                const { value, label } = typeof option === "string" ? { value: option, label: option } : option
+                return <option key={value} value={value}>{label}</option>
+              })}
             </Select>
           ) : (
             <Input

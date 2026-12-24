@@ -70,7 +70,7 @@ def test_a_plugin_is_listed_as_it_is_declared(client, people):
     uptime = next(plugin for plugin in plugins if plugin["key"] == "uptime")
     assert set(uptime) == {
         "key", "version", "label", "description", "requires", "audience", "core", "pauses",
-        "contributes", "enabled", "locked",
+        "contributes", "settings", "enabled", "locked",
     }
     assert uptime["enabled"] is True and uptime["locked"] is False
     assert uptime["pauses"] == "Checks and alerts stop until you switch it on again."

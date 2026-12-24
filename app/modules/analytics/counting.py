@@ -14,6 +14,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from time import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +31,7 @@ from app.modules.domains.verified import verified_hostnames
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import app_hostname, edge_enabled
 from app.services.engine_apps import EngineAppNotFound, resolve_engine_app
+from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
 from app.services.stack_names import stack_owner
 
@@ -75,6 +77,8 @@ class _Sums:
 class _App:
     site_id: str
     hosts: frozenset[str]
+    # Whose visits the team doesn't want to see.
+    own: tuple[IPv4Network | IPv6Network, ...] = ()
 
 
 @dataclass
@@ -194,7 +198,7 @@ async def _save(session: AsyncSession, hits: Iterable[Hit]) -> None:
         sums.robots += hit.robot
         sums.failed += hit.status >= 500
         sums.bytes += hit.size
-        if hit.page:
+        if hit.page and not _is_from(hit.address, app.own):
             day = datetime.fromtimestamp(hit.at, UTC).date().isoformat()
             known_by = "|".join((await _secret_of(session, day), app.site_id, hit.address, hit.agent))
             counted.views[app.site_id].append({
@@ -243,7 +247,16 @@ async def _app_at(session: AsyncSession, host: str) -> _App | None:
     if not await PluginStateService(session, get_settings()).is_on("analytics", app.tenant_id):
         return None
     hosts = {app_hostname(project), app.domain.lower(), *await verified_hostnames(session, app.tenant_id, project)}
-    return _App(await site_of(session, app.tenant_id, project), frozenset(hosts))
+    chosen = await plugin_settings(session, "analytics", app.tenant_id)
+    own = tuple(ip_network(a) for a in chosen["own_addresses"].split(", ") if a)
+    return _App(await site_of(session, app.tenant_id, project), frozenset(hosts), own)
+
+
+def _is_from(address: str, own: tuple[IPv4Network | IPv6Network, ...]) -> bool:
+    try:
+        return bool(own) and any(ip_address(address) in network for network in own)
+    except ValueError:
+        return False
 
 
 async def site_of(session: AsyncSession, tenant_id: str, project: str) -> str:
@@ -276,9 +289,24 @@ async def _secret_of(session: AsyncSession, day: str) -> str:
 
 
 async def delete_old_views() -> int:
-    """What is older than the longest period that can be shown."""
-    before = int(time()) - KEEP_DAYS * DAY
+    """What is older than the longest period that can be shown, or than a team wants to keep."""
+    now = int(time())
     async with session_scope() as session:
+        before = now - KEEP_DAYS * DAY
         await session.execute(delete(AppRequests).where(AppRequests.hour < before // HOUR))
-        gone = await session.execute(delete(PageView).where(PageView.at < before))
-        return gone.rowcount
+        gone = (await session.execute(delete(PageView).where(PageView.at < before))).rowcount
+        teams = list(await session.scalars(select(AnalyticsSite.tenant_id).distinct()))
+        for tenant_id in teams:
+            chosen = await plugin_settings(session, "analytics", tenant_id)
+            if int(chosen["keep_days"]) >= KEEP_DAYS:
+                continue
+            before = now - int(chosen["keep_days"]) * DAY
+            sites = select(AnalyticsSite.id).where(AnalyticsSite.tenant_id == tenant_id)
+            await session.execute(
+                delete(AppRequests).where(AppRequests.site_id.in_(sites), AppRequests.hour < before // HOUR)
+            )
+            views = await session.execute(
+                delete(PageView).where(PageView.site_id.in_(sites), PageView.at < before)
+            )
+            gone += views.rowcount
+    return gone

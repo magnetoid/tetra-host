@@ -27,6 +27,7 @@ from app.modules.billing.credits import CreditService
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
+from app.services.plugin_settings import plugin_settings
 from app.services.tenant_resources import TenantResourceFilter
 
 # The metered AI-usage offering key (billing ledger + PricingRule override live under this).
@@ -228,6 +229,7 @@ class AiResellerService:
         project_id: str | None = None,
     ) -> dict:
         self._require_actions()
+        await self._within_the_teams_limit(session, tenant_id, limit)
         name = label.strip() or f"tenant-{tenant_id}"
         result = await self.client.create_key(name, limit=limit, limit_reset=limit_reset)
         data = result.get("data") if isinstance(result.get("data"), dict) else {}
@@ -244,12 +246,22 @@ class AiResellerService:
             await session.flush()
         return {"key": secret, "hash": key_hash, "label": name, "limit": data.get("limit")}
 
+    @staticmethod
+    async def _within_the_teams_limit(
+        session: AsyncSession, tenant_id: str | None, limit: float | None
+    ) -> None:
+        most = int((await plugin_settings(session, "ai", tenant_id))["most"])
+        if most and (limit is None or limit > most):
+            raise ResellerError(f"Your team allows at most ${most} a month for one key.", 422)
+
     async def update_key_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, key_hash: str, *,
         limit: float | None = None, disabled: bool | None = None,
     ) -> dict:
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
+        if limit is not None:
+            await self._within_the_teams_limit(session, tenant_id, limit)
         return await self.client.update_key(key_hash, limit=limit, disabled=disabled)
 
     async def revoke_key_for_tenant(

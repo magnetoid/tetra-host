@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
@@ -8,6 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
 import { canManagePlugins, type Item, type Place, type PluginState, type Role } from "@/contract/plugins"
 import { api, reasonOf } from "@/lib/api-client"
+import { cn } from "@/lib/cn"
 
 import { PanelMap } from "./panel-map"
 
@@ -63,13 +65,18 @@ function questionFor({ plugin, enabled, others }: Change, everywhere: boolean): 
 
 /** A team's own choice comes with a picture of its panel. The platform's choice holds for every team. */
 type Props = { plugins: PluginState[] } & (
-  | { scope: "team"; items: Record<Place, Item[]>; role: Role }
+  | {
+      scope: "team"; items: Record<Place, Item[]>; role: Role
+      /** The key of the only one to show, on its own page. */
+      only?: string
+    }
   | { scope: "platform" }
 )
 
 export function PluginManager(props: Props) {
   const { plugins } = props
   const everywhere = props.scope === "platform"
+  const only = props.scope === "team" ? props.only : undefined
   const router = useRouter()
   const [seen, setSeen] = useState(plugins)
   /** What the server said last. */
@@ -144,13 +151,17 @@ export function PluginManager(props: Props) {
       ? "Switch off what you don't use and it leaves the panel. Its data is kept."
       : "Only owners and admins can change plugins."
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-7 wide:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] wide:gap-12">
+    <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start gap-7", !only && "wide:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] wide:gap-12")}>
       <section>
-        <h2 className="text-base font-semibold">Plugins</h2>
-        <p className="mt-1 mb-4 text-muted-foreground">{intro}</p>
+        {!only && (
+          <>
+            <h2 className="text-base font-semibold">Plugins</h2>
+            <p className="mt-1 mb-4 text-muted-foreground">{intro}</p>
+          </>
+        )}
         <ul className="border-t border-border">
           {states
-            .filter((p) => !p.core)
+            .filter((p) => !p.core && (!only || p.key === only))
             .map((p) => (
               <li
                 key={p.key}
@@ -162,7 +173,14 @@ export function PluginManager(props: Props) {
               >
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{p.label}</div>
-                  <div className="text-[13px] text-muted-foreground">{p.description}</div>
+                  <div className="text-[13px] text-muted-foreground">
+                    {only ? (p.enabled ? "On for your team" : "Off for your team") : p.description}
+                  </div>
+                  {!everywhere && !only && (
+                    <Link href={`/settings/plugins/${p.key}`} aria-label={`${p.label} settings`} className="mt-1 inline-block text-[13px] text-link hover:underline">
+                      Settings
+                    </Link>
+                  )}
                   {p.locked && (
                     <div id={`${p.key}-locked`} className="mt-0.5 text-[13px]">Switched off in the server's settings.</div>
                   )}
@@ -183,7 +201,7 @@ export function PluginManager(props: Props) {
             ))}
         </ul>
       </section>
-      {props.scope === "team" && <PanelMap items={props.items} plugin={pointed} />}
+      {props.scope === "team" && !only && <PanelMap items={props.items} plugin={pointed} />}
       {asking && (
         <ConfirmDialog open {...questionFor(asking, everywhere)} onConfirm={() => apply(asking)} onClose={() => setAsking(null)} />
       )}

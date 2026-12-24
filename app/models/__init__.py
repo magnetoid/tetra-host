@@ -25,7 +25,7 @@ from app.models.import_run import ImportRun
 from app.models.job import JobRun, ScheduledJob
 from app.models.notification import NotificationChannel
 from app.models.plan import Plan
-from app.models.plugin_state import PluginSwitch
+from app.models.plugin_state import PluginSettings, PluginSwitch
 from app.models.preview_env import PreviewEnv
 from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
@@ -57,6 +57,7 @@ __all__ = [
     "ManagedDatabase",
     "NotificationChannel",
     "Plan",
+    "PluginSettings",
     "PluginSwitch",
     "ScheduledJob",
     "PreviewEnv",

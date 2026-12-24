@@ -3,7 +3,7 @@ from fastapi import APIRouter, FastAPI
 from app.models.team import TEAM_MANAGERS
 from app.modules.reseller.ai_api import router as ai_router
 from app.modules.reseller.storage_api import router as storage_router
-from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
+from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta, Setting
 
 MANAGERS = tuple(sorted(TEAM_MANAGERS))
 
@@ -44,6 +44,12 @@ ai = Mounted(
             team_settings=(Item("ai.ai-access", "AI access", 65),),
             new_items=(
                 Item("ai.ai-access", "AI model access", 70, "Create a key with a spending limit", roles=MANAGERS),
+            ),
+        ),
+        settings=(
+            Setting(
+                "most", "Largest monthly limit of a key, in dollars", "0", kind="number", most=100_000,
+                help="For new keys and changed limits. 0 means any limit.",
             ),
         ),
     ),

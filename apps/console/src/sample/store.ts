@@ -78,6 +78,8 @@ export type Store = {
   off: Set<string>
   /** The platform's. */
   offEverywhere: Set<string>
+  /** What the team set for its plugins, by plugin and setting. */
+  pluginSettings: Record<string, Record<string, string>>
   projects: StoredProject[]
   zones: StoredZone[]
   addresses: StoredAddress[]
@@ -120,6 +122,7 @@ export function createStore(now: Date): Store {
   const store: Store = {
     off: new Set(STARTS_OFF),
     offEverywhere: new Set(),
+    pluginSettings: {},
     projects: [],
     ...sampleDomains(),
     mail: sampleMail(now),

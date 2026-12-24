@@ -1528,6 +1528,34 @@ def test_plugins_off_sends_the_dependents(plugin_calls, capsys):
     assert "Domains is off" in capsys.readouterr().out
 
 
+def test_plugins_settings_are_shown_and_changed(monkeypatch, capsys):
+    calls: list[tuple] = []
+    keep = {"key": "keep_days", "label": "Keep numbers for", "choices": [{"value": "30"}, {"value": "90"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if path == "/plugins":
+            return httpx.Response(200, json=[
+                _plugin("analytics", "Analytics", settings=[keep]), _plugin("errors", "Errors", settings=[]),
+            ])
+        body = json.loads(request.content or "null")
+        calls.append((request.method, path, body))
+        return httpx.Response(200, json=body or ({"keep_days": "90"} if "analytics" in path else {}))
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["plugins", "settings", "analytics"]) == 0
+    out = capsys.readouterr().out
+    assert "keep_days" in out and "90" in out and "30 | 90" in out
+    assert main(["plugins", "settings", "analytics", "keep_days=30"]) == 0
+    assert calls[-1] == ("PATCH", "/plugins/analytics/settings", {"keep_days": "30"})
+    assert main(["plugins", "settings", "errors"]) == 0
+    assert "Errors has nothing to set." in capsys.readouterr().out
+    before = len(calls)
+    assert main(["plugins", "settings", "analytics", "keep_days"]) != 0
+    assert main(["plugins", "settings", "nope"]) != 0
+    assert len(calls) == before
+
+
 def test_plugins_on(plugin_calls, capsys):
     assert main(["plugins", "on", "storage"]) == 0
     assert plugin_calls[-1] == ("PUT", "/plugins/storage", {"enabled": True, "with": []})

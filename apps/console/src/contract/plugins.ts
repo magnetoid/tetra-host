@@ -36,6 +36,20 @@ export type Item = {
   kind: "" | "app" | "database"
 }
 
+/** Something a team may set for a plugin, on the plugin's own page. Values are text. */
+export type PluginSetting = {
+  key: string
+  label: string
+  /** The value until the team sets one. */
+  default: string
+  kind: "choice" | "number" | "time" | "addresses"
+  help: string
+  choices: { value: string; label: string }[]
+  /** For a number. */
+  least: number
+  most: number
+}
+
 export type PluginManifest = {
   key: string
   version: string
@@ -49,6 +63,7 @@ export type PluginManifest = {
   /** What stops or goes on when it is switched off, shown before confirming. Empty when nothing does. */
   pauses: string
   contributes: Record<Place, Item[]>
+  settings: PluginSetting[]
 }
 
 /** Answer of `GET /meta/capabilities`: only what is on, and only what this person may see. */

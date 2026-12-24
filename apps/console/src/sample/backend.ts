@@ -85,6 +85,28 @@ function switchPlugin(store: Store, scope: Scope, key: string, body: { enabled?:
   return ok(pluginStates(store, scope))
 }
 
+function pluginSettings(store: Store, method: string, key: string, changes: Record<string, string>): Answer {
+  const plugin = pluginStates(store, "team").find((p) => p.key === key)
+  if (!plugin) return refuse(404, "Plugin not found.")
+  const chosen: Record<string, string> = { ...store.pluginSettings[key] }
+  for (const [name, raw] of Object.entries(method === "PATCH" ? changes : {})) {
+    const setting = plugin.settings.find((s) => s.key === name)
+    if (!setting) return refuse(422, `There is no setting called ${name}.`)
+    const { label, kind, choices, least, most } = setting
+    const value = raw.trim()
+    if (kind === "choice" && !choices.some((c) => c.value === value)) return refuse(422, `${label}: choose one of the options.`)
+    if (kind === "number" && (!/^\d{1,9}$/.test(value) || Number(value) < least || Number(value) > most)) {
+      return refuse(422, `${label}: enter a whole number from ${least} to ${most}.`)
+    }
+    if (kind === "time" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return refuse(422, `${label}: enter a time such as 03:00.`)
+    const wrong = kind === "addresses" && value.split(/[\s,;]+/).find((part) => part && !/^([\d.]+|[\da-f:]*:[\da-f:]*)(\/\d+)?$/i.test(part))
+    if (wrong) return refuse(422, `${label}: ${wrong} isn't an IP address.`)
+    chosen[name] = value
+  }
+  if (method === "PATCH") store.pluginSettings[key] = chosen
+  return ok(Object.fromEntries(plugin.settings.map((s) => [s.key, chosen[s.key] ?? s.default])))
+}
+
 function summary(project: StoredProject, now: Date): ProjectSummary {
   const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000)
   const all = inApp(project, "production", project.mainApp)
@@ -513,6 +535,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     } satisfies Usage)
   }
   if (at("GET teams/*/apps")) return parts[1] === store.team.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
+  if (at("GET plugins/*/settings") || at("PATCH plugins/*/settings")) return pluginSettings(store, method, parts[1], data)
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)

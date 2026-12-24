@@ -60,6 +60,30 @@ class Contributes:
     service_pages: tuple[Item, ...] = ()
 
 
+@dataclass(frozen=True)
+class Choice:
+    value: str
+    label: str
+
+
+@dataclass(frozen=True)
+class Setting:
+    """Something a team may set for a plugin, on the plugin's own page in Settings.
+
+    Values are text. What reads one asks ``app/services/plugin_settings.py``, which gives
+    ``default`` until somebody sets it."""
+
+    key: str
+    label: str
+    default: str
+    kind: Literal["choice", "number", "time", "addresses"] = "choice"
+    help: str = ""
+    choices: tuple[Choice, ...] = ()
+    # For a number.
+    least: int = 0
+    most: int = 0
+
+
 PLACES: tuple[str, ...] = tuple(f.name for f in fields(Contributes))
 SERVICE_KINDS = frozenset({"app", "database"})
 
@@ -78,6 +102,7 @@ class PluginMeta:
     # What stops or goes on when it is switched off, shown before confirming.
     pauses: str = ""
     contributes: Contributes = Contributes()
+    settings: tuple[Setting, ...] = ()
     # The old server-rendered panel only.
     nav_label: str = ""
     nav_href: str = ""
@@ -125,6 +150,14 @@ def problems(metas: Sequence[PluginMeta]) -> list[str]:
                     for role in item.roles
                     if role not in ROLES
                 ]
+        named = [setting.key for setting in meta.settings]
+        found += [f"{meta.key} has two settings called {key}" for key in dict.fromkeys(named) if named.count(key) > 1]
+        found += [
+            f"{meta.key}'s setting {setting.key} starts with something that can't be chosen"
+            for setting in meta.settings
+            if (setting.kind == "choice" and setting.default not in {c.value for c in setting.choices})
+            or (setting.kind == "number" and not setting.least <= int(setting.default) <= setting.most)
+        ]
     tabs = set(segments["project_tabs"])
     for meta in by_key.values():
         for item in meta.contributes.service_pages:

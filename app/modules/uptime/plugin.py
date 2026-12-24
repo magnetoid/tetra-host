@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.modules.uptime.api import router
-from app.plugins import Contributes, Item, PluginMeta
+from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
 
 
 class UptimePlugin:
@@ -15,6 +15,16 @@ class UptimePlugin:
             project_settings=(Item("uptime.alerts", "Uptime", 60),),
             # The team's checks of no project, made before projects had them.
             team_settings=(Item("uptime.uptime", "Uptime", 50),),
+        ),
+        settings=(
+            Setting(
+                "failures", "Call a site down after", "1",
+                help="Sites are checked once a minute. A higher number leaves out short hiccups, and alerts come later.",
+                choices=(
+                    Choice("1", "1 failed check"), Choice("2", "2 failed checks in a row"),
+                    Choice("3", "3 failed checks in a row"), Choice("5", "5 failed checks in a row"),
+                ),
+            ),
         ),
     )
 

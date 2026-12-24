@@ -1,7 +1,7 @@
 import type { Item, Place } from "@/contract/plugins"
 import { cn } from "@/lib/cn"
 
-const PLACES: [Place, string][] = [
+export const PLACES: [Place, string][] = [
   ["menu", "Main menu"],
   ["project_tabs", "Project tabs"],
   ["overview_cards", "Project overview"],

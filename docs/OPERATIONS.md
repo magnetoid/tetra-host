@@ -246,6 +246,11 @@ systemctl restart tetra-host
   panel. Use it in an emergency. It needs a restart. A name that doesn't exist is ignored, with a
   warning in the log.
 - What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
+- Every plugin has a page under Settings, Plugins in the new console, with its switch, its settings and
+  where it is in the panel. `tetra plugins settings <key> [setting=value]` does the same. A plugin names
+  its settings in its manifest (`settings` of `PluginMeta`), and what uses one asks
+  `app/services/plugin_settings.py`. Each team has its own. Migration `0020_plugin_settings` adds the table,
+  and counts a check's failures in a row.
 - Migration `0009_plugin_state` adds the table. It starts empty, and no row means on.
 
 ## Analytics

@@ -6,6 +6,7 @@ from app.models import AdminUser, ApiToken
 from app.models.api_token import KIND_MCP
 from app.services.api_tokens import ApiTokenService, CreatedToken, has_expired
 from app.services.audit import record
+from app.services.plugin_settings import plugin_settings
 
 LONGEST_NAME = 60
 
@@ -32,6 +33,8 @@ class AiAppService:
         name = " ".join(name.split())
         if not name or len(name) > LONGEST_NAME:
             raise AiAppError(f"Enter a name of at most {LONGEST_NAME} characters.", 422)
+        if changes and (await plugin_settings(self.session, "mcp", self.admin.tenant_id))["changes"] != "yes":
+            raise AiAppError("Your team lets AI apps only look.", 409)
         for key in await self.connected():
             if key.name.casefold() != name.casefold():
                 continue

@@ -20,11 +20,11 @@ function served(site: string, uri: string, { kind = "text/html", status = 200, a
   appendFileSync(path.join(FOLDER, "docker-state/router.log"), `${now.toISOString().replace("Z", "000000Z")} ${JSON.stringify(about)}\n`)
 }
 
-/** What the scheduler does each minute. It is off in these tests. */
+/** What the scheduler does each minute, in a panel with its plugins. It is off in these tests. */
 function count() {
   execFileSync(
     process.env.TETRA_PYTHON || path.join(ROOT, ".venv/bin/python"),
-    ["-c", "import asyncio; from app.modules.analytics.counting import count_new; asyncio.run(count_new())"],
+    ["-c", "import asyncio, app.main; from app.modules.analytics.counting import count_new; app.main.create_app(); asyncio.run(count_new())"],
     {
       cwd: ROOT,
       env: {
