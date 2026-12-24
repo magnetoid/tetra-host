@@ -105,10 +105,15 @@ def cmd_login(args: argparse.Namespace) -> int:
             raise
     admin = client.me()
     key_id, until = _keep_signed_in(client)
-    before_url, _, before_id = saved_key()
+    before_url, before_key, before_id = saved_key()
     path = save_config(url, client.token, key_id)
-    if key_id and before_id and before_url == url:
-        _end_key(client, before_id)
+    # With the old key itself: the new sign-in may be another person's, who can't end it.
+    if before_id and not _end_key(TetraClient(before_url, before_key), before_id):
+        print(
+            c("warning: ", "33") + f"this computer's previous key still works on {before_url}. "
+            "End it there, on the profile it belongs to, under API keys.",
+            file=sys.stderr,
+        )
     print(c("✓", "32") + f" logged in as {admin.get('email')} ({url})")
     if key_id:
         print(c(f"  this computer stays signed in until {until}. End it with `tetra logout`", "90"))

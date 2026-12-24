@@ -6,6 +6,7 @@ import os
 import httpx
 import pytest
 
+from tetra_cli import cli
 from tetra_cli.cli import build_parser, main
 from tetra_cli.client import TetraClient, TetraError
 
@@ -2252,25 +2253,54 @@ def test_login_keeps_a_key_of_90_days(panel, capsys):
     assert (panel.folder / "config.json").stat().st_mode & 0o077 == 0
 
 
-def test_a_new_login_ends_this_computers_old_key(panel):
-    main(LOGIN)
-    main(LOGIN)
-    gone = [a[1:3] for a in panel.asked if a[0] == "DELETE"]
-    assert gone == [("/account/tokens/key-1", "Bearer tetra_long2")]
-    assert panel.saved()["token_id"] == "key-2"
+def _ended(panel) -> list[tuple[str, str]]:
+    return [a[1:3] for a in panel.asked if a[0] == "DELETE"]
 
 
-def test_an_old_key_that_is_already_gone_doesnt_stop_a_login(panel):
+OLD_KEY = ("/account/tokens/key-1", "Bearer tetra_long1")
+
+
+def test_a_new_login_ends_this_computers_old_key_with_that_key_itself(panel):
+    """The new sign-in may be another person's, who can't end it."""
     main(LOGIN)
-    panel.refuse_revoke = 404
     assert main(LOGIN) == 0
+    assert _ended(panel) == [OLD_KEY]
     assert panel.saved()["token"] == "tetra_long2"
 
 
-def test_an_old_key_of_another_panel_is_left_alone(panel):
+def test_the_old_key_ends_even_when_the_new_login_gets_none(panel):
     main(LOGIN)
-    main([*LOGIN[:2], "http://other.test", *LOGIN[3:]])
-    assert not [a for a in panel.asked if a[0] == "DELETE"]
+    panel.refuse_keys = 403
+    assert main(LOGIN) == 0
+    assert _ended(panel) == [OLD_KEY]
+
+
+def test_an_old_key_that_is_already_gone_doesnt_stop_a_login(panel, capsys):
+    main(LOGIN)
+    panel.refuse_revoke = 401
+    assert main(LOGIN) == 0
+    assert "still works" not in capsys.readouterr().err
+
+
+def test_a_login_says_when_the_old_key_could_not_be_ended(panel, capsys):
+    main(LOGIN)
+    panel.refuse_revoke = 503
+    assert main(LOGIN) == 0
+    err = capsys.readouterr().err
+    assert "still works" in err and "API keys" in err and "tetra_" not in err
+    assert panel.saved()["token"] == "tetra_long2"
+
+
+def test_the_old_key_of_another_panel_ends_there(panel, monkeypatch):
+    main(LOGIN)
+    asked = []
+    known = cli.TetraClient
+    monkeypatch.setattr(
+        "tetra_cli.cli.TetraClient", lambda url, token="": asked.append((url, token)) or known(url, token)
+    )
+    main(["login", "--url", "https://other.test", *LOGIN[3:]])
+    assert asked[-1] == (LOGIN[2].rstrip("/"), "tetra_long1")
+    assert _ended(panel) == [OLD_KEY]
 
 
 def test_login_works_for_12_hours_when_no_key_can_be_made(panel, capsys):
@@ -2334,6 +2364,9 @@ def test_the_key_of_a_login_works_on_the_real_panel(panel, client, monkeypatch):
     login = ["login", "--url", "http://testserver", "--email", os.environ["ADMIN_BOOTSTRAP_EMAIL"],
              "--password", os.environ["ADMIN_BOOTSTRAP_PASSWORD"]]
     assert main(login) == 0
+    old = panel.saved()["token"]
+    assert main(login) == 0
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old}"}).status_code == 401
     key = panel.saved()["token"]
     assert key.startswith("tetra_") and main(["whoami"]) == 0
     assert main(["logout"]) == 0
