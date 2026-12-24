@@ -138,7 +138,7 @@ export function Records({
                   <div className="line-clamp-3 font-mono text-[13px] wrap-anywhere text-muted-foreground">{r.content}</div>
                   {noteOn(r) && <div className="text-[13px] text-muted-foreground">{noteOn(r)}</div>}
                   {r.use && (
-                    <div className="text-[13px]">
+                    <div className="text-[13px] wrap-anywhere">
                       {r.use.path ? <Link href={r.use.path} className="text-link hover:underline">{r.use.label}</Link> : r.use.label}
                     </div>
                   )}

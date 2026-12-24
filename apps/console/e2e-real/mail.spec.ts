@@ -124,5 +124,5 @@ test("a project's Mail and DNS tabs have the domain whose mail was set up in it"
   await expect(page.getByRole("region", { name: "Kept elsewhere" })).toBeVisible()
   await page.getByRole("link", { name: "Records its mail needs" }).click()
   await page.getByRole("button", { name: "Take out of project" }).click()
-  await expect(page.getByRole("button", { name: `Move ${domain} here` })).toBeVisible()
+  await expect(page.getByRole("button", { name: `Move here: ${domain}` })).toBeVisible()
 })

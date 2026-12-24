@@ -54,7 +54,7 @@ it("brings in a mail domain of no project", async () => {
   await open("harbor-cafe")
   const free = within(screen.getByRole("list", { name: "Mail domains in no project" }))
   expect(free.getByText("3 mailboxes, 2 aliases")).toBeInTheDocument()
-  await userEvent.click(free.getByRole("button", { name: "Move northlight.example here" }))
+  await userEvent.click(free.getByRole("button", { name: "Move here: northlight.example" }))
   expect(await screen.findByText("The mail of northlight.example is now in this project.")).toBeInTheDocument()
   expect(projectOf("northlight.example")).toBe("harbor-cafe")
   expect(router.refresh).toHaveBeenCalled()
@@ -104,7 +104,7 @@ it("lets members look, not change", async () => {
   await open("harbor-cafe")
   expect(screen.getByRole("listitem", { name: "hello@harborcafe.example" })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Take out of project" })).not.toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: /Move .* here/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Move here/ })).not.toBeInTheDocument()
 })
 
 it("says when the mail server is silent", async () => {

@@ -511,7 +511,10 @@ def test_mail_domain_and_records_are_read_tools():
         assert response["result"].get("isError") is not True
     assert paths == [("GET", "/api/v1/mail/domains/acme.test")] * 2
     # Adding the missing records is a DNS write, and DNS writes are not on MCP (ADR 0012).
-    assert not any("records" in n and n != "mail_records" for n in tools)
+    writable = MCPServer(make_client(handler), allow_writes=True)
+    everything = {t["name"] for t in writable.handle_message(_rpc("tools/list"))["result"]["tools"]}
+    assert {n for n in everything if "records" in n} == {"mail_records", "dns_records"}
+    assert {"mail_records", "dns_records"} <= set(tools)
 
 
 def test_app_logs_can_be_narrowed_down():

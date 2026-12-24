@@ -38,7 +38,7 @@ export function BringDomainHere({ base, domains, canChange }: { base: string; do
             <div className="mr-auto min-w-0 font-medium wrap-anywhere">{name}</div>
             {canChange && (
               <Button
-                aria-label={`Move ${name} here`} disabled={busy}
+                aria-label={`Move here: ${name}`} disabled={busy}
                 onClick={() => change("POST", `${base}/${encodeURIComponent(name)}/move`, `${name} is now in this project.`)}
               >
                 Move here

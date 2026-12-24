@@ -49,7 +49,7 @@ export function BringMailHere({ project, domains, canChange }: { project: string
             </div>
             {canChange && (
               <Button
-                aria-label={`Move ${name} here`} disabled={busy}
+                aria-label={`Move here: ${name}`} disabled={busy}
                 onClick={() => change("POST", `${base(project, name)}/move`, `The mail of ${name} is now in this project.`)}
               >
                 Move here

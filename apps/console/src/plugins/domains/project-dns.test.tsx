@@ -71,7 +71,7 @@ it("says so when the DNS is kept elsewhere, with the records to add there", asyn
 
 it("brings a domain of no project in, and takes it out again", async () => {
   const { unmount } = await open("field-notes")
-  await userEvent.click(screen.getByRole("button", { name: "Move northlight.example here" }))
+  await userEvent.click(screen.getByRole("button", { name: "Move here: northlight.example" }))
   await waitFor(() => expect(zone("northlight.example").project).toBe("field-notes"))
   unmount()
   await open("field-notes", { domain: "northlight.example" })
@@ -84,5 +84,5 @@ it("lets members look, not change", async () => {
   role = "member"
   await open("harbor-cafe")
   expect(screen.getByText("192.0.2.10")).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: /Move .* here/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Move here/ })).not.toBeInTheDocument()
 })
