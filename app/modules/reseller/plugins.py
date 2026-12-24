@@ -24,7 +24,7 @@ storage = Mounted(
     PluginMeta(
         "storage", "File storage", "Space for uploads and large files",
         contributes=Contributes(
-            overview_cards=(Item("storage.storage", "File storage", 40),),
+            overview_services=(Item("storage.storage", "File storage", 30),),
             project_tabs=(Item("storage.storage", "Storage", 58),),
             # The team's buckets of no project, made before projects had them.
             team_settings=(Item("storage.storage", "File storage", 60),),

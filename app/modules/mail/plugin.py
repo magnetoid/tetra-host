@@ -13,6 +13,7 @@ class MailPlugin:
         core=True,
         contributes=Contributes(
             project_tabs=(Item("mail.mail", "Mail", 57),),
+            overview_services=(Item("mail.mail", "Mail", 10),),
             domain_tabs=(Item("mail.mail", "Mail", 30),),
             new_items=(
                 Item(

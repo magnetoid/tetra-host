@@ -73,7 +73,7 @@ def test_a_project_from_git_goes_live(client, shop):
         "address": "shop.apps.example", "mainApp": "shop",
         "services": [
             {"kind": "app", "name": "shop", "ref": "shop", "detail": "App from Git", "state": "running",
-             "origin": "git", "everRan": True}
+             "address": "shop.apps.example", "origin": "git", "everRan": True}
         ],
     }
     assert {k: live[k] for k in ("id", "app", "kind", "status", "message", "author", "branch", "commit")} == {

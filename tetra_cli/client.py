@@ -718,6 +718,10 @@ class TetraClient:
     def domains(self, project: str | None = None) -> Any:
         return self._request("GET", "/domains", params={"project": project} if project else None)
 
+    def console_project(self, project: str, env: str = "production") -> Any:
+        """One environment of a project with its apps and databases, as the console shows it."""
+        return self._request("GET", f"/console/projects/{quote(project, safe='')}", params={"env": env})
+
     def project_security(self, project: str) -> Any:
         """What to put right in a project, the worst first."""
         return self._request("GET", f"/console/projects/{quote(project, safe='')}/security")

@@ -50,6 +50,7 @@ class PluginItemsOut(BaseModel):
 
     menu: list[PluginItemOut]
     project_tabs: list[PluginItemOut]
+    overview_services: list[PluginItemOut]
     overview_cards: list[PluginItemOut]
     project_settings: list[PluginItemOut]
     domain_tabs: list[PluginItemOut]

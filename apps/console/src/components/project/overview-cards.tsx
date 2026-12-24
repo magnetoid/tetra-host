@@ -13,7 +13,7 @@ export async function OverviewCards(props: ProjectScreenProps) {
   const items = capabilities.items.overview_cards
   if (items.length === 0) return null
   return (
-    <section aria-label="From plugins" className="grid min-w-0 gap-5 [&>*]:min-w-0">
+    <section aria-label="From plugins" className="grid min-w-0 items-start gap-5 wide:grid-cols-2 [&>*]:min-w-0">
       {items.map((item) => (
         <Suspense key={item.id} fallback={<CardLoading title={item.label} />}>
           {openScreen(capabilities, "overview_cards", segmentOf(item), props)}

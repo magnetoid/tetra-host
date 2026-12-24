@@ -66,6 +66,8 @@ class ServiceOut(Out):
     ref: str
     detail: str
     state: Literal["running", "stopped", "unknown"]
+    # Where people open an app that has run. Null for databases.
+    address: str | None
     origin: Origin | None
     # False for an app whose first deployment failed. It goes along when the project is deleted.
     ever_ran: bool

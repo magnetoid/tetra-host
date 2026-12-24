@@ -47,6 +47,8 @@ class Contributes:
 
     menu: tuple[Item, ...] = ()
     project_tabs: tuple[Item, ...] = ()
+    # What a project has besides apps and databases, each a group in the list of services on Overview.
+    overview_services: tuple[Item, ...] = ()
     overview_cards: tuple[Item, ...] = ()
     project_settings: tuple[Item, ...] = ()
     # The tabs of one domain's page.

@@ -28,6 +28,8 @@ export type ProjectScreenProps = {
   searchParams: Record<string, string | undefined>
   /** What plugins add to Overview. Passed in because a plugin can't reach other plugins. */
   cards?: ReactNode
+  /** On Overview: the groups of services that plugins add. */
+  pluginServices?: ReactNode
 }
 
 /** A screen of the menu on the left. */
@@ -61,6 +63,7 @@ export type Screens = {
   account_sections?: Record<string, ComponentType>
   new_items?: Record<string, ComponentType<NewItemProps>>
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
+  overview_services?: Record<string, ComponentType<ProjectScreenProps>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>

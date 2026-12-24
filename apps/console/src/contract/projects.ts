@@ -42,6 +42,8 @@ export type Service = {
   detail: string
   /** Unknown when the server couldn't be asked. */
   state: "running" | "stopped" | "unknown"
+  /** Where people open an app that has run. Null for databases. */
+  address: string | null
   /** How an app was added. Null for databases. */
   origin: "git" | "imported" | "template" | null
   /** False for an app whose first deployment failed. It goes along when the project is deleted. */

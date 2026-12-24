@@ -15,6 +15,13 @@ const send = (page: Page, path: string, method: string, body?: object) =>
   )
 const services = (page: Page) => page.getByRole("region", { name: "Services" })
 
+/** The switch moves at once, and the panel follows when the server has saved it. */
+async function turn(page: Page) {
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith("/plugins/databases"))
+  await page.getByRole("switch", { name: "Databases", exact: true }).click()
+  expect((await saved).ok()).toBe(true)
+}
+
 test("a Postgres in a project: its page, a backup, and in the way of deleting the project", async ({ page, team }) => {
   const project = `cafe-${Date.now()}`
   const name = `orders${Date.now() % 100000}`
@@ -38,7 +45,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
 
   // Switched off, the database leaves the panel; switched on, it is back.
   await page.goto("/settings/plugins")
-  await page.getByRole("switch", { name: "Databases", exact: true }).click()
+  await turn(page)
   await expect(page.getByRole("switch", { name: "Databases", exact: true })).not.toBeChecked()
   await page.goto(`/projects/${project}/overview`)
   await expect(services(page).getByText(name)).toHaveCount(0)
@@ -50,7 +57,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await page.goto(`/projects/${project}/settings`)
   await expect(page.getByRole("link", { name: "Backups" })).toHaveCount(0)
   await page.goto("/settings/plugins")
-  await page.getByRole("switch", { name: "Databases", exact: true }).click()
+  await turn(page)
   await expect(page.getByRole("switch", { name: "Databases", exact: true })).toBeChecked()
   await page.goto(`/projects/${project}/overview`)
   await expect(services(page).getByRole("link", { name })).toBeVisible()
@@ -67,7 +74,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await page.getByRole("alertdialog").getByLabel(`Type ${name} to confirm`).fill(name)
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove database" }).click()
   await expect(page).toHaveURL(`/projects/${project}/overview`)
-  await expect(services(page)).toHaveCount(0)
+  await expect(services(page).getByRole("region", { name: "Databases" })).toHaveCount(0)
 
   await page.goto(`/projects/${project}/settings/general`)
   await page.getByRole("button", { name: "Delete project" }).click()

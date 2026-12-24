@@ -105,11 +105,9 @@ it("shows a member the buckets but no button that would be refused", async () =>
   expect(section.queryByRole("link", { name: "New bucket" })).not.toBeInTheDocument()
 })
 
-it("lists the project's buckets on Overview", async () => {
+it("lists the project's buckets among its services on Overview", async () => {
   await renderServer(await TabPage({ params: Promise.resolve({ project: "harbor-cafe", tab: "overview" }), searchParams: Promise.resolve({}) }))
-  const card = screen.getByRole("heading", { name: "File storage" }).closest("section") as HTMLElement
-  expect(within(card).getByText("Menu photos")).toBeInTheDocument()
-  expect(within(card).getByRole("link", { name: "See storage" })).toHaveAttribute("href", "/projects/harbor-cafe/storage")
+  expect(await screen.findByRole("link", { name: "Menu photos" })).toHaveAttribute("href", "/projects/harbor-cafe/storage")
 })
 
 it("moves a bucket of no project into a project from team Settings", async () => {

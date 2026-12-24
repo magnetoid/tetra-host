@@ -2083,6 +2083,48 @@ def test_project_security_names_what_to_put_right(monkeypatch, capsys):
     assert out.index("Plain passwords") < out.index("Own network")
 
 
+def test_project_show_lists_every_kind_of_service(monkeypatch, capsys):
+    service = {"id": "1", "ref": "shop", "origin": None, "everRan": True}
+    answers = {
+        "": {"name": "Shop", "environment": {"kind": "production", "name": "Production"}, "services": [
+            {**service, "kind": "database", "name": "data", "detail": "Postgres 17", "state": "stopped", "address": None},
+            {**service, "kind": "app", "name": "shop", "detail": "App from Git", "state": "running",
+             "address": "shop.example"},
+        ]},
+        "/dns": {"domains": [{"name": "shop.example", "kept": "elsewhere", "byHand": False}]},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        part = request.url.path.removeprefix("/api/v1/console/projects/shop")
+        if part == "/mail":
+            return httpx.Response(503, json={"detail": "The mail server doesn't answer."})
+        if part == "/storage":
+            return httpx.Response(404, json={"detail": "plugin_disabled"})
+        return httpx.Response(200, json=answers[part])
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["project", "show", "shop"]) == 0
+    out = capsys.readouterr().out
+    assert "shop  running  App from Git, shop.example" in out
+    assert "data  stopped  Postgres 17" in out
+    assert "shop.example  kept elsewhere" in out
+    assert "can't be read right now" in out
+    assert "File storage" not in out
+    assert out.index("Apps") < out.index("Databases") < out.index("Mail") < out.index("DNS")
+
+
+def test_project_show_outside_production_has_no_mail(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/console/projects/shop"
+        assert request.url.params["env"] == "staging"
+        return httpx.Response(200, json={
+            "name": "Shop", "environment": {"kind": "staging", "name": "Staging"}, "services": []})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["project", "show", "shop", "--env", "staging"]) == 0
+    assert "No apps or databases here yet." in capsys.readouterr().out
+
+
 def test_project_mail_lists_brings_in_and_takes_out(monkeypatch, capsys):
     calls = []
 

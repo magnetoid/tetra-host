@@ -457,6 +457,7 @@ class ConsoleService:
                         select(ManagedDatabase).where(ManagedDatabase.tenant_id == self.team)
                     )
                 }
+        addresses = await self._addresses([s for s in services if s.kind != KIND_DATABASE])
         out = []
         for s in services:
             if s.kind == KIND_DATABASE:
@@ -471,10 +472,11 @@ class ConsoleService:
                 ref = s.external_id
             running = None if stacks is None else stacks.get(s.external_id, False)
             state = "unknown" if running is None else "running" if running else "stopped"
+            ever_ran = not await self._never_ran(s)
             out.append(
                 view.ServiceOut(
                     id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
-                    ever_ran=not await self._never_ran(s),
+                    address=(addresses.get(s.external_id) or None) if ever_ran else None, ever_ran=ever_ran,
                 )
             )
         return out
