@@ -6,24 +6,30 @@ import { expect, test } from "./start"
 const SCREENS = {
   Projects: "/projects",
   Overview: "/projects/harbor-cafe/overview",
-  Deployments: "/projects/field-notes/deployments",
-  "App log": "/projects/harbor-cafe/activity",
-  "Project changes": "/projects/harbor-cafe/activity?view=changes",
+  "An app": "/projects/harbor-cafe/apps/web/overview",
+  "An app of many parts": "/projects/old-journal/apps/web/overview",
+  Deployments: "/projects/field-notes/apps/web/deployments",
+  "App log": "/projects/harbor-cafe/apps/web/logs",
+  "Project changes": "/projects/harbor-cafe/activity",
   "Team activity": "/activity",
   "Your profile": "/account/profile",
   "AI apps": "/account/ai-apps",
-  Variables: "/projects/harbor-cafe/variables",
+  Variables: "/projects/harbor-cafe/apps/web/variables",
+  "App git settings": "/projects/harbor-cafe/apps/web/settings/git",
+  "App backups": "/projects/harbor-cafe/apps/web/settings/backups",
+  "Remove an app": "/projects/old-journal/apps/web/settings/remove",
   Domains: "/domains",
   "All analytics": "/analytics",
   "DNS records": "/domains/harborcafe.example/dns",
   "DNS kept elsewhere": "/domains/oldshop.example/dns",
   "A domain's addresses": "/domains/harborcafe.example/web",
-  "Project domains": "/projects/field-notes/domains",
+  "App domains": "/projects/field-notes/apps/web/domains",
   "Project DNS": "/projects/harbor-cafe/dns",
   "Project mail": "/projects/harbor-cafe/mail",
   "Project security": "/projects/field-notes/security",
   "New domain": "/new/domain?project=harbor-cafe",
   "New project": "/new/project",
+  "New app in a project": "/new/project?project=harbor-cafe",
   "Project settings": "/projects/harbor-cafe/settings/general",
   "Project backups": "/projects/field-notes/settings/backups",
   Plugins: "/settings/plugins",
@@ -100,7 +106,7 @@ test.describe("on a phone", () => {
 })
 
 test("deploys with the keyboard only", async ({ page }) => {
-  await open(page, "/projects/harbor-cafe/overview")
+  await open(page, "/projects/harbor-cafe/apps/web/overview")
   const deploy = page.getByRole("button", { name: "Deploy", exact: true })
   for (let i = 0; i < 30 && !(await deploy.evaluate((el) => el === document.activeElement)); i++) {
     await page.keyboard.press("Tab")
@@ -113,6 +119,7 @@ test("deploys with the keyboard only", async ({ page }) => {
 
 test.describe("a project that is hard to show", () => {
   const project = "/projects/hard-case"
+  const long = "customer-notifications-background-worker"
   test.beforeEach(async ({ request }) => {
     expect((await request.post("/api/sample/reset?hard-case")).status()).toBe(204)
   })
@@ -121,7 +128,8 @@ test.describe("a project that is hard to show", () => {
     test(`fits at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
       const domains = ["many-records.example/dns", "many-records.example/web", "unreadable.example/dns"].map((d) => `/domains/${d}`)
-      for (const path of ["/projects", ...domains, `${project}/overview`, `${project}/deployments`, `${project}/domains`, `${project}/settings/general`]) {
+      const tabs = ["overview", "deployments", "domains", "settings/remove"].map((tab) => `${project}/apps/${long}/${tab}`)
+      for (const path of ["/projects", ...domains, ...tabs, `${project}/overview`, `${project}/settings/general`]) {
         await open(page, path)
         await expectToFit(page)
       }
@@ -131,7 +139,7 @@ test.describe("a project that is hard to show", () => {
 
     test(`everything in the band can be clicked at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
-      await open(page, `${project}/overview`)
+      await open(page, `${project}/apps/${long}/overview`)
       const buttons = page.getByRole("group", { name: "Versions in the last 30 days" }).getByRole("button")
       await expect(buttons).toHaveCount(3)
       for (const button of await buttons.all()) {

@@ -43,7 +43,7 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
           <StatusDot tone="live" busy />
           <span className="min-w-0 truncate">
             Deploying now:{" "}
-            <Link href={appLink(slug, app, "deployments", { env, id: coming.id })} className="text-link hover:underline">
+            <Link href={appLink(slug, app, "deployments", { env, id: coming.id })} className="text-link underline">
               {versionName(coming)}
             </Link>
           </span>

@@ -13,7 +13,7 @@ export function RemoveButton({ project, env, service }: { project: string; env: 
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <Button variant="danger" onClick={() => setAsking(true)}>Remove {service.name}</Button>
+      <Button variant="danger" onClick={() => setAsking(true)}>Remove app</Button>
       {asking && (
         <RemoveService
           project={project} env={env} service={service} leadsTo={projectLink(project, "overview", { env })}

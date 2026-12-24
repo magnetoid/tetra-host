@@ -3,32 +3,37 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "./start"
 
 const detail = (page: Page) => page.getByRole("region", { name: "Chosen deployment" })
+/** The tabs of an app's page. */
+const app = (page: Page) => page.getByRole("navigation", { name: "App", exact: true })
 const menu = (page: Page) => page.getByRole("navigation", { name: "Main" })
 
 test("deploys a project and puts it live", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("link", { name: "Harbor Cafe" }).click()
+  await page.getByRole("region", { name: "Apps" }).getByRole("link", { name: "web", exact: true }).click()
   await page.getByRole("button", { name: "Deploy", exact: true }).click()
-  await expect(page).toHaveURL(/\/projects\/harbor-cafe\/deployments\?id=d\d+$/)
+  await expect(page).toHaveURL(/\/projects\/harbor-cafe\/apps\/web\/deployments\?id=d\d+$/)
   await expect(detail(page).getByRole("status")).toHaveText("Deploying now")
   await expect(detail(page).getByRole("status")).toHaveText(/^Live since/)
   const name = await detail(page).getByRole("heading").innerText()
-  await page.getByRole("link", { name: "Overview" }).click()
+  await app(page).getByRole("link", { name: "Overview" }).click()
   await expect(page.getByRole("definition").filter({ hasText: name })).toBeVisible()
 })
 
 test("keeps the old version when the new one fails its health check", async ({ page }) => {
+  // An address from before apps had pages.
   await page.goto("/projects/atlas-docs/deployments?app=api")
+  await expect(page).toHaveURL("/projects/atlas-docs/apps/api/deployments")
   const list = page.getByRole("list", { name: "Deployments" })
   const live = await list.getByRole("link", { name: /Live since/ }).innerText()
-  await page.getByRole("button", { name: "Deploy api" }).click()
+  await page.getByRole("button", { name: "Deploy", exact: true }).click()
   await expect(detail(page).getByText("The new version didn't answer its health check.")).toBeVisible()
   await expect(detail(page).getByText(/Visitors still see the old version\./)).toBeVisible()
   expect(await list.getByRole("link", { name: /Live since/ }).innerText()).toBe(live)
 })
 
 test("rolls back from the band", async ({ page }) => {
-  await page.goto("/projects/harbor-cafe/overview")
+  await page.goto("/projects/harbor-cafe/apps/web/overview")
   await page.getByRole("button", { name: /^Allergy labels on the menu, live from/ }).click()
   await page.getByRole("button", { name: "Roll back to this version" }).click()
   await expect(detail(page).getByRole("heading")).toHaveText("Allergy labels on the menu")
@@ -36,7 +41,7 @@ test("rolls back from the band", async ({ page }) => {
 })
 
 test("tries a failed build again", async ({ page }) => {
-  await page.goto("/projects/field-notes/overview")
+  await page.goto("/projects/field-notes/apps/web/overview")
   await page.getByRole("button", { name: /failed on/ }).click()
   await page.getByRole("link", { name: "See what went wrong" }).click()
   await expect(detail(page).getByText("The build stopped: a module is missing.")).toBeVisible()
@@ -53,8 +58,8 @@ test("switches a plugin off and on, and the panel follows", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "This page isn't available. Its plugin may be switched off." })).toBeVisible()
   await page.goto("/projects/harbor-cafe/overview")
   const tabs = page.getByRole("navigation", { name: "Project", exact: true })
-  // Domains, DNS and Mail are part of the system.
-  for (const name of ["Domains", "DNS", "Mail"]) await expect(tabs.getByRole("link", { name })).toBeVisible()
+  // DNS and Mail are part of the system.
+  for (const name of ["DNS", "Mail"]) await expect(tabs.getByRole("link", { name })).toBeVisible()
   await expect(tabs.getByRole("link", { name: "Analytics" })).toHaveCount(0)
 
   await page.goto("/settings/plugins")
@@ -68,17 +73,21 @@ test("makes a preview live", async ({ page }) => {
   await page.goto("/projects/harbor-cafe/overview")
   await page.getByRole("button", { name: "Production" }).click()
   await page.getByRole("menuitem", { name: /new-menu/ }).click()
+  await expect(page).toHaveURL(/env=/)
+  await page.getByRole("region", { name: "Apps" }).getByRole("link", { name: "web", exact: true }).click()
   await expect(page.getByText("You're looking at the new-menu branch.")).toBeVisible()
   await page.getByRole("button", { name: "Make it live" }).click()
   await expect(detail(page).getByRole("status")).toHaveText(/^From a preview, live since/)
 })
 
 test("shows on Projects and Overview that a version is on its way, until it is live", async ({ page }) => {
-  await page.goto("/projects/harbor-cafe/overview")
+  await page.goto("/projects/harbor-cafe/apps/web/overview")
   await page.getByRole("button", { name: "Deploy", exact: true }).click()
   await expect(page).toHaveURL(/deployments\?id=/)
-  await page.getByRole("link", { name: "Overview" }).click()
+  await app(page).getByRole("link", { name: "Overview" }).click()
   await expect(page.getByText(/^Deploying now:/)).toBeVisible()
+  await page.goto("/projects/harbor-cafe/overview")
+  await expect(page.getByRole("region", { name: "Apps" })).toContainText("Deploying now")
   await menu(page).getByRole("link", { name: "Projects" }).click()
   const row = page.getByRole("listitem").filter({ hasText: "Harbor Cafe" })
   await expect(row).toContainText("Deploying now")

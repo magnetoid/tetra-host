@@ -37,7 +37,7 @@ export async function AppBackups({ project, service }: AppScreenProps) {
             {canChange && (
               <>
                 {" "}
-                <Link href={projectLink(project.slug, "settings/backups", { env })} className="text-link hover:underline">
+                <Link href={projectLink(project.slug, "settings/backups", { env })} className="text-link underline">
                   Change the schedule
                 </Link>
               </>
