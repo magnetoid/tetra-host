@@ -35,11 +35,26 @@ def load_config() -> dict[str, str]:
     return {"url": url.rstrip("/"), "token": token}
 
 
-def save_config(url: str, token: str) -> Path:
+def saved_key() -> tuple[str, str, str]:
+    """What `tetra login` kept on this computer, whatever the environment says: the panel, the
+    key and the key's id. "" for each that isn't there."""
+    try:
+        data = json.loads(config_path().read_text())
+    except (OSError, ValueError):
+        return "", "", ""
+    return tuple(str(data.get(name) or "") for name in ("url", "token", "token_id"))
+
+
+def save_config(url: str, token: str, token_id: str = "") -> Path:
     directory = config_dir()
     directory.mkdir(parents=True, exist_ok=True)
     path = config_path()
-    path.write_text(json.dumps({"url": url.rstrip("/"), "token": token}, indent=2))
+    data = {"url": url.rstrip("/"), "token": token}
+    if token_id:
+        data["token_id"] = token_id
+    # Only this person may read it, from the moment it exists.
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        file.write(json.dumps(data, indent=2))
     try:
         path.chmod(0o600)
     except OSError:
