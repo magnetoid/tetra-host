@@ -115,6 +115,11 @@ jobs:
         run: pytest -q -s tests/test_real_backups.py
         env:
           TETRA_REAL_DOCKER: "1"
+      - name: Remove an app, keep its data, and delete it
+        if: always()
+        run: pytest -q -s tests/test_real_kept_data.py
+        env:
+          TETRA_REAL_DOCKER: "1"
 
   rollout:
     name: Roll a server forward from main, and back

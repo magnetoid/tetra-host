@@ -538,3 +538,15 @@ describe("the platform", () => {
     expect(call("GET", "/tenants").status).toBe(200)
   })
 })
+
+it("lists the data that a removed app leaves, until it is deleted", () => {
+  const service = project("old-journal").services.find((s) => s.origin === "imported")!
+  expect(call("DELETE", `/console/projects/old-journal/services/${service.id}?confirm=${service.name}`).status).toBe(204)
+  const [kept] = project("old-journal").keptData
+  expect(kept).toMatchObject({ name: service.name, removedAt: start.toISOString() })
+  const place = `/console/projects/old-journal/kept-data/${kept.id}`
+  expect(call("DELETE", `${place}?confirm=no`).status).toBe(422)
+  expect(call("DELETE", `${place}?confirm=${kept.name}`).status).toBe(204)
+  expect(project("old-journal").keptData).toEqual([])
+  expect(call("DELETE", `${place}?confirm=${kept.name}`).status).toBe(404)
+})

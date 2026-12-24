@@ -60,6 +60,13 @@ def main(args: list[str]) -> int:
         log = HOME / "router.log"
         print(log.read_text() if log.exists() else "")
         return 0
+    if args[:2] == ["volume", "ls"]:
+        for path in HOME.glob("volume-*.json"):
+            print("\t".join(json.loads(path.read_text())))
+        return 0
+    if args[:2] == ["volume", "rm"]:
+        stored("volume", args[2]).unlink(missing_ok=True)
+        return 0
     if args[:2] == ["compose", "ls"]:
         stacks = [json.loads(p.read_text()) for p in HOME.glob("stack-*.json")]
         print(json.dumps([{"Name": s["name"], "Status": "running(1)"} for s in stacks]))
@@ -67,11 +74,14 @@ def main(args: list[str]) -> int:
     if args[:2] == ["compose", "-p"]:
         name, path = args[2], stored("stack", args[2])
         if "up" in args:
-            image = re.search(r"^\s*image:\s*(\S+)", sys.stdin.read(), re.M)[1].strip("'\"")
+            compose = sys.stdin.read()
+            image = re.search(r"^\s*image:\s*(\S+)", compose, re.M)[1].strip("'\"")
             built = stored("image", image)
             # One pulled from a registry, such as a database's, was never built here.
             made = json.loads(built.read_text()) if built.exists() else {"broken": False, "says": f"{image} is running"}
             path.write_text(json.dumps({"name": name, **made}))
+            if re.search(r"^volumes:", compose, re.M):
+                stored("volume", f"{name}_data").write_text(json.dumps([f"{name}_data", name]))
         elif "exec" in args:
             # A database dump: its output is the backup. A restore reads what it is given.
             if "dump" in args[-1]:
@@ -80,6 +90,8 @@ def main(args: list[str]) -> int:
                 sys.stdin.read()
         elif "down" in args:
             path.unlink(missing_ok=True)
+            if "--volumes" in args:
+                stored("volume", f"{name}_data").unlink(missing_ok=True)
         elif "ps" in args and path.exists():
             print(json.dumps([{"ID": name}]))
         elif "logs" in args and path.exists():

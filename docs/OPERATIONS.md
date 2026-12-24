@@ -116,6 +116,15 @@ systemctl restart tetra-host
   variables named, while a `${{service.field}}` reference ties the service to its environment.
 - Apps from a template are added with "+ New", App from a template. Removing one keeps its
   volumes unless "Also delete its data" is ticked (`tetra project rm-service --data`).
+- **Kept data.** Docker gives a volume to whatever is next started under the same name. So a removed app
+  whose volumes are still there keeps its name: nobody can take it, on any way an app is made (table
+  `kept_data`, `app/services/kept_data.py`). The project's Overview lists it, and owners and admins delete the
+  data there (`tetra project delete-data SLUG NAME --yes`). Its backups on this server go too. A project or
+  environment can't be deleted before that. When Docker can't say what is left, the name stays taken.
+  Volumes of apps removed before migration `0022_kept_data` are in no list. A template isn't installed under
+  their name, and the panel's log names the volumes. Look at one with
+  `docker volume inspect <name>`, and remove it by hand only when you know whose it was:
+  `docker volume ls --filter label=com.docker.compose.project=<app>`.
 - The classic dashboard's `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` now lead
   into the new console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
@@ -207,7 +216,7 @@ Migration `0021_backups` adds the tables.
   from `systemd/tetra-host.service`; copy that unit to servers installed before, then run
   `systemctl daemon-reload`.
 - Removing an app also deletes its variables, push hooks and build settings, so that a new app of the
-  same name starts clean. Its domains go too. Volumes are handled as before.
+  same name starts clean. Its domains go too. For its volumes, see Kept data.
 - Migration `0010_deployment_details` adds the columns and `app_settings`.
 
 ### The GitHub token
