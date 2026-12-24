@@ -17,7 +17,7 @@ import { cloudflare } from "./addons"
 import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
-import { platform } from "./platform"
+import { liveApps, platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { securityOf } from "./security"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
@@ -533,9 +533,11 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET plugins")) return ok(pluginStates(store, "team"))
   if (at("GET usage")) {
     if (!isPluginOn(store, "usage")) return refuse(404, "plugin_disabled")
-    const apps = store.projects.reduce((n, p) => n + p.services.filter((s) => s.kind === "app" && s.env === "production").length, 0)
+    const apps = liveApps(store)
+    const plan_key = store.platform.teams.find((t) => t.slug === store.team.slug)?.plan_key ?? ""
+    const plan = store.platform.plans.find((p) => p.key === plan_key)
     return ok({
-      plan_key: "pro", plan_name: "Pro", apps_used: apps, apps_limit: 10,
+      plan_key, plan_name: plan?.name ?? "", apps_used: apps, apps_limit: plan?.max_apps ?? 1,
       cpu_millicores_used: apps * 375, cpu_millicores_limit: 4000, mem_mb_used: apps * 307, mem_mb_limit: 4096,
       disk_mb_used: apps * 2560, disk_mb_limit: 25600, domains_used: 3, domains_limit: 0,
       mailboxes_used: 4, mailboxes_limit: 25, mail_storage_mb_used: 3200, mail_storage_mb_limit: 25600,

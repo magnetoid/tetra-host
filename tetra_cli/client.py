@@ -765,6 +765,12 @@ class TetraClient:
     def tenant_action(self, slug: str, action: str) -> Any:
         return self._request("POST", f"/tenants/{slug}/{action}")
 
+    def tenant_plan(self, slug: str, plan_key: str, *, even_if_over: bool = False) -> Any:
+        return self._request(
+            "PUT", f"/tenants/{slug}/plan",
+            json_body={"plan_key": plan_key, "even_if_over": even_if_over},
+        )
+
     # ── Platform admin ────────────────────────────────────────────────────
     def admin_overview(self) -> Any:
         return self._request("GET", "/admin/overview")

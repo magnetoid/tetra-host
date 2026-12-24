@@ -2177,3 +2177,40 @@ def test_project_storage_lists_buckets(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     assert main(["project", "storage", "shop"]) == 0
     assert "photos  acme-photos  https://r2.example" in capsys.readouterr().out
+
+
+# ── A team's plan ─────────────────────────────────────────────────────────
+
+
+def _team_plan(monkeypatch, *args: str, status: int = 200, body: dict | None = None):
+    from tetra_cli import cli
+
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(status, json=body or {"slug": "acme", "plan_key": "pro"})
+
+    monkeypatch.setattr(cli, "client_from_config", lambda *a, **k: make_client(handler))
+    return cli.main(["tenants", "plan", "acme", *args]), asked
+
+
+def test_tenants_plan_changes_it(monkeypatch, capsys):
+    code, asked = _team_plan(monkeypatch, "pro")
+    assert code == 0
+    assert asked == [
+        ("PUT", "/api/v1/tenants/acme/plan", {"plan_key": "pro", "even_if_over": False})
+    ]
+    assert "acme is on the plan pro" in capsys.readouterr().out
+
+
+def test_tenants_plan_says_how_to_go_over(monkeypatch, capsys):
+    code, _ = _team_plan(
+        monkeypatch, "small", status=409, body={"detail": "Acme has more than Small allows."}
+    )
+    said = "".join(capsys.readouterr())
+    assert code == 1
+    assert "Acme has more than Small allows. To change it anyway, add --even-if-over." in said
+
+    _, asked = _team_plan(monkeypatch, "small", "--even-if-over")
+    assert asked[0][2]["even_if_over"] is True

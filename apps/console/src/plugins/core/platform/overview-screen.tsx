@@ -1,5 +1,4 @@
 import Link from "next/link"
-import { unstable_rethrow } from "next/navigation"
 import { Suspense, type ReactNode } from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -10,6 +9,7 @@ import { CountUp } from "@/components/ui/count-up"
 import { formatUsd } from "@/lib/format"
 import { HEALTH } from "@/lib/health-words"
 
+import { answerTo } from "./answer-to"
 import { TeamActions } from "./team-actions"
 import { PROVIDER } from "./words"
 
@@ -57,18 +57,6 @@ function States({ what, of }: { what: string; of: { name: string; state: string;
       ))}
     </ul>
   )
-}
-
-/** The answer, or null when it failed. The page still shows without it. */
-async function answerTo<T>(path: string): Promise<T | null> {
-  try {
-    return await api<T>(path)
-  } catch (error) {
-    // Leading to the sign-in is not a failure.
-    unstable_rethrow(error)
-    console.error(error)
-    return null
-  }
 }
 
 async function HealthStates() {

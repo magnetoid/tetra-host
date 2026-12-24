@@ -66,6 +66,10 @@ export function samplePlatform(now: Date): SamplePlatform {
   }
 }
 
+/** What counts against a plan's apps. */
+export const liveApps = (store: Store) =>
+  store.projects.reduce((n, p) => n + p.services.filter((s) => s.kind === "app" && s.env === "production").length, 0)
+
 /** Everybody's events, newest first. */
 function auditEvents(store: Store, action: string, actor: string): AuditEvent[] {
   const ofTeam = store.team.events.map((e): AuditEvent => ({
@@ -177,6 +181,30 @@ export function platform(
     if (team.status !== NEXT[change].from) return refuse(409, `Cannot ${change} a tenant in status '${team.status}'.`)
     team.status = NEXT[change].to
     note(`tenant.${change}`, team.slug)
+    return ok(team)
+  }
+
+  if (method === "PUT" && parts[0] === "tenants" && parts.length === 3 && parts[2] === "plan") {
+    if (!usageOn) return refuse(404, "plugin_disabled")
+    const team = p.teams.find((t) => t.slug === parts[1])
+    if (!team) return refuse(404, "Team not found.")
+    const plan = p.plans.find((one) => one.key === data.plan_key)
+    if (!plan) return refuse(422, `There is no plan with the key ${data.plan_key}.`)
+    if (plan.key === team.plan_key) return ok(team)
+    if (team.status === "rejected") return refuse(422, "This team was rejected, so its plan can't be changed.")
+    if (plan.is_archived) return refuse(422, `${plan.name} is archived. Choose another plan.`)
+    // Only this team has anything in the sample.
+    const apps = team.slug === store.team.slug ? liveApps(store) : 0
+    const mailboxes = team.slug === store.team.slug ? store.mail.mailboxes.length : 0
+    const over = [
+      apps > plan.max_apps && `${apps} ${apps === 1 ? "app" : "apps"} (${plan.max_apps} allowed)`,
+      mailboxes > plan.max_mailboxes && `${mailboxes} ${mailboxes === 1 ? "mailbox" : "mailboxes"} (${plan.max_mailboxes} allowed)`,
+    ].filter(Boolean)
+    if (over.length && !data.even_if_over) {
+      return refuse(409, `${team.name} has more than ${plan.name} allows: ${over.join(", ")}. It would keep them, but couldn't add more.`)
+    }
+    note("tenant.plan", team.slug, `${team.plan_key || "no plan"} to ${plan.key}${over.length ? ", over its limits" : ""}`)
+    team.plan_key = plan.key
     return ok(team)
   }
 

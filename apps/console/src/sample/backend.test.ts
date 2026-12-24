@@ -494,6 +494,26 @@ describe("the platform", () => {
     expect(keys("?include_archived=true")).toEqual(["starter", "pro", "legacy", "team"])
   })
 
+  it("puts a team on another plan", () => {
+    const put = (slug: string, plan_key: string, even_if_over = false) => call("PUT", `/tenants/${slug}/plan`, { plan_key, even_if_over })
+    expect(put("harbor-cafe", "pro")).toMatchObject({ status: 200, body: { slug: "harbor-cafe", plan_key: "pro" } })
+    expect((call("GET", "/audit?action=tenant.plan").body as AuditPage).events[0]).toMatchObject({ target: "harbor-cafe", details: "starter to pro" })
+    expect(put("harbor-cafe", "nope")).toMatchObject({ status: 422, body: { detail: "There is no plan with the key nope." } })
+    expect(put("harbor-cafe", "legacy")).toMatchObject({ status: 422, body: { detail: "Legacy is archived. Choose another plan." } })
+    expect(put("tin-drum", "pro").status).toBe(422)
+    expect(put("no-such", "pro").status).toBe(404)
+  })
+
+  it("asks before a plan smaller than what the team has", () => {
+    const { id } = (call("GET", "/plans").body as Plan[])[0]
+    call("PATCH", `/plans/${id}`, { max_apps: 1 })
+    const put = (even_if_over: boolean) => call("PUT", "/tenants/northlight/plan", { plan_key: "starter", even_if_over })
+    expect(put(false).status).toBe(409)
+    expect(call("GET", "/usage").body).toMatchObject({ plan_key: "pro", apps_limit: 10 })
+    expect(put(true).status).toBe(200)
+    expect(call("GET", "/usage").body).toMatchObject({ plan_key: "starter", plan_name: "Starter", apps_limit: 1 })
+  })
+
   it("adds credit to a team", () => {
     const harbor = () => (call("GET", "/billing/credits/overview").body as TeamCredit[]).find((r) => r.tenant_name === "Harbor Cafe")!
     const add = (amount_usd: number) => call("POST", "/billing/credits", { tenant_id: harbor().tenant_id, amount_usd })
@@ -513,6 +533,7 @@ describe("the platform", () => {
   it("has no plans or credit when Usage is off for everyone", () => {
     call("PUT", "/admin/plugins/usage", { enabled: false })
     expect(call("GET", "/plans").status).toBe(404)
+    expect(call("PUT", "/tenants/harbor-cafe/plan", { plan_key: "pro" }).status).toBe(404)
     expect(call("GET", "/billing/credits/overview").status).toBe(404)
     expect(call("GET", "/tenants").status).toBe(200)
   })
