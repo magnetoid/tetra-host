@@ -65,6 +65,7 @@ from app.api.contracts import (
     DNSRecordCreateRequest,
     DNSRecordSummary,
     DNSRecordUpdateRequest,
+    DNSRecordUse,
     DNSResponse,
     DnssecUpdateRequest,
     DNSZoneSummary,
@@ -204,6 +205,7 @@ from app.modules.console.view import aware
 from app.modules.deploys.app_settings import without_password
 from app.modules.deploys.service import DeploysService
 from app.modules.dns.service import DnsService
+from app.modules.dns.uses import RecordUses
 from app.modules.domains.overview import DomainsOverviewService
 from app.modules.domains.service import DomainsService
 from app.modules.domains.summaries import domain_summaries, domain_summary
@@ -236,7 +238,7 @@ from app.services.hetzner import (
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
 from app.services.photos import checked_photo
-from app.services.plugin_state import PLATFORM, PluginStateService
+from app.services.plugin_state import PluginStateService
 from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt
@@ -246,10 +248,6 @@ router = APIRouter(prefix="/api/v1", tags=["api"])
 
 # Every route of a plugin names it. tests/test_plugin_guards.py fails for a route that is
 # neither listed there under a plugin nor under the core.
-_DOMAINS = [Depends(require_plugin("domains"))]
-_MAIL = [Depends(require_plugin("mail"))]
-# Changing mail is for a team's owners and admins; members look.
-_MAIL_WRITE = [*_MAIL, Depends(require_team_manager)]
 _ANALYTICS = [Depends(require_plugin("analytics"))]
 _ERRORS = [Depends(require_plugin("errors"))]
 _UPTIME = [Depends(require_plugin("uptime"))]
@@ -264,6 +262,8 @@ _AI_WRITE = [*_AI, Depends(require_team_manager)]
 _ADDONS_WRITE = [*_ADDONS, Depends(require_team_manager)]
 _USAGE = [Depends(require_plugin("usage"))]
 _USAGE_PLATFORM = [Depends(require_plugin("usage", level="platform"))]
+# Changing mail is for a team's owners and admins; members look.
+_MAIL_WRITE = [Depends(require_team_manager)]
 
 _T = TypeVar("_T")
 
@@ -588,7 +588,7 @@ async def api_dashboard(
     current_admin: AdminUser = Depends(get_current_api_admin),
     plugins: PluginStateService = Depends(get_plugin_state),
 ) -> DashboardResponse:
-    """What is going on, at a glance. Plugins that are off are left out and not asked."""
+    """What is going on, at a glance."""
     apps_service = AppsService(request)
 
     domains = []
@@ -600,27 +600,25 @@ async def api_dashboard(
     apps = await apps_service.list_installed_for_tenant(session, current_admin.tenant_id)
     providers.append(_provider_summary("Tetra Engine", True, f"{len(apps)} apps"))
 
-    if await plugins.is_on("mail", current_admin.tenant_id):
-        mail_service = MailService(request)
-        try:
-            domains, mailboxes = await mail_service.load_for_tenant(session, current_admin.tenant_id)
-            detail = "Credentials missing"
-            if mail_service.client.is_configured():
-                detail = f"{len(domains)} domains · {len(mailboxes)} mailboxes"
-            providers.append(_provider_summary("Mailcow", mail_service.client.is_configured(), detail))
-        except ProviderAPIError as exc:
-            providers.append(ProviderSummary(name="Mailcow", status="degraded", detail=str(exc)))
+    mail_service = MailService(request)
+    try:
+        domains, mailboxes = await mail_service.load_for_tenant(session, current_admin.tenant_id)
+        detail = "Credentials missing"
+        if mail_service.client.is_configured():
+            detail = f"{len(domains)} domains · {len(mailboxes)} mailboxes"
+        providers.append(_provider_summary("Mailcow", mail_service.client.is_configured(), detail))
+    except ProviderAPIError as exc:
+        providers.append(ProviderSummary(name="Mailcow", status="degraded", detail=str(exc)))
 
-    if await plugins.is_on("domains", current_admin.tenant_id):
-        dns_service = DnsService(request)
-        try:
-            zones, _records, _selected_zone = await dns_service.load_for_tenant(session, current_admin.tenant_id)
-            detail = "Token missing"
-            if dns_service.client.is_configured():
-                detail = f"{len(zones)} DNS zones"
-            providers.append(_provider_summary("Cloudflare", dns_service.client.is_configured(), detail))
-        except ProviderAPIError as exc:
-            providers.append(ProviderSummary(name="Cloudflare", status="degraded", detail=str(exc)))
+    dns_service = DnsService(request)
+    try:
+        zones, _records, _selected_zone = await dns_service.load_for_tenant(session, current_admin.tenant_id)
+        detail = "Token missing"
+        if dns_service.client.is_configured():
+            detail = f"{len(zones)} DNS zones"
+        providers.append(_provider_summary("Cloudflare", dns_service.client.is_configured(), detail))
+    except ProviderAPIError as exc:
+        providers.append(ProviderSummary(name="Cloudflare", status="degraded", detail=str(exc)))
 
     admin_count = await session.scalar(
         select(func.count()).select_from(AdminUser).where(AdminUser.tenant_id == current_admin.tenant_id)
@@ -1085,7 +1083,7 @@ def _mailbox_change(payload: MailboxEditRequest) -> str:
     return ", ".join(parts)
 
 
-@router.get("/mail", response_model=MailResponse, dependencies=_MAIL)
+@router.get("/mail", response_model=MailResponse)
 async def api_mail(
     request: Request,
     session: AsyncSession = DB_SESSION,
@@ -1125,11 +1123,12 @@ async def api_create_mail_domain(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> MailDomainCreateResponse:
+    project_id = await _project_of(session, current_admin, payload.project)
     service = MailService(request)
     try:
         result = await service.create_domain_for_tenant(
             session, current_admin.tenant_id, payload.domain,
-            description=payload.description, quota_mb=payload.quota_mb,
+            description=payload.description, quota_mb=payload.quota_mb, project_id=project_id,
         )
         record(session, current_admin, "mail.domain_add", payload.domain)
     except ProviderAPIError as exc:
@@ -1240,7 +1239,6 @@ async def api_delete_mailbox(
 @router.get(
     "/mail/mailboxes/{username}/app-passwords",
     response_model=list[MailAppPasswordSummary],
-    dependencies=_MAIL,
 )
 async def api_list_app_passwords(
     username: str,
@@ -1312,7 +1310,7 @@ async def api_delete_app_password(
 
 # ── Quarantine (held spam / rejected mail) ───────────────────────────────────
 
-@router.get("/mail/quarantine", response_model=list[MailQuarantineItem], dependencies=_MAIL)
+@router.get("/mail/quarantine", response_model=list[MailQuarantineItem])
 async def api_list_quarantine(
     request: Request,
     response: Response,
@@ -1377,7 +1375,7 @@ async def api_quarantine_delete(
     return ActionResponse(message=f"Quarantine: deleted {len(payload.ids)} item(s).")
 
 
-@router.get("/mail/aliases", response_model=list[MailAliasSummary], dependencies=_MAIL)
+@router.get("/mail/aliases", response_model=list[MailAliasSummary])
 async def api_mail_aliases(
     request: Request,
     response: Response,
@@ -1438,7 +1436,7 @@ async def api_delete_mail_alias(
     return ActionResponse(message=f"Alias {alias_id} deleted.")
 
 
-@router.get("/mail/domains/{domain}/dkim", response_model=MailDkimResponse, dependencies=_MAIL)
+@router.get("/mail/domains/{domain}/dkim", response_model=MailDkimResponse)
 async def api_mail_dkim(
     domain: str,
     request: Request,
@@ -1455,7 +1453,7 @@ async def api_mail_dkim(
     return MailDkimResponse(**dkim)
 
 
-@router.get("/mail/relayhosts", response_model=list[MailRelayhostSummary], dependencies=_MAIL)
+@router.get("/mail/relayhosts", response_model=list[MailRelayhostSummary])
 async def api_list_mail_relayhosts(
     request: Request,
     response: Response,
@@ -1474,7 +1472,7 @@ async def api_list_mail_relayhosts(
     return _paginate(response, items, limit, offset)
 
 
-@router.post("/mail/relayhosts", response_model=MailRelayhostCreateResponse, dependencies=_MAIL)
+@router.post("/mail/relayhosts", response_model=MailRelayhostCreateResponse)
 async def api_create_mail_relayhost(
     payload: MailRelayhostCreateRequest,
     request: Request,
@@ -1493,7 +1491,7 @@ async def api_create_mail_relayhost(
     return MailRelayhostCreateResponse(relayhost_id=relayhost_id)
 
 
-@router.get("/dns", response_model=DNSResponse, dependencies=_DOMAINS)
+@router.get("/dns", response_model=DNSResponse)
 async def api_dns(
     request: Request,
     session: AsyncSession = DB_SESSION,
@@ -1520,15 +1518,22 @@ async def api_dns(
         providers.append(ProviderSummary(name="Cloudflare", status="degraded", detail=str(exc)))
 
     selected_zone = selected_zone or (zones[0].id if zones else "")
+    uses = await RecordUses(request, session, current_admin.tenant_id).of(records) if records else {}
     return DNSResponse(
         providers=providers,
         selected_zone=selected_zone,
         zones=[DNSZoneSummary(**zone.model_dump()) for zone in zones],
-        records=[DNSRecordSummary(**record.model_dump()) for record in records],
+        records=[
+            DNSRecordSummary(
+                **record.model_dump(),
+                use=DNSRecordUse(**asdict(uses[record.id])) if record.id in uses else None,
+            )
+            for record in records
+        ],
     )
 
 
-@router.post("/dns/zones/{zone_id}/records", response_model=ActionResponse, dependencies=_DOMAINS)
+@router.post("/dns/zones/{zone_id}/records", response_model=ActionResponse)
 async def api_create_dns_record(
     zone_id: str,
     payload: DNSRecordCreateRequest,
@@ -1557,7 +1562,7 @@ async def api_create_dns_record(
 
 
 @router.put(
-    "/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse, dependencies=_DOMAINS
+    "/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse
 )
 async def api_update_dns_record(
     zone_id: str,
@@ -1590,7 +1595,7 @@ async def api_update_dns_record(
 
 
 @router.delete(
-    "/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse, dependencies=_DOMAINS
+    "/dns/zones/{zone_id}/records/{record_id}", response_model=ActionResponse
 )
 async def api_delete_dns_record(
     zone_id: str,
@@ -1610,7 +1615,7 @@ async def api_delete_dns_record(
     return ActionResponse(message="DNS record deleted.")
 
 
-@router.get("/dns/zones/{zone_id}/settings", response_model=ZoneSettings, dependencies=_DOMAINS)
+@router.get("/dns/zones/{zone_id}/settings", response_model=ZoneSettings)
 async def api_zone_settings(
     zone_id: str,
     request: Request,
@@ -1632,7 +1637,7 @@ async def api_zone_settings(
     )
 
 
-@router.patch("/dns/zones/{zone_id}/settings", response_model=ActionResponse, dependencies=_DOMAINS)
+@router.patch("/dns/zones/{zone_id}/settings", response_model=ActionResponse)
 async def api_update_zone_setting(
     zone_id: str,
     payload: ZoneSettingUpdateRequest,
@@ -1652,7 +1657,7 @@ async def api_update_zone_setting(
     return ActionResponse(message=f"{payload.setting} updated.")
 
 
-@router.patch("/dns/zones/{zone_id}/dnssec", response_model=ActionResponse, dependencies=_DOMAINS)
+@router.patch("/dns/zones/{zone_id}/dnssec", response_model=ActionResponse)
 async def api_update_dnssec(
     zone_id: str,
     payload: DnssecUpdateRequest,
@@ -1670,7 +1675,7 @@ async def api_update_dnssec(
     return ActionResponse(message="DNSSEC updated.")
 
 
-@router.post("/dns/zones/{zone_id}/purge", response_model=ActionResponse, dependencies=_DOMAINS)
+@router.post("/dns/zones/{zone_id}/purge", response_model=ActionResponse)
 async def api_purge_cache(
     zone_id: str,
     payload: CachePurgeRequest,
@@ -1691,7 +1696,7 @@ async def api_purge_cache(
     return ActionResponse(message="Cache purge requested.")
 
 
-@router.get("/dns/zones/{zone_id}/analytics", response_model=ZoneAnalytics, dependencies=_DOMAINS)
+@router.get("/dns/zones/{zone_id}/analytics", response_model=ZoneAnalytics)
 async def api_zone_analytics(
     zone_id: str,
     request: Request,
@@ -1719,7 +1724,7 @@ async def api_zone_analytics(
     )
 
 
-@router.get("/dns/zones/{zone_id}/export", response_model=DnsExportResponse, dependencies=_DOMAINS)
+@router.get("/dns/zones/{zone_id}/export", response_model=DnsExportResponse)
 async def api_export_dns_records(
     zone_id: str,
     request: Request,
@@ -1735,7 +1740,7 @@ async def api_export_dns_records(
     return DnsExportResponse(zone_id=zone_id, bind=bind, record_count=count_bind_records(bind))
 
 
-@router.post("/dns/zones/{zone_id}/import", response_model=ActionResponse, dependencies=_DOMAINS)
+@router.post("/dns/zones/{zone_id}/import", response_model=ActionResponse)
 async def api_import_dns_records(
     zone_id: str,
     payload: DnsImportRequest,
@@ -2233,7 +2238,7 @@ async def api_infra_destroy(
 
 
 # ── Custom domains (verified via DNS TXT; routed at the edge) ──────────────
-@router.get("/domains/overview", response_model=DomainsOverviewResponse, dependencies=_DOMAINS)
+@router.get("/domains/overview", response_model=DomainsOverviewResponse)
 async def api_domains_overview(
     request: Request,
     session: AsyncSession = DB_SESSION,
@@ -2248,7 +2253,7 @@ async def api_domains_overview(
     )
 
 
-@router.post("/domains", response_model=DomainSummary, dependencies=_DOMAINS)
+@router.post("/domains", response_model=DomainSummary)
 async def api_add_domain(
     payload: DomainRequest,
     request: Request,
@@ -2270,7 +2275,7 @@ async def api_add_domain(
     return await domain_summary(request, domain)
 
 
-@router.get("/domains", response_model=list[DomainSummary], dependencies=_DOMAINS)
+@router.get("/domains", response_model=list[DomainSummary])
 async def api_list_domains(
     request: Request,
     response: Response,
@@ -2290,7 +2295,7 @@ async def api_list_domains(
     return await domain_summaries(request, _paginate(response, domains, limit, offset))
 
 
-@router.post("/domains/{domain_id}/verify", response_model=DomainSummary, dependencies=_DOMAINS)
+@router.post("/domains/{domain_id}/verify", response_model=DomainSummary)
 async def api_verify_domain(
     domain_id: str,
     request: Request,
@@ -2310,7 +2315,7 @@ async def api_verify_domain(
     return await domain_summary(request, domain)
 
 
-@router.delete("/domains/{domain_id}", response_model=ActionResponse, dependencies=_DOMAINS)
+@router.delete("/domains/{domain_id}", response_model=ActionResponse)
 async def api_delete_domain(
     domain_id: str,
     request: Request,
@@ -3773,14 +3778,13 @@ async def api_usage(
         )
     ) or 0
 
-    # --- mail: counted in Mailcow, when the team has mail and Mailcow answers ---
+    # --- mail: counted in Mailcow, when Mailcow answers ---
     mailboxes_used = mail_storage_used = 0
-    if await PluginStateService(session, get_settings()).is_on("mail", tenant_id or PLATFORM):
-        try:
-            mail = await MailService(request).usage_for_tenant(session, tenant_id)
-            mailboxes_used, mail_storage_used = mail.mailboxes_used, mail.storage_mb_used
-        except ProviderAPIError:
-            pass  # Mailcow silent: mail shows as unused rather than failing the page
+    try:
+        mail = await MailService(request).usage_for_tenant(session, tenant_id)
+        mailboxes_used, mail_storage_used = mail.mailboxes_used, mail.storage_mb_used
+    except ProviderAPIError:
+        pass  # Mailcow silent: mail shows as unused rather than failing the page
 
     return UsageResponse(
         plan_key=plan_key,

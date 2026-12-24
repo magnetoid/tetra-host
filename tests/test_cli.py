@@ -2048,3 +2048,57 @@ def test_project_security_names_what_to_put_right(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "- SMTP_PASSWORD in shop" in out
     assert out.index("Plain passwords") < out.index("Own network")
+
+
+def test_project_mail_lists_brings_in_and_takes_out(monkeypatch, capsys):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path.removeprefix('/api/v1/console/projects/shop')}")
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        domain = {"name": "shop.example", "active": True, "mailboxes": 2, "aliases": 1, "keptHere": True}
+        return httpx.Response(200, json={"domains": [domain], "unlinked": [], "canSetUp": ["new.example"]})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["project", "mail", "shop"]) == 0
+    out = capsys.readouterr().out
+    assert "shop.example  2 mailboxes, 1 aliases" in out
+    assert "tetra mail domain add new.example --project shop" in out
+    assert main(["project", "mail", "shop", "--add", "free.example"]) == 0
+    assert main(["project", "mail", "shop", "--remove", "shop.example"]) == 0
+    assert calls == ["GET /mail", "POST /mail/free.example/move", "DELETE /mail/shop.example"]
+
+
+def test_project_dns_says_where_it_is_kept(monkeypatch, capsys):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.raw_path.decode().removeprefix('/api/v1/console/projects/shop')}")
+        if request.method != "GET":
+            return httpx.Response(204)
+        return httpx.Response(200, json={
+            "domains": [{"name": "shop.example", "kept": "cloudflare", "byHand": False}], "unlinked": ["spare.example"],
+            "open": {"name": "shop.example", "kept": "cloudflare", "active": False,
+                     "nameServers": ["ada.ns.example"], "nameServersNow": None},
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["project", "dns", "shop", "--domain", "shop.example"]) == 0
+    out = capsys.readouterr().out
+    assert "at Cloudflare, managed here" in out and "now: no answer" in out
+    assert "bought: ada.ns.example" in out and "In no project: spare.example" in out
+    assert main(["project", "dns", "shop", "--add", "spare.example"]) == 0
+    assert main(["project", "dns", "shop", "--remove", "spare.example"]) == 0
+    assert calls == ["GET /dns?domain=shop.example", "POST /dns/spare.example/move", "DELETE /dns/spare.example"]
+
+
+def test_project_storage_lists_buckets(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/console/projects/shop/storage"
+        bucket = {"name": "acme-photos", "label": "photos", "endpoint": "https://r2.example"}
+        return httpx.Response(200, json={"buckets": [bucket], "unlinked": [], "configured": True})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["project", "storage", "shop"]) == 0
+    assert "photos  acme-photos  https://r2.example" in capsys.readouterr().out

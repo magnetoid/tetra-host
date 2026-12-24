@@ -3,7 +3,8 @@ import { expect, it } from "vitest"
 import { PLACES, type Item, type Place, type PluginManifest, type Role } from "@/contract/plugins"
 
 import { MANIFESTS } from "./manifests"
-import { dependentsOf, resolveItems } from "./resolve"
+import { PAIR } from "./pair"
+import { dependentsOf, isOn, resolveItems } from "./resolve"
 
 const labels = (off: string[], place: Place, role: Role = "owner") =>
   resolveItems(MANIFESTS, new Set(off), role)[place].map((i) => i.label)
@@ -26,22 +27,23 @@ it("builds the menu in order", () => {
 
 it("builds the tabs in order", () => {
   expect(labels([], "project_tabs")).toEqual([
-    "Overview", "Deployments", "Activity", "Analytics", "Domains", "Storage", "Security", "Variables", "Settings",
+    "Overview", "Deployments", "Activity", "Analytics", "Domains", "DNS", "Mail", "Storage", "Security", "Variables", "Settings",
   ])
 })
 
 it("removes everything a switched-off plugin adds", () => {
-  expect(labels(["domains"], "menu")).not.toContain("Domains")
-  expect(labels(["domains"], "project_tabs")).not.toContain("Domains")
+  expect(labels(["analytics"], "menu")).not.toContain("Analytics")
+  expect(labels(["analytics"], "project_tabs")).not.toContain("Analytics")
 })
 
 it("treats a plugin as off when one it needs is off", () => {
-  expect(labels([], "new_items")).toContain("Mailbox")
-  expect(labels(["domains"], "new_items")).not.toContain("Mailbox")
+  expect(isOn(PAIR[1], PAIR, new Set())).toBe(true)
+  expect(isOn(PAIR[1], PAIR, new Set(["stock"]))).toBe(false)
 })
 
 it("never switches core off", () => {
   expect(labels(["core"], "menu")).toContain("Projects")
+  expect(labels(["domains", "mail"], "project_tabs")).toEqual(labels([], "project_tabs"))
 })
 
 it("hides an item from a role it isn't for", () => {
@@ -67,6 +69,6 @@ it("keeps platform admin to platform admins, whatever their team switched off", 
 })
 
 it("names what depends on a plugin", () => {
-  expect(dependentsOf("domains", MANIFESTS, new Set()).map((m) => m.key)).toEqual(["mail"])
-  expect(dependentsOf("domains", MANIFESTS, new Set(["mail"]))).toEqual([])
+  expect(dependentsOf("stock", PAIR, new Set()).map((m) => m.key)).toEqual(["shop"])
+  expect(dependentsOf("stock", PAIR, new Set(["shop"]))).toEqual([])
 })

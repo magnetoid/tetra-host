@@ -82,11 +82,31 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/dns/{domain}": {
+    "operationId": "api_console_let_dns_go_api_v1_console_projects__slug__dns__domain__delete",
+    "parameters": [
+      "header:authorization",
+      "path:domain!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/environments/{env}": {
     "operationId": "api_console_delete_environment_api_v1_console_projects__slug__environments__env__delete",
     "parameters": [
       "header:authorization",
       "path:env!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
+  "DELETE /api/v1/console/projects/{slug}/mail/{domain}": {
+    "operationId": "api_console_let_mail_go_api_v1_console_projects__slug__mail__domain__delete",
+    "parameters": [
+      "header:authorization",
+      "path:domain!",
       "path:slug!"
     ],
     "request": null,
@@ -821,6 +841,16 @@
     "request": null,
     "response": "DeploymentOut"
   },
+  "GET /api/v1/console/projects/{slug}/dns": {
+    "operationId": "api_console_dns_api_v1_console_projects__slug__dns_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:domain"
+    ],
+    "request": null,
+    "response": "ProjectDns"
+  },
   "GET /api/v1/console/projects/{slug}/domains": {
     "operationId": "api_console_domains_api_v1_console_projects__slug__domains_get",
     "parameters": [
@@ -856,6 +886,15 @@
     ],
     "request": null,
     "response": "LogsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/mail": {
+    "operationId": "api_console_mail_api_v1_console_projects__slug__mail_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "ProjectMail"
   },
   "GET /api/v1/console/projects/{slug}/security": {
     "operationId": "api_console_security_api_v1_console_projects__slug__security_get",
@@ -1995,6 +2034,16 @@
     "request": null,
     "response": "DeploymentOut"
   },
+  "POST /api/v1/console/projects/{slug}/dns/{domain}/move": {
+    "operationId": "api_console_move_dns_api_v1_console_projects__slug__dns__domain__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:domain!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
   "POST /api/v1/console/projects/{slug}/domains": {
     "operationId": "api_console_add_domain_api_v1_console_projects__slug__domains_post",
     "parameters": [
@@ -2013,6 +2062,16 @@
     ],
     "request": "EnvironmentIn",
     "response": "app__modules__console__view__EnvironmentOut"
+  },
+  "POST /api/v1/console/projects/{slug}/mail/{domain}/move": {
+    "operationId": "api_console_move_mail_api_v1_console_projects__slug__mail__domain__move_post",
+    "parameters": [
+      "header:authorization",
+      "path:domain!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "ProjectMailDomain"
   },
   "POST /api/v1/console/projects/{slug}/make-live": {
     "operationId": "api_console_make_live_api_v1_console_projects__slug__make_live_post",

@@ -60,6 +60,9 @@ export type ProjectAddresses = {
 /** Answer of `GET /domains/routing`. `works` is null when nobody can tell. */
 export type Routing = { works: boolean | null; reason: string }
 
+/** What a record is for. `path` is the page of this console that manages it, or "". */
+export type DnsUse = { kind: "app" | "mail" | "proof"; label: string; path: string }
+
 export type DnsRecord = {
   id: string
   type: string
@@ -70,6 +73,8 @@ export type DnsRecord = {
   /** Null for types that can't go through Cloudflare. */
   proxied: boolean | null
   priority: number | null
+  /** Null, or missing, for a record the panel knows nothing about. */
+  use?: DnsUse | null
 }
 
 /** Answer of `GET /dns?zone=`. */
@@ -87,4 +92,24 @@ export type ZoneSettings = {
 export type ZoneTraffic = {
   points: { date: string; requests: number; uniques: number }[]
   totals: { requests: number; cached_requests: number; threats: number }
+}
+
+/** Where a domain's DNS is kept. `unknown` when nobody can tell now. */
+export type DnsKept = "cloudflare" | "elsewhere" | "unknown"
+
+/** Answer of `GET /console/projects/{slug}/dns`. `open` is the domain that was asked for, or the first. */
+export type ProjectDns = {
+  /** `byHand` when somebody put it into the project, and no app or mail of the project uses it. */
+  domains: { name: string; kept: DnsKept; byHand: boolean }[]
+  /** Domains whose DNS is kept in the panel and that no project uses. */
+  unlinked: string[]
+  open: {
+    name: string
+    kept: DnsKept
+    active: boolean
+    /** Those to set where the domain was bought. */
+    nameServers: string[]
+    /** What the internet has. Null when DNS didn't answer. */
+    nameServersNow: string[] | null
+  } | null
 }

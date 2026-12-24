@@ -259,15 +259,23 @@
     "label": "Mail",
     "description": "Mailboxes and forwarding on your domains",
     "version": "1.0.0",
-    "requires": [
-      "domains"
-    ],
+    "requires": [],
     "audience": "team",
-    "core": false,
+    "core": true,
     "pauses": "",
     "contributes": {
       "menu": [],
-      "project_tabs": [],
+      "project_tabs": [
+        {
+          "id": "mail.mail",
+          "label": "Mail",
+          "order": 57,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        }
+      ],
       "overview_cards": [],
       "project_settings": [],
       "domain_tabs": [
@@ -309,7 +317,7 @@
     "version": "1.0.0",
     "requires": [],
     "audience": "team",
-    "core": false,
+    "core": true,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -328,6 +336,15 @@
           "id": "domains.domains",
           "label": "Domains",
           "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": ""
+        },
+        {
+          "id": "domains.dns",
+          "label": "DNS",
+          "order": 53,
           "description": "",
           "roles": [],
           "for_git_apps": false,

@@ -131,11 +131,11 @@ describe("missing screens", () => {
   })
 
   it("shows a menu page only while its plugin is on", async () => {
-    const { unmount } = await renderServer(await MenuPage(props("menu", "domains")))
-    expect(screen.getByRole("heading", { level: 1, name: "Domains" })).toBeInTheDocument()
+    const { unmount } = await renderServer(await MenuPage(props("menu", "analytics")))
+    expect(screen.getByRole("heading", { level: 1, name: "Analytics" })).toBeInTheDocument()
     unmount()
-    await switchOff("domains", { with: ["mail"] })
-    await renderServer(await MenuPage(props("menu", "domains")))
+    await switchOff("analytics")
+    await renderServer(await MenuPage(props("menu", "analytics")))
     expect(screen.getByText(gone)).toBeInTheDocument()
   })
 

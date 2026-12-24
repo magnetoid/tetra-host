@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/contract/domains"
 import type { MailboxChanged, MailDomainDetail, MailSetup } from "@/contract/mail"
@@ -10,6 +10,13 @@ import type { Plan, PlanInput, TeamCredit } from "@/contract/usage"
 import { handle } from "./backend"
 import { addHardCase } from "./hard-case"
 import { createStore, type Store } from "./store"
+
+// Shop needs Stock.
+vi.mock("./manifests", async (original) => {
+  const real = await original<typeof import("./manifests")>()
+  const { PAIR } = await import("./pair")
+  return { ...real, MANIFESTS: [...real.MANIFESTS, ...PAIR] }
+})
 
 const start = new Date("2026-12-15T12:00:00Z")
 const at = (seconds: number) => new Date(start.getTime() + seconds * 1000)
@@ -158,43 +165,40 @@ describe("projects", () => {
 
 describe("plugins", () => {
   const off = (key: string, body: object = {}) => call("PUT", `/plugins/${key}`, { enabled: false, ...body })
-  const menu = () => (call("GET", "/meta/capabilities").body as Capabilities).items.menu.map((i) => i.label)
   const enabled = (key: string) => (call("GET", "/plugins").body as PluginState[]).find((p) => p.key === key)!.enabled
 
   it("needs the dependents named before switching a plugin off", () => {
-    expect(off("domains").status).toBe(409)
-    expect(enabled("domains")).toBe(true)
-    expect(off("domains", { with: ["mail"] }).status).toBe(200)
-    expect([enabled("domains"), enabled("mail")]).toEqual([false, false])
-    expect(menu()).not.toContain("Domains")
+    expect(off("stock").status).toBe(409)
+    expect(enabled("stock")).toBe(true)
+    expect(off("stock", { with: ["shop"] }).status).toBe(200)
+    expect([enabled("stock"), enabled("shop")]).toEqual([false, false])
   })
 
   it("won't switch a plugin on while one it needs is off", () => {
-    off("domains", { with: ["mail"] })
-    expect(call("PUT", "/plugins/mail", { enabled: true }).status).toBe(409)
-    call("PUT", "/plugins/domains", { enabled: true })
-    expect(call("PUT", "/plugins/mail", { enabled: true }).status).toBe(200)
+    off("stock", { with: ["shop"] })
+    expect(call("PUT", "/plugins/shop", { enabled: true }).status).toBe(409)
+    call("PUT", "/plugins/stock", { enabled: true })
+    expect(call("PUT", "/plugins/shop", { enabled: true }).status).toBe(200)
   })
 
   it("names what is on, as the real backend does", () => {
     const on = () => (call("GET", "/meta/capabilities").body as Capabilities).plugins
-    expect(on()).toContain("mail")
+    expect(on()).toContain("shop")
     expect(on()).not.toContain("core")
-    off("mail")
-    expect(on()).not.toContain("mail")
+    off("shop")
+    expect(on()).not.toContain("shop")
     expect((call("GET", "/plugins").body as PluginState[]).every((p) => p.locked === false)).toBe(true)
   })
 
   it("hides a plugin from teams when the platform switched it off", () => {
     const everywhere = () => call("GET", "/admin/plugins").body as PluginState[]
-    expect(call("PUT", "/admin/plugins/domains", { enabled: false }).status).toBe(409)
-    expect(call("PUT", "/admin/plugins/domains", { enabled: false, with: ["mail"] }).status).toBe(200)
-    expect(everywhere().filter((p) => ["domains", "mail"].includes(p.key)).map((p) => p.enabled)).toEqual([false, false])
-    expect((call("GET", "/plugins").body as PluginState[]).map((p) => p.key)).not.toContain("domains")
-    expect(menu()).not.toContain("Domains")
-    expect(call("PUT", "/plugins/domains", { enabled: true })).toMatchObject({ status: 404, body: { detail: "Plugin not found." } })
-    call("PUT", "/admin/plugins/domains", { enabled: true })
-    expect(enabled("domains")).toBe(true)
+    expect(call("PUT", "/admin/plugins/stock", { enabled: false }).status).toBe(409)
+    expect(call("PUT", "/admin/plugins/stock", { enabled: false, with: ["shop"] }).status).toBe(200)
+    expect(everywhere().filter((p) => ["stock", "shop"].includes(p.key)).map((p) => p.enabled)).toEqual([false, false])
+    expect((call("GET", "/plugins").body as PluginState[]).map((p) => p.key)).not.toContain("stock")
+    expect(call("PUT", "/plugins/stock", { enabled: true })).toMatchObject({ status: 404, body: { detail: "Plugin not found." } })
+    call("PUT", "/admin/plugins/stock", { enabled: true })
+    expect(enabled("stock")).toBe(true)
   })
 
   it("keeps the platform's plugins apart from what a team switched off", () => {
@@ -204,7 +208,7 @@ describe("plugins", () => {
   })
 
   it("never switches core off", () => {
-    expect(off("core").status).toBe(409)
+    for (const key of ["core", "domains", "mail"]) expect(off(key).status).toBe(409)
   })
 
   it("leaves databases out of services when the plugin is off", () => {
@@ -293,18 +297,13 @@ describe("domains", () => {
     expect(named("unreadable.example")).toMatchObject({ records: [], providers: [{ status: "degraded" }] })
   })
 
-  it("answers nothing once Domains is off", () => {
-    call("PUT", "/plugins/domains", { enabled: false, with: ["mail"] })
-    for (const path of ["/domains", "/domains/overview", "/domains/routing", "/dns?zone=z-harborcafe", `${zone}/settings`, "/console/projects/harbor-cafe/domains?env=production"]) {
-      expect(call("GET", path), path).toMatchObject({ status: 404, body: { detail: "plugin_disabled" } })
-    }
-  })
-
-  it("leaves mail out when only Mail is off", () => {
-    call("PUT", "/plugins/mail", { enabled: false })
-    const overview = call("GET", "/domains/overview").body as DomainsOverview
-    expect(overview.providers.map((p) => p.name)).toEqual(["Cloudflare"])
-    expect(overview.domains.every((d) => d.mail.length === 0)).toBe(true)
+  it("says what each record is for", () => {
+    const { records } = call("GET", "/dns?zone=z-harborcafe").body as DnsAnswer
+    const uses = Object.fromEntries(records.map((r) => [`${r.type} ${r.name}`, r.use?.kind]))
+    expect(uses).toMatchObject({
+      "CNAME www.harborcafe.example": "app", "MX harborcafe.example": "mail", "TXT _dmarc.harborcafe.example": "mail",
+    })
+    expect(uses["SRV _sip._tcp.harborcafe.example"]).toBeUndefined()
   })
 })
 
@@ -449,11 +448,6 @@ describe("mail", () => {
     expect((call("GET", "/mail/quarantine?domain=harborcafe.example").body as unknown[]).length).toBe(0)
     call("POST", "/mail/quarantine/actions", { ids: [1], action: "release" })
     expect((call("GET", "/mail/quarantine").body as unknown[]).length).toBe(1)
-  })
-
-  it("is not there when Mail is off", () => {
-    call("PUT", "/plugins/mail", { enabled: false })
-    expect(call("GET", "/mail/usage").status).toBe(404)
   })
 })
 

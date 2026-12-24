@@ -1,5 +1,5 @@
 import type {
-  Address, DnsAnswer, DnsRecord, DomainEntry, DomainsOverview, ProjectAddresses, Provider, Routing, ZoneSettings, ZoneTraffic,
+  Address, DnsAnswer, DnsRecord, DnsUse, DomainEntry, DomainsOverview, ProjectAddresses, ProjectDns, Provider, Routing, ZoneSettings, ZoneTraffic,
 } from "@/contract/domains"
 
 import { ok, refuse, type Answer } from "./answer"
@@ -116,11 +116,13 @@ export function projectDomains(
   } satisfies ProjectAddresses)
 }
 
+const NAME_SERVERS = ["ada.ns.cloudflare.example", "bob.ns.cloudflare.example"]
+
 const covers = (domain: string, name: string) => name === domain || name.endsWith(`.${domain}`)
 
 const CLOUDFLARE: Provider = { name: "Cloudflare", status: "connected", detail: "" }
 
-function overview(store: Store, withMail: boolean): DomainsOverview {
+function overview(store: Store): DomainsOverview {
   const entries = new Map<string, DomainEntry>()
   const entry = (name: string) => {
     const known = [...entries.keys()].find((domain) => covers(domain, name)) ?? name.split(".").slice(-2).join(".")
@@ -128,7 +130,7 @@ function overview(store: Store, withMail: boolean): DomainsOverview {
     return entries.get(known)!
   }
   for (const { id, name, status } of store.zones) entry(name).zone = { id, status, paused: false }
-  if (withMail) for (const mail of mailSummaries(store.mail)) entry(mail.domain_name).mail.push(mail)
+  for (const mail of mailSummaries(store.mail)) entry(mail.domain_name).mail.push(mail)
   for (const a of store.addresses) {
     const project = store.projects.find((p) => p.slug === a.project)
     entry(a.hostname).hostnames.push({
@@ -139,7 +141,7 @@ function overview(store: Store, withMail: boolean): DomainsOverview {
     })
   }
   return {
-    providers: [CLOUDFLARE, ...(withMail ? [{ name: "Mailcow", status: "connected" as const, detail: "" }] : [])],
+    providers: [CLOUDFLARE, { name: "Mailcow", status: "connected", detail: "" }],
     domains: [...entries.values()].sort((a, b) => (a.name < b.name ? -1 : 1)),
   }
 }
@@ -218,9 +220,73 @@ function zoneCall(store: Store, zone: StoredZone, method: string, parts: string[
   return refuse(404, "Not found.")
 }
 
+/** What each record is for, as the backend works it out. */
+function useOf(store: Store, zone: StoredZone, r: DnsRecord): DnsUse | null {
+  const address = (hostname: string) => store.addresses.find((a) => a.hostname === hostname)
+  const path = (a: StoredAddress) => `/projects/${a.project}/domains?app=${a.app}${a.env === "production" ? "" : `&env=${a.env}`}`
+  const opens = ["A", "AAAA", "CNAME"].includes(r.type) && address(r.name)
+  if (opens) {
+    const project = store.projects.find((p) => p.slug === opens.project)
+    return { kind: "app", label: `Opens ${opens.app} in ${project?.name ?? ""}`, path: path(opens) }
+  }
+  if (r.name.startsWith("_tetra-challenge.")) {
+    const of = address(r.name.slice("_tetra-challenge.".length))
+    return { kind: "proof", label: "Proves that the address is yours", path: of ? path(of) : "" }
+  }
+  const mail = store.mail.domains.find((d) => covers(d.name, r.name))
+  if (!mail) return null
+  const slug = mail.project ?? store.addresses.find((a) => covers(zone.name, a.hostname))?.project
+  const page = `${slug ? `/projects/${slug}` : `/domains/${zone.name}`}/mail?mail=${mail.name}`
+  const label = r.type === "MX" && r.name === mail.name ? `Brings mail to ${mail.name}`
+    : r.type !== "TXT" ? null
+    : r.name === mail.name && r.content.startsWith("v=spf1") ? `Says who may send mail as ${mail.name}`
+    : r.name.endsWith("._domainkey." + mail.name) ? `Signs mail from ${mail.name}`
+    : r.name === `_dmarc.${mail.name}` ? `Mail settings of ${mail.name}` : null
+  return label ? { kind: "mail", label, path: page } : null
+}
+
+/** `console/projects/{slug}/dns…`, or null for any other address. `rest` is what comes after `dns`. */
+export function projectDns(store: Store, project: StoredProject, method: string, rest: string[], wanted: string | null): Answer | null {
+  const [name, action] = rest
+  const zoneNamed = (domain: string) => store.zones.find((z) => z.name === domain)
+  const entries = overview(store).domains
+  const users = (d: DomainEntry) => [
+    ...d.hostnames.map((h) => h.service?.project_slug),
+    ...d.mail.map((m) => store.mail.domains.find((s) => s.name === m.domain_name)?.project),
+  ].filter(Boolean)
+  if (method === "GET" && !name) {
+    const kept = (d: DomainEntry) => (d.zone ? "cloudflare" as const : "elsewhere" as const)
+    const here = entries.filter((d) => users(d).includes(project.slug) || zoneNamed(d.name)?.project === project.slug)
+    const open = here.find((d) => d.name === wanted) ?? here[0]
+    const zone = open && zoneNamed(open.name)
+    return ok({
+      domains: here.map((d) => ({ name: d.name, kept: kept(d), byHand: !users(d).includes(project.slug) })),
+      unlinked: entries.filter((d) => d.zone && !users(d).length && !zoneNamed(d.name)?.project).map((d) => d.name),
+      open: open ? {
+        name: open.name, kept: kept(open), active: zone?.status === "active",
+        nameServers: zone ? NAME_SERVERS : [],
+        nameServersNow: zone?.status === "active" ? NAME_SERVERS : ["ns1.registrar.example", "ns2.registrar.example"],
+      } : null,
+    } satisfies ProjectDns)
+  }
+  const zone = name ? zoneNamed(name.toLowerCase()) : undefined
+  if (method === "POST" && action === "move") {
+    if (!zone) return refuse(404, "Domain not found.")
+    if (zone.project && zone.project !== project.slug) return refuse(409, "This domain belongs to another project.")
+    zone.project = project.slug
+    return { status: 204, body: null }
+  }
+  if (method === "DELETE" && name && !action) {
+    if (zone?.project !== project.slug) return refuse(404, "Domain not found.")
+    delete zone.project
+    return { status: 204, body: null }
+  }
+  return null
+}
+
 /** `/domains` and `/dns`. `parts` is the address, cut at the slashes. */
 export function domains(
-  store: Store, method: string, parts: string[], query: (name: string) => string | null, data: object, now: Date, withMail: boolean,
+  store: Store, method: string, parts: string[], query: (name: string) => string | null, data: object, now: Date,
 ): Answer {
   const [area, id, action] = parts
   if (area === "dns") {
@@ -233,10 +299,10 @@ export function domains(
       providers: [zone?.broken ? { ...CLOUDFLARE, status: "degraded", detail: "Cloudflare request failed." } : CLOUDFLARE],
       selected_zone: zone?.id ?? "",
       zones: zone?.broken ? [] : store.zones.map(({ id, name }) => ({ id, name })),
-      records: zone && !zone.broken ? zone.records : [],
+      records: zone && !zone.broken ? zone.records.map((r) => ({ ...r, use: useOf(store, zone, r) })) : [],
     } satisfies DnsAnswer)
   }
-  if (id === "overview") return ok(overview(store, withMail))
+  if (id === "overview") return ok(overview(store))
   if (id === "routing") return ok({ works: true, reason: "" } satisfies Routing)
   if (!id) {
     const under = query("under")

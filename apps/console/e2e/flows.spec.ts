@@ -44,31 +44,24 @@ test("tries a failed build again", async ({ page }) => {
   await expect(detail(page).getByRole("status")).toHaveText(/^Live since/)
 })
 
-test("switches plugins off and on, and the panel follows", async ({ page }) => {
+test("switches a plugin off and on, and the panel follows", async ({ page }) => {
   await page.goto("/settings/plugins")
-  await page.getByRole("switch", { name: "Domains" }).click()
-  await page.getByRole("button", { name: "Switch off both" }).click()
-  await expect(menu(page).getByRole("link", { name: "Domains" })).toHaveCount(0)
+  await page.getByRole("switch", { name: "Analytics" }).click()
+  await expect(menu(page).getByRole("link", { name: "Analytics" })).toHaveCount(0)
 
-  await page.goto("/domains")
+  await page.goto("/analytics")
   await expect(page.getByRole("heading", { name: "This page isn't available. Its plugin may be switched off." })).toBeVisible()
-
   await page.goto("/projects/harbor-cafe/overview")
   const tabs = page.getByRole("navigation", { name: "Project", exact: true })
-  await expect(tabs.getByRole("link", { name: "Settings" })).toBeVisible()
-  await expect(tabs.getByRole("link", { name: "Domains" })).toHaveCount(0)
-  await page.getByRole("button", { name: "+ New" }).click()
-  await expect(page.getByRole("menuitem", { name: /^Database/ })).toBeVisible()
-  await expect(page.getByRole("menuitem", { name: /^(Domain|Mailbox)/ })).toHaveCount(0)
+  // Domains, DNS and Mail are part of the system.
+  for (const name of ["Domains", "DNS", "Mail"]) await expect(tabs.getByRole("link", { name })).toBeVisible()
+  await expect(tabs.getByRole("link", { name: "Analytics" })).toHaveCount(0)
 
   await page.goto("/settings/plugins")
-  await page.getByRole("switch", { name: "Mail" }).click()
-  await page.getByRole("button", { name: "Switch on both" }).click()
-  await expect(menu(page).getByRole("link", { name: "Domains" })).toBeVisible()
+  await page.getByRole("switch", { name: "Analytics" }).click()
+  await expect(menu(page).getByRole("link", { name: "Analytics" })).toBeVisible()
   await page.goto("/projects/harbor-cafe/overview")
-  await expect(tabs.getByRole("link", { name: "Domains" })).toBeVisible()
-  await page.getByRole("button", { name: "+ New" }).click()
-  await expect(page.getByRole("menuitem", { name: /^Mailbox/ })).toBeVisible()
+  await expect(tabs.getByRole("link", { name: "Analytics" })).toBeVisible()
 })
 
 test("makes a preview live", async ({ page }) => {
@@ -104,7 +97,7 @@ test("a platform admin removes a plugin for everyone", async ({ page }) => {
   const menu = page.getByRole("navigation", { name: "Main" })
   await expect(menu.getByRole("link", { name: "Usage" })).toHaveCount(0)
   await menu.getByRole("link", { name: "Settings" }).click()
-  await expect(page.getByRole("switch", { name: "Mail" })).toBeVisible()
+  await expect(page.getByRole("switch", { name: "Uptime" })).toBeVisible()
   await expect(page.getByRole("switch", { name: "Usage and billing" })).toHaveCount(0)
 })
 

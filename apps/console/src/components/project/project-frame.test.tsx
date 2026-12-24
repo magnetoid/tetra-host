@@ -32,11 +32,11 @@ const tabs = () =>
   within(screen.getByRole("navigation", { name: "Project" })).getAllByRole("link").map((l) => l.getAttribute("href"))
 
 describe("tabs", () => {
-  it("shows all seven and marks the open one", async () => {
+  it("shows them all and marks the open one", async () => {
     await open("harbor-cafe", "activity")
     const nav = within(screen.getByRole("navigation", { name: "Project" }))
     expect(nav.getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Overview", "Deployments", "Activity", "Analytics", "Domains", "Variables", "Settings",
+      "Overview", "Deployments", "Activity", "Analytics", "Domains", "DNS", "Mail", "Security", "Variables", "Settings",
     ])
     expect(nav.getByRole("link", { current: "page" })).toHaveTextContent("Activity")
   })

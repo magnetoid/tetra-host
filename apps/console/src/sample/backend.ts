@@ -11,8 +11,8 @@ import { VARIABLE_NAME } from "@/lib/parse-variables"
 import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
-import { domains, projectDomains } from "./domains"
-import { mail } from "./mail"
+import { domains, projectDns, projectDomains } from "./domains"
+import { mail, projectMail } from "./mail"
 import { cloudflare } from "./addons"
 import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
@@ -494,11 +494,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
   if (parts[0] === "domains" || parts[0] === "dns") {
-    if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
-    return domains(store, method, parts, query, data, now, isPluginOn(store, "mail"))
+    return domains(store, method, parts, query, data, now)
   }
   if (parts[0] === "mail") {
-    if (!isPluginOn(store, "mail")) return refuse(404, "plugin_disabled")
     return mail(store, method, parts, query, data)
   }
   if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2])
@@ -567,6 +565,14 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
   if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
+  if (parts[3] === "mail") {
+    const answer = projectMail(store, project, method, parts.slice(4))
+    if (answer) return answer
+  }
+  if (parts[3] === "dns") {
+    const answer = projectDns(store, project, method, parts.slice(4), query("domain"))
+    if (answer) return answer
+  }
   if (at("GET console/projects/*/security")) {
     if (!isPluginOn(store, "security")) return refuse(404, "plugin_disabled")
     return ok(securityOf(project, store.account.email, store.account.twoFactor === "on"))
@@ -576,7 +582,6 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body)
   }
   if (at("GET console/projects/*/domains") || at("POST console/projects/*/domains")) {
-    if (!isPluginOn(store, "domains")) return refuse(404, "plugin_disabled")
     return projectDomains(store, project, method, query("env") ?? "production", query("app"), data)
   }
   const scheduled = schedules(store, project.slug, method, parts, data, (key) => isPluginOn(store, key))

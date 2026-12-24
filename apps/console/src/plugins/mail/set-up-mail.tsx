@@ -2,14 +2,22 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState } from "react"
+import { useId, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import type { MailSetup } from "@/contract/mail"
 import { api, reasonOf } from "@/lib/api-client"
 
-/** A domain without mail: the offer to set it up, or why it can't be. */
-export function SetUpMail({ domain, setup, canChange }: { domain: string; setup: MailSetup; canChange: boolean }) {
+/** A domain without mail: the offer to set it up, or why it can't be. Its mail then belongs to `project`, if any. */
+export function SetUpMail({
+  domain, setup, canChange, project,
+}: {
+  domain: string
+  setup: MailSetup
+  canChange: boolean
+  project?: string
+}) {
+  const heading = useId()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState("")
@@ -18,7 +26,7 @@ export function SetUpMail({ domain, setup, canChange }: { domain: string; setup:
     setBusy(true)
     setRefusal("")
     try {
-      await api("/mail/domains", { method: "POST", body: { domain } })
+      await api("/mail/domains", { method: "POST", body: { domain, ...(project && { project }) } })
       router.refresh()
     } catch (error) {
       setRefusal(reasonOf(error))
@@ -27,8 +35,8 @@ export function SetUpMail({ domain, setup, canChange }: { domain: string; setup:
   }
 
   return (
-    <section aria-labelledby="no-mail" className="max-w-[760px]">
-      <h2 id="no-mail" className="text-base font-semibold">No mail on {domain} yet</h2>
+    <section aria-labelledby={heading} className="max-w-[760px]">
+      <h2 id={heading} className="text-base font-semibold">No mail on {domain} yet</h2>
       {!setup.allowed ? (
         <p className="mt-1.5">
           {setup.reason}{" "}

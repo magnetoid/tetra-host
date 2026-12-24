@@ -44,6 +44,8 @@ class CloudflareZone(BaseModel):
     status: str
     account_name: str = ""
     paused: bool = False
+    # What has to be set where the domain was bought.
+    name_servers: list[str] = []
 
 
 class CloudflareDNSRecord(BaseModel):
@@ -65,6 +67,7 @@ def normalize_zone(raw: dict[str, Any]) -> CloudflareZone:
         status=str(raw.get("status") or "unknown"),
         account_name=str((raw.get("account") or {}).get("name") or ""),
         paused=bool(raw.get("paused", False)),
+        name_servers=[str(n).lower() for n in raw.get("name_servers") or []],
     )
 
 

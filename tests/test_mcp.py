@@ -652,3 +652,30 @@ def test_project_security_is_a_read_tool():
     server = MCPServer(make_client(handler))
     done = server.handle_message(_rpc("tools/call", {"name": "project_security", "arguments": {"project": "shop"}}))
     assert done["result"].get("isError") is not True
+
+
+def test_project_mail_is_a_read_tool():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/mail")
+        return httpx.Response(200, json={"domains": [], "unlinked": [], "canSetUp": []})
+
+    server = MCPServer(make_client(handler))
+    done = server.handle_message(_rpc("tools/call", {"name": "project_mail", "arguments": {"project": "shop"}}))
+    assert done["result"].get("isError") is not True
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "asked"),
+    [
+        ("dns_records", {"zone": "z1"}, "/dns?zone=z1"),
+        ("project_dns", {"project": "shop", "domain": "a.example"}, "/console/projects/shop/dns?domain=a.example"),
+        ("project_storage", {"project": "shop"}, "/console/projects/shop/storage"),
+    ],
+)
+def test_dns_and_storage_are_read_tools(tool, arguments, asked):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.raw_path.decode()) == ("GET", f"/api/v1{asked}")
+        return httpx.Response(200, json={})
+
+    done = MCPServer(make_client(handler)).handle_message(_rpc("tools/call", {"name": tool, "arguments": arguments}))
+    assert done["result"].get("isError") is not True

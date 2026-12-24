@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.contracts import DomainSummary, NewAddress, ProjectAddresses, RoutingStatus
-from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
+from app.api.deps import get_current_api_admin, require_team_manager
 from app.config import get_settings
 from app.db import DB_SESSION
 from app.models import AdminUser, WorkspaceApp
@@ -20,9 +20,7 @@ from app.services.audit import record
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge_status import edge_status
 
-router = APIRouter(
-    prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("domains"))]
-)
+router = APIRouter(prefix="/api/v1", tags=["api"])
 
 NO_APP = "Add an app first. A domain opens an app."
 PREVIEW = "A preview only has its automatic address."

@@ -39,8 +39,6 @@ const send = (page: Page, path: string, method = "GET", body?: object) =>
     [path, method, body] as const,
   )
 const mailboxes = (page: Page) => page.getByRole("list", { name: "Mailboxes" })
-const toggle = (page: Page, name: string) => page.getByRole("switch", { name, exact: true })
-const NOT_HERE = "This page isn't available. Its plugin may be switched off."
 
 test("mail on the team's own domain: set up, a mailbox, the plan's limit, and gone", async ({ page, team }) => {
   const domain = `shop-${Date.now()}.example`
@@ -107,38 +105,24 @@ urllib.request.urlopen(request).read()
   expect(await send(page, "/mail/domains", "POST", { domain: theirs })).toMatchObject({ status: 403, body: { detail: NOT_YOURS } })
 })
 
-test("switching Domains off takes Mail and its + New away, and on brings them back", async ({ page, team }) => {
-  const domain = `cafe-${Date.now()}.example`
+test("a project's Mail and DNS tabs have the domain whose mail was set up in it", async ({ page, team }) => {
+  const [domain, project] = [`cafe-${Date.now()}.example`, `cafe-${Date.now()}`]
   proveAddress(team, domain)
-  await page.goto(`/domains/${domain}/mail`)
+  await page.goto("/projects")
   await signIn(page, team.owner)
-  await expect(page.getByRole("button", { name: "Set up mail" })).toBeVisible()
-  await page.goto("/new/mailbox")
-  await expect(page.getByText("Set up mail on a domain first.")).toBeVisible()
-
-  await page.goto("/settings/plugins")
-  await toggle(page, "Domains").click()
-  await page.getByRole("alertdialog", { name: "Mail needs Domains. Switch off both?" })
-    .getByRole("button", { name: "Switch off both" }).click()
-  await expect(toggle(page, "Mail")).not.toBeChecked()
+  await expect(page).toHaveURL("/projects")
+  expect((await send(page, `/teams/${team.slug}/projects`, "POST", { name: project })).status).toBe(200)
+  await page.goto(`/projects/${project}/mail`)
+  await expect(page.getByRole("heading", { name: "No mail in this project yet" })).toBeVisible()
+  expect((await send(page, "/mail/domains", "POST", { domain, project })).status).toBe(200)
   await page.reload()
-  await expect(toggle(page, "Domains")).not.toBeChecked()
-  await page.goto(`/domains/${domain}/mail`)
-  await expect(page.getByRole("heading", { name: NOT_HERE })).toBeVisible()
-  await page.goto("/new/mailbox")
-  await expect(page.getByRole("heading", { name: NOT_HERE })).toBeVisible()
-  expect((await send(page, "/mail/usage")).status).toBe(404)
+  await expect(page.getByRole("heading", { name: domain })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Add mailbox" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Take out of project" })).toBeVisible()
 
-  await page.goto("/settings/plugins")
-  await toggle(page, "Mail").click()
-  await page.getByRole("alertdialog", { name: "Mail needs Domains. Switch on both?" })
-    .getByRole("button", { name: "Switch on both" }).click()
-  await expect(toggle(page, "Domains")).toBeChecked()
-  await expect(toggle(page, "Mail")).toBeChecked()
-  await page.reload()
-  await expect(toggle(page, "Mail")).toBeChecked()
-  await page.goto(`/domains/${domain}/mail`)
-  await expect(page.getByRole("button", { name: "Set up mail" })).toBeVisible()
-  await page.goto("/new/mailbox")
-  await expect(page.getByText("Set up mail on a domain first.")).toBeVisible()
+  await page.getByRole("navigation", { name: "Project", exact: true }).getByRole("link", { name: "DNS" }).click()
+  await expect(page.getByRole("region", { name: "Kept elsewhere" })).toBeVisible()
+  await page.getByRole("link", { name: "Records its mail needs" }).click()
+  await page.getByRole("button", { name: "Take out of project" }).click()
+  await expect(page.getByRole("button", { name: `Move ${domain} here` })).toBeVisible()
 })

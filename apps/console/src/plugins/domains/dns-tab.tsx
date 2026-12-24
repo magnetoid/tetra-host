@@ -1,4 +1,5 @@
 import type { Address, DnsAnswer } from "@/contract/domains"
+import type { Role } from "@/contract/plugins"
 import { api } from "@/lib/api-server"
 
 import type { DomainScreenProps } from "../registry"
@@ -13,7 +14,6 @@ export async function DnsTab({ domain, silent, role }: DomainScreenProps) {
       ? <p>Cloudflare doesn't answer right now, so the DNS records can't be shown. Nothing about them has changed.</p>
       : <KeptElsewhere name={name} needed={domain.hostnames.length > 0} />
   }
-  const answer = await api<DnsAnswer>(`/dns?${new URLSearchParams({ zone: zone.id })}`)
   return (
     <>
       {zone.status !== "active" && (
@@ -21,15 +21,22 @@ export async function DnsTab({ domain, silent, role }: DomainScreenProps) {
           These records don't count yet. Set the name servers that Cloudflare gave you for {name} where you bought it.
         </p>
       )}
-      <Records
-        key={zone.id} zone={zone.id} domain={name} canChange={canManage(role)}
-        initial={answer.providers.some((p) => p.status === "degraded") ? null : answer.records}
-      />
+      <ZoneRecords zone={zone.id} name={name} role={role} />
     </>
   )
 }
 
-async function KeptElsewhere({ name, needed }: { name: string; needed: boolean }) {
+export async function ZoneRecords({ zone, name, role }: { zone: string; name: string; role: Role }) {
+  const answer = await api<DnsAnswer>(`/dns?${new URLSearchParams({ zone })}`)
+  return (
+    <Records
+      key={zone} zone={zone} domain={name} canChange={canManage(role)}
+      initial={answer.providers.some((p) => p.status === "degraded") ? null : answer.records}
+    />
+  )
+}
+
+export async function KeptElsewhere({ name, needed }: { name: string; needed: boolean }) {
   const addresses = needed ? await api<Address[]>(`/domains?${new URLSearchParams({ under: name })}`) : []
   return (
     <section className="max-w-[760px]">

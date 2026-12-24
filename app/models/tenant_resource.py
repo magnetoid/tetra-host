@@ -46,7 +46,7 @@ class TenantResource(Base):
     resource_type: Mapped[str] = mapped_column(String(50), index=True)
     external_id: Mapped[str] = mapped_column(String(255), index=True)
     display_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    # The project a bucket or an AI key belongs to; None for the team's own and older ones.
+    # The project a bucket, an AI key or a mail domain belongs to; None for the team's own and older ones.
     project_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     cpu_millicores: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     mem_mb: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)

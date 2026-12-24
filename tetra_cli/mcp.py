@@ -280,6 +280,55 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.domains(project=a.get("project")),
     },
     {
+        "name": "project_mail",
+        "description": (
+            "A project's mail domains with their mailbox and alias counts, the account's mail domains "
+            "that belong to no project, and domains of the project's apps where mail can be set up."
+        ),
+        "inputSchema": _schema(
+            {"project": {"type": "string", "description": "The project's slug"}}, required=["project"]
+        ),
+        "write": False,
+        "handler": lambda c, a: c.project_mail(a["project"]),
+    },
+    {
+        "name": "dns_records",
+        "description": (
+            "The account's DNS zones, and the records of one of them, each with what it is for and the "
+            "page of the console that manages it. Without a zone id: those of the first zone."
+        ),
+        "inputSchema": _schema(
+            {"zone": {"type": "string", "description": "The zone's id, as this tool lists them"}}
+        ),
+        "write": False,
+        "handler": lambda c, a: c.dns(a.get("zone")),
+    },
+    {
+        "name": "project_dns",
+        "description": (
+            "A project's domains, where the DNS of each is kept, and for one of them the name servers "
+            "to set and those the internet has now. Its records are in dns_records, each with what it is for."
+        ),
+        "inputSchema": _schema(
+            {
+                "project": {"type": "string", "description": "The project's slug"},
+                "domain": {"type": "string", "description": "Which of its domains to tell more about"},
+            },
+            required=["project"],
+        ),
+        "write": False,
+        "handler": lambda c, a: c.project_dns(a["project"], a.get("domain")),
+    },
+    {
+        "name": "project_storage",
+        "description": "A project's file storage buckets, and the account's buckets that belong to no project.",
+        "inputSchema": _schema(
+            {"project": {"type": "string", "description": "The project's slug"}}, required=["project"]
+        ),
+        "write": False,
+        "handler": lambda c, a: c.project_storage(a["project"]),
+    },
+    {
         "name": "project_security",
         "description": (
             "What to put right in a project so that nobody gets in who shouldn't, the worst first: "

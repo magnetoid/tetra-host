@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.contracts import MailAliasSummary, MailboxSummary
-from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
+from app.api.deps import get_current_api_admin, require_team_manager
 from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.mail.service import MailService
@@ -16,7 +16,7 @@ from app.services.http import ProviderAPIError
 
 SILENT = "Mail can't be reached right now."
 
-router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("mail"))])
+router = APIRouter(prefix="/api/v1", tags=["api"])
 
 
 class MailSetup(BaseModel):
