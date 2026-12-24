@@ -4,12 +4,14 @@ import asyncio
 import json
 
 import pytest
+import yaml
 
 from app.config import get_settings
 from app.db import session_scope
 from app.models.deployment import STATUS_READY
 from app.modules.deploys.service import DeploysService
 from app.services.docker_engine import DockerEngine
+from app.services.edge import LOG_LABELS, apply_edge
 from app.services.edge_status import EdgeStatus, edge_status
 from tests.deploy_fakes import deployment, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
@@ -144,3 +146,25 @@ def test_going_on_after_a_restart_does_the_same(client, host, networks, monkeypa
     assert again.status == STATUS_READY
     assert networks == ["tetra-edge"]
     assert again.log.count("! visitors can't reach apps") == 2
+
+
+@pytest.mark.parametrize(("log", "written_down"), [
+    ({"Type": "json-file", "Config": {}}, False),
+    ({"Type": "json-file", "Config": {"max-size": "10m"}}, True),
+    ({"Type": "local", "Config": {}}, True),
+    ({"Type": "journald", "Config": None}, True),
+])
+def test_requests_are_written_down_only_when_the_routers_log_has_an_end(log, written_down):
+    sent = []
+
+    async def runner(argv, stdin, env):
+        if argv[1] == "inspect":
+            return 0, json.dumps({"status": "running", "networks": {}, "log": log}), ""
+        sent.append(yaml.safe_load(stdin))
+        return 0, "", ""
+
+    compose = apply_edge("services: {web: {image: x, labels: [mine=1]}}", project="blog", port="80")
+    asyncio.run(DockerEngine(runner=runner).deploy_stack("blog", compose))
+    labels = sent[0]["services"]["web"]["labels"]
+    assert labels["tetra"] == "http://blog.apps.example" and labels["mine"] == "1"
+    assert set(LOG_LABELS) <= set(labels) if written_down else not set(LOG_LABELS) & set(labels)

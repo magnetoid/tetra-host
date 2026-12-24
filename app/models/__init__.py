@@ -1,5 +1,11 @@
 from app.models.admin import AdminUser
-from app.models.analytics import AnalyticsSecret, AnalyticsSite, PageView
+from app.models.analytics import (
+    AnalyticsSecret,
+    AnalyticsSite,
+    AppRequests,
+    PageView,
+    RouterLogPlace,
+)
 from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
 from app.models.app_settings import AppSettings
@@ -19,7 +25,7 @@ from app.models.import_run import ImportRun
 from app.models.job import JobRun, ScheduledJob
 from app.models.notification import NotificationChannel
 from app.models.plan import Plan
-from app.models.plugin_state import PluginSwitch
+from app.models.plugin_state import PluginSettings, PluginSwitch
 from app.models.preview_env import PreviewEnv
 from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
@@ -31,6 +37,8 @@ from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 __all__ = [
     "AnalyticsSecret",
     "AnalyticsSite",
+    "AppRequests",
+    "RouterLogPlace",
     "PageView",
     "AdminUser",
     "AiUsageEvent",
@@ -49,6 +57,7 @@ __all__ = [
     "ManagedDatabase",
     "NotificationChannel",
     "Plan",
+    "PluginSettings",
     "PluginSwitch",
     "ScheduledJob",
     "PreviewEnv",

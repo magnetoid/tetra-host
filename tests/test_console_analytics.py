@@ -1,16 +1,29 @@
 """An app's visitors in the console: the Analytics tab, the Overview card and the page of all apps."""
 
 import asyncio
+from collections import Counter
 from datetime import UTC, datetime
 
 import pytest
 
 from app.db import session_scope
-from app.models import AnalyticsSite, Deployment, PageView, TenantResource, WorkspaceApp
+from app.models import (
+    AnalyticsSite,
+    AppRequests,
+    Deployment,
+    Domain,
+    PageView,
+    TenantResource,
+    WorkspaceApp,
+)
 from app.modules.analytics import service
+from app.services.cloudflare import CloudflareClient
+from app.services.http import ProviderAPIError
 from tests.deploy_fakes import host  # noqa: F401
+from tests.mail_fakes import cloudflare  # noqa: F401
 from tests.plugin_people import team_id
 from tests.test_console_projects import API, never_live, shop  # noqa: F401
+from tests.test_mail_roles import _own
 
 ALL = "/console/analytics"
 NOW = datetime(2026, 12, 23, 14, 30, tzinfo=UTC)
@@ -23,7 +36,8 @@ def today(monkeypatch):
 
 
 def opened(app, *views, team="acme") -> str:
-    """Pages that were opened: (seconds ago, visitor, path, came from)."""
+    """Pages that were opened: (seconds ago, visitor, path, came from). Each came with a picture,
+    and a robot looked at it too."""
     async def add():
         async with session_scope() as session:
             tenant = await team_id(team)
@@ -33,6 +47,11 @@ def opened(app, *views, team="acme") -> str:
             for ago, visitor, path, referrer in views:
                 session.add(PageView(
                     site_id=site.id, at=int(NOW.timestamp()) - ago, visitor=visitor, path=path, referrer=referrer,
+                ))
+            hours = Counter((int(NOW.timestamp()) - ago) // HOUR for ago, *_ in views)
+            for hour, pages in hours.items():
+                session.add(AppRequests(
+                    site_id=site.id, hour=hour, requests=pages * 3, robots=pages, failed=0, bytes=pages * 100,
                 ))
             return site.id
 
@@ -53,16 +72,14 @@ VIEWS = [
 
 
 def test_the_tab_counts_visitors_visits_and_pages(shop):  # noqa: F811
-    site = opened("shop", *VIEWS)
+    opened("shop", *VIEWS)
     body = shop.call("GET", "/analytics").json()
-    assert body.pop("snippet") == (
-        f'<script defer src="http://127.0.0.1:8088/static/count.js" data-app="{site}"></script>'
-    )
     days = body.pop("days")
     assert [d["date"] for d in days] == [f"2026-12-{n}" for n in range(17, 24)]
-    assert [(d["pageviews"], d["visits"]) for d in days[-3:]] == [(0, 0), (1, 1), (4, 2)]
+    assert [(d["requests"], d["pageviews"], d["visits"]) for d in days[-3:]] == [(0, 0, 0), (3, 1, 1), (12, 4, 2)]
     assert body == {
-        "note": "", "period": "7d", "app": "shop",
+        "note": "", "period": "7d", "app": "shop", "counted": True,
+        "requests": 15, "robots": 5, "failed": 0, "bytes": 500,
         # Two of the three visits were one page. The other took four minutes.
         "visitors": 2, "pageviews": 5, "visits": 3, "bounceRate": 67, "averageSeconds": 80,
         "topPages": [{"label": "/menu", "count": 3}, {"label": "/", "count": 2}],
@@ -88,9 +105,9 @@ def test_a_visit_ends_after_half_an_hour_without_a_page(shop):  # noqa: F811
     assert shop.call("GET", "/analytics").json()["visits"] == 2
 
 
-def test_the_line_for_the_site_stays_the_same(shop):  # noqa: F811
+def test_an_app_nobody_asked_for_yet(shop):  # noqa: F811
     first, again = (shop.call("GET", "/analytics").json() for _ in range(2))
-    assert first["snippet"] == again["snippet"] and "data-app=" in first["snippet"]
+    assert first == again and first["counted"] is False
     assert (first["note"], first["visitors"], first["pageviews"], len(first["days"])) == ("", 0, 0, 7)
 
 
@@ -152,14 +169,14 @@ def test_every_project_with_each_of_its_apps(client, shop):  # noqa: F811
     opened("blog", (HOUR, "ada", "/post", ""))
     body = shop.call_api("GET", ALL).json()
     assert body == {
-        "period": "7d", "visitors": 3, "pageviews": 6,
+        "period": "7d", "requests": 18, "visitors": 3, "pageviews": 6,
         "projects": [
-            {"slug": "new", "name": "New", "visitors": 0, "pageviews": 0, "days": [0] * 7, "apps": [
-                {"name": "new", "address": "", "visitors": 0, "pageviews": 0, "counted": False},
+            {"slug": "new", "name": "New", "requests": 0, "visitors": 0, "pageviews": 0, "days": [0] * 7, "apps": [
+                {"name": "new", "address": "", "requests": 0, "visitors": 0, "pageviews": 0, "counted": False},
             ]},
-            {"slug": "shop", "name": "Shop", "visitors": 3, "pageviews": 6, "days": [0, 0, 0, 0, 0, 1, 3], "apps": [
-                {"name": "blog", "address": "blog.apps.example", "visitors": 1, "pageviews": 1, "counted": True},
-                {"name": "shop", "address": "shop.apps.example", "visitors": 2, "pageviews": 5, "counted": True},
+            {"slug": "shop", "name": "Shop", "requests": 18, "visitors": 3, "pageviews": 6, "days": [0, 0, 0, 0, 0, 1, 3], "apps": [
+                {"name": "blog", "address": "blog.apps.example", "requests": 3, "visitors": 1, "pageviews": 1, "counted": True},
+                {"name": "shop", "address": "shop.apps.example", "requests": 15, "visitors": 2, "pageviews": 5, "counted": True},
             ]},
         ],
     }
@@ -196,5 +213,73 @@ def test_all_apps_has_one_nobody_opened_a_project_for_yet(shop):  # noqa: F811
     seen = shop.call_api("GET", ALL).json()
     assert seen["pageviews"] == 1
     assert {
-        "name": "wiki", "address": "wiki.example", "visitors": 1, "pageviews": 1, "counted": True,
+        "name": "wiki", "address": "wiki.example", "requests": 3, "visitors": 1, "pageviews": 1, "counted": True,
     } in [app for project in seen["projects"] for app in project["apps"]]
+
+
+# ── What Cloudflare counted ────────────────────────────────────────────────
+
+CLOUDFLARE = "/apps/shop/analytics/cloudflare"
+
+
+def at(*hostnames) -> None:
+    async def add():
+        async with session_scope() as session:
+            for hostname in hostnames:
+                session.add(Domain(
+                    tenant_id=await team_id("acme"), project="shop", hostname=hostname, status="verified", token="t",
+                ))
+
+    asyncio.run(add())
+
+
+@pytest.fixture
+def counted(monkeypatch):
+    """What was asked of Cloudflare, and its answer."""
+    asked = []
+
+    async def answer(self, zone_id, *, days):
+        asked.append((zone_id, days))
+        if zone_id == "silent":
+            raise ProviderAPIError(service="Cloudflare", message="No.", status_code=502)
+        return {
+            "since": "2026-12-17", "until": "2026-12-23",
+            "points": [
+                {"date": "2026-12-22", "requests": 60, "bytes": 1, "cached_requests": 20, "threats": 0, "uniques": 9},
+                {"date": "2026-12-23", "requests": 40, "bytes": 1, "cached_requests": 10, "threats": 2, "uniques": 6},
+            ],
+            "totals": {"requests": 100, "bytes": 2, "cached_requests": 30, "threats": 2, "uniques": 15},
+        }
+
+    monkeypatch.setattr(CloudflareClient, "get_zone_analytics", answer)
+    return asked
+
+
+def test_cloudflare_counts_each_of_the_apps_domains_once(shop, cloudflare, counted):  # noqa: F811
+    cloudflare.add_zone("z1", "shop.example")
+    cloudflare.add_zone("z2", "theirs.example")
+    asyncio.run(_own("acme", zone="z1"))
+    asyncio.run(_own("other", zone="z2"))
+    at("shop.example", "www.shop.example", "kept-elsewhere.example", "app.theirs.example")
+    seen = shop.call_api("GET", CLOUDFLARE)
+    assert seen.status_code == 200, seen.text
+    assert seen.json() == {"note": "", "domains": [{
+        "domain": "shop.example", "since": "2026-12-17", "requests": 100, "cached": 30, "bytes": 2, "threats": 2,
+        "visitorsADay": 8,
+        "days": [
+            {"date": "2026-12-22", "requests": 60, "cached": 20}, {"date": "2026-12-23", "requests": 40, "cached": 10},
+        ],
+    }]}
+    assert shop.call("GET", "/analytics/cloudflare").json() == seen.json()
+    shop.call_api("GET", f"{CLOUDFLARE}?period=24h")
+    assert counted == [("z1", 7), ("z1", 7), ("z1", 2)]
+
+
+def test_cloudflare_without_a_domain_there_or_an_answer(shop, cloudflare, counted):  # noqa: F811
+    assert shop.call_api("GET", CLOUDFLARE).json() == {"note": "", "domains": []}
+    cloudflare.add_zone("silent", "shop.example")
+    asyncio.run(_own("acme", zone="silent"))
+    at("shop.example")
+    assert shop.call_api("GET", CLOUDFLARE).json() == {"note": "Cloudflare doesn't answer right now.", "domains": []}
+    assert shop.call("GET", "/analytics/cloudflare").json()["note"] == "Cloudflare doesn't answer right now."
+    assert shop.call_api("GET", CLOUDFLARE, who=shop.people.other).status_code == 404

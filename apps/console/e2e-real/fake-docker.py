@@ -39,6 +39,11 @@ def main(args: list[str]) -> int:
         status = "exited" if stack["broken"] else "running"
         print(json.dumps([{"State": {"Status": status}, "NetworkSettings": {"Networks": {"n": {"IPAddress": "127.0.0.1"}}}}]))
         return 0
+    if args[:2] == ["logs", "--timestamps"]:
+        # The router's log. A test writes it.
+        log = HOME / "router.log"
+        print(log.read_text() if log.exists() else "")
+        return 0
     if args[:2] == ["compose", "ls"]:
         stacks = [json.loads(p.read_text()) for p in HOME.glob("stack-*.json")]
         print(json.dumps([{"Name": s["name"], "Status": "running(1)"} for s in stacks]))

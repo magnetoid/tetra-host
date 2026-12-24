@@ -22,9 +22,7 @@ from app.config import get_settings
 from app.models import Domain, TenantResource
 from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import (
-    PROVIDER_CLOUDFLARE,
     PROVIDER_MAILCOW,
-    RESOURCE_TYPE_DNS_ZONE,
     RESOURCE_TYPE_MAIL_DOMAIN,
     RESOURCE_TYPE_MAILBOX,
 )
@@ -706,26 +704,7 @@ class MailService:
     async def teams_zone(
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> CloudflareZone | None:
-        """The team's Cloudflare zone that is the domain or holds it, the closest one.
-
-        Only zones the team can access are candidates: a foreign team's zone must be
-        indistinguishable from one that doesn't exist, so nothing can be learned of it.
-        Raises ``ProviderAPIError`` when Cloudflare can't be asked."""
-        dns = DnsService(self.request)
-        if not dns.client.is_configured():
-            return None
-        tenant_filter = TenantResourceFilter(session, tenant_id)
-        matches = []
-        for zone in await dns.client.list_zones():
-            if domain != zone.name and not domain.endswith(f".{zone.name}"):
-                continue
-            if await tenant_filter.is_resource_accessible(
-                provider=PROVIDER_CLOUDFLARE,
-                resource_type=RESOURCE_TYPE_DNS_ZONE,
-                external_id=zone.id,
-            ):
-                matches.append(zone)
-        return max(matches, key=lambda z: len(z.name)) if matches else None
+        return await DnsService(self.request).teams_zone(session, tenant_id, domain)
 
     async def domain_is_teams(
         self, session: AsyncSession, tenant_id: str | None, domain: str

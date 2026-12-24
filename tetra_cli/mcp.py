@@ -213,6 +213,14 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.plugins(),
     },
     {
+        "name": "plugin_settings",
+        "description": "What the team set for one plugin, by the setting's key. `list_plugins` says what "
+                       "each setting is. Changing them is done by a person.",
+        "inputSchema": _schema({"plugin": {"type": "string", "description": "The plugin's key"}}, ["plugin"]),
+        "write": False,
+        "handler": lambda c, a: c.plugin_settings(a["plugin"]),
+    },
+    {
         "name": "app_logs",
         "description": "Runtime container logs for an app.",
         "inputSchema": _schema(
@@ -353,7 +361,7 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "analytics",
-        "description": "Visitors and page views of all apps in production, by project. With an app's "
+        "description": "Requests, visitors and page views of all apps in production, by project. With an app's "
                        "name: that app's visits, top pages and where its visitors came from.",
         "inputSchema": _schema({
             "project": {"type": "string", "description": "App name. Leave out for all apps"},
@@ -364,6 +372,17 @@ _TOOLS: list[dict[str, Any]] = [
             c.app_analytics(a["project"], period=a.get("period") or "7d") if a.get("project")
             else c.analytics(period=a.get("period") or "7d")
         ),
+    },
+    {
+        "name": "analytics_at_cloudflare",
+        "description": "What Cloudflare counted for an app's own domains: requests, how many it answered "
+                       "by itself, visitors a day and threats.",
+        "inputSchema": _schema({
+            "project": {"type": "string", "description": "App name"},
+            "period": {"type": "string", "enum": ["24h", "7d", "30d", "90d"], "description": "7d when left out"},
+        }, ["project"]),
+        "write": False,
+        "handler": lambda c, a: c.app_at_cloudflare(a["project"], period=a.get("period") or "7d"),
     },
     {
         "name": "usage",

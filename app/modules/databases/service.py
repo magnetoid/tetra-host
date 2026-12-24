@@ -43,6 +43,7 @@ from app.services.cron import cron_matches, is_valid_cron
 from app.services.db_engines import ENGINES, EngineSpec, InvalidDatabaseSpec
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.placement import placement_environment
+from app.services.plugin_settings import plugin_settings
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt, encrypt
 from app.services.tenant_network import tenant_network_name
@@ -251,6 +252,8 @@ class DatabasesService:
             raise DockerEngineError(message=f"A database named '{name}' already exists.", code=409)
         await self._check_quota(session, tenant)
 
+        chosen = await plugin_settings(session, "databases", tenant)
+        hour, minute = chosen["backup_time"].split(":")
         creds = db_engines.new_credentials(spec, name)
         database_id = str(uuid4())
         db = ManagedDatabase(
@@ -258,7 +261,8 @@ class DatabasesService:
             # Compose project names are global on the host, so key them by id, not name.
             project=f"tdb-{database_id.replace('-', '')[:12]}",
             secret=encrypt(json.dumps(creds)),
-            backup_cron="0 3 * * *" if spec.supports_backup else "",
+            backup_cron=f"{int(minute)} {int(hour)} * * *" if spec.supports_backup else "",
+            backup_keep=int(chosen["backup_keep"]),
             environment_id=env.id if env is not None else None,
         )
         session.add(db)

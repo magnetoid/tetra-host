@@ -35,9 +35,9 @@ _UPSTREAM_PORT = re.compile(r"[ :](\d+)(?:}}|$)")
 _EDGE_LINE = (
     '{"name":{{json .Names}},"stack":{{json (.Label "com.docker.compose.project")}},'
     '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
-    '"proxy":{{json (.Label "tetra.reverse_proxy")}}}'
+    '"proxy":{{json (.Label "tetra.reverse_proxy")}},"log":{{json (.Label "tetra.log.format")}}}'
 )
-_LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}}}'
+_LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}},"log":{{json .HostConfig.LogConfig}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
 
@@ -62,6 +62,8 @@ class ContainerState:
 class SingleContainer:
     status: str
     networks: frozenset[str]
+    # False when Docker keeps all it ever wrote, as it does unless told otherwise.
+    log_ends: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +77,8 @@ class EdgeContainer:
     port: str
     # As apps were deployed until 2026-12: other apps reach it there past the router.
     on_shared_network: bool = False
+    # Whether the router writes down what it serves there.
+    logged: bool = False
 
     @classmethod
     def read(cls, line: dict[str, Any]) -> "EdgeContainer":
@@ -87,6 +91,7 @@ class EdgeContainer:
             addresses=tuple(site.split("://")[-1] for site in sites),
             port=found.group(1) if found else "80",
             on_shared_network="upstreams" in str(line.get("proxy") or ""),
+            logged=bool(line.get("log")),
         )
 
 
@@ -253,6 +258,11 @@ class DockerEngine:
         """
         project = sanitize_project_name(project)
         logger.info("deploying compose stack %s", project)
+        if "tetra.log" in compose_yaml and await self.router_log_never_ends():
+            from app.services.edge import without_request_log
+
+            logger.warning("requests to '%s' aren't written down: the router's log has no end", project)
+            compose_yaml = without_request_log(compose_yaml)
         await self._docker(
             "compose", "-p", project, "-f", "-", "--env-file", "/dev/null",
             "up", "-d", "--remove-orphans",
@@ -328,6 +338,12 @@ class DockerEngine:
             address=next((a for a in addresses if a), ""),
         )
 
+    async def router_log_never_ends(self) -> bool:
+        """Whether writing down requests would fill the disk. ``scripts/install-edge.sh --renew``
+        gives such a router a log with an end."""
+        router = await self.look_at(get_settings().edge_container)
+        return router is not None and not router.log_ends
+
     async def edge_containers(self) -> list[EdgeContainer]:
         """Every container that the router reads a route from, whoever it belongs to. Stopped
         ones too: they count again as soon as somebody starts them."""
@@ -351,9 +367,11 @@ class DockerEngine:
         found = _parse_json_objects(out)
         if not found:
             return None
+        log = found[0].get("log") or {}
         return SingleContainer(
             status=str(found[0].get("status") or ""),
             networks=frozenset(found[0].get("networks") or {}),
+            log_ends=log.get("Type") != "json-file" or "max-size" in (log.get("Config") or {}),
         )
 
     async def start_stack(self, project: str) -> dict[str, Any]:
@@ -458,6 +476,19 @@ class DockerEngine:
         if timestamps:
             args.append("--timestamps")
         return await self._docker(*args)
+
+    async def container_log(self, container: str, *, since: str = "") -> str:
+        """All that a container wrote, each line with its time in front, from ``since`` on: such
+        a time, that line included."""
+        args = ["logs", "--timestamps", *(["--since", since] if since else []), container]
+        try:
+            rc, out, err = await self._run([self.docker, *args], None, None)
+        except OSError as exc:
+            raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
+        if rc != 0:
+            raise DockerEngineError(message=f"{err.strip()[-500:]} (docker exit {rc})", code=502)
+        # Docker gives what the container wrote as errors in the same way.
+        return out + err
 
     async def container_stats(self, container_ids: list[str]) -> list[dict[str, Any]]:
         """A one-shot `docker stats` snapshot (JSON) for specific containers."""

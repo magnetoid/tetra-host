@@ -11,7 +11,18 @@
 #
 # EDGE_LISTEN may name more addresses, separated by spaces, for example one that Cloudflare reaches
 # for customers' own domains (ADR 0009). Let the firewall accept only Cloudflare there.
+#
+# --renew makes the router anew when its log has no size limit, as in one made by an earlier version
+# of this script. Apps can't be reached for some seconds. The old one stays, stopped, as
+# <name>-before, and comes back when the new one doesn't run.
 set -euo pipefail
+
+RENEW=""
+case "${1:-}" in
+  "") ;;
+  --renew) RENEW=1 ;;
+  *) echo "usage: $0 [--renew]" >&2; exit 2 ;;
+esac
 
 NAME="${EDGE_CONTAINER:-tetra-caddy}"
 NETWORK="${EDGE_NETWORK:-tetra-edge}"
@@ -39,26 +50,65 @@ join() {
   echo "✓ connected $1 to $network"
 }
 
-if docker container inspect "$NAME" >/dev/null 2>&1; then
-  join "$NAME"
-  docker start "$NAME" >/dev/null
-else
-  ports=()
+# Docker keeps everything a container writes unless it has a limit, and the router writes down requests.
+log_never_ends() {
+  [[ "$(docker container inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' "$NAME")" =~ ^json-file\ *$ ]]
+}
+
+is_running() {
+  [[ "$(docker container inspect -f '{{.State.Running}} {{.State.Restarting}}' "$NAME")" == "true false" ]]
+}
+
+run_router() {
+  local ports=() address
   for address in $LISTEN; do ports+=(-p "$address:80"); done
   docker run -d \
     --name "$NAME" \
     --restart unless-stopped \
     --network "$NETWORK" \
+    --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
     "${ports[@]}" \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v "$NAME-data:/data" \
     -e CADDY_DOCKER_LABEL_PREFIX=tetra \
     -e CADDY_INGRESS_NETWORKS="$NETWORK" \
     "$IMAGE" docker-proxy >/dev/null
+}
+
+if ! docker container inspect "$NAME" >/dev/null 2>&1; then
+  run_router
+elif [[ -n "$RENEW" ]] && log_never_ends; then
+  if docker container inspect "$NAME-before" >/dev/null 2>&1; then
+    echo "✗ $NAME-before is still there. Remove it first: docker rm $NAME-before" >&2
+    exit 1
+  fi
+  # What it has now, unless something else was asked for.
+  if [[ -z "${EDGE_LISTEN:-}" ]]; then
+    LISTEN=$(docker container inspect -f '{{range index .HostConfig.PortBindings "80/tcp"}}{{if .HostIp}}{{.HostIp}}:{{end}}{{.HostPort}} {{end}}' "$NAME")
+  fi
+  if [[ -z "${EDGE_IMAGE:-}" ]]; then IMAGE=$(docker container inspect -f '{{.Config.Image}}' "$NAME"); fi
+  docker stop "$NAME" >/dev/null
+  docker rename "$NAME" "$NAME-before"
+  if ! { run_router && sleep 2 && is_running; }; then
+    echo "✗ the new router doesn't run, so the old one is back" >&2
+    docker logs --tail 20 "$NAME" >&2 || true
+    docker rm --force "$NAME" >/dev/null 2>&1 || true
+    docker rename "$NAME-before" "$NAME"
+    docker start "$NAME" >/dev/null
+    exit 1
+  fi
+  echo "✓ made $NAME anew. When everything works, remove the old one and its log: docker rm $NAME-before"
+else
+  join "$NAME"
+  docker start "$NAME" >/dev/null
+fi
+if log_never_ends; then
+  echo "! the log of $NAME has no size limit, so Analytics can't count. Run this again with --renew;" >&2
+  echo "  apps can't be reached for some seconds then." >&2
 fi
 
 sleep 2
-if [[ "$(docker container inspect -f '{{.State.Running}} {{.State.Restarting}}' "$NAME")" != "true false" ]]; then
+if ! is_running; then
   echo "✗ $NAME doesn't stay running:" >&2
   docker logs --tail 20 "$NAME" >&2
   exit 1

@@ -16,6 +16,11 @@ from app.api.deps import (
 )
 from app.models import AdminUser
 from app.plugins import Item
+from app.services.plugin_settings import (
+    PluginSettingError,
+    change_plugin_settings,
+    plugin_settings,
+)
 from app.services.plugin_state import (
     PLATFORM,
     PluginStateService,
@@ -55,6 +60,28 @@ class PluginItemsOut(BaseModel):
     service_pages: list[PluginItemOut]
 
 
+class PluginChoiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    value: str
+    label: str
+
+
+class PluginSettingOut(BaseModel):
+    """One setting of a plugin, without what the team set."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    label: str
+    default: str
+    kind: Literal["choice", "number", "time", "addresses"]
+    help: str
+    choices: list[PluginChoiceOut]
+    least: int
+    most: int
+
+
 class PluginOut(BaseModel):
     key: str
     version: str
@@ -65,6 +92,7 @@ class PluginOut(BaseModel):
     core: bool
     pauses: str
     contributes: PluginItemsOut
+    settings: list[PluginSettingOut]
     enabled: bool
     # Off in the server's settings, so it can't be switched on in the panel.
     locked: bool
@@ -116,6 +144,7 @@ def _plugins_out(views: list[PluginView]) -> list[PluginOut]:
             core=view.meta.core,
             pauses=view.meta.pauses,
             contributes=PluginItemsOut.model_validate(view.meta.contributes),
+            settings=[PluginSettingOut.model_validate(s) for s in view.meta.settings],
             enabled=view.enabled,
             locked=view.locked,
         )
@@ -172,6 +201,39 @@ async def api_switch_plugin(
     """Switch a plugin for the signed-in person's team. Answers the list as it is now."""
     await _switch(state, key, body, current_admin.tenant_id, current_admin)
     return _plugins_out(await state.for_team(current_admin.tenant_id))
+
+
+async def _offered(state: PluginStateService, key: str, tenant_id: str) -> None:
+    if all(view.meta.key != key for view in await state.for_team(tenant_id)):
+        raise HTTPException(status_code=404, detail="Plugin not found.")
+
+
+@router.get("/plugins/{key}/settings", response_model=dict[str, str])
+async def api_plugin_settings(
+    key: str,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> dict[str, str]:
+    """What the team set for a plugin, by the setting's key. `/plugins` says which there are."""
+    await _offered(state, key, current_admin.tenant_id)
+    return await plugin_settings(state.session, key, current_admin.tenant_id)
+
+
+@router.patch("/plugins/{key}/settings", response_model=dict[str, str])
+async def api_change_plugin_settings(
+    key: str,
+    changes: dict[str, str],
+    current_admin: AdminUser = Depends(require_team_manager),
+    state: PluginStateService = Depends(get_plugin_state),
+) -> dict[str, str]:
+    """Set some of a plugin's settings for the signed-in person's team. Answers all of them."""
+    await _offered(state, key, current_admin.tenant_id)
+    try:
+        now = await change_plugin_settings(state.session, current_admin, key, changes)
+    except PluginSettingError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    await state.session.commit()
+    return now
 
 
 @router.get("/admin/plugins", response_model=list[PluginOut])

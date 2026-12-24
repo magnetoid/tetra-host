@@ -1,4 +1,4 @@
-import type { AllAnalytics, Analytics } from "@/contract/analytics"
+import type { AllAnalytics, Analytics, AtCloudflare } from "@/contract/analytics"
 import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
@@ -83,6 +83,28 @@ function switchPlugin(store: Store, scope: Scope, key: string, body: { enabled?:
     for (const k of [key, ...dependents]) choice.add(k)
   }
   return ok(pluginStates(store, scope))
+}
+
+function pluginSettings(store: Store, method: string, key: string, changes: Record<string, string>): Answer {
+  const plugin = pluginStates(store, "team").find((p) => p.key === key)
+  if (!plugin) return refuse(404, "Plugin not found.")
+  const chosen: Record<string, string> = { ...store.pluginSettings[key] }
+  for (const [name, raw] of Object.entries(method === "PATCH" ? changes : {})) {
+    const setting = plugin.settings.find((s) => s.key === name)
+    if (!setting) return refuse(422, `There is no setting called ${name}.`)
+    const { label, kind, choices, least, most } = setting
+    const value = raw.trim()
+    if (kind === "choice" && !choices.some((c) => c.value === value)) return refuse(422, `${label}: choose one of the options.`)
+    if (kind === "number" && (!/^\d{1,9}$/.test(value) || Number(value) < least || Number(value) > most)) {
+      return refuse(422, `${label}: enter a whole number from ${least} to ${most}.`)
+    }
+    if (kind === "time" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return refuse(422, `${label}: enter a time such as 03:00.`)
+    const wrong = kind === "addresses" && value.split(/[\s,;]+/).find((part) => part && !/^([\d.]+|[\da-f:]*:[\da-f:]*)(\/\d+)?$/i.test(part))
+    if (wrong) return refuse(422, `${label}: ${wrong} isn't an IP address.`)
+    chosen[name] = value
+  }
+  if (method === "PATCH") store.pluginSettings[key] = chosen
+  return ok(Object.fromEntries(plugin.settings.map((s) => [s.key, chosen[s.key] ?? s.default])))
 }
 
 function summary(project: StoredProject, now: Date): ProjectSummary {
@@ -297,8 +319,8 @@ function visitorsOf(project: StoredProject, env: string, app: string | null, per
   const chosen = periodOf(period)
   const name = app ?? (env === "production" ? project.mainApp : null) ?? project.services.find((s) => s.env === env && s.kind === "app")?.name ?? null
   const empty = {
-    period: chosen, app: name, visitors: 0, pageviews: 0, visits: 0, bounceRate: 0, averageSeconds: 0,
-    days: [], topPages: [], topReferrers: [], snippet: "",
+    period: chosen, app: name, counted: false, requests: 0, robots: 0, failed: 0, bytes: 0, visitors: 0, pageviews: 0, visits: 0, bounceRate: 0, averageSeconds: 0,
+    days: [], topPages: [], topReferrers: [],
   }
   if (!name) return { ...empty, note: "Add an app first. Visitors are counted per app." }
   const { points } = PERIODS.find((p) => p.value === chosen)!
@@ -308,16 +330,39 @@ function visitorsOf(project: StoredProject, env: string, app: string | null, per
   const days = Array.from({ length: points }, (_, i) => {
     const pageviews = Math.round(base * (0.7 + ((i * 7) % 6) / 10))
     const at = new Date(now.getTime() - (points - 1 - i) * step).toISOString()
-    return { date: hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10), pageviews, visits: Math.round(pageviews / 2.8) }
+    return { date: hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10), requests: pageviews * 9, pageviews, visits: Math.round(pageviews / 2.8) }
   })
   const pageviews = days.reduce((sum, d) => sum + d.pageviews, 0)
   const visits = days.reduce((sum, d) => sum + d.visits, 0)
+  const requests = pageviews * 9
   const share = (total: number, parts: [string, number][]) => parts.map(([label, f]) => ({ label, count: Math.round(total * f) }))
   return {
-    ...empty, note: "", pageviews, visits, visitors: Math.round(visits * 0.85), bounceRate: 38, averageSeconds: 96, days,
+    ...empty, note: "", counted: true, requests, robots: Math.round(requests * 0.21), failed: Math.round(requests * 0.0004), bytes: requests * 14_200,
+    pageviews, visits, visitors: Math.round(visits * 0.85), bounceRate: 38, averageSeconds: 96, days,
     topPages: share(pageviews, [["/menu", 0.33], ["/", 0.27], ["/opening-hours", 0.2], ["/contact", 0.1]]),
     topReferrers: share(visits, [["(direct)", 0.45], ["google.com", 0.3], ["instagram.com", 0.15]]),
-    snippet: '<script defer src="https://panel.example/static/count.js" data-app="sample"></script>',
+  }
+}
+
+/** The zones at Cloudflare that hold the app's own addresses. */
+function atCloudflare(store: Store, project: StoredProject, env: string, app: string | null, period: string | null, now: Date): AtCloudflare {
+  const proven = store.addresses.filter((a) => a.step !== "waiting" && a.project === project.slug && a.env === env && a.app === (app ?? project.mainApp))
+  const zones = store.zones.filter((z) => proven.some((a) => a.hostname === z.name || a.hostname.endsWith(`.${z.name}`)))
+  if (zones.some((z) => z.broken)) return { note: "Cloudflare doesn't answer right now.", domains: [] }
+  const points = Math.max(2, periodOf(period) === "24h" ? 1 : PERIODS.find((p) => p.value === periodOf(period))!.points)
+  return {
+    note: "",
+    domains: zones.map((zone) => {
+      const days = Array.from({ length: points }, (_, i) => {
+        const requests = 3400 + ((i * 7) % 6) * 310
+        return { date: new Date(now.getTime() - (points - 1 - i) * 86_400_000).toISOString().slice(0, 10), requests, cached: Math.round(requests * 0.6) }
+      })
+      const requests = days.reduce((sum, d) => sum + d.requests, 0)
+      return {
+        domain: zone.name, since: days[0].date, requests, cached: days.reduce((sum, d) => sum + d.cached, 0),
+        bytes: requests * 21_000, threats: 3 * points, visitorsADay: 160, days,
+      }
+    }),
   }
 }
 
@@ -326,18 +371,18 @@ function allVisitors(store: Store, period: string | null, now: Date): AllAnalyti
     const apps = project.services.filter((s) => s.env === "production" && s.kind === "app")
     if (apps.length === 0) return []
     const seen = apps.map((app) => visitorsOf(project, "production", app.name, period, now))
-    const sum = (key: "visitors" | "pageviews") => seen.reduce((total, one) => total + one[key], 0)
+    const sum = (key: "requests" | "visitors" | "pageviews") => seen.reduce((total, one) => total + one[key], 0)
     return [{
-      slug: project.slug, name: project.name, visitors: sum("visitors"), pageviews: sum("pageviews"),
+      slug: project.slug, name: project.name, requests: sum("requests"), visitors: sum("visitors"), pageviews: sum("pageviews"),
       days: seen[0].days.map((_, i) => seen.reduce((total, one) => total + one.days[i].visits, 0)),
       apps: apps.map((app, i) => ({
         name: app.name, address: app.name === project.mainApp ? (project.address ?? "") : `${app.name}.apps.example`,
-        visitors: seen[i].visitors, pageviews: seen[i].pageviews, counted: true,
+        requests: seen[i].requests, visitors: seen[i].visitors, pageviews: seen[i].pageviews, counted: true,
       })),
     }]
   }).sort((a, b) => a.name.localeCompare(b.name))
-  const sum = (key: "visitors" | "pageviews") => projects.reduce((total, one) => total + one[key], 0)
-  return { period: periodOf(period), visitors: sum("visitors"), pageviews: sum("pageviews"), projects }
+  const sum = (key: "requests" | "visitors" | "pageviews") => projects.reduce((total, one) => total + one[key], 0)
+  return { period: periodOf(period), requests: sum("requests"), visitors: sum("visitors"), pageviews: sum("pageviews"), projects }
 }
 
 /** Made up, the same each time: only Field Notes keeps files of its own. */
@@ -490,6 +535,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     } satisfies Usage)
   }
   if (at("GET teams/*/apps")) return parts[1] === store.team.slug ? ok(teamApps(store)) : refuse(404, "Team not found.")
+  if (at("GET plugins/*/settings") || at("PATCH plugins/*/settings")) return pluginSettings(store, method, parts[1], data)
   if (at("PUT plugins/*")) return switchPlugin(store, "team", parts[1], data)
   if (at("GET admin/plugins")) return ok(pluginStates(store, "platform"))
   if (at("PUT admin/plugins/*")) return switchPlugin(store, "platform", parts[2], data)
@@ -597,6 +643,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/analytics")) {
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
     return ok(visitorsOf(project, query("env") ?? "production", query("app"), query("period"), now))
+  }
+  if (at("GET console/projects/*/analytics/cloudflare")) {
+    if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
+    return ok(atCloudflare(store, project, query("env") ?? "production", query("app"), query("period"), now))
   }
   return refuse(404, "Not found.")
 }

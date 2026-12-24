@@ -17,7 +17,7 @@ API = "/api/v1"
 # (the operations, the plugin, at which level it is asked for). "platform" is for the work of
 # platform admins, which doesn't depend on what their own team switched off.
 PLUGIN_ROUTES = [
-    (r"GET /console/projects/\{slug\}/(analytics|cards/visitors)$", "analytics", "team"),
+    (r"GET /console/projects/\{slug\}/(analytics(/cloudflare)?|cards/visitors)$", "analytics", "team"),
     (r"GET /console/analytics$", "analytics", "team"),
     (r"GET /console/projects/\{slug\}/(cards/errors|errors/\{issue_id\}/explain)$", "errors", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/uptime|uptime(/.*)?)$", "uptime", "team"),
@@ -27,7 +27,7 @@ PLUGIN_ROUTES = [
     (r"\w+ /console/projects/\{slug\}/ai-access(/.*)?$", "ai", "team"),
     (r"\w+ /console/ai-apps(/|$)", "mcp", "team"),
     (r"\w+ /databases(/|$)", "databases", "team"),
-    (r"GET /apps/\{project\}/analytics$", "analytics", "team"),
+    (r"GET /apps/\{project\}/analytics(/cloudflare)?$", "analytics", "team"),
     (r"GET /apps/\{project\}/errors(/|$)", "errors", "team"),
     (r"\w+ /account/monitors(/|$)", "uptime", "team"),
     (r"\w+ /jobs(/|$)", "cron", "team"),
@@ -59,7 +59,7 @@ CORE_ROUTES = [
     r"GET /apps/\{project\}/(compute|logs|volumes)$",
     r"POST /apps/\{project\}/(start|stop|restart)$",
     r"\w+ /(deploys|deploy-hooks|previews)(/|$)",
-    r"\w+ /console/projects(?!/\{slug\}/(analytics|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|security|ai-access.*)$)(/|$)",
+    r"\w+ /console/projects(?!/\{slug\}/(analytics.*|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|security|ai-access.*)$)(/|$)",
     r"\w+ /console/(activity|team)$",
     r"\w+ /(team|teams|sso)(/|$)",
     r"\w+ /(tenants|tenant-admins|tenant-resources)(/|$)",

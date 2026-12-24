@@ -19,15 +19,16 @@ from app.db import session_scope
 from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, JobRun, ScheduledJob
 from app.services.cron import cron_matches
 from app.services.docker_engine import DockerEngine
+from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger("tetra.scheduler")
 
 
-async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob) -> tuple[str, str, int]:
+async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob, patience: float = 30.0) -> tuple[str, str, int]:
     start = time.monotonic()
     try:
-        resp = await http_client.request(job.method, job.url, timeout=30.0)
+        resp = await http_client.request(job.method, job.url, timeout=patience)
         duration = int((time.monotonic() - start) * 1000)
         if resp.status_code < 400:
             return JOB_STATUS_OK, str(resp.status_code), duration
@@ -50,7 +51,10 @@ async def run_due_jobs(http_client: httpx.AsyncClient, now: datetime) -> int:
             job for job in jobs if cron_matches(job.cron, now) and not paused.covers(job.tenant_id)
         ]
         for job in due:
-            status, detail, duration = await _execute(http_client, job)
+            status, detail, duration = await _execute(
+                http_client, job,
+                float((await plugin_settings(session, "cron", job.tenant_id))["patience"]),
+            )
             if status == JOB_STATUS_ERROR:
                 logger.warning("scheduled job %s (%s) failed: %s", job.id, job.name, detail)
             session.add(
@@ -108,6 +112,12 @@ async def scheduler_loop(app) -> None:
         await DockerEngine(docker_bin=get_settings().docker_bin).let_router_in_everywhere()
     except Exception:  # noqa: BLE001 — as above
         logger.exception("the router couldn't be connected to the apps")
+    try:
+        from app.modules.domains.upkeep import log_requests_of_own_domains
+
+        await log_requests_of_own_domains(DockerEngine(docker_bin=get_settings().docker_bin))
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("the routes of own domains couldn't be made again")
     while True:
         now = datetime.now(UTC)
         await asyncio.sleep(max(1.0, 60 - now.second - now.microsecond / 1_000_000))
@@ -124,6 +134,12 @@ async def scheduler_loop(app) -> None:
                 logger.info("started %d scheduled database backup(s)", backups)
         except Exception:  # noqa: BLE001 — a backup error must never kill the loop
             logger.exception("database backup tick failed")
+        try:
+            from app.modules.analytics.counting import count_new
+
+            await count_new()
+        except Exception:  # noqa: BLE001 — what wasn't counted now is counted the next time
+            logger.exception("the router's requests couldn't be counted")
         try:
             await delete_old_page_views(tick)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop

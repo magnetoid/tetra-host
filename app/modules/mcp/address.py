@@ -24,6 +24,7 @@ from app.db import session_scope
 from app.models.api_token import KIND_MCP
 from app.models.audit import through
 from app.services.api_tokens import ApiTokenService
+from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
 from tetra_cli.client import TetraClient
 from tetra_cli.mcp import PROTOCOL_VERSIONS, MCPServer
@@ -43,7 +44,7 @@ _HOST = re.compile(r"[\w.-]+(:\d+)?|\[[\da-f:]+\](:\d+)?", re.ASCII | re.IGNOREC
 
 _ONLY_LOOKS = (
     "This key may only look. To allow changes, the person makes a new key that may make changes, "
-    "on the AI apps page of their Tetra account."
+    "on the AI apps page of their Tetra account. The team can also have set that AI apps only look."
 )
 
 
@@ -139,7 +140,8 @@ async def _who(request: Request) -> tuple[str, str, bool, str]:
                 headers={"WWW-Authenticate": "Bearer"},
             )
         await PluginStateService(session, get_settings()).ensure_on("mcp", person.tenant_id)
-        return key.id, key.name, key.scope == "full", person.id
+        chosen = await plugin_settings(session, "mcp", person.tenant_id)
+        return key.id, key.name, key.scope == "full" and chosen["changes"] == "yes", person.id
 
 
 def _refuse_other_websites(request: Request) -> None:

@@ -39,9 +39,11 @@ def test_app_analytics_before_the_first_visitor(client):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert (body["configured"], body["ready"], body["reason"]) == (True, True, "")
-    assert body["summary"] == {"pageviews": 0, "visitors": 0, "visits": 0, "bounce_rate": 0, "avg_seconds": 0}
+    assert body["summary"] == {
+        "requests": 0, "robots": 0, "failed": 0, "bytes": 0, "pageviews": 0, "visitors": 0, "visits": 0, "bounce_rate": 0, "avg_seconds": 0,
+    }
     assert (len(body["series"]), body["top_pages"], body["top_referrers"]) == (7, [], [])
-    assert f'data-app="{body["website_id"]}"' in body["tracking_snippet"]
+    assert body["counted"] is False
 
 
 def test_app_analytics_unknown_app_is_404(client):

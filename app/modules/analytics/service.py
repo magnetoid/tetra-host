@@ -1,4 +1,4 @@
-"""An app's visitors, from the page views that ``counting`` keeps.
+"""What an app served and who visited it, from what ``counting`` keeps.
 
 A visit is a visitor's pages with less than half an hour between them. A visitor is known for one
 day only, so somebody who comes on three days counts three times.
@@ -10,18 +10,15 @@ from time import time
 from typing import Any
 
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
-from app.models import AnalyticsSite, PageView
-from app.modules.analytics.counting import DAY
+from app.models import AnalyticsSite, AppRequests, PageView
+from app.modules.analytics.counting import DAY, HOUR, site_of
 from app.services.engine_apps import resolve_engine_app
 
 PERIOD_DAYS: dict[str, int] = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
 USUAL_PERIOD = "7d"
 VISIT_ENDS_AFTER = 30 * 60
-HOUR = 3600
 _TOP = 8
 
 
@@ -59,7 +56,13 @@ class Numbers:
     visits: int = 0
     bounces: int = 0
     seconds: int = 0
+    # All that was served: robots, pictures and scripts too.
+    requests: int = 0
+    robots: int = 0
+    failed: int = 0
+    bytes: int = 0
     # One of each hour or day of the span.
+    requests_by: list[int] = field(default_factory=list)
     pageviews_by: list[int] = field(default_factory=list)
     visits_by: list[int] = field(default_factory=list)
 
@@ -73,16 +76,19 @@ class AnalyticsService:
     ) -> dict[str, Any]:
         """Raises ``EngineAppNotFound`` when the app isn't this team's."""
         app = await resolve_engine_app(self.session, tenant_id, project)
-        site = await self._site(app.tenant_id, project)
+        site = await site_of(self.session, app.tenant_id, project)
         span = Span.of(period)
         seen = (await self.numbers([site], span))[site]
         return {
             "configured": True,
             "ready": True,
             "period": span.period,
-            "website_id": site,
-            "tracking_snippet": snippet(site),
+            "counted": site in await self.counted([site]),
             "summary": {
+                "requests": seen.requests,
+                "robots": seen.robots,
+                "failed": seen.failed,
+                "bytes": seen.bytes,
                 "pageviews": seen.pageviews,
                 "visitors": seen.visitors,
                 "visits": seen.visits,
@@ -90,9 +96,9 @@ class AnalyticsService:
                 "avg_seconds": round(seen.seconds / seen.visits) if seen.visits else 0,
             },
             "series": [
-                {"date": name, "pageviews": pages, "sessions": visits}
-                for name, pages, visits in zip(
-                    span.names(), seen.pageviews_by, seen.visits_by, strict=True
+                {"date": name, "requests": requests, "pageviews": pages, "sessions": visits}
+                for name, requests, pages, visits in zip(
+                    span.names(), seen.requests_by, seen.pageviews_by, seen.visits_by, strict=True
                 )
             ],
             "top_pages": await self._top_pages(site, span),
@@ -107,16 +113,19 @@ class AnalyticsService:
         return dict(rows.tuples().all())
 
     async def counted(self, sites: list[str]) -> set[str]:
-        """Those that ever sent a page."""
+        """Those that the router ever wrote down a request for."""
         return set(
             await self.session.scalars(
-                select(PageView.site_id).where(PageView.site_id.in_(sites)).distinct()
+                select(AppRequests.site_id).where(AppRequests.site_id.in_(sites)).distinct()
             )
         )
 
     async def numbers(self, sites: list[str], span: Span) -> dict[str, Numbers]:
         found = {
-            site: Numbers(pageviews_by=[0] * span.count, visits_by=[0] * span.count) for site in sites
+            site: Numbers(
+                requests_by=[0] * span.count, pageviews_by=[0] * span.count, visits_by=[0] * span.count
+            )
+            for site in sites
         }
         if not sites:
             return found
@@ -139,6 +148,19 @@ class AnalyticsService:
             if 0 <= (place := int(at) - span.first) < span.count:
                 found[site].pageviews_by[place] = pages
                 found[site].visits_by[place] = int(visits)
+        hours = await self.session.scalars(
+            select(AppRequests).where(
+                AppRequests.site_id.in_(sites), AppRequests.hour >= span.start // HOUR
+            )
+        )
+        for row in hours:
+            seen = found[row.site_id]
+            seen.requests += row.requests
+            seen.robots += row.robots
+            seen.failed += row.failed
+            seen.bytes += row.bytes
+            if 0 <= (place := row.hour * HOUR // span.unit - span.first) < span.count:
+                seen.requests_by[place] += row.requests
         return found
 
     async def _top_pages(self, site: str, span: Span) -> list[dict[str, Any]]:
@@ -162,26 +184,6 @@ class AnalyticsService:
             .limit(_TOP)
         )
         return [{"label": website or "(direct)", "count": count} for website, count in rows]
-
-    async def _site(self, tenant_id: str, project: str) -> str:
-        """The app's id for the line on its pages. Made when it is first looked at."""
-        wanted = select(AnalyticsSite.id).where(
-            AnalyticsSite.tenant_id == tenant_id, AnalyticsSite.project == project
-        )
-        if known := await self.session.scalar(wanted):
-            return known
-        site = AnalyticsSite(tenant_id=tenant_id, project=project)
-        try:
-            async with self.session.begin_nested():
-                self.session.add(site)
-        except IntegrityError:
-            # Somebody else looked at the same moment.
-            return (await self.session.scalars(wanted)).one()
-        return site.id
-
-
-def snippet(site: str) -> str:
-    return f'<script defer src="{get_settings().base_url}/static/count.js" data-app="{site}"></script>'
 
 
 def _one(condition: Any) -> Any:

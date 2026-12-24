@@ -34,6 +34,8 @@ class UptimeMonitor(Base):
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_detail: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    # How many checks in a row found it down, also while it still counts as up.
+    failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     # The first check since its changes are kept. Stays when old changes expire, so a check
     # that never changes still says since when it is counted.
     counting_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

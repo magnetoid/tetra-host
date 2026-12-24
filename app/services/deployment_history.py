@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     AnalyticsSite,
     AppEnvVar,
+    AppRequests,
     AppSettings,
     DeployHook,
     Deployment,
@@ -44,6 +45,7 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
         AnalyticsSite.tenant_id == (tenant_id or ""), AnalyticsSite.project == project
     )
     await session.execute(delete(PageView).where(PageView.site_id.in_(sites)))
+    await session.execute(delete(AppRequests).where(AppRequests.site_id.in_(sites)))
     await _delete_all(session, AnalyticsSite, tenant_id, project)
 
 

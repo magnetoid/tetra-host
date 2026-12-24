@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.modules.jobs.api import router
-from app.plugins import Contributes, Item, PluginMeta
+from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
 
 
 class CronPlugin:
@@ -14,6 +14,13 @@ class CronPlugin:
             project_settings=(Item("cron.cron-jobs", "Cron jobs", 70),),
             # The team's jobs of no project, made before projects had them.
             team_settings=(Item("cron.cron-jobs", "Cron jobs", 55),),
+        ),
+        settings=(
+            Setting(
+                "patience", "Wait for an answer", "30",
+                help="A job that hasn't answered by then counts as failed.",
+                choices=(Choice("10", "10 seconds"), Choice("30", "30 seconds"), Choice("60", "60 seconds")),
+            ),
         ),
     )
 

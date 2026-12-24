@@ -490,7 +490,8 @@ def test_mcp_lists_plugins_but_cannot_switch_them():
     server = MCPServer(make_client(handler), allow_writes=True)
     tools = server.handle_message(_rpc("tools/list"))["result"]["tools"]
     about_plugins = [tool for tool in tools if "plugin" in tool["name"]]
-    assert [tool["name"] for tool in about_plugins] == ["list_plugins"]
+    assert [tool["name"] for tool in about_plugins] == ["list_plugins", "plugin_settings"]
+    assert not any("confirm" in tool["inputSchema"]["properties"] for tool in about_plugins)
     assert "dashboard or the CLI" in about_plugins[0]["description"]
     answer = server.handle_message(_rpc("tools/call", {"name": "list_plugins", "arguments": {}}))
     assert '"mail"' in answer["result"]["content"][0]["text"]

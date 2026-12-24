@@ -502,6 +502,16 @@
     "request": null,
     "response": "ProjectAnalytics"
   },
+  "GET /api/v1/apps/{project}/analytics/cloudflare": {
+    "operationId": "api_app_at_cloudflare_api_v1_apps__project__analytics_cloudflare_get",
+    "parameters": [
+      "header:authorization",
+      "path:project!",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AtCloudflare"
+  },
   "GET /api/v1/apps/{project}/compute": {
     "operationId": "api_apps_compute_api_v1_apps__project__compute_get",
     "parameters": [
@@ -751,6 +761,18 @@
     ],
     "request": null,
     "response": "AnalyticsOut"
+  },
+  "GET /api/v1/console/projects/{slug}/analytics/cloudflare": {
+    "operationId": "api_console_at_cloudflare_api_v1_console_projects__slug__analytics_cloudflare_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env",
+      "query:period"
+    ],
+    "request": null,
+    "response": "AtCloudflare"
   },
   "GET /api/v1/console/projects/{slug}/cards/errors": {
     "operationId": "api_console_errors_card_api_v1_console_projects__slug__cards_errors_get",
@@ -1351,6 +1373,15 @@
     "request": null,
     "response": "list[PluginOut]"
   },
+  "GET /api/v1/plugins/{key}/settings": {
+    "operationId": "api_plugin_settings_api_v1_plugins__key__settings_get",
+    "parameters": [
+      "header:authorization",
+      "path:key!"
+    ],
+    "request": null,
+    "response": "object"
+  },
   "GET /api/v1/previews": {
     "operationId": "api_list_previews_api_v1_previews_get",
     "parameters": [
@@ -1700,6 +1731,15 @@
     ],
     "request": "PlanUpdateRequest",
     "response": "PlanSummary"
+  },
+  "PATCH /api/v1/plugins/{key}/settings": {
+    "operationId": "api_change_plugin_settings_api_v1_plugins__key__settings_patch",
+    "parameters": [
+      "header:authorization",
+      "path:key!"
+    ],
+    "request": "object",
+    "response": "object"
   },
   "PATCH /api/v1/teams/{team}/projects/{project}": {
     "operationId": "api_update_team_project_api_v1_teams__team__projects__project__patch",

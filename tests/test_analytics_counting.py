@@ -1,23 +1,24 @@
-"""Counting visitors: what a site's line sends, what is kept of it, and what is refused."""
+"""Counting what the router served: what is read from its log, what is kept of it, and how often."""
 
 import asyncio
 import json
-import logging
 from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.exc import OperationalError
 
+from app.config import get_settings
 from app.db import session_scope
-from app.models import AnalyticsSecret, AnalyticsSite, Domain, PageView, PluginSwitch
+from app.models import AnalyticsSecret, AnalyticsSite, AppRequests, Domain, PageView, PluginSwitch
 from app.modules.analytics import counting
+from app.services.docker_engine import DockerEngine, DockerEngineError
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
 from tests.test_console_projects import shop  # noqa: F401
 
 FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0"
 NOON = datetime(2026, 12, 23, 12, tzinfo=UTC).timestamp()
+HTML = "text/html; charset=utf-8"
 
 
 def run(work):
@@ -28,233 +29,258 @@ def run(work):
     return asyncio.run(inside())
 
 
-@pytest.fixture
-def clock(monkeypatch):
-    """A counter of its own that saves only when told to, and a time that stands still."""
-    now = [NOON]
-    monkeypatch.setattr(counting, "counter", counting.Counter())
-    monkeypatch.setattr(counting.Counter, "_save_soon", lambda self: None)
-    monkeypatch.setattr(counting, "time", lambda: now[0])
-    return now
+class Router:
+    """The router's log, as Docker gives it."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.asked: list[str] = []
+        self.down = False
+        self.now = NOON
+
+    def write(self, text: str) -> None:
+        at = datetime.fromtimestamp(self.now, UTC).strftime("%Y-%m-%dT%H:%M:%S")
+        self.lines.append(f"{at}.{len(self.lines):09d}Z {text}")
+
+    def serves(self, uri="/", *, site="shop.apps.example", status=200, kind=HTML, method="GET", size=1000,
+               agent=FIREFOX, address="203.0.113.7", **headers) -> None:
+        sent = {"User-Agent": [agent], "X-Forwarded-For": [address]}
+        sent |= {name.replace("_", "-"): [value] for name, value in headers.items()}
+        self.write(json.dumps({
+            "level": "info", "ts": self.now + 0.25, "logger": "http.log.access.log0", "msg": "handled request",
+            "request": {"remote_ip": "172.18.0.1", "method": method, "host": site, "uri": uri, "headers": sent},
+            "status": status, "size": size, "resp_headers": {"Content-Type": [kind]} if kind else {},
+        }))
+
+    async def container_log(self, container, *, since=""):
+        self.asked.append(since)
+        if self.down:
+            raise DockerEngineError(message="no such container", code=502)
+        # Docker gives the line of that very moment again.
+        return "\n".join(line for line in self.lines if line.split(" ")[0] >= since)
 
 
 @pytest.fixture
-def site(shop, clock) -> str:  # noqa: F811
-    """The id in the line for the app "shop", which opens at shop.apps.example."""
-    async def add(session):
-        made = AnalyticsSite(tenant_id=await team_id("acme"), project="shop")
-        session.add(made)
-        await session.flush()
-        return made.id
-
-    return run(add)
+def router(shop, monkeypatch) -> Router:  # noqa: F811
+    made = Router()
+    monkeypatch.setattr(get_settings(), "edge_network", "tetra-edge")
+    monkeypatch.setattr(counting, "time", lambda: made.now)
+    return made
 
 
-def send(client, site, path="/", came_from="", *, origin="https://shop.apps.example", agent=FIREFOX, **headers):
-    body = json.dumps({"app": site, "path": path, "from": came_from})
-    given = {"Origin": origin, "User-Agent": agent, "Content-Type": "text/plain", **headers}
-    # Without a User-Agent the test client would send its own.
-    answer = client.post("/api/count", content=body, headers={k: v for k, v in given.items() if v or k == "User-Agent"})
-    assert (answer.status_code, answer.content) == (204, b"")
-    return answer
+def count(router) -> int:
+    return asyncio.run(counting.count_new(router))
 
 
 def kept() -> list[PageView]:
-    asyncio.run(counting.counter.save())
-
     async def all_of_them(session):
         return list(await session.scalars(select(PageView).order_by(PageView.id)))
 
     return run(all_of_them)
 
 
-def test_an_opened_page_is_kept_without_what_leads_to_a_person(client, site):
-    send(client, site, "/menu?email=ada@new.example#top", "https://www.google.com/search?q=ada")
+def sums() -> list[tuple]:
+    async def all_of_them(session):
+        rows = await session.scalars(select(AppRequests).order_by(AppRequests.hour))
+        return [(r.hour * 3600 - int(NOON), r.requests, r.robots, r.failed, r.bytes) for r in rows]
+
+    return run(all_of_them)
+
+
+def test_everything_counts_and_only_pages_are_kept_by_themselves(router):
+    router.serves("/menu")
+    router.serves("/logo.png", kind="image/png", size=5000)
+    router.serves("/api/orders", method="POST", status=500, kind="application/json", size=20)
+    router.serves("/menu", agent="Googlebot/2.1")
+    router.now += 3600
+    router.serves("/")
+    assert count(router) == 5
+    assert sums() == [(0, 4, 1, 1, 7020), (3600, 1, 0, 0, 1000)]
+    assert [v.path for v in kept()] == ["/menu", "/"]
+
+
+def test_a_page_is_kept_without_what_leads_to_a_person(router):
+    router.serves("/menu?email=ada@new.example", Referer="https://www.google.com/search?q=ada")
+    count(router)
     (view,) = kept()
-    assert (view.site_id, view.at, view.path, view.referrer) == (site, int(NOON), "/menu", "google.com")
+    assert (view.at, view.path, view.referrer) == (int(NOON), "/menu", "google.com")
     everything = " ".join(str(v) for v in vars(view).values())
-    assert "testclient" not in everything and "Firefox" not in everything and "ada" not in everything
+    assert not any(word in everything for word in ("203.0.113", "Firefox", "ada", "172.18"))
 
 
-def test_a_visitor_is_the_same_all_day_and_nobody_the_next(client, site, clock):
-    send(client, site, "/")
-    send(client, site, "/menu")
-    send(client, site, "/", agent=FIREFOX.replace("140", "141"))
-    first, second, other = [v.visitor for v in kept()]
-    assert first == second != other
-    # After a restart too.
-    counting.counter = counting.Counter()
-    send(client, site, "/again")
-    assert kept()[-1].visitor == first
-
-    clock[0] += 86_400
-    send(client, site, "/")
-    assert kept()[-1].visitor not in {first, other}
-    secrets = run(lambda s: s.scalar(select(func.count()).select_from(AnalyticsSecret)))
-    assert secrets == 1
-
-
-def test_a_page_of_the_site_itself_is_not_where_somebody_came_from(client, site):
-    send(client, site, "/menu", "https://shop.apps.example/")
-    send(client, site, "/", "nonsense")
-    assert [v.referrer for v in kept()] == ["", ""]
-
-
-def test_an_own_address_counts_once_it_is_proven(client, site, clock):
-    async def add(session):
-        tenant = await team_id("acme")
-        for name, status in (("shop.example", "verified"), ("bank.example", "pending")):
-            session.add(Domain(tenant_id=tenant, project="shop", hostname=name, status=status))
-
-    run(add)
-    send(client, site, "/mine", origin="https://shop.example")
-    send(client, site, "/not-proven", origin="https://bank.example")
-    # The address it was given still opens it.
-    send(client, site, "/given", origin="https://shop.apps.example")
-    assert [v.path for v in kept()] == ["/mine", "/given"]
-
-
-@pytest.mark.parametrize("change", [
-    {"origin": "https://elsewhere.example"},
-    {"origin": "null"},
-    {"origin": ""},
-    {"agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"},
-    {"agent": "curl/8.7.1"},
-    {"agent": ""},
-    {"DNT": "1"},
-    {"Sec-GPC": "1"},
-    {"path": "menu"},
-    {"path": ""},
-    {"path": 7},
-    {"path": "/" + "a" * 3000},
+@pytest.mark.parametrize("hit", [
+    {"status": 404}, {"status": 301, "kind": ""}, {"method": "POST"}, {"kind": "application/json"},
+    {"agent": ""}, {"agent": "curl/8.7"}, {"DNT": "1"}, {"Sec_GPC": "1"},
+    # A part of a page, a page in a frame, and one that the browser only fetched ahead.
+    {"Sec_Fetch_Dest": "empty"}, {"Sec_Fetch_Dest": "iframe"}, {"Sec_Purpose": "prefetch;prerender"},
 ])
-def test_what_is_not_counted(client, site, change):
-    send(client, site, **change)
-    assert kept() == []
+def test_what_is_a_request_but_no_page(router, hit):
+    router.serves(**hit)
+    count(router)
+    assert (sums()[0][1], kept()) == (1, [])
 
 
-@pytest.mark.parametrize("body", [b"", b"no json", b"[]", b"7", b'{"app": 1, "path": "/"}', b'{"path": "/"}', b"\xff\xfe"])
-def test_nonsense_gets_the_same_empty_answer(client, site, body):
-    answer = client.post("/api/count", content=body, headers={"Origin": "https://shop.apps.example", "User-Agent": FIREFOX})
-    assert (answer.status_code, answer.content) == (204, b"")
-    assert kept() == []
+def test_a_page_the_browser_had_already_counts(router):
+    router.serves(status=304, kind="", Accept="text/html,*/*")
+    router.serves("/logo.png", status=304, kind="", Accept="image/*")
+    count(router)
+    assert [v.path for v in kept()] == ["/"]
 
 
-def test_an_unknown_id_gets_the_same_empty_answer(client, site):
-    send(client, "0" * 32)
-    assert kept() == []
+def test_nothing_counts_twice_and_nothing_is_skipped(router):
+    router.serves("/one")
+    assert (count(router), count(router)) == (1, 0)
+    router.serves("/two")
+    router.down = True
+    assert count(router) == 0
+    router.down = False
+    assert count(router) == 1
+    assert [v.path for v in kept()] == ["/one", "/two"]
+    assert (router.asked[0], router.asked[1]) == ("", router.lines[0].split(" ")[0])
+    assert sums()[0][1] == 2
 
 
-def test_characters_a_database_refuses_do_not_hold_up_the_rest(client, site):
-    send(client, site, "/a\ud800\x00b")
-    send(client, site, "/fine")
-    assert [v.path for v in kept()] == ["/ab", "/fine"]
+def test_when_saving_fails_it_is_counted_the_next_time(router, monkeypatch):
+    router.serves()
+    broken = counting._secret_of
+
+    async def fails(session, day):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(counting, "_secret_of", fails)
+    with pytest.raises(RuntimeError):
+        count(router)
+    assert sums() == []
+    monkeypatch.setattr(counting, "_secret_of", broken)
+    assert count(router) == 1
+    assert (sums()[0][1], len(kept())) == (1, 1)
 
 
-def test_one_address_may_send_sixty_a_minute(client, site, clock):
-    for i in range(70):
-        send(client, site, f"/{i}")
-    assert len(kept()) == 60
-    clock[0] += 60
-    send(client, site, "/later")
-    assert len(kept()) == 61
+def test_a_visitor_is_the_same_all_day_and_nobody_the_next(router):
+    router.serves("/")
+    router.serves("/menu")
+    router.serves("/", address="203.0.113.8")
+    count(router)
+    first, again, other = (v.visitor for v in kept())
+    assert first == again != other
+    secret = run(lambda s: s.scalar(select(AnalyticsSecret.secret)))
+    router.now += counting.DAY
+    router.serves("/")
+    count(router)
+    assert kept()[-1].visitor != first
+    assert run(lambda s: s.scalar(select(AnalyticsSecret.secret))) != secret
+
+
+def test_whose_request_it_was(router):
+    """Cloudflare says it. Else what the nearest web server added counts, and not what a visitor wrote."""
+    router.serves(address="198.51.100.1", Cf_Connecting_Ip="203.0.113.9")
+    router.serves(address="198.51.100.2", Cf_Connecting_Ip="203.0.113.9")
+    router.serves(address="1.1.1.1, 203.0.113.7")
+    router.serves(address="2.2.2.2, 203.0.113.7")
+    count(router)
+    a, b, c, d = (v.visitor for v in kept())
+    assert a == b != c == d
+
+
+def test_a_page_of_the_site_itself_is_not_where_somebody_came_from(router):
+    router.serves(Referer="https://shop.apps.example/menu")
+    count(router)
+    assert kept()[0].referrer == ""
+
+
+def test_own_addresses_count_once_they_are_proven(router):
+    async def add(status, hostname):
+        async with session_scope() as session:
+            session.add(Domain(
+                tenant_id=await team_id("acme"), project="shop", hostname=hostname, status=status, token="t",
+            ))
+
+    asyncio.run(add("verified", "www.acme.example"))
+    asyncio.run(add("pending", "acme.example"))
+    router.serves(site="www.acme.example:80", Referer="https://shop.apps.example/")
+    router.serves(site="acme.example")
+    router.serves(site="somebody.example")
+    router.serves(site="nobody.apps.example")
+    count(router)
+    (view,) = kept()
+    assert view.referrer == ""
+    assert run(lambda s: s.scalar(select(func.count()).select_from(AnalyticsSite))) == 1
 
 
 @pytest.mark.parametrize("everywhere", [True, False])
-def test_nothing_is_counted_when_analytics_is_off(client, site, everywhere):
-    async def off(session):
-        tenant = "" if everywhere else await team_id("acme")
-        session.add(PluginSwitch(plugin_key="analytics", tenant_id=tenant, enabled=False))
+def test_nothing_is_counted_when_analytics_is_off(router, everywhere):
+    async def switch(session):
+        session.add(PluginSwitch(tenant_id="" if everywhere else await team_id("acme"), plugin_key="analytics", enabled=False))
 
-    run(off)
-    send(client, site)
-    assert kept() == []
-
-
-def test_a_thousand_views_are_one_write(client, site, monkeypatch):
-    monkeypatch.setattr(counting, "PER_MINUTE", 10_000)
-    commits = []
-    real = counting.session_scope
-
-    def counted():
-        commits.append(1)
-        return real()
-
-    for i in range(1000):
-        send(client, site, f"/{i}")
-    monkeypatch.setattr(counting, "session_scope", counted)
-    assert len(kept()) == 1000 and len(commits) == 1
+    run(switch)
+    router.serves()
+    count(router)
+    assert (sums(), kept()) == ([], [])
 
 
-def test_views_wait_while_the_database_is_busy(client, site, monkeypatch):
-    send(client, site, "/kept")
-    real = counting.session_scope
-
-    def locked():
-        raise OperationalError("insert", {}, Exception("database is locked"))
-
-    monkeypatch.setattr(counting, "session_scope", locked)
-    asyncio.run(counting.counter.save())
-    monkeypatch.setattr(counting, "session_scope", real)
-    assert [v.path for v in kept()] == ["/kept"]
+def test_other_lines_of_the_router_are_passed_over(router):
+    router.write('{"level":"info","ts":1.5,"logger":"docker-proxy","msg":"Process Caddyfile"}')
+    router.write("not json")
+    router.write('{"logger":"http.log.access.log0","ts":"?"}')
+    router.write("[]")
+    router.serves("/\u0000menu")
+    assert count(router) == 1
+    assert kept()[0].path == "/menu"
 
 
-def test_a_database_that_fails_changes_nothing_in_the_answer(client, site, monkeypatch):
-    def broken():
-        raise OperationalError("select", {}, Exception("database is locked"))
-
-    monkeypatch.setattr(counting, "session_scope", broken)
-    send(client, site)
-
-
-def test_a_view_is_saved_by_itself_after_a_moment(client, shop, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(counting, "counter", counting.Counter())
-    monkeypatch.setattr(counting, "EVERY", 0.01)
-
-    async def add(session):
-        made = AnalyticsSite(tenant_id=await team_id("acme"), project="shop")
-        session.add(made)
-        await session.flush()
-        return made.id
-
-    send(client, run(add), "/")
-    for _ in range(100):
-        client.get("/health")
-        if run(lambda s: s.scalar(select(func.count()).select_from(PageView))):
-            break
-    else:
-        pytest.fail("never saved")
+def test_one_site_cant_fill_the_disk(router, monkeypatch):
+    monkeypatch.setattr(counting, "PER_DAY", 3)
+    for _ in range(2):
+        for _ in range(2):
+            router.serves()
+        count(router)
+    assert (sums()[0][1], len(kept())) == (4, 3)
 
 
-def test_views_older_than_ninety_days_go(client, site, clock):
-    async def add(session):
-        for days in (0, 89, 91, 400):
-            session.add(PageView(site_id=site, at=int(NOON - days * 86_400), path=f"/{days}", referrer="", visitor="v"))
+def test_without_a_router_nothing_is_asked(router, monkeypatch):
+    monkeypatch.setattr(get_settings(), "edge_network", "")
+    assert (count(router), router.asked) == (0, [])
 
-    run(add)
+
+def test_numbers_older_than_ninety_days_go(router):
+    for days in (0, 89, 91, 200):
+        router.now = NOON - days * counting.DAY
+        router.serves(f"/{days}")
+    router.now = NOON
+    count(router)
     assert asyncio.run(counting.delete_old_views()) == 2
     assert [v.path for v in kept()] == ["/0", "/89"]
+    assert len(sums()) == 2
 
 
-def test_an_app_that_is_removed_takes_its_numbers_with_it(client, shop, site):  # noqa: F811
-    send(client, site)
-    assert len(kept()) == 1
+def test_an_app_that_is_removed_takes_its_numbers_with_it(router, shop):  # noqa: F811
+    router.serves()
+    count(router)
     detail = shop.call("GET").json()
     gone = shop.call("DELETE", f"/services/{detail['services'][0]['id']}", confirm="shop")
     assert gone.status_code in (200, 204), gone.text
-    assert kept() == []
+    assert (kept(), sums()) == ([], [])
     assert run(lambda s: s.scalar(select(func.count()).select_from(AnalyticsSite))) == 0
 
 
-def test_the_panels_log_does_not_name_visitors():
-    record = logging.LogRecord(
-        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
-        ("203.0.113.7:0", "POST", "/api/count", "1.1", 204), None,
-    )
-    other = logging.LogRecord(
-        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
-        ("203.0.113.7:0", "GET", "/health", "1.1", 200), None,
-    )
-    logger = logging.getLogger("uvicorn.access")
-    assert not logger.filter(record)
-    assert logger.filter(other)
+def test_the_log_is_asked_for_with_its_times():
+    asked = []
+
+    async def docker(argv, stdin, env):
+        asked.append(argv)
+        return (0, "", "2026-12-23T12:00:00.000000001Z {}") if len(asked) < 3 else (1, "", "No such container")
+
+    engine = DockerEngine(runner=docker)
+    assert asyncio.run(engine.container_log("tetra-caddy")).endswith("Z {}")
+    asyncio.run(engine.container_log("tetra-caddy", since="2026-12-23T12:00:00Z"))
+    assert asked == [
+        ["docker", "logs", "--timestamps", "tetra-caddy"],
+        ["docker", "logs", "--timestamps", "--since", "2026-12-23T12:00:00Z", "tetra-caddy"],
+    ]
+    with pytest.raises(DockerEngineError):
+        asyncio.run(engine.container_log("tetra-caddy"))
+
+
+def test_the_count_js_of_before_is_gone(client):
+    assert client.get("/static/count.js").status_code == 404
+    assert client.post("/api/count", content="{}").status_code in (404, 405)

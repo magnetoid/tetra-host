@@ -1,11 +1,14 @@
-"""`/api/v1/console/...`: visitors, for a project's Analytics tab and card and for the page of all apps."""
+"""What the console shows of analytics: a project's tab and card, the page of all apps, and what
+Cloudflare counted for an app's domains."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_plugin
+from app.api.deps import get_current_api_admin, require_plugin
 from app.db import DB_SESSION
+from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION, KIND_APP
+from app.modules.analytics.at_cloudflare import AtCloudflare, at_cloudflare
 from app.modules.analytics.service import USUAL_PERIOD, AnalyticsService, Numbers, Span
 from app.modules.console.routes import get_console
 from app.modules.console.service import ConsoleService
@@ -15,6 +18,9 @@ from app.services.engine_apps import EngineAppNotFound
 router = APIRouter(
     prefix="/api/v1/console", tags=["api"], dependencies=[Depends(require_plugin("analytics"))]
 )
+apps_router = APIRouter(
+    prefix="/api/v1/apps", tags=["api"], dependencies=[Depends(require_plugin("analytics"))]
+)
 
 NO_APP = "Add an app first. Visitors are counted per app."
 NEVER_LIVE = "Visitors are counted once the app has been live."
@@ -22,6 +28,7 @@ NEVER_LIVE = "Visitors are counted once the app has been live."
 
 class DayOut(Out):
     date: str
+    requests: int
     pageviews: int
     visits: int
 
@@ -32,11 +39,17 @@ class CountOut(Out):
 
 
 class AnalyticsOut(Out):
-    """``note`` says why there is nothing to show; the numbers are then 0."""
+    """``note`` says why there is nothing to show; the numbers are then 0. ``requests`` are all that
+    was served, with pictures, scripts and robots. ``counted`` is whether there ever was one."""
 
     note: str = ""
     period: str
     app: str | None
+    counted: bool = False
+    requests: int = 0
+    robots: int = 0
+    failed: int = 0
+    bytes: int = 0
     visitors: int = 0
     pageviews: int = 0
     visits: int = 0
@@ -45,7 +58,6 @@ class AnalyticsOut(Out):
     days: list[DayOut] = []
     top_pages: list[CountOut] = []
     top_referrers: list[CountOut] = []
-    snippet: str = ""
 
 
 class VisitorsCardOut(Out):
@@ -55,10 +67,11 @@ class VisitorsCardOut(Out):
 
 
 class AppVisitorsOut(Out):
-    """``counted`` is whether any page of it was ever counted."""
+    """``counted`` is whether any request to it was ever counted."""
 
     name: str
     address: str
+    requests: int
     visitors: int
     pageviews: int
     counted: bool
@@ -69,6 +82,7 @@ class ProjectVisitorsOut(Out):
 
     slug: str
     name: str
+    requests: int = 0
     visitors: int = 0
     pageviews: int = 0
     days: list[int]
@@ -77,6 +91,7 @@ class ProjectVisitorsOut(Out):
 
 class AllVisitorsOut(Out):
     period: str
+    requests: int = 0
     visitors: int = 0
     pageviews: int = 0
     projects: list[ProjectVisitorsOut] = []
@@ -99,13 +114,16 @@ async def _read(
         return AnalyticsOut(note=NEVER_LIVE, period=period, app=stack)
     summary = data["summary"]
     return AnalyticsOut(
-        period=period, app=stack,
+        period=period, app=stack, counted=data["counted"], requests=summary["requests"],
+        robots=summary["robots"], failed=summary["failed"], bytes=summary["bytes"],
         visitors=summary["visitors"], pageviews=summary["pageviews"], visits=summary["visits"],
         bounce_rate=summary["bounce_rate"], average_seconds=summary["avg_seconds"],
-        days=[DayOut(date=d["date"], pageviews=d["pageviews"], visits=d["sessions"]) for d in data["series"]],
+        days=[
+            DayOut(date=d["date"], requests=d["requests"], pageviews=d["pageviews"], visits=d["sessions"])
+            for d in data["series"]
+        ],
         top_pages=[CountOut(**m) for m in data["top_pages"]],
         top_referrers=[CountOut(**m) for m in data["top_referrers"]],
-        snippet=data["tracking_snippet"],
     )
 
 
@@ -117,6 +135,23 @@ async def api_console_analytics(
 ) -> AnalyticsOut:
     """An app's visitors over ``period`` (24h, 7d, 30d or 90d; anything else is 7d)."""
     return await _read(session, console, slug, env, app, period)
+
+
+@router.get("/projects/{slug}/analytics/cloudflare", response_model=AtCloudflare)
+async def api_console_at_cloudflare(
+    slug: str, request: Request, env: str = ENV_PRODUCTION, app: str | None = None,
+    period: str = USUAL_PERIOD, console: ConsoleService = Depends(get_console, scope="function"),
+    session: AsyncSession = DB_SESSION,
+) -> AtCloudflare:
+    """What Cloudflare counted for the app's own domains. Apart from the panel's numbers, which
+    needn't wait for Cloudflare."""
+    _, found = await console.find_app(slug, env, app)
+    if found is None:
+        return AtCloudflare()
+    try:
+        return await at_cloudflare(request, session, console.team, found.external_id, period)
+    except EngineAppNotFound:
+        return AtCloudflare()
 
 
 @router.get("/projects/{slug}/cards/visitors", response_model=VisitorsCardOut)
@@ -151,15 +186,28 @@ async def api_console_all_analytics(
             row.project.id,
             ProjectVisitorsOut(slug=row.project.slug, name=row.project.name, days=[0] * span.count),
         )
+        project.requests += seen.requests
         project.visitors += seen.visitors
         project.pageviews += seen.pageviews
         project.days = [a + b for a, b in zip(project.days, seen.visits_by, strict=True)]
         project.apps.append(AppVisitorsOut(
-            name=row.app.external_id, address=row.app.domain, visitors=seen.visitors,
-            pageviews=seen.pageviews, counted=site in counted,
+            name=row.app.external_id, address=row.app.domain, requests=seen.requests,
+            visitors=seen.visitors, pageviews=seen.pageviews, counted=site in counted,
         ))
     found = list(projects.values())
     return AllVisitorsOut(
-        period=span.period, projects=found,
+        period=span.period, projects=found, requests=sum(p.requests for p in found),
         visitors=sum(p.visitors for p in found), pageviews=sum(p.pageviews for p in found),
     )
+
+
+@apps_router.get("/{project}/analytics/cloudflare", response_model=AtCloudflare)
+async def api_app_at_cloudflare(
+    project: str, request: Request, period: str = USUAL_PERIOD, session: AsyncSession = DB_SESSION,
+    admin: AdminUser = Depends(get_current_api_admin),
+) -> AtCloudflare:
+    """What Cloudflare counted for the app's own domains that are in the team's Cloudflare."""
+    try:
+        return await at_cloudflare(request, session, admin.tenant_id, project, period)
+    except EngineAppNotFound as exc:
+        raise HTTPException(status_code=404, detail="App not found.") from exc

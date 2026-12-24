@@ -7,8 +7,8 @@ from app.db.base import Base
 
 
 class AnalyticsSite(Base):
-    """What an app is called in the line on its pages. ``project`` is the engine stack name, as on
-    ``deployments``. The id isn't a secret: everybody who opens the site can read it."""
+    """What an app's numbers are kept under. ``project`` is the engine stack name, as on
+    ``deployments``."""
 
     __tablename__ = "analytics_sites"
     __table_args__ = (
@@ -36,6 +36,29 @@ class PageView(Base):
     # The website the visitor came from, without its page. Empty when unknown.
     referrer: Mapped[str] = mapped_column(String(255), nullable=False)
     visitor: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class AppRequests(Base):
+    """Everything the router answered for an app in one hour, robots, pictures and scripts too.
+    ``hour`` is in hours since 1970. ``failed`` are answers of 500 and above."""
+
+    __tablename__ = "app_requests"
+
+    site_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    hour: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    requests: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    robots: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    failed: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class RouterLogPlace(Base):
+    """How far the router's log was read, in the only row: the time Docker gave the last line."""
+
+    __tablename__ = "router_log_place"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    read_to: Mapped[str] = mapped_column(String(40), nullable=False)
 
 
 class AnalyticsSecret(Base):

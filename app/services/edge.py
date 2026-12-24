@@ -20,6 +20,25 @@ from app.services.docker_engine import sanitize_project_name
 
 logger = logging.getLogger(__name__)
 
+# The router writes down each request it answers, and Analytics counts from that. What follows ? can
+# hold names and keys, so it is cut off first. The router itself leaves out cookies and passwords.
+LOG_LABELS = {
+    "tetra.log.format": "filter",
+    "tetra.log.format.wrap": "json",
+    "tetra.log.format.fields.request>uri": "regexp [?].* ?",
+    "tetra.log.format.fields.request>headers>Referer": "regexp [?].* ?",
+}
+
+
+def without_request_log(compose_yaml: str) -> str:
+    """The same stack, of which the router writes nothing down."""
+    doc = yaml.safe_load(compose_yaml)
+    for service in doc["services"].values():
+        if isinstance(service, dict) and "labels" in service:
+            labels = _labels_to_dict(service["labels"])
+            service["labels"] = {k: v for k, v in labels.items() if k not in LOG_LABELS}
+    return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False)
+
 
 def edge_enabled() -> bool:
     settings = get_settings()
@@ -100,6 +119,7 @@ def apply_edge(compose_yaml: str, *, project: str, port: str) -> str:
     # box. http:// => Caddy serves HTTP-only (no ACME); nginx terminates the wildcard TLS.
     labels["tetra"] = f"http://{host}"
     labels["tetra.reverse_proxy"] = f"{container}:{port or 80}"
+    labels.update(LOG_LABELS)
     svc["labels"] = labels
 
     logger.info("edge route attached for project %s: %s", project, host)

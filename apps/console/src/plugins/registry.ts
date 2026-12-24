@@ -50,10 +50,13 @@ export type ServicePageProps = ProjectScreenProps & { id: string }
  */
 export type NewItemProps = { project?: string; env?: string; searchParams?: Record<string, string | undefined> }
 
+/** `rest` is what follows the section in the address: /settings/{section}/{rest}. */
+export type SettingsScreenProps = { rest?: string }
+
 /** A plugin's screens, by place and item id. */
 export type Screens = {
   menu?: Record<string, ComponentType<MenuScreenProps>>
-  team_settings?: Record<string, ComponentType>
+  team_settings?: Record<string, ComponentType<SettingsScreenProps>>
   admin_sections?: Record<string, ComponentType>
   account_sections?: Record<string, ComponentType>
   new_items?: Record<string, ComponentType<NewItemProps>>
