@@ -52,7 +52,7 @@ from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngineError
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
-from app.services.stack_names import stack_owner
+from app.services.stack_names import name_holder
 
 logger = logging.getLogger(__name__)
 
@@ -553,7 +553,7 @@ class ConsoleService:
         wanted = wanted[:40].strip("-")
         for number in range(1, 100):
             name = wanted if number == 1 else f"{wanted}-{number}"
-            taken = await stack_owner(self.session, name) is not None or await self.session.scalar(
+            taken = await name_holder(self.session, name) is not None or await self.session.scalar(
                 select(WorkspaceApp.id).where(WorkspaceApp.external_id == name).limit(1)
             )
             if not taken:

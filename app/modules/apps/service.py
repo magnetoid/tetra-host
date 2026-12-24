@@ -35,7 +35,7 @@ from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
-from app.services.placement import ensure_stack_name_free, placement_environment
+from app.services.placement import ensure_stack_name_free, placement_environment, taken
 from app.services.quota import QuotaService
 from app.services.removals import data_is_gone
 from app.services.tenant_resources import TenantResourceFilter
@@ -158,6 +158,10 @@ class AppsService:
 
         project = sanitize_project_name(name or slug)
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
+        # An app removed before the panel remembered what is left. Whose it was, nobody can say.
+        if left := await self.engine.leftover_volumes(project):
+            logger.warning("'%s' is refused: volumes are left: %s", project, ", ".join(left))
+            raise DockerEngineError(message=taken(project), code=409)
 
         resolved_domain = domain or (f"{project}.{self.base_domain}" if self.base_domain else "")
         # Attach Caddy routing labels + edge network (no-op unless the edge is configured).
@@ -185,6 +189,7 @@ class AppsService:
             # from network errors, TimeoutError, OSError, etc.
             logger.exception("app install failed for '%s' — releasing quota reservation", project)
             await quota.release(project)
+            await self._clear_failed_install(project)
             raise
 
         await forget_app(session, tenant_id, project)
@@ -213,6 +218,14 @@ class AppsService:
 
         logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
         return {"ok": True, "project": project, "domain": resolved_domain}
+
+    async def _clear_failed_install(self, project: str) -> None:
+        """What it wrote was made with passwords that nobody will see again, and would be in the
+        way of a second try. The name was free of volumes before, so all of them are its own."""
+        try:
+            await self.engine.remove_stack(project, volumes=True)
+        except DockerEngineError as exc:
+            logger.warning("'%s' didn't start and wasn't cleared: %s", project, exc)
 
     async def control_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, action: str

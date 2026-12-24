@@ -63,6 +63,7 @@ from app.modules.importers.host import HostOps, probe_port, probe_upstream
 from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.http import ProviderAPIError
+from app.services.placement import why_taken
 from app.services.secrets import decrypt, encrypt
 from app.services.stack_names import is_reserved, stack_owner
 
@@ -390,6 +391,8 @@ class CoolifyImporter:
             raise ImporterError("A name can't end in _domains. Choose another name.", 422)
         if await stack_owner(session, project) is not None:
             raise ImporterError(f"An engine app named '{project}' already exists.", 409)
+        if reason := await why_taken(session, tenant_id, project):
+            raise ImporterError(reason, 409)
         active = await session.scalar(
             select(ImportRun).where(
                 ImportRun.source_ref == app_uuid,

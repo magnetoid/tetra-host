@@ -1265,6 +1265,8 @@ class DeploysService:
                         ),
                         code=409,
                     )
+                # Removing a preview deletes its volumes, so it must never get somebody's name.
+                await ensure_stack_name_free(session, tenant_id, stack, verb="deployed")
                 preview = PreviewEnv(
                     tenant_id=tenant_id or "", project=project, branch=branch,
                     preview_project=stack, domain=domain,

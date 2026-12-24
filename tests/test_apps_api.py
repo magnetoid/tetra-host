@@ -1,6 +1,7 @@
 import asyncio
 import base64
 
+import pytest
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -10,6 +11,16 @@ from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.apps.upkeep import keep_installed_templates_up
 from app.modules.auth.service import AuthService
 from app.services.app_catalog import AppTemplate
+
+
+@pytest.fixture(autouse=True)
+def no_volumes(monkeypatch):
+    """Nothing is left on the server from before."""
+
+    async def none(self):
+        return {}
+
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine._all_volumes", none)
 
 
 async def _seed_apps_tenant() -> None:
