@@ -145,11 +145,14 @@ async def set_plan(
 
 
 async def history(
-    session: AsyncSession, tenant_id: str, environment_id: str, item: str = ""
+    session: AsyncSession, tenant_id: str, environment_id: str, item: str = "", app: str = ""
 ) -> list[Backup]:
+    """The newest first, of everything in the environment, one item or one app."""
     await environment(session, tenant_id, environment_id)
     stacks = await stacks_in(session, tenant_id, environment_id)
     only = [Backup.item == item] if item else []
+    if app:
+        only.append(Backup.stack == app)
     return list(await session.scalars(
         select(Backup).where(
             Backup.tenant_id == tenant_id, Backup.stack.in_(stacks), Backup.environment_id != "", *only

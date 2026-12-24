@@ -649,6 +649,7 @@
     "operationId": "backup_history_api_v1_backups_history_get",
     "parameters": [
       "header:authorization",
+      "query:app",
       "query:environment_id!",
       "query:item"
     ],

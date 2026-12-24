@@ -23,6 +23,7 @@ import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
 import { ProfileScreen } from "./profile-screen"
 import { ProjectActivityScreen } from "./project-activity-screen"
+import { RemoveSection } from "./remove-section"
 import { AppSettingsHome, ProjectSettingsHome, SettingsHome } from "./settings-home"
 import { TeamGeneral } from "./team-general"
 import { VariablesScreen } from "./variables-screen"
@@ -59,6 +60,7 @@ export const screens: Screens = {
     "core.build": BuildSection,
     "core.health-check": HealthCheckSection,
     "core.volumes": VolumesSection,
+    "core.remove": RemoveSection,
   },
   team_settings: {
     "core.general": TeamGeneral,

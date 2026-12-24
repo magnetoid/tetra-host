@@ -1,17 +1,13 @@
 "use client"
 
-import { useRouter } from "next/navigation"
-import { useRef, useState } from "react"
-import { toast } from "sonner"
+import { useState } from "react"
 
-import { useRefreshWhile } from "@/components/project/use-refresh-while"
 import { Button } from "@/components/ui/button"
 import type { Backup } from "@/contract/backups"
-import { api, reasonOf } from "@/lib/api-client"
 import { formatDayTime, formatSize } from "@/lib/format"
 
 import { RestoreDialog } from "./restore-dialog"
-import { isBusy, whenOf } from "./words"
+import { whenOf } from "./words"
 
 const FIRST = 10
 
@@ -23,35 +19,14 @@ function where(b: Backup): string {
   return b.away ? "off the server" : "in neither place any more"
 }
 
-/** Every backup of the environment, the newest first. */
-export function BackupHistory({ environment, backups, canChange }: { environment: string; backups: Backup[]; canChange: boolean }) {
-  const router = useRouter()
-  const sending = useRef(false)
+/** Every backup of an app, the newest first. */
+export function BackupHistory({ backups, canChange }: { backups: Backup[]; canChange: boolean }) {
   const [all, setAll] = useState(false)
   const [restoring, setRestoring] = useState<Backup | null>(null)
-  const waiting = backups.some((b) => b.status === "waiting" || b.status === "running")
-  useRefreshWhile(backups.some(isBusy))
-
-  async function backUp() {
-    if (sending.current) return
-    sending.current = true
-    try {
-      await api(`/backups?${new URLSearchParams({ environment_id: environment })}`, { method: "POST", body: {} })
-      toast("The backup has started.")
-      router.refresh()
-    } catch (error) {
-      toast.error(reasonOf(error))
-    } finally {
-      sending.current = false
-    }
-  }
 
   return (
     <section aria-labelledby="all-backups" className="mt-8">
-      <div className="mb-3 flex items-center gap-3">
-        <h3 id="all-backups" className="mr-auto text-base font-semibold">All backups</h3>
-        {canChange && <Button disabled={waiting} onClick={backUp}>Back up now</Button>}
-      </div>
+      <h3 id="all-backups" className="mb-3 text-base font-semibold">All backups</h3>
       {backups.length === 0 ? (
         <p className="text-muted-foreground">No backups yet. The first one is made at the time above.</p>
       ) : (

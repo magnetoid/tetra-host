@@ -22,7 +22,7 @@ export async function GeneralSection({ project }: ProjectScreenProps) {
       fields={[
         { name: "name", label: "Project name" },
         ...(apps.length > 1
-          ? [{ name: "mainApp", label: "Main app", help: "Overview, Visit site and Deploy are about this app.", options: apps }]
+          ? [{ name: "mainApp", label: "Main app", help: "Visit site and the newest log lines on Overview are about this app.", options: apps }]
           : []),
       ]}
     >

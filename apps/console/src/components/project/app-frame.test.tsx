@@ -112,6 +112,8 @@ describe("an app that isn't from Git", () => {
     await settings("old-journal", "web", "build")
     expect(nav("App settings").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Volumes", "/projects/old-journal/apps/web/settings/volumes"],
+      ["Backups", "/projects/old-journal/apps/web/settings/backups"],
+      ["Remove", "/projects/old-journal/apps/web/settings/remove"],
     ])
     expect(screen.getByText(/^Imported from another server\./)).toBeInTheDocument()
   })
@@ -119,7 +121,7 @@ describe("an app that isn't from Git", () => {
 
 it("shows the chosen settings of the app", async () => {
   await settings("atlas-docs", "api", "health-check")
-  expect(nav("App settings").map((l) => l.textContent)).toEqual(["Git", "Build", "Health check", "Volumes"])
+  expect(nav("App settings").map((l) => l.textContent)).toEqual(["Git", "Build", "Health check", "Volumes", "Backups", "Remove"])
   expect(screen.getByDisplayValue("/ready")).toBeInTheDocument()
 })
 

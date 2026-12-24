@@ -1,4 +1,4 @@
-import type { Backup } from "@/contract/backups"
+import type { Backup, BackupItem, BackupPlan } from "@/contract/backups"
 import { formatDayTime } from "@/lib/format"
 
 export const isBusy = (b: Backup) =>
@@ -27,4 +27,17 @@ export function awayOf(b: Backup | null): string {
   if (b.away_status === "error") return "Failed, trying again"
   if (b.away_status === "waiting" || b.away_status === "running") return "Copying"
   return "No"
+}
+
+export function planInWords({ time, days_here, days_away }: BackupPlan, hasStorage: boolean): string {
+  const away = hasStorage ? ` and ${days_away} days off it` : ""
+  return `Every day at ${time} UTC, kept ${days_here} days on this server${away}.`
+}
+
+/** The last backup that says how an app stands: one that failed, was never made, is under way, else the oldest. */
+export function worstOf(items: BackupItem[]): Backup | null {
+  const rank = (b: Backup | null) => (b?.status === "error" ? 0 : !b ? 1 : isBusy(b) ? 2 : 3)
+  const [worst = null] = items.map((item) => item.last)
+    .sort((a, b) => rank(a) - rank(b) || (a?.created_at ?? "").localeCompare(b?.created_at ?? ""))
+  return worst
 }

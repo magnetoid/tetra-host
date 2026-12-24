@@ -12,6 +12,7 @@ class BackupsPlugin:
         "Every night a copy of each app's files and databases, on this server and off it",
         contributes=Contributes(
             project_settings=(Item("backups.backups", "Backups", 50),),
+            app_settings=(Item("backups.backups", "Backups", 50),),
             admin_sections=(Item("backups.backups", "Backups", 55),),
         ),
         pauses="No app is backed up while this is off. Backups that exist are kept until their date.",

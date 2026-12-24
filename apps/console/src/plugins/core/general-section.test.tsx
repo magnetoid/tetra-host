@@ -29,6 +29,12 @@ async function open(slug: string) {
 }
 const move = () => within(screen.getByRole("region", { name: "Move a service" }))
 
+it("says what the main app is for", async () => {
+  await open("atlas-docs")
+  expect(screen.getByLabelText("Main app"))
+    .toHaveAccessibleDescription("Visit site and the newest log lines on Overview are about this app.")
+})
+
 it("moves a service to another environment", async () => {
   await open("atlas-docs")
   await userEvent.selectOptions(move().getByLabelText("Service"), "db-cache")

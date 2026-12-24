@@ -279,11 +279,12 @@ async def back_up_now(
 
 @router.get("/history", response_model=list[BackupOut])
 async def backup_history(
-    environment_id: str, item: str = "", admin: AdminUser = Depends(get_current_api_admin),
+    environment_id: str, item: str = "", app: str = "",
+    admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
 ) -> list[BackupOut]:
     try:
-        rows = await service.history(session, _team(admin), environment_id, item)
+        rows = await service.history(session, _team(admin), environment_id, item, app)
     except _REFUSALS as exc:
         raise _http(exc) from exc
     return [BackupOut.of(b) for b in rows]

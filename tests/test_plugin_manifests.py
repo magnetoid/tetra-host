@@ -86,6 +86,7 @@ def test_what_the_page_of_an_app_has():
     ]
     assert _of_an_app("app_settings") == [
         ("core.git", True), ("core.build", True), ("core.health-check", True), ("core.volumes", False),
+        ("backups.backups", False), ("core.remove", False),
     ]
     assert _of_an_app("app_cards") == [("errors.errors", False)]
 

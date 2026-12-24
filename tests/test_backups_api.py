@@ -130,6 +130,25 @@ def test_when_docker_is_down_it_shows_what_was_backed_up(client, people, env, wo
     assert len(seen["apps"][0]["items"]) == 2
 
 
+def test_the_history_of_one_app(client, people, env, world):
+    backed_up(client, people, env, world)
+
+    async def another():
+        async with session_scope() as session:
+            session.add(WorkspaceApp(
+                tenant_id=await team_id("acme"), environment_id=env["environment_id"], name="blog",
+                driver="engine", external_id="blog",
+            ))
+
+    asyncio.run(another())
+
+    def history(**more):
+        return client.get(f"{API}/history", headers=people.member, params={**env, **more})
+
+    assert history(app="shop").json() == history().json() != []
+    assert history(app="blog").json() == []
+
+
 def test_members_and_read_only_keys_only_look(client, people, env, world):
     backup = backed_up(client, people, env, world)[FILES_KEY]
     plan = {"time": "04:00", "days_here": 2, "days_away": 14}

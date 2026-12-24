@@ -190,6 +190,16 @@
           "for_git_apps": false,
           "kind": "",
           "in_project": ""
+        },
+        {
+          "id": "core.remove",
+          "label": "Remove",
+          "order": 90,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
         }
       ],
       "app_cards": [],
@@ -606,7 +616,18 @@
         }
       ],
       "app_tabs": [],
-      "app_settings": [],
+      "app_settings": [
+        {
+          "id": "backups.backups",
+          "label": "Backups",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],

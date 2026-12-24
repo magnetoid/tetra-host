@@ -1,16 +1,15 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import type { Service } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 
+import { RemoveService } from "./remove-service"
 import { useDeploymentAction } from "./use-deployment-action"
 
 const PAST = { start: "started", stop: "stopped", restart: "restarted" } as const
@@ -28,16 +27,11 @@ export function ServiceMenu({ project, env, service, removable = true }: {
   service: Service
   removable?: boolean
 }) {
-  const { id, name, kind } = service
+  const { name } = service
   const actions = actionsOf(service)
-  // Template and imported apps keep their volumes unless asked.
-  const dataBox = kind === "app" && actions !== null
   const router = useRouter()
-  const sending = useRef(false)
   const { busy, start } = useDeploymentAction(project)
   const [asking, setAsking] = useState(false)
-  const [typed, setTyped] = useState("")
-  const [data, setData] = useState(false)
 
   async function run(action: keyof typeof PAST) {
     try {
@@ -47,23 +41,6 @@ export function ServiceMenu({ project, env, service, removable = true }: {
     } catch (error) {
       toast.error(reasonOf(error))
     }
-  }
-
-  async function remove() {
-    if (typed !== name || sending.current) return
-    sending.current = true
-    const query = new URLSearchParams({ confirm: name, env })
-    if (data) query.set("data", "true")
-    try {
-      await api(`/console/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(id)}?${query}`, { method: "DELETE" })
-      toast(`${name} is removed.`)
-      setAsking(false)
-      router.refresh()
-    } catch (error) {
-      setAsking(false)
-      toast.error(reasonOf(error))
-    }
-    sending.current = false
   }
 
   return (
@@ -84,38 +61,11 @@ export function ServiceMenu({ project, env, service, removable = true }: {
             </DropdownMenuItem>
           ))}
           {removable && (
-            <DropdownMenuItem onSelect={() => { setTyped(""); setData(false); setAsking(true) }}>Remove</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setAsking(true)}>Remove</DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ConfirmDialog
-        open={asking}
-        title={`Remove ${name}?`}
-        text={
-          kind === "database"
-            ? `${name}, its data and all of its backups are deleted. This can't be undone.`
-            : `${name} is stopped and removed from the project. This can't be undone.`
-        }
-        confirm="Remove"
-        danger
-        disabled={typed !== name}
-        onConfirm={remove}
-        onClose={() => setAsking(false)}
-      >
-        {dataBox && (
-          <label className="mt-4 flex items-center gap-2">
-            <input type="checkbox" checked={data} onChange={(event) => setData(event.target.checked)} />
-            Also delete its data
-          </label>
-        )}
-        {dataBox && !data && <p className="mt-1.5 text-[13px] text-muted-foreground">Its data stays on the server and is listed on Overview.</p>}
-        {data && <p className="mt-1.5 text-[13px] text-muted-foreground">Its backups on this server go too. Those off the server stay until their date.</p>}
-        <label className="mt-4 grid gap-1.5 wrap-anywhere">
-          Type {name} to confirm
-          <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && void remove()} />
-        </label>
-      </ConfirmDialog>
+      {asking && <RemoveService project={project} env={env} service={service} onClose={() => setAsking(false)} />}
     </>
   )
 }
