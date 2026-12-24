@@ -11,3 +11,10 @@ export const environmentOptions = ({ environments, environment }: ProjectDetail,
       href: hrefFor(e.slug),
       current: e.slug === environment.slug,
     }))
+
+/** Those that can hold services of their own. A preview follows its branch. */
+export const lasting = (environments: Environment[]) => environments.filter((e) => e.kind !== "preview")
+
+/** The one asked for, else production. */
+export const pick = (environments: Environment[], slug?: string) =>
+  environments.find((e) => e.slug === slug) ?? environments.find((e) => e.kind === "production") ?? environments[0]

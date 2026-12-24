@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
 import type { Capabilities } from "@/contract/plugins"
-import { findItem, getCapabilities } from "@/lib/capabilities"
+import { findItem, getCapabilities, newServices } from "@/lib/capabilities"
 import { findProject } from "@/lib/find-project"
 import { oldAppAddress } from "@/lib/old-app-address"
 import { projectLink } from "@/lib/project-link"
@@ -58,6 +58,7 @@ export async function ProjectFrame({
         tabs={capabilities.items.project_tabs}
         tab={page ? "overview" : tab}
         path={path}
+        newItems={newServices(capabilities, project)}
       />
       <Page underTabs>
         {!findItem(capabilities, page ? "service_pages" : "project_tabs", tab) ? (

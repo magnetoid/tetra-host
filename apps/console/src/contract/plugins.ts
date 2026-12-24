@@ -39,6 +39,8 @@ export type Item = {
   for_git_apps: boolean
   /** On a service's page: the kind of service it shows. Empty elsewhere. */
   kind: "" | "app" | "database"
+  /** On something new: what it is called inside a project. Empty when a project can't hold it. */
+  in_project: string
 }
 
 /** Something a team may set for a plugin, on the plugin's own page. Values are text. */

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -6,9 +6,8 @@ import ProjectHome from "@/app/(console)/projects/[project]/page"
 import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import SectionPage from "@/app/(console)/projects/[project]/settings/[section]/page"
 import { Toaster } from "@/components/ui/toaster"
-import type { Deployment } from "@/contract/projects"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
-import { Redirected, router } from "@/test/navigation"
+import { Redirected } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
@@ -60,7 +59,6 @@ it("shows the cards from a real backend", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url).pathname
     if (path.endsWith("cards/visitors")) return Response.json({ total: 12, days: [5, 7], note: "" })
-    if (path.endsWith("cards/errors")) return Response.json({ count: 0, note: "", app: "web", dsn: "", issues: [] })
     if (path.endsWith("cards/uptime")) return Response.json({ checks: [{ name: "Shop", status: "up" }], outages: 0, since: null })
     if (path.endsWith("cards/logs")) return Response.json({ app: "web", note: "The app hasn't been live yet.", lines: [], errors: 0, checked: 0 })
     return Response.json(path.endsWith("capabilities") ? capabilities : path.endsWith("deployments") ? [] : project)
@@ -69,7 +67,6 @@ it("shows the cards from a real backend", async () => {
   expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Visitors" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Uptime" })).toBeInTheDocument()
-  expect(screen.getByRole("heading", { name: "Errors" })).toBeInTheDocument()
   expect(screen.getByText("The app hasn't been live yet.")).toBeInTheDocument()
   expect(screen.queryByText(/couldn't be loaded/)).not.toBeInTheDocument()
 })
@@ -87,7 +84,7 @@ describe("environment", () => {
   })
 })
 
-describe("Visit site and Deploy", () => {
+describe("Visit site", () => {
   it("opens the address of the environment in a new tab", async () => {
     await open("harbor-cafe", "activity", { env: "new-menu" })
     const link = screen.getByRole("link", { name: /Visit site/ })
@@ -95,37 +92,9 @@ describe("Visit site and Deploy", () => {
     expect(link).toHaveAttribute("target", "_blank")
   })
 
-  it("hides both without an app, and Deploy for an imported one", async () => {
-    const { unmount } = await open("spring-campaign", "overview")
+  it("isn't there without an app", async () => {
+    await open("spring-campaign", "overview")
     expect(screen.queryByRole("link", { name: /Visit site/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument()
-    unmount()
-    await open("old-journal", "overview")
-    expect(screen.getByRole("link", { name: /Visit site/ })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument()
-  })
-
-  it("sends one request for two quick clicks, then opens the new deployment", async () => {
-    let answer!: (d: Partial<Deployment>) => void
-    api.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    await open("harbor-cafe", "activity")
-    const button = screen.getByRole("button", { name: "Deploy" })
-    await userEvent.dblClick(button)
-    expect(button).toBeDisabled()
-    expect(api).toHaveBeenCalledTimes(1)
-    expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deploy", {
-      method: "POST", body: { env: "production", app: "web" },
-    })
-    answer({ id: "d99", app: "web" })
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/harbor-cafe/apps/web/deployments?id=d99"))
-  })
-
-  it("says why when it is refused", async () => {
-    await backend("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
-    await open("harbor-cafe", "activity")
-    await userEvent.click(screen.getByRole("button", { name: "Deploy" }))
-    expect(await screen.findByText("A deployment is already running.")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Deploy" })).toBeEnabled()
   })
 })
 

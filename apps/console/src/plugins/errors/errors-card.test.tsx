@@ -2,8 +2,8 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { appTab } from "@/test/app-pages"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
@@ -19,9 +19,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 async function overview(project: string) {
-  const page = await TabPage({ params: Promise.resolve({ project, tab: "overview" }), searchParams: Promise.resolve({}) })
+  const page = await appTab(project, "overview")
   await renderServer(page)
-  return within(screen.getByRole("region", { name: "From plugins" }))
+  return screen
 }
 
 it("lists the newest crashes and explains one", async () => {
@@ -32,7 +32,7 @@ it("lists the newest crashes and explains one", async () => {
     "TypeError: Cannot read properties of undefined (reading 'price')", "ECONNREFUSED 127.0.0.1:5432",
   ])
   await userEvent.click(within(crashes[1]).getByRole("button", { name: "Explain" }))
-  expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/errors/e2/explain")
+  expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/errors/e2/explain?app=web")
   expect(await within(crashes[1]).findByText(/The app can't reach its database/)).toBeInTheDocument()
   expect(within(crashes[1]).getByRole("list", { name: "How to fix it" })).toBeInTheDocument()
   expect(within(crashes[1]).getByRole("button", { name: "Hide" })).toBeInTheDocument()

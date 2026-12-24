@@ -41,6 +41,7 @@ class PluginItemOut(BaseModel):
     roles: list[str]
     for_git_apps: bool
     kind: str
+    in_project: str
 
 
 class PluginItemsOut(BaseModel):

@@ -41,7 +41,9 @@ it("makes a project named after the repository and opens its first deployment", 
 
 it("adds an app to the project and environment it was opened from", async () => {
   await open({ project: "atlas-docs", env: "staging" })
-  expect(screen.getByLabelText("Add it to")).toHaveValue("atlas-docs")
+  expect(screen.getByRole("heading", { name: "App from Git" })).toBeInTheDocument()
+  expect(screen.getByText("Goes to Atlas Docs, Staging.")).toBeInTheDocument()
+  expect(screen.queryByLabelText("Add it to")).not.toBeInTheDocument()
   await userEvent.type(screen.getByLabelText("Git repository"), "github.com/acme/search")
   await userEvent.clear(screen.getByLabelText("App name"))
   await userEvent.type(screen.getByLabelText("App name"), "Finder")

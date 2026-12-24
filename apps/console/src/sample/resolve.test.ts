@@ -29,7 +29,7 @@ it("builds the tabs in order", () => {
   expect(labels([], "project_tabs")).toEqual([
     "Overview", "Activity", "Analytics", "DNS", "Mail", "Storage", "Security", "Settings",
   ])
-  expect(labels([], "app_tabs")).toEqual(["Deployments", "Logs", "Domains", "Variables", "Settings"])
+  expect(labels([], "app_tabs")).toEqual(["Overview", "Deployments", "Logs", "Domains", "Variables", "Settings"])
 })
 
 it("removes everything a switched-off plugin adds", () => {

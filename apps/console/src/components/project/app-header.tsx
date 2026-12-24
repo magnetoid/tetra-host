@@ -9,15 +9,18 @@ import { appLink, projectLink } from "@/lib/project-link"
 
 import { DeployButton } from "./deploy-button"
 import { environmentOptions } from "./environment-options"
+import { ServiceMenu } from "./service-menu"
 import { isWell, stateOf } from "./service-state"
 import { StatusDot } from "./status-dot"
 
 /** Whose app it is, how it is and what can be done with it, with its tabs below. The same on every tab. */
-export function AppHeader({ project, service, tabs, tab }: {
+export function AppHeader({ project, service, tabs, tab, canChange }: {
   project: ProjectDetail
   service: Service
   tabs: Item[]
   tab: string
+  /** Whether this person may start and stop it. */
+  canChange: boolean
 }) {
   const { slug, name, environment } = project
   const env = environment.slug
@@ -47,6 +50,7 @@ export function AppHeader({ project, service, tabs, tab }: {
             {service.origin === "git" && (
               <DeployButton key={`${env} ${service.name}`} project={slug} env={env} app={service.name} label="Deploy" />
             )}
+            {canChange && service.origin !== "git" && <ServiceMenu project={slug} env={env} service={service} removable={false} />}
           </div>
         </div>
         <Tabs

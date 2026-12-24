@@ -26,6 +26,7 @@ class CorePlugin:
                 Item("core.general", "General", 10),
             ),
             app_tabs=(
+                Item("core.overview", "Overview", 10),
                 Item("core.deployments", "Deployments", 20, for_git_apps=True),
                 Item("core.logs", "Logs", 30),
                 Item("core.variables", "Variables", 50),
@@ -52,7 +53,7 @@ class CorePlugin:
             ),
             account_sections=(Item("core.profile", "Your profile", 10),),
             new_items=(
-                Item("core.project", "Project from Git", 10, "Connect a repository and deploy it"),
+                Item("core.project", "Project from Git", 10, "Connect a repository and deploy it", in_project="App from Git"),
             ),
         ),
     )

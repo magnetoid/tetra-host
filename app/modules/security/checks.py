@@ -91,8 +91,8 @@ class SecurityChecks:
         refused = refused_templates() if template else {}
         found = [
             Found(app.name, f"In its template {refused[template[app.external_id]]}.",
-                  f"/projects/{quote(slug)}/overview")
-            for app, _ in apps
+                  self._path(slug, "overview", app, env))
+            for app, env in apps
             if template.get(app.external_id) in refused
         ]
         if found:

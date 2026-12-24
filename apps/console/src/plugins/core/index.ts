@@ -3,6 +3,7 @@ import { Activity, FolderKanban, Settings } from "lucide-react"
 import type { Screens } from "../registry"
 import { ActivityScreen } from "./activity-screen"
 import { AppLogsScreen } from "./app-logs-screen"
+import { AppOverviewScreen } from "./app-overview-screen"
 import { BuildSection } from "./build-section"
 import { DeploymentsScreen } from "./deployments-screen"
 import { GeneralSection } from "./general-section"
@@ -47,6 +48,7 @@ export const screens: Screens = {
     "core.general": GeneralSection,
   },
   app_tabs: {
+    "core.overview": AppOverviewScreen,
     "core.deployments": DeploymentsScreen,
     "core.logs": AppLogsScreen,
     "core.variables": VariablesScreen,

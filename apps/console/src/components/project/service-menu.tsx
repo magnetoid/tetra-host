@@ -8,26 +8,33 @@ import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import type { Service } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
+
+import { useDeploymentAction } from "./use-deployment-action"
 
 const PAST = { start: "started", stop: "stopped", restart: "restarted" } as const
 
-/** What one row of Services can do. `actions` is where Start, Stop and Restart go, when the service has them. */
-export function ServiceMenu({
-  project, env, id, name, kind, actions, removable, dataBox,
-}: {
+/** Where an app or a database is started, stopped and restarted. An app from Git is started by deploying it. */
+function actionsOf({ kind, origin, ref }: Service): string | null {
+  if (kind === "database") return `/databases/${encodeURIComponent(ref)}`
+  return origin === "template" || origin === "imported" ? `/apps/${encodeURIComponent(ref)}` : null
+}
+
+/** What can be done with a service, in its row and on an app's page. */
+export function ServiceMenu({ project, env, service, removable = true }: {
   project: string
   env: string
-  id: string
-  name: string
-  kind: "app" | "database"
-  actions: string | null
-  removable: boolean
-  /** Template and imported apps keep their volumes unless asked. */
-  dataBox: boolean
+  service: Service
+  removable?: boolean
 }) {
+  const { id, name, kind } = service
+  const actions = actionsOf(service)
+  // Template and imported apps keep their volumes unless asked.
+  const dataBox = kind === "app" && actions !== null
   const router = useRouter()
   const sending = useRef(false)
+  const { busy, start } = useDeploymentAction(project)
   const [asking, setAsking] = useState(false)
   const [typed, setTyped] = useState("")
   const [data, setData] = useState(false)
@@ -68,6 +75,9 @@ export function ServiceMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {removable && service.origin === "git" && (
+            <DropdownMenuItem disabled={busy} onSelect={() => void start("deploy", { env, app: name }, env)}>Deploy</DropdownMenuItem>
+          )}
           {actions && (["start", "stop", "restart"] as const).map((action) => (
             <DropdownMenuItem key={action} onSelect={() => void run(action)}>
               {action[0].toUpperCase() + action.slice(1)}

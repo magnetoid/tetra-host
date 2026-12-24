@@ -13,7 +13,7 @@ export type ServiceRow = {
   name: string
   href: string | null
   detail: ReactNode
-  state?: { good: boolean; label: string }
+  state?: { good: boolean; label: string; /** Something is under way. */ busy?: boolean }
   menu?: ReactNode
 }
 
@@ -30,17 +30,17 @@ export function ServiceGroup({ title, children }: { title: string; children: Rea
 
 export function ServiceRows({ rows }: { rows: (ServiceRow & { id: string })[] }) {
   return (
-    <ul className="divide-y divide-border">
+    <ul className="rows-arrive divide-y divide-border">
       {rows.map(({ id, name, href, detail, state, menu }) => (
         <li key={id} className="flex items-center gap-3 py-2.5">
-          {state ? <StatusDot tone={state.good ? "ok" : "off"} /> : <span className="w-2 shrink-0" />}
+          {state ? <StatusDot tone={state.busy ? "live" : state.good ? "ok" : "off"} busy={state.busy} /> : <span className="w-2 shrink-0" />}
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium">
               {href ? <Link href={href} className="hover:underline">{name}</Link> : name}
             </div>
             <div className="text-[13px] wrap-anywhere text-muted-foreground">{detail}</div>
           </div>
-          {state && <span className="text-[13px] text-muted-foreground">{state.label}</span>}
+          {state && <span className="shrink-0 text-[13px] text-muted-foreground">{state.label}</span>}
           {menu}
         </li>
       ))}

@@ -1,3 +1,4 @@
+import { NewMenu } from "@/components/shell/new-menu"
 import { Tabs } from "@/components/shell/tabs"
 import { Button } from "@/components/ui/button"
 import { LinkMenu } from "@/components/ui/link-menu"
@@ -5,7 +6,6 @@ import { segmentOf, type Item } from "@/contract/plugins"
 import type { ProjectDetail } from "@/contract/projects"
 import { projectLink } from "@/lib/project-link"
 
-import { DeployButton } from "./deploy-button"
 import { environmentOptions } from "./environment-options"
 
 /** Name, environment and main actions, with the tabs below. The same on every tab. */
@@ -14,17 +14,17 @@ export function ProjectHeader({
   tabs,
   tab,
   path,
+  newItems,
 }: {
   project: ProjectDetail
   tabs: Item[]
   tab: string
   /** Where the environments lead: the open tab, with its section if it has one. */
   path: string
+  newItems: Item[]
 }) {
   const { slug, name, environment, mainApp, address } = project
   const env = environment.slug
-  const apps = project.services.filter((s) => s.kind === "app")
-  const deploys = apps.find((s) => s.name === mainApp)
   return (
     <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-2">
       <title>{`${name}, ${tabs.find((t) => segmentOf(t) === tab)?.label ?? "Not available"} | Tetra`}</title>
@@ -43,15 +43,7 @@ export function ProjectHeader({
                 </a>
               </Button>
             )}
-            {deploys?.origin === "git" && (
-              <DeployButton
-                key={`${env} ${deploys.name}`}
-                project={slug}
-                env={env}
-                app={deploys.name}
-                label={apps.length > 1 ? `Deploy ${deploys.name}` : "Deploy"}
-              />
-            )}
+            <NewMenu items={newItems} project={slug} env={env} />
           </div>
         </div>
         <Tabs

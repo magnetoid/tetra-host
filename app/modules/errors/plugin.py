@@ -9,7 +9,7 @@ class ErrorsPlugin:
     # the new console reads is in api.py.
     meta = PluginMeta(
         "errors", "Errors", "Collects crashes from your apps",
-        contributes=Contributes(overview_cards=(Item("errors.errors", "Errors", 30),)),
+        contributes=Contributes(app_cards=(Item("errors.errors", "Errors", 30),)),
     )
 
     def register(self, app: FastAPI) -> None:

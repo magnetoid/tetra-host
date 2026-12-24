@@ -24,5 +24,5 @@ export default async function GoToApp({ params }: { params: Promise<{ name: stri
   if (page === "metrics" && items.project_tabs.some((item) => segmentOf(item) === "analytics")) {
     redirect(projectLink(project.slug, "analytics", { env, app }))
   }
-  redirect(projectLink(project.slug, "overview", { env }))
+  redirect(appLink(project.slug, app, "overview", { env }))
 }

@@ -35,6 +35,9 @@ class Item:
     for_git_apps: bool = False
     # On a service's page: the kind of service it shows, "app" or "database".
     kind: str = ""
+    # On something new: what it is called inside a project, such as "App from Git". Without it,
+    # it isn't a service, so a project doesn't offer it.
+    in_project: str = ""
 
     @property
     def segment(self) -> str:

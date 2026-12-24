@@ -4,13 +4,13 @@ import { CopyButton } from "@/components/ui/copy-button"
 import type { ErrorsCard as Errors } from "@/contract/errors"
 import { formatDay } from "@/lib/format"
 
-import type { ProjectScreenProps } from "../registry"
+import type { AppScreenProps } from "../registry"
 import { ExplainError } from "./explain-error"
 
-export async function ErrorsCard({ project }: ProjectScreenProps) {
+export async function ErrorsCard({ project, app }: AppScreenProps) {
   const env = project.environment?.slug
   return (
-    <Card<Errors> title="Errors" project={project} segment="errors">
+    <Card<Errors> title="Errors" project={project} segment="errors" app={app}>
       {({ count, note, dsn, issues }) => {
         if (note) return <p className="text-muted-foreground">{note}</p>
         return (
@@ -31,7 +31,7 @@ export async function ErrorsCard({ project }: ProjectScreenProps) {
                             issue.lastSeen && `last ${formatDay(issue.lastSeen)}`].filter(Boolean).join(", ")}
                         </div>
                       </div>
-                      <ExplainError project={project.slug} env={env} issue={issue.id} />
+                      <ExplainError project={project.slug} env={env} app={app} issue={issue.id} />
                     </div>
                   </li>
                 ))}
