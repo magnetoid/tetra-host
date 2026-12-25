@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { arrange, GAP, nearest, place, WIDTH, type Box } from "./map-arrange"
+import { arrange, GAP, inSight, nearest, place, WIDTH, type Box } from "./map-arrange"
 
 const card = (id: string, height = 96) => ({ id, height })
 const cards = (...ids: string[]) => ids.map((id) => card(id))
@@ -71,4 +71,12 @@ it("goes to the nearest card in a direction", () => {
   expect(nearest(middle, all, "down")?.id).toBe("b")
   expect(nearest(below, all, "up")?.id).toBe("m")
   expect(nearest(middle, all, "up")).toBeNull()
+})
+
+it("moves the view only as far as a card needs to be seen", () => {
+  const box: Box = { id: "a", x: 100, y: 100, width: WIDTH, height: 96 }
+  const size = { width: 800, height: 600 }
+  expect(inSight(box, { x: 0, y: 0, zoom: 1 }, size)).toBeNull()
+  expect(inSight(box, { x: 500, y: 0, zoom: 1 }, size)).toEqual({ x: 420, y: 0, zoom: 1 })
+  expect(inSight(box, { x: 0, y: -300, zoom: 0.5 }, size)).toEqual({ x: 0, y: -30, zoom: 0.5 })
 })

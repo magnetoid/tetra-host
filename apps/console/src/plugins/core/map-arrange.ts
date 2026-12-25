@@ -97,4 +97,18 @@ export function nearest(from: Box, boxes: Box[], way: "left" | "right" | "up" | 
   return best?.box ?? null
 }
 
+type View = Point & { zoom: number }
+const EDGE = 20
+
+/** The nearest view that shows a whole card. Null when this one does. */
+export function inSight(box: Box, view: View, size: { width: number; height: number }): View | null {
+  const along = (at: number, long: number, moved: number, room: number) => {
+    const [first, last] = [at * view.zoom + moved, (at + long) * view.zoom + moved]
+    if (first < EDGE) return moved + EDGE - first
+    return last > room - EDGE ? moved + Math.max(room - EDGE - last, EDGE - first) : moved
+  }
+  const [x, y] = [along(box.x, box.width, view.x, size.width), along(box.y, box.height, view.y, size.height)]
+  return x === view.x && y === view.y ? null : { x, y, zoom: view.zoom }
+}
+
 const inOrder = (boxes: Box[]) => [...boxes].sort((a, b) => a.y - b.y || a.x - b.x)

@@ -47,7 +47,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await page.goto("/settings/plugins")
   await turn(page)
   await expect(page.getByRole("switch", { name: "Databases", exact: true })).not.toBeChecked()
-  await page.goto(`/projects/${project}/overview`)
+  await page.goto(`/projects/${project}/overview?view=list`)
   await expect(services(page).getByText(name)).toHaveCount(0)
   // With nothing else in it, the project looks empty.
   await page.getByRole("button", { name: "+ New service" }).first().click()
@@ -59,7 +59,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await page.goto("/settings/plugins")
   await turn(page)
   await expect(page.getByRole("switch", { name: "Databases", exact: true })).toBeChecked()
-  await page.goto(`/projects/${project}/overview`)
+  await page.goto(`/projects/${project}/overview?view=list`)
   await expect(services(page).getByRole("link", { name })).toBeVisible()
 
   await page.goto(`/projects/${project}/settings/general`)
@@ -68,7 +68,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await expect(inTheWay).toContainText("Remove everything in this project first.")
   await expect(inTheWay.getByRole("link", { name })).toBeVisible()
 
-  await page.goto(`/projects/${project}/overview`)
+  await page.goto(`/projects/${project}/overview?view=list`)
   await services(page).getByRole("link", { name }).click()
   await page.getByRole("button", { name: "Remove database" }).click()
   await page.getByRole("alertdialog").getByLabel(`Type ${name} to confirm`).fill(name)

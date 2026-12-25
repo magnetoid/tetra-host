@@ -130,12 +130,15 @@ async def _arrows(console: ConsoleService, services: list[WorkspaceApp]) -> list
     ]
 
 
+Places = dict[str, tuple[int, int]]
+
+
 async def arrange(
-    console: ConsoleService, slug: str, env_slug: str, places: dict[str, tuple[int, int]]
+    console: ConsoleService, slug: str, env_slug: str, moved: Places, others: Places
 ) -> None:
     env = await console.find_environment(slug, env_slug)
     WorkspaceService.ensure_can_write(console.admin)
-    await save_places(console.session, env, places)
+    await save_places(console.session, env, moved, others)
 
 
 async def tidy_up(console: ConsoleService, slug: str, env_slug: str) -> None:
@@ -145,8 +148,11 @@ async def tidy_up(console: ConsoleService, slug: str, env_slug: str) -> None:
     await forget_places(console.session, [env.id])
 
 
-async def save_places(session: AsyncSession, env: Environment, places: dict[str, tuple[int, int]]) -> None:
-    """These cards, and no others. Two people who arrange at once don't undo each other."""
+async def save_places(
+    session: AsyncSession, env: Environment, moved: Places, others: Places | None = None
+) -> None:
+    """``others`` only get a place if they have none, so two people who arrange at once don't undo
+    each other."""
     here = {
         f"{SERVICE}{found}"
         for found in await session.scalars(
@@ -158,19 +164,23 @@ async def save_places(session: AsyncSession, env: Environment, places: dict[str,
         await session.execute(
             delete(MapPlace).where(MapPlace.environment_id == env.id, MapPlace.card.in_(gone))
         )
-    rows = [
-        {"id": str(uuid4()), "tenant_id": env.tenant_id, "environment_id": env.id, "card": card, "x": x, "y": y}
-        for card, (x, y) in places.items()
-        if not card.startswith(SERVICE) or card in here
-    ]
-    if len((saved - gone) | {row["card"] for row in rows}) > MOST_PLACES:
+
+    def rows(places: Places) -> list[dict]:
+        return [
+            {"id": str(uuid4()), "tenant_id": env.tenant_id, "environment_id": env.id, "card": card, "x": x, "y": y}
+            for card, (x, y) in places.items()
+            if not card.startswith(SERVICE) or card in here
+        ]
+
+    one = ["environment_id", "card"]
+    changed, kept = rows(moved), rows({c: at for c, at in (others or {}).items() if c not in moved})
+    if len((saved - gone) | {row["card"] for row in changed + kept}) > MOST_PLACES:
         raise WorkspaceError(f"A map can keep the places of at most {MOST_PLACES} cards.", 422)
-    if not rows:
-        return
-    dialect = sqlite if session.get_bind().dialect.name == "sqlite" else postgresql
-    new = dialect.insert(MapPlace).values(rows)
-    await session.execute(
-        new.on_conflict_do_update(
-            index_elements=["environment_id", "card"], set_={"x": new.excluded.x, "y": new.excluded.y}
+    insert = (sqlite if session.get_bind().dialect.name == "sqlite" else postgresql).insert(MapPlace)
+    if changed:
+        new = insert.values(changed)
+        await session.execute(
+            new.on_conflict_do_update(index_elements=one, set_={"x": new.excluded.x, "y": new.excluded.y})
         )
-    )
+    if kept:
+        await session.execute(insert.values(kept).on_conflict_do_nothing(index_elements=one))

@@ -1,0 +1,73 @@
+import { unstable_rethrow } from "next/navigation"
+
+import { isWell, labelOf } from "@/components/project/service-state"
+import type { ProjectMapData } from "@/contract/map"
+import type { Capabilities } from "@/contract/plugins"
+import type { ProjectDetail, Service } from "@/contract/projects"
+import { api } from "@/lib/api-server"
+import { canChangeServices, newServices } from "@/lib/capabilities"
+import { opened, panelAddress } from "@/lib/panel-address"
+import { appLink } from "@/lib/project-link"
+
+import type { ProjectScreenProps } from "../registry"
+import type { MapCard } from "./map-card"
+import { OverviewSwitch } from "./overview-switch"
+import { ProjectMap } from "./project-map"
+import { pageOf } from "./service-page"
+
+const NOTHING: ProjectMapData = {
+  problems: [], data: [], arrows: [], places: [], dataNote: "What failed and what uses what couldn't be read just now.",
+}
+
+/** The project's services as cards on a map, with what each uses. */
+export async function MapScreen({ project, searchParams, pluginCards = [], capabilities }: ProjectScreenProps & { capabilities: Capabilities }) {
+  const { slug, environment, services } = project
+  const env = environment.slug
+  const read = await readMap(slug, env)
+  const open = opened(searchParams.open)
+  const card = services.find((s) => open && s.kind === open.kind && s.ref === open.ref)
+  const key = (id: string) => `service:${id}`
+  return (
+    <ProjectMap
+      project={slug} env={env}
+      cards={services.map((s) => cardOf(project, s, read, capabilities))}
+      pluginCards={pluginCards}
+      arrows={read.arrows.map((a) => ({ ...a, source: key(a.source), target: key(a.target) }))}
+      places={read.places}
+      open={card ? key(card.id) : null}
+      canArrange={capabilities.person.role !== "member"}
+      canChange={canChangeServices(capabilities, project)}
+      newItems={newServices(capabilities, project)}
+      note={read.dataNote}
+      head={<OverviewSwitch project={slug} env={env} current="map" />}
+    />
+  )
+}
+
+/** The cards are worth showing also without the rest. */
+async function readMap(slug: string, env: string): Promise<ProjectMapData> {
+  try {
+    return await api<ProjectMapData>(`/console/projects/${encodeURIComponent(slug)}/map?${new URLSearchParams({ env })}`)
+  } catch (error) {
+    unstable_rethrow(error)
+    console.error(error)
+    return NOTHING
+  }
+}
+
+function cardOf(project: ProjectDetail, service: Service, read: ProjectMapData, capabilities: Capabilities): MapCard {
+  const { slug, environment: { slug: env } } = project
+  const beside = (page: string) => panelAddress(page, slug) ?? page
+  const page = pageOf(project, service, capabilities.items.service_pages)
+  const failed = read.problems.find((p) => p.service === service.id)
+  const logs = appLink(slug, service.name, "logs", { env })
+  return {
+    id: `service:${service.id}`, name: service.name, what: service.kind, detail: service.detail, service,
+    href: page && beside(page),
+    state: { good: isWell(service), busy: service.deploying, label: labelOf(service) },
+    problem: failed ? { what: failed.what, href: beside(appLink(slug, service.name, "deployments", { env, id: failed.deployment })) }
+      : service.crashing && service.kind === "app" ? { what: "Keeps crashing", href: beside(logs) } : undefined,
+    data: read.data.find((d) => d.service === service.id)?.names ?? [],
+    logs: service.kind === "app" && service.everRan ? beside(logs) : undefined,
+  }
+}

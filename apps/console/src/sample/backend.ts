@@ -191,10 +191,10 @@ const shownServices = (store: Store, project: StoredProject, env: string, now: D
     .filter((s) => s.env === env && (s.kind !== "database" || isPluginOn(store, "databases")))
     .map((s) => viewService(project, s, now))
 
-function mapAnswer(store: Store, project: StoredProject, method: string, env: string, places: CardPlace[], now: Date): Answer {
+function mapAnswer(store: Store, project: StoredProject, method: string, env: string, given: { places?: CardPlace[]; others?: CardPlace[] }, now: Date): Answer {
   if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
   if (method === "GET") return projectMap(store, project, env, shownServices(store, project, env, now), now)
-  return method === "PUT" ? savePlaces(store, project, env, places) : forgetPlaces(store, project, env)
+  return method === "PUT" ? savePlaces(store, project, env, given.places ?? [], given.others ?? []) : forgetPlaces(store, project, env)
 }
 
 function start(
@@ -646,7 +646,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return ok(null, 204)
   }
   if (["GET console/projects/*/map", "PUT console/projects/*/map/places", "DELETE console/projects/*/map/places"].some(at)) {
-    return mapAnswer(store, project, method, query("env") ?? "production", data.places ?? [], now)
+    return mapAnswer(store, project, method, query("env") ?? "production", data, now)
   }
   if (at("GET console/projects/*/deployments")) {
     return ok(viewAll(project, query("env") ?? "production", query("app") ?? project.mainApp, now))

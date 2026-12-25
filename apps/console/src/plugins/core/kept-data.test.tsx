@@ -9,6 +9,7 @@ import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+vi.mock("next/headers", async () => (await import("@/test/list-view")).listView)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 const role = vi.hoisted(() => ({ is: "owner" }))

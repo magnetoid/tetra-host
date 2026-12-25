@@ -84,6 +84,8 @@ class PlaceIn(In):
 
 class PlacesIn(In):
     places: list[PlaceIn] = Field(max_length=project_map.MOST_PLACES)
+    # Where the rest is shown. Kept only for cards without a place, so that nothing jumps once one was moved.
+    others: list[PlaceIn] = Field(default=[], max_length=project_map.MOST_PLACES)
 
 
 class VariableIn(In):
@@ -167,7 +169,8 @@ async def api_console_arrange_map(
     slug: str, payload: PlacesIn, env: str = ENV_PRODUCTION, console: ConsoleService = Console
 ) -> Response:
     """Move these cards, for everybody in the team. The others stay where they are."""
-    await project_map.arrange(console, slug, env, {p.card: (p.x, p.y) for p in payload.places})
+    moved, others = ({p.card: (p.x, p.y) for p in given} for given in (payload.places, payload.others))
+    await project_map.arrange(console, slug, env, moved, others)
     return Response(status_code=204)
 
 

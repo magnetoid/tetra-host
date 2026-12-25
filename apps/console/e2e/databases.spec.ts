@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 
-import { expect, test } from "./start"
+import { expect, LIST, test } from "./start"
 
 /** It fits, and people who can't see it can use it. */
 async function expectGood(page: Page) {
@@ -19,7 +19,7 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
   test.describe(`on ${kind}`, () => {
     test.use({ viewport: { width, height: 800 }, contextOptions: { reducedMotion: "reduce" } })
     test.beforeEach(async ({ context, baseURL }) => {
-      await context.addCookies([{ name: "tetra-theme", value: theme, url: baseURL! }])
+      await context.addCookies([{ name: "tetra-theme", value: theme, url: baseURL! }, { ...LIST, url: baseURL! }])
     })
 
     test("adds a database, backs it up and restores it, moves it to staging and removes it", async ({ page }) => {

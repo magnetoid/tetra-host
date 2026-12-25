@@ -158,7 +158,7 @@ test.describe("in a team that may have two apps", () => {
     await expect(page).toHaveURL(new RegExp(`/projects/${slug}/apps/${slug}-api/deployments`))
     await expect(state(page)).toContainText("Live since")
 
-    await page.goto(`/projects/${slug}/overview`)
+    await page.goto(`/projects/${slug}/overview?view=list`)
     const apps = page.getByRole("region", { name: "Apps", exact: true })
     await expect(apps.getByText(/^Live since/)).toHaveCount(2)
     await expect(page.getByRole("region", { name: "Databases" }).getByRole("link", { name: "orders" })).toBeVisible()
@@ -185,6 +185,6 @@ test.describe("in a team that may have two apps", () => {
     await dialog.getByLabel(`Type ${slug}-api to confirm`).fill(`${slug}-api`)
     await dialog.getByRole("button", { name: "Remove" }).click()
     await expect(page).toHaveURL(`/projects/${slug}/overview`)
-    await expect(apps.getByRole("listitem")).toHaveCount(1)
+    await expect(page.getByRole("region", { name: "Map" }).getByRole("link", { name: /, app,/ })).toHaveCount(1)
   })
 })

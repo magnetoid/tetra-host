@@ -9,6 +9,7 @@ import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+vi.mock("next/headers", async () => (await import("@/test/list-view")).listView)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 

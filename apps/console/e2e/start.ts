@@ -11,4 +11,7 @@ export const test = base.extend<{ sampleData: void }>({
   ],
 })
 
+/** Overview as a list, as somebody who chose that has it. */
+export const LIST = { name: "tetra-overview", value: "list" }
+
 export { expect }

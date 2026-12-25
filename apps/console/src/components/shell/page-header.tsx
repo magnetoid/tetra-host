@@ -10,7 +10,7 @@ import { Arrive } from "./arrive"
  */
 export function Page({ underTabs = false, children }: { underTabs?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("mx-auto max-w-[1080px] px-4 pt-6 pb-18 wide:px-8 wide:pt-8 wide:pb-20", !underTabs && "wide:in-[#content]:pt-3")}>
+    <div className={cn("mx-auto max-w-[1080px] has-data-wide:max-w-none px-4 pt-6 pb-18 wide:px-8 wide:pt-8 wide:pb-20", !underTabs && "wide:in-[#content]:pt-3")}>
       <Arrive>{children}</Arrive>
     </div>
   )

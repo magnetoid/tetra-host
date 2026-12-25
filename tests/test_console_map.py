@@ -225,6 +225,16 @@ def test_two_savers_at_once(shop):  # noqa: F811
     assert _places() == [("mail.mail:a", 2, 2), ("mail.mail:b", 1, 1)]
 
 
+def test_the_other_cards_stay_where_they_are_shown(shop):  # noqa: F811
+    """The first card somebody moves must not make the rest arrange itself anew. Two may be first at once."""
+    def body(moved: str, x: int, *others: str) -> dict:
+        return {"places": [{"card": moved, "x": x, "y": 0}], "others": [{"card": o, "x": 1, "y": 1} for o in others]}
+
+    assert shop.call("PUT", "/map/places", body("mail.mail:a", 40, "mail.mail:b", "mail.mail:c")).status_code == 204
+    assert shop.call("PUT", "/map/places", body("mail.mail:b", 60, "mail.mail:a", "mail.mail:c")).status_code == 204
+    assert _places() == [("mail.mail:a", 40, 0), ("mail.mail:b", 60, 0), ("mail.mail:c", 1, 1)]
+
+
 def test_who_may(shop):  # noqa: F811
     body = {"places": [{"card": "mail.mail:a", "x": 1, "y": 1}]}
     for who, status in ((shop.people.member, 403), (shop.people.other, 404)):

@@ -39,9 +39,10 @@ export function projectMap(store: Store, project: StoredProject, env: string, se
   } satisfies ProjectMapData)
 }
 
-export function savePlaces(store: Store, project: StoredProject, env: string, places: CardPlace[]): Answer {
+export function savePlaces(store: Store, project: StoredProject, env: string, moved: CardPlace[], others: CardPlace[]): Answer {
   const good = ({ card, x, y }: CardPlace) =>
     CARD.test(card) && card.length <= 200 && [x, y].every((n) => Number.isInteger(n) && Math.abs(n) <= 100_000)
+  const places = [...others.filter((o) => !placesOf(store, project, env).has(o.card)), ...moved]
   if (!places.every(good)) return refuse(422, "A place isn't right.")
   const saved = placesOf(store, project, env)
   if (new Set([...saved.keys(), ...places.map((p) => p.card)]).size > MOST_PLACES) {
