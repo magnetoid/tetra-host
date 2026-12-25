@@ -74,6 +74,8 @@ class ServiceOut(Out):
     ever_ran: bool
     # A new version of the app is on its way, and since when the one before it is live.
     deploying: bool = False
+    # Docker starts it again and again, because it keeps stopping.
+    crashing: bool = False
     live_since: datetime | None = None
 
 
@@ -270,6 +272,41 @@ class VolumesOut(Out):
     app: str | None
     note: str
     mounts: list[MountOut]
+
+
+class ProblemOut(Out):
+    service: str
+    what: str
+    deployment: str
+
+
+class ServiceDataOut(Out):
+    service: str
+    names: list[str]
+
+
+class ArrowOut(Out):
+    """``source`` uses ``target``. Only the names of its variables, never what they hold."""
+
+    source: str
+    target: str
+    variables: list[str]
+
+
+class PlaceOut(Out):
+    card: str
+    x: int
+    y: int
+
+
+class MapOut(Out):
+    """What a project's map shows beside its services. ``data_note`` says why there is no data."""
+
+    problems: list[ProblemOut]
+    data: list[ServiceDataOut]
+    data_note: str
+    arrows: list[ArrowOut]
+    places: list[PlaceOut]
 
 
 class EventOut(Out):

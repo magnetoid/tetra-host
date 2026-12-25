@@ -44,7 +44,7 @@ from app.modules.deploys.app_settings import (
     shown,
 )
 from app.modules.deploys.service import DeploysService, stop_deployments
-from app.modules.workspaces.references import ServiceReferences, find_references
+from app.modules.workspaces.references import Reference, ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import app_logs, kept_data
 from app.services.app_origin import app_origin, origin_from
@@ -151,6 +151,16 @@ class ConsoleService:
             raise WorkspaceError("This environment no longer exists.", 404)
         return env
 
+    async def find_environment(self, slug: str, env_slug: str) -> Environment:
+        return await self._environment(await self._project(slug), env_slug)
+
+    async def visible_services(self, env: Environment) -> list[WorkspaceApp]:
+        """Without databases when their plugin is off."""
+        services = await self._services([env.id])
+        if await PluginStateService(self.session, get_settings()).is_on("databases", self.team):
+            return services
+        return [s for s in services if s.kind != KIND_DATABASE]
+
     async def _services(self, environment_ids: list[str]) -> list[WorkspaceApp]:
         rows = await self.session.scalars(
             select(WorkspaceApp)
@@ -201,16 +211,14 @@ class ConsoleService:
             app=app.name, note="", mounts=[view.MountOut.model_validate(m) for m in mounts]
         )
 
-    async def _stacks(self) -> dict[str, bool] | None:
-        """Every stack on the server and whether it runs. ``None`` when Docker can't be asked."""
+    async def _stacks(self) -> dict[str, str] | None:
+        """Every stack on the server and how it is, in Docker's words. ``None`` when Docker can't be asked."""
         try:
             stacks = await self.deploys.engine.list_stacks()
         except DockerEngineError as exc:
             logger.info("console: Docker didn't answer: %s", exc)
             return None
-        return {
-            str(s.get("Name") or ""): str(s.get("Status") or "").startswith("running") for s in stacks
-        }
+        return {str(s.get("Name") or ""): str(s.get("Status") or "") for s in stacks}
 
     async def _addresses(self, apps: list[WorkspaceApp]) -> dict[str, str]:
         """Where people find each app: its own domain, else the one it got from the panel."""
@@ -378,7 +386,8 @@ class ConsoleService:
             elif app and deployed and stacks is None:
                 state = "unknown"
             else:
-                state = "live" if app and deployed and stacks.get(app.external_id) else "stopped"
+                running = app and stacks and stacks.get(app.external_id, "").startswith("running")
+                state = "live" if deployed and running else "stopped"
             out.append(
                 view.ProjectSummaryOut(
                     slug=project.slug,
@@ -520,14 +529,16 @@ class ConsoleService:
                 origin = await app_origin(self.session, self.team, s.external_id)
                 name, detail = s.external_id, _APP_DETAIL[origin]
                 ref = s.external_id
-            running = None if stacks is None else stacks.get(s.external_id, False)
-            state = "unknown" if running is None else "running" if running else "stopped"
+            status = "" if stacks is None else stacks.get(s.external_id, "")
+            running = "running" if status.startswith("running") else "stopped"
+            state = "unknown" if stacks is None else running
             ever_ran = not await self._never_ran(s)
             out.append(
                 view.ServiceOut(
                     id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
                     address=(addresses.get(s.external_id) or None) if ever_ran else None, ever_ran=ever_ran,
-                    deploying=s.external_id in deploying, live_since=live.get(s.external_id),
+                    deploying=s.external_id in deploying, crashing="restarting" in status,
+                    live_since=live.get(s.external_id),
                 )
             )
         return out
@@ -641,17 +652,22 @@ class ConsoleService:
                 )
             )
         apps = [s.external_id for s in services if s.kind == KIND_APP]
-        rows = await self.session.scalars(
-            select(AppEnvVar).where(AppEnvVar.tenant_id == self.team, AppEnvVar.project.in_(apps))
+        return sorted(
+            f"{stack} {key}"
+            for stack, key, references in await self.references_of(apps)
+            if stack == service.external_id or any(r.service == name for r in references)
         )
-        found = []
-        for row in rows:
-            references = find_references(decrypt(row.value) if row.value else "")
-            if references and (
-                row.project == service.external_id or any(r.service == name for r in references)
-            ):
-                found.append(f"{row.project} {row.key}")
-        return sorted(found)
+
+    async def references_of(self, stacks: list[str]) -> list[tuple[str, str, list[Reference]]]:
+        """The apps' variables that refer to a service, as (stack, key, references)."""
+        rows = await self.session.scalars(
+            select(AppEnvVar).where(AppEnvVar.tenant_id == self.team, AppEnvVar.project.in_(stacks))
+        )
+        return [
+            (row.project, row.key, references)
+            for row in rows
+            if (references := find_references(decrypt(row.value) if row.value else ""))
+        ]
 
     async def move_service(
         self, slug: str, env_slug: str, service_id: str, *, to_environment_id: str

@@ -132,6 +132,16 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/map/places": {
+    "operationId": "api_console_tidy_map_api_v1_console_projects__slug__map_places_delete",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/services/{service_id}": {
     "operationId": "api_console_remove_service_api_v1_console_projects__slug__services__service_id__delete",
     "parameters": [
@@ -977,6 +987,16 @@
     ],
     "request": null,
     "response": "ProjectMail"
+  },
+  "GET /api/v1/console/projects/{slug}/map": {
+    "operationId": "api_console_map_api_v1_console_projects__slug__map_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "MapOut"
   },
   "GET /api/v1/console/projects/{slug}/security": {
     "operationId": "api_console_security_api_v1_console_projects__slug__security_get",
@@ -2771,6 +2791,16 @@
     ],
     "request": "PricingRuleRequest",
     "response": "PricingRuleSummary"
+  },
+  "PUT /api/v1/console/projects/{slug}/map/places": {
+    "operationId": "api_console_arrange_map_api_v1_console_projects__slug__map_places_put",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "PlacesIn",
+    "response": null
   },
   "PUT /api/v1/console/projects/{slug}/variables": {
     "operationId": "api_console_set_variables_api_v1_console_projects__slug__variables_put",

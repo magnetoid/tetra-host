@@ -491,6 +491,27 @@ class DockerEngine:
         rows = (line.partition("\t") for line in out.splitlines() if line.strip())
         return {name.strip(): stack.strip() for name, _, stack in rows}
 
+    async def mounted_volumes(self) -> dict[str, list[str]]:
+        """The volumes that each stack's containers use, asked for once for the whole server.
+        Folders of the server are left out."""
+        try:
+            out = await asyncio.wait_for(
+                self._docker(
+                    "ps", "--all", "--no-trunc", "--format",
+                    '{{.Label "com.docker.compose.project"}}\t{{.Mounts}}',
+                ),
+                LIST_STACKS_SECONDS,
+            )
+        except TimeoutError as exc:
+            raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
+        found: dict[str, dict[str, None]] = {}
+        for line in out.splitlines():
+            stack, _, mounts = line.partition("\t")
+            names = [m for m in map(str.strip, mounts.split(",")) if m and "/" not in m]
+            if stack.strip() and names:
+                found.setdefault(stack.strip(), {}).update(dict.fromkeys(names))
+        return {stack: list(names) for stack, names in found.items()}
+
     async def stack_volumes(self, project: str) -> list[str]:
         """Those that Compose made for the stack, and those its containers use without another
         stack having made them: the importer makes its own, and an image may declare some."""

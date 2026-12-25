@@ -16,6 +16,7 @@ from app.api.deps import get_current_api_admin
 from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION
+from app.modules.console import map as project_map
 from app.modules.console import view
 from app.modules.console.service import (
     ConsoleService,
@@ -73,6 +74,16 @@ class PushHookOut(BaseModel):
     url: str
     secret: str
     pushes: str
+
+
+class PlaceIn(In):
+    card: str = Field(max_length=200, pattern=r"^(service|[a-z_]+\.[a-z_]+):.+$")
+    x: int = Field(ge=-100_000, le=100_000)
+    y: int = Field(ge=-100_000, le=100_000)
+
+
+class PlacesIn(In):
+    places: list[PlaceIn] = Field(max_length=project_map.MOST_PLACES)
 
 
 class VariableIn(In):
@@ -141,6 +152,32 @@ async def api_console_add_app(
     slug: str, payload: NewApp, env: str = ENV_PRODUCTION, console: ConsoleService = Console
 ) -> view.AppAddedOut:
     return await console.add_app(slug, env, payload.name, payload.repository, payload.branch)
+
+
+@router.get("/{slug}/map", response_model=view.MapOut)
+async def api_console_map(
+    slug: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> view.MapOut:
+    """What the map shows beside the project's services: what failed, data, arrows and places."""
+    return await project_map.read_map(console, slug, env)
+
+
+@router.put("/{slug}/map/places", status_code=204, response_class=Response)
+async def api_console_arrange_map(
+    slug: str, payload: PlacesIn, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> Response:
+    """Move these cards, for everybody in the team. The others stay where they are."""
+    await project_map.arrange(console, slug, env, {p.card: (p.x, p.y) for p in payload.places})
+    return Response(status_code=204)
+
+
+@router.delete("/{slug}/map/places", status_code=204, response_class=Response)
+async def api_console_tidy_map(
+    slug: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> Response:
+    """Forget where the cards were put, so that the map arranges itself."""
+    await project_map.tidy_up(console, slug, env)
+    return Response(status_code=204)
 
 
 @router.get("/{slug}/apps/{app}", response_model=view.AppDetailOut)
