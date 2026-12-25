@@ -11,7 +11,7 @@ import { Redirected } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }), headers: async () => new Headers() }))
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 

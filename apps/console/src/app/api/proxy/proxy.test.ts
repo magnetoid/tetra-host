@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DELETE, GET, POST } from "./[...path]/route"
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }), headers: async () => new Headers() }))
 
 beforeEach(() => vi.stubEnv("TETRA_SAMPLE_DATA", "1"))
 afterEach(() => vi.unstubAllEnvs())
