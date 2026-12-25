@@ -67,7 +67,7 @@ def test_a_database_has_a_page(client, people):
 
 
 def test_a_plugin_is_listed_as_it_is_declared(client, people):
-    plugins = client.get(f"{API}/plugins", headers=people.owner).json()
+    plugins = client.get(f"{API}/plugins", headers=people.platform).json()
     uptime = next(plugin for plugin in plugins if plugin["key"] == "uptime")
     assert set(uptime) == {
         "key", "version", "label", "description", "requires", "audience", "core", "pauses",
@@ -78,20 +78,20 @@ def test_a_plugin_is_listed_as_it_is_declared(client, people):
     assert uptime["contributes"]["overview_cards"][0]["id"] == "uptime.uptime"
 
 
-def test_a_member_can_look_but_not_switch(client, people):
-    assert switches(client, people.member)["uptime"] is True
-    refused = switch(client, people.member, "uptime", False)
-    assert (refused.status_code, refused.json()["detail"]) == (
-        403, "Only owners and admins can change this.",
-    )
-    assert switches(client, people.member)["uptime"] is True
+def test_plugins_are_only_for_platform_admins(client, people):
+    for who in (people.owner, people.admin, people.member):
+        assert client.get(f"{API}/plugins", headers=who).status_code == 403
+        assert switch(client, who, "uptime", False).status_code == 403
+        assert "core.plugins" not in ids(capabilities(client, who))
+    mine = [i["id"] for i in capabilities(client, people.platform)["items"]["team_settings"]]
+    assert "core.plugins" in mine
 
 
-def test_an_admin_switches_a_plugin_for_their_team_only(client, people):
-    answer = switch(client, people.admin, "uptime", False)
+def test_a_platform_admin_switches_a_plugin_for_their_own_team_only(client, people):
+    answer = switch(client, people.platform, "uptime", False)
     assert answer.status_code == 200, answer.text
-    assert {p["key"]: p["enabled"] for p in answer.json()} == switches(client, people.owner)
-    body = capabilities(client, people.member)
+    assert {p["key"]: p["enabled"] for p in answer.json()} == switches(client, people.platform)
+    body = capabilities(client, people.platform)
     assert not [i for i in ids(body) if i.startswith("uptime.")]
     assert "uptime" not in body["plugins"]
     assert "uptime.uptime" in ids(capabilities(client, people.other))
@@ -100,24 +100,24 @@ def test_an_admin_switches_a_plugin_for_their_team_only(client, people):
 def test_a_refusal_gives_the_reason(client, people, monkeypatch):
     stock, shop = PluginMeta("stock", "Stock", ""), PluginMeta("shop", "Shop", "", requires=("stock",))
     monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(stock), DeclaredPlugin(shop)])
-    refused = client.put(f"{API}/plugins/stock", headers=people.owner, json={"enabled": False})
+    refused = client.put(f"{API}/plugins/stock", headers=people.platform, json={"enabled": False})
     assert (refused.status_code, refused.json()["detail"]) == (409, "Shop needs Stock.")
-    assert switches(client, people.owner)["stock"] is True
+    assert switches(client, people.platform)["stock"] is True
 
 
 def test_domains_and_mail_have_no_switch(client, people):
-    assert not {"domains", "mail"} & set(switches(client, people.owner))
+    assert not {"domains", "mail"} & set(switches(client, people.platform))
     for key in ("domains", "mail"):
-        assert client.put(f"{API}/plugins/{key}", headers=people.owner, json={"enabled": False}).status_code == 409
-    assert {"domains.domains", "domains.dns", "mail.mail"} <= ids(capabilities(client, people.owner))
+        assert client.put(f"{API}/plugins/{key}", headers=people.platform, json={"enabled": False}).status_code == 409
+    assert {"domains.domains", "domains.dns", "mail.mail"} <= ids(capabilities(client, people.platform))
 
 
 def test_a_plugin_off_for_the_platform_is_invisible_to_teams(client, people):
     answer = switch(client, people.platform, "cron", False, path="/admin/plugins")
     assert answer.status_code == 200, answer.text
-    assert "cron" not in switches(client, people.owner)
+    assert "cron" not in switches(client, people.platform)
     assert "cron.cron-jobs" not in ids(capabilities(client, people.owner))
-    refused = switch(client, people.owner, "cron", True)
+    refused = switch(client, people.platform, "cron", True)
     assert (refused.status_code, refused.json()["detail"]) == (404, "Plugin not found.")
 
 

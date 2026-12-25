@@ -9,5 +9,5 @@ import { PluginPage } from "./plugin-page"
 export async function PluginsScreen({ rest }: SettingsScreenProps) {
   if (rest) return <PluginPage plugin={rest} />
   const [plugins, capabilities] = await Promise.all([api<PluginState[]>("/plugins"), getCapabilities()])
-  return <PluginManager scope="team" plugins={plugins} items={capabilities.items} role={capabilities.person.role} />
+  return <PluginManager scope="team" plugins={plugins} items={capabilities.items} />
 }

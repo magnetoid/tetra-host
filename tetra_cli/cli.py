@@ -3629,7 +3629,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_jobs_rm)
 
     plugins = sub.add_parser(
-        "plugins", help="plugins: see which are on, switch them on or off"
+        "plugins", help="plugins: see which are on, switch them on or off (platform admins)"
     ).add_subparsers(dest="plugins_cmd", required=True)
     for name, text, func in (
         ("list", "list plugins and whether they are on", cmd_plugins_list),

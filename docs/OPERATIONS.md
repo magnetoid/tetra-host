@@ -372,7 +372,8 @@ the map arranges itself.
   panel. Use it in an emergency. It needs a restart. A name that doesn't exist is ignored, with a
   warning in the log.
 - What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
-- Every plugin has a page under Settings, Plugins in the new console, with its switch, its settings and
+- Only platform admins see and change plugins (ADR 0020). For their own team, every plugin has a page under
+  Settings, Plugins, with its switch, its settings and
   where it is in the panel. `tetra plugins settings <key> [setting=value]` does the same. A plugin names
   its settings in its manifest (`settings` of `PluginMeta`), and what uses one asks
   `app/services/plugin_settings.py`. Each team has its own. Migration `0020_plugin_settings` adds the table,
@@ -413,8 +414,8 @@ Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: 
 `tetra mcp connect NAME`. The address must be reachable from the internet over HTTPS on port 443, because Claude
 connects from Anthropic's servers. Nothing has to be set up on the server beyond `BASE_URL`.
 
-- **Switch it off** for everybody under Platform → Plugins → AI apps, or with `PLUGINS_DISABLED=mcp`. An owner
-  switches it off for one team under Settings → Plugins. Every key stops at once and works again when it is on.
+- **Switch it off** for everybody under Platform admin → Plugins → AI apps, or with `PLUGINS_DISABLED=mcp`. Every
+  key stops at once and works again when it is on. An owner can't switch it off, only cut people off one by one.
 - **Cut one person off**: Settings → Members → Disconnect, or `tetra team disconnect-ai MEMBER_ID`. Removing the
   person from the team does it too.
 - **See what an AI app did**: Activity and the audit log say "through" and the app's name.

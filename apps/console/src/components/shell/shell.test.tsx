@@ -145,12 +145,15 @@ describe("missing screens", () => {
     expect(screen.getByRole("link", { name: "Go to Projects" })).toHaveAttribute("href", "/projects")
   })
 
-  it("sends people who can change plugins to Plugins and others to Projects", () => {
-    const { rerender } = render(<SwitchedOff role="admin" />)
+  it("sends platform admins to Plugins and tells others nothing about them", () => {
+    const { rerender } = render(<SwitchedOff role="platform_admin" />)
     expect(screen.getByText(gone)).toBeInTheDocument()
     expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/plugins")
-    rerender(<SwitchedOff role="member" />)
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/projects")
+    for (const role of ["owner", "admin", "member"] as const) {
+      rerender(<SwitchedOff role={role} />)
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/projects")
+      expect(screen.queryByText(/plugin/i)).not.toBeInTheDocument()
+    }
   })
 
   it("shows a menu page only while its plugin is on", async () => {

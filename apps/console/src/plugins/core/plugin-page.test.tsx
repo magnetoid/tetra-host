@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { Toaster } from "@/components/ui/toaster"
-import type { Capabilities, PluginState } from "@/contract/plugins"
+import type { PluginState } from "@/contract/plugins"
 import { ApiError } from "@/lib/errors"
 import { handle } from "@/sample/backend"
 import { createStore, type Store } from "@/sample/store"
@@ -22,17 +22,12 @@ const ask = async (path: string, init: { method?: string; body?: unknown } = {})
   if (answer.status >= 400) throw new ApiError(answer.status, answer.body)
   return structuredClone(answer.body)
 }
-let role: string
 
 beforeEach(() => {
   store = createStore(new Date())
-  role = "owner"
   mocks.here.mockImplementation(ask)
   mocks.there.mockImplementation(ask)
-  mocks.capabilities.mockImplementation(async () => {
-    const all = (await ask("/meta/capabilities")) as Capabilities
-    return { ...all, person: { ...all.person, role } }
-  })
+  mocks.capabilities.mockImplementation(() => ask("/meta/capabilities"))
 })
 
 const open = async (plugin: string) => render(<>{await PluginPage({ plugin })}<Toaster /></>)
@@ -72,13 +67,5 @@ it("says when there is nothing to set, or the plugin is off", async () => {
   await ask("/plugins/uptime", { method: "PUT", body: { enabled: false } })
   await open("uptime")
   expect(screen.getByText("Switch Uptime on to change its settings. They are kept while it is off.")).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument()
-})
-
-it("only shows them to a member", async () => {
-  role = "member"
-  await open("uptime")
-  expect(screen.getByText("1 failed check")).toBeInTheDocument()
-  expect(screen.getByText("Only owners and admins can change these.")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument()
 })

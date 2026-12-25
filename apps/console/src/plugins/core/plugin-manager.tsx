@@ -7,7 +7,7 @@ import { toast } from "sonner"
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
-import { canManagePlugins, type Item, type Place, type PluginState, type Role } from "@/contract/plugins"
+import type { Item, Place, PluginState } from "@/contract/plugins"
 import { api, reasonOf } from "@/lib/api-client"
 import { cn } from "@/lib/cn"
 
@@ -66,7 +66,7 @@ function questionFor({ plugin, enabled, others }: Change, everywhere: boolean): 
 /** A team's own choice comes with a picture of its panel. The platform's choice holds for every team. */
 type Props = { plugins: PluginState[] } & (
   | {
-      scope: "team"; items: Record<Place, Item[]>; role: Role
+      scope: "team"; items: Record<Place, Item[]>
       /** The key of the only one to show, on its own page. */
       only?: string
     }
@@ -144,12 +144,9 @@ export function PluginManager(props: Props) {
     else apply(change)
   }
 
-  const allowed = everywhere || canManagePlugins(props.role)
   const intro = everywhere
     ? "Switch off a plugin and it disappears for every team. Its data is kept."
-    : allowed
-      ? "Switch off what you don't use and it leaves the panel. Its data is kept."
-      : "Only owners and admins can change plugins."
+    : "Switch off what your team doesn't use and it leaves its panel. Its data is kept."
   return (
     <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start gap-7", !only && "wide:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] wide:gap-12")}>
       <section>
@@ -188,7 +185,7 @@ export function PluginManager(props: Props) {
                 <Switch
                   aria-label={p.label}
                   checked={p.enabled}
-                  disabled={!allowed || p.locked}
+                  disabled={p.locked}
                   aria-describedby={p.locked ? `${p.key}-locked` : undefined}
                   onCheckedChange={(enabled) => flip(p, enabled)}
                 />

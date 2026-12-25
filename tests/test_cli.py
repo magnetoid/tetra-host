@@ -1667,7 +1667,7 @@ def test_an_unknown_plugin_is_named(plugin_calls, capsys):
 
 
 def test_a_switched_off_plugin_gives_its_reason(monkeypatch, capsys):
-    reason = "Cron jobs is switched off. An owner or admin can switch it on in Settings, Plugins."
+    reason = "Cron jobs is switched off. A platform admin can switch it on."
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, json={"code": "plugin_disabled", "plugin": "cron", "detail": reason})

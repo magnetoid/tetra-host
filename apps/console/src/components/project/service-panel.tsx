@@ -62,4 +62,4 @@ async function AppPanel({ project, searchParams, capabilities, service }: PanelP
 }
 
 const Note = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground">{children}</p>
-const SwitchedOff = () => <Note>This page isn't available. Its plugin may be switched off.</Note>
+const SwitchedOff = () => <Note>This page isn't available.</Note>

@@ -206,7 +206,7 @@ def test_the_reason_says_who_can_switch_it_on(client, people):
     switch_off("uptime", team="acme")
     answer = client.get(f"{API}/account/monitors", headers=people.member)
     assert (answer.status_code, answer.json()["detail"]) == (
-        404, "Uptime is switched off. An owner or admin can switch it on in Settings, Plugins.",
+        404, "Uptime is switched off. A platform admin can switch it on.",
     )
     assert answer.json()["request_id"]
     switch_off("uptime")

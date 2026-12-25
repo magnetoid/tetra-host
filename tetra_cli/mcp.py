@@ -205,8 +205,8 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_plugins",
-        "description": "List the team's plugins and whether each is on. The tools of a plugin "
-                       "that is off answer 404 with the reason. Switching plugins is done by a "
+        "description": "For platform admins: their team's plugins and whether each is on. The tools of "
+                       "a plugin that is off answer 404 with the reason. Switching plugins is done by a "
                        "person, in the dashboard or the CLI.",
         "inputSchema": _schema(),
         "write": False,
@@ -214,8 +214,8 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "plugin_settings",
-        "description": "What the team set for one plugin, by the setting's key. `list_plugins` says what "
-                       "each setting is. Changing them is done by a person.",
+        "description": "For platform admins: what their team set for one plugin, by the setting's key. "
+                       "`list_plugins` says what each setting is. Changing them is done by a person.",
         "inputSchema": _schema({"plugin": {"type": "string", "description": "The plugin's key"}}, ["plugin"]),
         "write": False,
         "handler": lambda c, a: c.plugin_settings(a["plugin"]),

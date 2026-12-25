@@ -138,8 +138,7 @@ class PluginStateService:
         if await self.is_on(key, PLATFORM):
             raise PluginDisabled(
                 key,
-                f"{label} is switched off. "
-                "An owner or admin can switch it on in Settings, Plugins.",
+                f"{label} is switched off. A platform admin can switch it on.",
             )
         raise PluginDisabled(key, f"{label} isn't available here.")
 

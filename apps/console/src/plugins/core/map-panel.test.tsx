@@ -83,7 +83,7 @@ describe("what is open beside the map", () => {
     expect(screen.getByText("This service is no longer here.")).toBeInTheDocument()
     unmount()
     await open({ open: "app:web", tab: "nothing" })
-    expect(within(panel("web")).getByText(/plugin may be switched off/)).toBeInTheDocument()
+    expect(within(panel("web")).getByText("This page isn't available.")).toBeInTheDocument()
   })
 
   it("shows the map to somebody who chose the list, since only it has a panel", async () => {

@@ -230,7 +230,9 @@
           "label": "Plugins",
           "order": 30,
           "description": "",
-          "roles": [],
+          "roles": [
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": "",
           "in_project": ""

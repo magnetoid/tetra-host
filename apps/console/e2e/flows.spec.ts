@@ -108,7 +108,7 @@ test("a platform admin removes a plugin for everyone", async ({ page }) => {
   await page.getByRole("link", { name: "Back to Projects" }).click()
   await expect(menu.getByRole("link", { name: "Projects" })).toBeVisible()
   await expect(menu.getByRole("link", { name: "Usage" })).toHaveCount(0)
-  await menu.getByRole("link", { name: "Settings" }).click()
+  await page.goto("/settings/plugins")
   await expect(page.getByRole("switch", { name: "Uptime" })).toBeVisible()
   await expect(page.getByRole("switch", { name: "Usage and billing" })).toHaveCount(0)
 })

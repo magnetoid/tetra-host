@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { Toaster } from "@/components/ui/toaster"
-import type { Capabilities, PluginState, Role } from "@/contract/plugins"
+import type { Capabilities, PluginState } from "@/contract/plugins"
 import { ApiError } from "@/lib/errors"
 import { handle } from "@/sample/backend"
 import { createStore, type Store } from "@/sample/store"
@@ -34,14 +34,13 @@ beforeEach(() => {
   api.mockImplementation(async (path: string, init: object) => ask(path, init))
 })
 
-function open(role: Role = "owner") {
+function open() {
   render(
     <>
       <PluginManager
         scope="team"
         plugins={ask<PluginState[]>("/plugins")}
         items={ask<Capabilities>("/meta/capabilities").items}
-        role={role}
       />
       <Toaster />
     </>,
@@ -117,12 +116,6 @@ it("returns to the old position and says why when it fails", async () => {
   await userEvent.click(toggle("Analytics"))
   expect(await screen.findByRole("alert")).toHaveTextContent("Server unavailable")
   expect(toggle("Analytics")).toBeChecked()
-})
-
-it("lets members look but not change", () => {
-  open("member")
-  expect(screen.getByText("Only owners and admins can change plugins.")).toBeInTheDocument()
-  for (const s of screen.getAllByRole("switch")) expect(s).toBeDisabled()
 })
 
 it("shows in the map what the plugin under the pointer adds", async () => {
