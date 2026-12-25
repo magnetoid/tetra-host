@@ -43,7 +43,7 @@ export function NewProjectForm({
     sending.current = true
     setBusy(true)
     setProblem(null)
-    const place = environment && environment.kind !== "production" ? environment.slug : undefined
+    const place = environment && environment.slug !== "production" ? environment.slug : undefined
     try {
       const { slug, app, deploymentId } = await api<AppAdded>(
         target
