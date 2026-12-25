@@ -4,12 +4,12 @@ import type { ApiKey, Me, TwoFactor } from "@/contract/account"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
 import { formatExactTime } from "@/lib/format"
+import { roleOf } from "@/lib/role-words"
 
 import { ApiKeysManager } from "./api-keys-manager"
 import { PasswordForm } from "./password-form"
 import { PhotoPicker } from "./photo-picker"
 import { ProfileForm } from "./profile-form"
-import { roleOf } from "./role-words"
 import { TwoFactorManager } from "./two-factor-manager"
 
 /** Everything about the signed-in person, on one page. */

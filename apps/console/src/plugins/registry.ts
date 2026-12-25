@@ -61,7 +61,7 @@ export type ServicePageProps = ProjectScreenProps & { id: string }
  */
 export type NewItemProps = { project?: string; env?: string; searchParams?: Record<string, string | undefined> }
 
-/** `rest` is what follows the section in the address: /settings/{section}/{rest}. */
+/** `rest` is what follows the section in the address: /settings/{section}/{rest}, or /admin/{section}/{rest}. */
 export type SettingsScreenProps = { rest?: string }
 
 /** What a plugin counts among a project's services. The list and the map on Overview show the same rows. */
@@ -80,7 +80,7 @@ export type ServiceSource<T> = {
 export type Screens = {
   menu?: Record<string, ComponentType<MenuScreenProps>>
   team_settings?: Record<string, ComponentType<SettingsScreenProps>>
-  admin_sections?: Record<string, ComponentType>
+  admin_sections?: Record<string, ComponentType<SettingsScreenProps>>
   account_sections?: Record<string, ComponentType>
   new_items?: Record<string, ComponentType<NewItemProps>>
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>

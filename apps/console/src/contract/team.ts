@@ -29,5 +29,7 @@ export type InviteCreated = { invite: TeamInvite; token: string; accept_url: str
 /** `GET /auth/invite?token=`, for somebody who isn't signed in. */
 export type InvitePreview = { tenant_name: string; email: string; role: string }
 
-/** What can be given in an invitation, or changed to. */
+/** What can be given in an invitation. */
 export const ROLES = ["admin", "member"] as const
+/** What a role can be changed to. */
+export const GIVABLE_ROLES = ["owner", ...ROLES] as const

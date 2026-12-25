@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { RoleChoice } from "@/components/settings/role-choice"
 import { Avatar } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -15,11 +16,12 @@ import { Cell, Row, Table } from "@/components/ui/table"
 import { ROLES, type InviteCreated, type Team, type TeamMember } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
-import { roleOf } from "./role-words"
+import { roleOf } from "@/lib/role-words"
 
 const aiApps = (count: number) => `${count} AI ${count === 1 ? "app" : "apps"}`
 
-export function MembersManager({ team, me, canManage }: { team: Team; me: string; canManage: boolean }) {
+/** `account` is the name of the account whose people these are. */
+export function MembersManager({ team, me, canManage, account }: { team: Team; me: string; canManage: boolean; account: string }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<TeamMember | null>(null)
@@ -28,6 +30,7 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
   const [role, setRole] = useState<string>("member")
   const [link, setLink] = useState<{ email: string; url: string } | null>(null)
   const members = team.members.filter((m) => m.is_active)
+  const oneOwner = members.filter((m) => m.role === "owner").length === 1
 
   async function send(path: string, init: { method: "POST" | "DELETE"; body?: unknown }, done: string) {
     setBusy(true)
@@ -62,7 +65,7 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
       <Table label="People in the team" columns={canManage ? ["Person", "Role", "What you can do"] : ["Person", "Role"]}>
         {members.map((m) => {
           const name = m.full_name || m.email
-          const fixed = !canManage || m.email === me || m.role === "platform_admin" || m.role === "owner"
+          const fixed = !canManage || m.email === me || m.role === "platform_admin" || (m.role === "owner" && oneOwner)
           return (
             <Row key={m.id}>
               <Cell className="basis-full">
@@ -84,16 +87,10 @@ export function MembersManager({ team, me, canManage }: { team: Team; me: string
               </Cell>
               <Cell>
                 {fixed ? <Badge>{roleOf(m.role)}</Badge> : (
-                  <Select
-                    aria-label={`Role of ${name}`}
-                    value={m.role}
-                    disabled={busy}
-                    onChange={(event) =>
-                      send(`/team/members/${m.id}/role`, { method: "POST", body: { role: event.target.value } }, `${name} is now ${roleOf(event.target.value).toLowerCase()}.`)
-                    }
-                  >
-                    {ROLES.map((r) => <option key={r} value={r}>{roleOf(r)}</option>)}
-                  </Select>
+                  <RoleChoice name={name} role={m.role} account={account} disabled={busy}
+                    onChoose={(next) =>
+                      send(`/team/members/${m.id}/role`, { method: "POST", body: { role: next } }, `${name} is now ${roleOf(next).toLowerCase()}.`)
+                    } />
                 )}
               </Cell>
               {canManage && (

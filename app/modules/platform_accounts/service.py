@@ -157,7 +157,8 @@ class AccountsService:
             domains=domains or 0,
             mailboxes=await self._mailboxes(account),
             apps_limit=limits.max_apps if limits else None,
-            domains_limit=limits.max_domains if limits else None,
+            # Here 0 means no limit. Of apps and mailboxes it allows none.
+            domains_limit=(limits.max_domains or None) if limits else None,
             mailboxes_limit=limits.max_mailboxes if limits else None,
         )
 

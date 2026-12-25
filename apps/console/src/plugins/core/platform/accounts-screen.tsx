@@ -4,13 +4,20 @@ import { Empty } from "@/components/ui/empty"
 import type { AccountRow } from "@/contract/accounts"
 import type { Plan } from "@/contract/usage"
 import { allPages } from "@/lib/all-pages"
+import type { SettingsScreenProps } from "@/plugins/registry"
 
 import { AccountList } from "./account-list"
+import { AccountPage } from "./account-page"
 import { answerTo } from "./answer-to"
 import { NewAccount } from "./new-account"
 
-/** Every account on the platform. The backend puts first those that wait for a yes. */
-export async function AccountsScreen() {
+/** Every account on the platform, or the one in the address. */
+export async function AccountsScreen({ rest }: SettingsScreenProps) {
+  return rest ? <AccountPage slug={rest} /> : <All />
+}
+
+/** The backend puts first those that wait for a yes. */
+async function All() {
   // Without plans, as when Usage is switched off, the rest still works.
   const [accounts, plans] = await Promise.all([allPages<AccountRow>("/admin/accounts"), answerTo<Plan[]>("/plans")])
   return (

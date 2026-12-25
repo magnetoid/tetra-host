@@ -19,8 +19,8 @@ type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
 type AppPlace = "app_tabs" | "app_settings" | "app_cards"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "overview_services">, segment: string): ReactElement | null
-export function openScreen(capabilities: Capabilities, place: "team_settings", segment: string, props: SettingsScreenProps): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: "team_settings" | "admin_sections", segment: string, props: SettingsScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "menu", segment: string, props: MenuScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "domain_tabs", segment: string, props: DomainScreenProps): ReactElement | null

@@ -38,6 +38,7 @@ const SCREENS = {
   "A plugin": "/settings/plugins/analytics",
   "Platform overview": "/admin/overview",
   "Platform accounts": "/admin/accounts",
+  "Platform account": "/admin/accounts/harbor-cafe",
   "Platform admins": "/admin/admins",
   "Platform plans": "/admin/plans",
   "Platform AI credits": "/admin/ai-credits",

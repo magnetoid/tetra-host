@@ -217,6 +217,16 @@ def test_the_page_waits_only_a_moment_for_the_mail_server(client, world, docker,
     assert account["use"]["mailboxes"] is None
 
 
+def test_a_plan_without_a_limit_for_domains(client, world, docker, mailcow):  # noqa: F811
+    async def no_limit():
+        async with session_scope() as session:
+            (await session.scalar(select(Plan).where(Plan.key == "studio-plan"))).max_domains = 0
+
+    asyncio.run(no_limit())
+    use = client.get(f"{API}/harbor", headers=world.platform).json()["use"]
+    assert (use["domains_limit"], use["mailboxes_limit"]) == (None, 20)
+
+
 def test_the_panels_own_account_has_no_limits(client, world, docker, mailcow):  # noqa: F811
     own = next(a for a in client.get(API, headers=world.platform).json() if a["is_platform"])
     use = client.get(f"{API}/{own['slug']}", headers=world.platform).json()["use"]

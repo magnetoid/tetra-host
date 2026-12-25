@@ -52,18 +52,18 @@ function OneAccount({ account, plans }: { account: AccountRow; plans: Plan[] }) 
         {owners.map((owner) => (
           <div key={owner.email}>
             {owner.name && <p>{owner.name}</p>}
-            <p className={SMALL}>{owner.email}</p>
+            <p className={`@2xl:max-w-[190px] @2xl:wrap-break-word ${SMALL}`}>{owner.email}</p>
           </div>
         ))}
       </Cell>
       <Cell className={`basis-full ${SMALL}`}>
         <p>{account.plan_key || "No plan"}</p>
-        <p>{`${counted(account.people, "person", "people")}, ${counted(account.projects, "project", "projects")}`}</p>
-        <p>{account.last_sign_in ? `Last sign-in ${formatDay(account.last_sign_in)}` : "Nobody signed in yet"}</p>
+        <p className="@2xl:whitespace-nowrap">{`${counted(account.people, "person", "people")}, ${counted(account.projects, "project", "projects")}`}</p>
+        <p className="@2xl:whitespace-nowrap">{account.last_sign_in ? `Last sign-in ${formatDay(account.last_sign_in)}` : "Nobody signed in yet"}</p>
       </Cell>
       <Cell>
         {!is_platform && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 @2xl:flex-col @2xl:items-start">
             {plans.length > 0 && status !== "rejected" && <ChangePlan account={account} plans={plans} />}
             <TeamActions account={account} />
           </div>
