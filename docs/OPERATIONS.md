@@ -262,6 +262,20 @@ Migration `0021_backups` adds the tables.
     where coalesce(t.is_platform_scope, 0) = 0 and d.git_url like 'https://github.com/%'"
   ```
 
+## A project's map
+
+Overview shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page
+is, from the database and Docker:
+
+- A red card is an app whose newest deployment failed, or a service whose container keeps restarting.
+- The strips under a card are the volumes that its containers have mounted.
+- An arrow means that an app's variables hold a `${{service.field}}` reference to the other service. A database address
+  that was typed in by hand draws none.
+
+Where people put the cards is in `map_places`, for each environment and up to 500 of them. Removing a service, an
+environment or a project removes its places, and "Tidy up" those of one environment. Losing the table loses nothing else:
+the map arranges itself.
+
 ## The router and own domains
 
 - Visitors reach apps through one container, the router (`EDGE_CONTAINER`, default `tetra-caddy`), which
