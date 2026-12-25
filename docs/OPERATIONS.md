@@ -18,6 +18,22 @@
 - To create the first admin or recover an environment, run `scripts/bootstrap-admin.sh`.
 - Rotate passwords by updating the local admin record through the application code path before production handoff.
 
+### Wrong passwords and codes
+
+Only failures count, on every way in: signing in (console, old panel, API, CLI) and entering your password to change it, to change your email or to turn off the second step.
+
+| | How many | In |
+|---|---|---|
+| From one address (IPv6: one /64 network) | 5 (`LOGIN_RATE_LIMIT_ATTEMPTS`, 0 for no limit) | 5 minutes (`LOGIN_RATE_LIMIT_WINDOW_SECONDS`) |
+| For one account, from all addresses | 30 | 15 minutes |
+| Codes for one account, after a right password | 10 | 15 minutes |
+
+Beyond that the answer is 429 with `Retry-After`, also for the right password. Sessions that are open keep working. Invites have only the limit per address. The counts are in memory: restarting the panel clears them.
+
+The address comes from `X-Forwarded-For`, which nginx sets and the console passes on. If something else stands in front of nginx, such as a CDN, nginx has to be told to take the person's address from it (`set_real_ip_from`), or everybody behind it shares one limit.
+
+A code from an authenticator app works once.
+
 ## Database migrations (Alembic)
 
 Schema changes are versioned with Alembic (`alembic.ini` + `alembic/`). The

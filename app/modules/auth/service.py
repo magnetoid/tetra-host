@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime
 
 from passlib.context import CryptContext
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,10 +13,18 @@ from app.models import AdminUser, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING
 from app.services import totp
+from app.services.sign_in_limits import SignInLimits, WrongSecret
 
 logger = logging.getLogger(__name__)
 
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+# Checked when there is no account, so that the time an answer takes doesn't tell.
+_NOBODYS_HASH = pwd_context.hash("nobody has this password")
+WRONG_CODE = "That code is wrong or was used already. Wait for the next one and try again."
+
+
+class CodeNeeded(Exception):
+    """The password was right, and the account also asks for a code."""
 
 
 class AuthService:
@@ -73,11 +81,34 @@ class AuthService:
 
     async def authenticate(self, email: str, password: str) -> AdminUser | None:
         admin = await self.get_admin_by_email(email)
-        if admin is None or not admin.is_active:
-            return None
-        if not self.verify_password(password, admin.password_hash):
-            return None
+        usable = admin is not None and admin.is_active
+        right = self.verify_password(password, admin.password_hash if usable else _NOBODYS_HASH)
+        return admin if usable and right else None
+
+    async def sign_in(self, email: str, password: str, code: str, limits: SignInLimits) -> AdminUser:
+        """The one way to sign in with a password. Raises WrongSecret, CodeNeeded or
+        TooManyAttempts."""
+        account = self.normalize_email(email)
+        async with limits.attempt(account):
+            admin = await self.authenticate(email, password)
+            if admin is None:
+                raise WrongSecret("Invalid credentials.")
+            if admin.totp_enabled:
+                if not code.strip():
+                    raise CodeNeeded
+                async with limits.code(account):
+                    if not await self.verify_totp_login(admin, code):
+                        raise WrongSecret(WRONG_CODE)
+        await self.touch_last_login(admin)
         return admin
+
+    async def _confirm(
+        self, admin: AdminUser, password: str, limits: SignInLimits, otherwise: str
+    ) -> None:
+        """The person signed in enters their password once more, before something that matters."""
+        async with limits.attempt(admin.email):
+            if not self.verify_password(password, admin.password_hash):
+                raise WrongSecret(otherwise)
 
     async def touch_last_login(self, admin: AdminUser) -> None:
         admin.last_login_at = datetime.now(UTC)
@@ -100,6 +131,7 @@ class AuthService:
             raise ValueError("Two-factor authentication is already enabled.")
         secret = totp.generate_secret()
         admin.totp_secret = secret
+        admin.totp_last_step = None
         await self.session.flush()
         return secret, totp.provisioning_uri(secret, admin.email)
 
@@ -113,7 +145,7 @@ class AuthService:
             raise ValueError("Two-factor authentication is already enabled.")
         if not admin.totp_secret:
             raise ValueError("Start setup before enabling two-factor authentication.")
-        if not totp.verify(admin.totp_secret, code):
+        if not await self._use_code(admin, code):
             raise ValueError("That code is incorrect. Check your authenticator app and try again.")
         backup_codes = totp.generate_backup_codes()
         admin.totp_backup_codes = json.dumps([totp.hash_backup_code(c) for c in backup_codes])
@@ -122,13 +154,13 @@ class AuthService:
         logger.info("2fa enabled for admin %s", admin.id)
         return backup_codes
 
-    async def disable_totp(self, admin: AdminUser, *, password: str) -> None:
+    async def disable_totp(self, admin: AdminUser, *, password: str, limits: SignInLimits) -> None:
         """Turn 2FA off after re-verifying the account password. Clears all state."""
-        if not self.verify_password(password, admin.password_hash):
-            raise ValueError("Password is incorrect.")
+        await self._confirm(admin, password, limits, "Password is incorrect.")
         admin.totp_enabled = False
         admin.totp_secret = None
         admin.totp_backup_codes = None
+        admin.totp_last_step = None
         await self.session.flush()
         logger.info("2fa disabled for admin %s", admin.id)
 
@@ -140,9 +172,23 @@ class AuthService:
         """
         if not code or not admin.totp_secret:
             return False
-        if totp.verify(admin.totp_secret, code):
-            return True
-        return await self._consume_backup_code(admin, code)
+        return await self._use_code(admin, code) or await self._consume_backup_code(admin, code)
+
+    async def _use_code(self, admin: AdminUser, code: str) -> bool:
+        """Whether a code is right, and no such code or a later one was used before. The database
+        decides, so that of two at the same moment one gets through."""
+        step = totp.matching_step(admin.totp_secret, code)
+        if step is None:
+            return False
+        used = await self.session.execute(
+            update(AdminUser)
+            .where(
+                AdminUser.id == admin.id,
+                or_(AdminUser.totp_last_step.is_(None), AdminUser.totp_last_step < step),
+            )
+            .values(totp_last_step=step)
+        )
+        return used.rowcount == 1
 
     async def _consume_backup_code(self, admin: AdminUser, code: str) -> bool:
         if not admin.totp_backup_codes:
@@ -167,7 +213,8 @@ class AuthService:
             raise ValueError("Password must be at least 10 characters long.")
 
     async def update_profile(
-        self, admin: AdminUser, *, full_name: str, email: str, current_password: str = ""
+        self, admin: AdminUser, *, full_name: str, email: str, limits: SignInLimits,
+        current_password: str = "",
     ) -> AdminUser:
         """Update the admin's own name/email. Another email needs the current password, because
         whoever holds it can sign in. Raises ValueError on a blank name, a wrong password or an
@@ -181,8 +228,7 @@ class AuthService:
         if new_email != admin.email:
             if not current_password:
                 raise ValueError("Enter your current password to change your email.")
-            if not self.verify_password(current_password, admin.password_hash):
-                raise ValueError("Current password is incorrect.")
+            await self._confirm(admin, current_password, limits, "Current password is incorrect.")
             existing = await self.get_admin_by_email(new_email)
             reserved = self.is_reserved_email(new_email) and admin.role != ROLE_PLATFORM_ADMIN
             if reserved or (existing is not None and existing.id != admin.id):
@@ -197,12 +243,11 @@ class AuthService:
         return await self.get_admin_by_id(admin.id)
 
     async def change_password(
-        self, admin: AdminUser, *, current_password: str, new_password: str
+        self, admin: AdminUser, *, current_password: str, new_password: str, limits: SignInLimits
     ) -> None:
         """Change the admin's own password after verifying the current one. Raises
         ValueError if the current password is wrong or the new one fails policy."""
-        if not self.verify_password(current_password, admin.password_hash):
-            raise ValueError("Current password is incorrect.")
+        await self._confirm(admin, current_password, limits, "Current password is incorrect.")
         self.validate_password(new_password)
         if new_password == current_password:
             raise ValueError("New password must differ from the current one.")

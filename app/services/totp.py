@@ -50,20 +50,26 @@ def _normalize_code(code: str) -> str:
 
 
 def verify(secret: str, code: str, *, window: int = 1, at: float | None = None) -> bool:
-    """True if ``code`` is a valid TOTP for ``secret`` within ±``window`` steps.
+    return matching_step(secret, code, window=window, at=at) is not None
+
+
+def matching_step(
+    secret: str, code: str, *, window: int = 1, at: float | None = None
+) -> int | None:
+    """The time step ``code`` belongs to, within ±``window`` steps, or None if it is wrong.
 
     The ±1-step window tolerates clock skew between server and authenticator app
     (the standard tolerance). Comparison is constant-time.
     """
     normalized = _normalize_code(code)
     if len(normalized) != DIGITS:
-        return False
+        return None
     counter = int((time.time() if at is None else at) // PERIOD)
     for drift in range(-window, window + 1):
         candidate = _hotp(secret, counter + drift)
         if hmac.compare_digest(candidate, normalized):
-            return True
-    return False
+            return counter + drift
+    return None
 
 
 def provisioning_uri(secret: str, account_name: str, *, issuer: str = "Tetra AI Cloud") -> str:

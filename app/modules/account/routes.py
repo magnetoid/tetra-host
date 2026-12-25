@@ -14,10 +14,15 @@ from app.models import AdminUser
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.modules.auth.service import AuthService
 from app.routes.deps import require_admin, verify_csrf_token
+from app.services.sign_in_limits import SignInLimits, TooManyAttempts
 from app.templating import build_templates
 
 templates = build_templates()
 router = APIRouter(prefix="/account", tags=["account"])
+
+
+def _reason(exc: ValueError | TooManyAttempts) -> str:
+    return exc.detail if isinstance(exc, TooManyAttempts) else str(exc)
 
 
 @router.get("")
@@ -50,10 +55,11 @@ async def update_profile(
     verify_csrf_token(request, csrf_token)
     try:
         admin = await AuthService(session).update_profile(
-            current_admin, full_name=full_name, email=email, current_password=current_password
+            current_admin, full_name=full_name, email=email,
+            current_password=current_password, limits=SignInLimits.of(request),
         )
-    except ValueError as exc:
-        return RedirectResponse(f"/account?profile_error={exc}", status_code=status.HTTP_303_SEE_OTHER)
+    except (ValueError, TooManyAttempts) as exc:
+        return RedirectResponse(f"/account?profile_error={_reason(exc)}", status_code=status.HTTP_303_SEE_OTHER)
     # keep the session-rendered identity (topbar/nav) in sync with the new values
     request.session["admin_email"] = admin.email
     request.session["admin_name"] = admin.full_name
@@ -78,8 +84,9 @@ async def change_password(
         )
     try:
         await AuthService(session).change_password(
-            current_admin, current_password=current_password, new_password=new_password
+            current_admin, current_password=current_password, new_password=new_password,
+            limits=SignInLimits.of(request),
         )
-    except ValueError as exc:
-        return RedirectResponse(f"/account?password_error={exc}", status_code=status.HTTP_303_SEE_OTHER)
+    except (ValueError, TooManyAttempts) as exc:
+        return RedirectResponse(f"/account?password_error={_reason(exc)}", status_code=status.HTTP_303_SEE_OTHER)
     return RedirectResponse("/account?password=changed", status_code=status.HTTP_303_SEE_OTHER)

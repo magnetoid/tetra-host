@@ -199,7 +199,7 @@ from app.models.tenant_resource import (
 )
 from app.modules.analytics.service import AnalyticsService
 from app.modules.apps.service import AppsService
-from app.modules.auth.service import AuthService
+from app.modules.auth.service import AuthService, CodeNeeded
 from app.modules.billing.credits import CreditService
 from app.modules.billing.service import BillingError, BillingService, compute_resale_cents
 from app.modules.console.view import aware
@@ -244,6 +244,7 @@ from app.services.plugin_state import PluginStateService
 from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt
+from app.services.sign_in_limits import SignInLimits, WrongSecret
 from app.services.uptime import UptimeService
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -419,22 +420,16 @@ async def api_login(
     payload: dict[str, str],
     auth_service: AuthService = Depends(get_auth_service),
 ) -> AuthResponse:
-    email = payload.get("email", "")
-    password = payload.get("password", "")
-    admin = await auth_service.authenticate(email, password)
-    if admin is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
-    # Optional 2FA: only accounts that opted in (`totp_enabled`) are challenged.
-    # Clients detect the sentinel detail "2fa_required" and re-submit with `code`.
-    if admin.totp_enabled:
-        code = payload.get("code", "")
-        if not code:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="2fa_required")
-        if not await auth_service.verify_totp_login(admin, code):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid two-factor code."
-            )
-    await auth_service.touch_last_login(admin)
+    try:
+        admin = await auth_service.sign_in(
+            payload.get("email", ""), payload.get("password", ""), payload.get("code", ""),
+            SignInLimits.of(request),
+        )
+    except CodeNeeded as exc:
+        # Clients know this word and ask again with `code`.
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="2fa_required") from exc
+    except WrongSecret as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     token = create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
@@ -535,6 +530,7 @@ async def api_me(current_admin: AdminUser = Depends(get_current_api_admin)) -> M
 
 @router.patch("/account", response_model=MeSummary)
 async def api_account_update(
+    request: Request,
     payload: AccountUpdateRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
@@ -543,7 +539,7 @@ async def api_account_update(
     try:
         admin = await AuthService(session).update_profile(
             current_admin, full_name=payload.full_name, email=payload.email,
-            current_password=payload.current_password,
+            current_password=payload.current_password, limits=SignInLimits.of(request),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -567,6 +563,7 @@ async def api_account_photo(
 
 @router.post("/account/password")
 async def api_account_password(
+    request: Request,
     payload: PasswordChangeRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
@@ -577,6 +574,7 @@ async def api_account_password(
             current_admin,
             current_password=payload.current_password,
             new_password=payload.new_password,
+            limits=SignInLimits.of(request),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -885,13 +883,16 @@ async def api_two_factor_enable(
 
 @router.post("/account/2fa/disable", status_code=status.HTTP_204_NO_CONTENT)
 async def api_two_factor_disable(
+    request: Request,
     body: TwoFactorDisableRequest,
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> Response:
     """Turn 2FA off after re-verifying the account password."""
     try:
-        await AuthService(session).disable_totp(current_admin, password=body.password)
+        await AuthService(session).disable_totp(
+            current_admin, password=body.password, limits=SignInLimits.of(request)
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     session.add(AuditEvent(
@@ -4170,9 +4171,10 @@ async def api_accept_invite(
 ) -> AuthResponse:
     """Public — redeem an invite to create the teammate's login, then sign them in."""
     try:
-        admin = await TeamService(session).accept_invite(
-            payload.token, payload.full_name, payload.password
-        )
+        async with SignInLimits.of(request).attempt():
+            admin = await TeamService(session).accept_invite(
+                payload.token, payload.full_name, payload.password
+            )
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     token = create_api_token(request.state.settings, admin)

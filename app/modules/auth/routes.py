@@ -1,13 +1,14 @@
 from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Form, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from pydantic import ValidationError
 
 from app.modules.auth.schemas import LoginFormData
-from app.modules.auth.service import AuthService
+from app.modules.auth.service import AuthService, CodeNeeded
 from app.routes import ensure_csrf_token, get_current_admin
 from app.routes.deps import get_auth_service, verify_csrf_token
+from app.services.sign_in_limits import SignInLimits, TooManyAttempts, WrongSecret
 from app.templating import build_templates
 
 templates = build_templates()
@@ -43,71 +44,39 @@ async def login(
     totp_code: str = Form(""),
     auth_service: AuthService = Depends(get_auth_service),
 ):
-    limiter = request.app.state.rate_limiter
-    client_host = request.client.host if request.client else "unknown"
-    decision = await limiter.check(
-        f"login:{client_host}",
-        limit=request.state.settings.login_rate_limit_attempts,
-        window_seconds=request.state.settings.login_rate_limit_window_seconds,
-    )
-    if not decision.allowed:
+    def again(status_code: int, error: str | None, **more) -> Response:
         return templates.TemplateResponse(
             request,
             "auth/login.html",
-            {
-                "error": f"Too many login attempts. Try again in {decision.retry_after_seconds}s.",
-                "next_url": next_url,
-                "csrf_token": ensure_csrf_token(request),
-            },
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            {"error": error, "next_url": next_url, "csrf_token": ensure_csrf_token(request), **more},
+            status_code=status_code,
         )
 
     try:
         form_data = LoginFormData(email=email, password=password, csrf_token=csrf_token)
         verify_csrf_token(request, form_data.csrf_token)
     except ValidationError as exc:
-        return templates.TemplateResponse(
-            request,
-            "auth/login.html",
-            {
-                "error": exc.errors()[0]["msg"],
-                "next_url": next_url,
-                "csrf_token": ensure_csrf_token(request),
-            },
-            status_code=status.HTTP_400_BAD_REQUEST,
+        return again(status.HTTP_400_BAD_REQUEST, exc.errors()[0]["msg"])
+
+    try:
+        admin = await auth_service.sign_in(
+            form_data.email, form_data.password, totp_code, SignInLimits.of(request)
+        )
+    except TooManyAttempts as exc:
+        answer = again(exc.status_code, exc.detail)
+        answer.headers.update(exc.headers)
+        return answer
+    except CodeNeeded:
+        return again(
+            status.HTTP_401_UNAUTHORIZED, None, require_totp=True, prefill_email=form_data.email
+        )
+    except WrongSecret as exc:
+        # Whoever was asked for a code is asked for it again.
+        return again(
+            status.HTTP_401_UNAUTHORIZED, str(exc),
+            require_totp=bool(totp_code), prefill_email=form_data.email,
         )
 
-    admin = await auth_service.authenticate(form_data.email, form_data.password)
-    if admin is None:
-        return templates.TemplateResponse(
-            request,
-            "auth/login.html",
-            {
-                "error": "Invalid credentials.",
-                "next_url": next_url,
-                "csrf_token": ensure_csrf_token(request),
-            },
-            status_code=status.HTTP_401_UNAUTHORIZED,
-        )
-
-    # Optional 2FA — only enforced for accounts that opted in. For everyone else
-    # `totp_enabled` is False and this branch is skipped entirely, so the login
-    # path is unchanged.
-    if admin.totp_enabled and not await auth_service.verify_totp_login(admin, totp_code):
-        return templates.TemplateResponse(
-            request,
-            "auth/login.html",
-            {
-                "error": "Enter the code from your authenticator app." if totp_code else None,
-                "require_totp": True,
-                "prefill_email": form_data.email,
-                "next_url": next_url,
-                "csrf_token": ensure_csrf_token(request),
-            },
-            status_code=status.HTTP_401_UNAUTHORIZED,
-        )
-
-    await auth_service.touch_last_login(admin)
     request.session.clear()
     request.session["admin_user_id"] = admin.id
     request.session["admin_email"] = admin.email
