@@ -52,7 +52,7 @@ export function VariablesEditor({ base, query, initial }: { base: string; query:
   }
 
   return (
-    <section aria-labelledby="variables" className="max-w-[760px]">
+    <section aria-labelledby="variables">
       <div className="mb-3.5 flex flex-wrap items-center gap-2">
         <h2 id="variables" className="mr-auto text-base font-semibold">Variables</h2>
         {!readOnly && (

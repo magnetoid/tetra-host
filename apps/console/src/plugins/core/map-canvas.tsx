@@ -26,10 +26,11 @@ export type MapProps = {
   env: string
   /** Apps and databases. */
   cards: MapCard[]
-  /** What plugins add, each read on its own. Null for what can't be read. */
+  /** What plugins add, each read on its own. Null for what can't be read. In the same order each time. */
   pluginCards: Promise<PluginCards | null>[]
   arrows: ProjectMapData["arrows"]
-  places: CardPlace[]
+  /** Null when they, and the arrows, can't be read just now. */
+  places: CardPlace[] | null
   /** The card whose pages are open beside the map. */
   open: string | null
   /** Whether this person may move cards. */
@@ -56,11 +57,15 @@ export default function MapCanvas(props: MapProps) {
   return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>
 }
 
-function Canvas({ project, env, cards: services, pluginCards, arrows, places, open, canArrange, canChange, newItems }: MapProps) {
+function Canvas({ project, env, cards: services, pluginCards, arrows: newArrows, places, open, canArrange: mayArrange, canChange, newItems }: MapProps) {
   const here = `${project}/${env}`
-  const { saved, save, tidy } = usePlaces(
+  const { saved, known, save, tidy } = usePlaces(
     `/console/projects/${encodeURIComponent(project)}/map/places?${new URLSearchParams({ env })}`, places,
   )
+  const canArrange = mayArrange && known
+  // Without them the cards that nobody moved would jump, so the last ones stay.
+  const [arrows, setArrows] = useState(newArrows)
+  if (places && arrows !== newArrows) setArrows(newArrows)
   const added = useAdded(pluginCards)
   const cards = useMemo(() => [...services, ...added], [services, added])
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
@@ -150,13 +155,19 @@ function Canvas({ project, env, cards: services, pluginCards, arrows, places, op
     put([placeOf(node)])
   }
 
+  function putBack() {
+    setMoving(null)
+    setNodes((now) => now.map((n) => (n.id === moving ? wanted.find((w) => w.id === n.id) ?? n : n)))
+  }
+
   function press(event: KeyboardEvent) {
     const id = (event.target as HTMLElement).dataset?.card
     if (!id) return
     const step = STEPS[event.key]
     if (id === moving) {
       if (step) setNodes((now) => now.map((n) => (n.id === id ? { ...n, dragging: true, position: { x: n.position.x + step.x, y: n.position.y + step.y } } : n)))
-      else if (event.key === "Enter" || event.key === "Escape") endMove()
+      else if (event.key === "Enter") endMove()
+      else if (event.key === "Escape") putBack()
       else return
       event.stopPropagation()
     } else if (step) {
@@ -205,13 +216,13 @@ function Canvas({ project, env, cards: services, pluginCards, arrows, places, op
           <MapTools arrows={arrowsShown} onArrows={() => setArrowsShown((now) => !now)} onTidy={canArrange ? tidy : null} />
         </ReactFlow>
         <p role="status" className="sr-only">
-          {moving && `Moving ${byId.get(moving)?.name}. Use the arrow keys, then Enter.`}
+          {moving && `Moving ${byId.get(moving)?.name}. Use the arrow keys, then Enter. Escape puts it back.`}
         </p>
       </div>
       {forMenu && opened && (
         <CardMenu
           key={opened.id} {...forMenu} card={opened} project={project} env={env} canChange={canChange}
-          leadsTo={opened.id === open ? projectLink(project, "overview", { env }) : undefined}
+          leadsTo={opened.id === open ? projectLink(project, "overview", { env, view: "map" }) : undefined}
           onMove={canArrange ? () => setMoving(opened.id) : null} onLeft={() => focus(opened.id)}
         />
       )}
@@ -235,15 +246,18 @@ const placeOf = ({ id, position }: CardNode): CardPlace => ({ card: id, x: Math.
 
 /** The cards of plugins as they come. The last ones stay until there are new ones. */
 function useAdded(promises: Promise<PluginCards | null>[]): MapCard[] {
-  const [read, setRead] = useState<PluginCards[]>([])
+  const [read, setRead] = useState<ReadonlyMap<number, PluginCards>>(new Map())
   useEffect(() => {
     let wanted = true
     promises.forEach((promise, i) => void promise.then((cards) => {
-      if (wanted && cards) setRead((now) => Object.assign([...now], { [i]: cards }))
+      if (wanted && cards) setRead((now) => new Map(now).set(i, cards))
     }, () => {}))
     return () => {
       wanted = false
     }
   }, [promises])
-  return useMemo(() => read.flat().map(({ title, ...card }) => ({ ...card, what: title, data: [] })), [read])
+  return useMemo(
+    () => promises.flatMap((_, i) => read.get(i) ?? []).map(({ title, ...card }) => ({ ...card, what: title, data: [] })),
+    [promises, read],
+  )
 }

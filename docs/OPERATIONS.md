@@ -264,7 +264,7 @@ Migration `0021_backups` adds the tables.
 
 ## A project's map
 
-Overview shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page
+Overview, once "Map" is chosen, shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page
 is, from the database and Docker:
 
 - A red card is an app whose newest deployment failed, or a service whose container keeps restarting.

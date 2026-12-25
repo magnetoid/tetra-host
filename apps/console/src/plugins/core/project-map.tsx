@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
-import { useState, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 
 import { BesideMap } from "@/components/project/beside-map"
 import { useRefresh } from "@/components/project/use-refresh-while"
@@ -32,39 +32,58 @@ export function ProjectMap({ head, note, team, panel, children, ...map }: MapPro
   note: string
   /** The team's slug. */
   team: string
-  /** What is open: its name and its own page. `children` is what it shows. */
-  panel: { title: string; page: string } | null
+  /** What is open: its name, its own page and what of it is shown. `children` is that. */
+  panel: { title: string; page: string; address: string } | null
   children?: ReactNode
 }) {
   const { project, env } = map
   useRefresh(map.cards.some((c) => c.service?.deploying) ? QUICK : SLOW)
   const router = useRouter()
   const [activity, setActivity] = useState(false)
-  const close = () => router.push(projectLink(project, "overview", { env }), { scroll: false })
+  const close = () => router.push(projectLink(project, "overview", { env, view: "map" }), { scroll: false })
 
   function press(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Escape" || event.defaultPrevented) return
     const from = event.target as HTMLElement
     // Dialogs and menus are elsewhere in the page, and what somebody typed isn't thrown away.
     if (!event.currentTarget.contains(from) || isField(from)) return
+    leave()
+  }
+
+  const ground = useRef<HTMLDivElement>(null)
+  function leave() {
+    // A log that fills the screen has made the map inert, and ends that itself.
+    if (ground.current?.closest("[inert]")) return
     if (panel) close()
     else setActivity(false)
   }
+
+  // After a click on the ground nothing has the keyboard, and the map doesn't hear it. On the document, which comes before
+  // the window, where a log in full screen listens.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && event.target === document.body) leave()
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  })
 
   return (
     <BesideMap value={true}>
       <section
         aria-label="Map" data-wide
-        className="flex h-[max(480px,calc(100dvh-224px))] flex-col overflow-hidden rounded-2xl border border-border"
+        // From edge to edge, under the tabs, with the top of what comes after it in sight.
+        className="-mx-4 -mt-6 flex h-[max(480px,calc(100dvh-224px))] flex-col overflow-hidden border-b border-border wide:-mx-8 wide:-mt-8"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-background px-3 py-2">
-          <div>{head}</div>
-          {note && <p className="min-w-0 text-[13px] text-muted-foreground">{note}</p>}
-          <Button aria-expanded={activity} onClick={() => setActivity(!activity)} className="ml-auto h-8 text-[13px]">Activity</Button>
-        </div>
         <div className="relative flex min-h-0 flex-1" onKeyDown={press}>
-          <div className={cn("relative flex min-w-0 flex-1", panel && "max-[900px]:hidden")}>
+          <div ref={ground} className={cn("relative flex min-w-0 flex-1", panel && "max-[900px]:hidden")}>
             <MapCanvas {...map} />
+            {/* They float over the map, which goes on between them. */}
+            <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start gap-3 *:pointer-events-auto">
+              <div className="shrink-0">{head}</div>
+              {note && <p className="min-w-0 rounded-md bg-background px-2 py-1.5 text-[13px] text-muted-foreground">{note}</p>}
+              <Button aria-expanded={activity} onClick={() => setActivity(!activity)} className="ml-auto h-8.5 shrink-0 bg-background text-[13px]">Activity</Button>
+            </div>
             {activity && <MapActivity project={project} team={team} />}
           </div>
           {panel && <MapPanel project={project} {...panel} onClose={close}>{children}</MapPanel>}

@@ -36,7 +36,7 @@ export function MapActivity({ project, team }: { project: string; team: string }
   return (
     <section
       aria-label="Activity"
-      className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-24px)] w-[320px] max-w-[calc(100%-24px)] flex-col rounded-xl border border-border bg-popover text-[13px] text-popover-foreground shadow-md"
+      className="absolute top-14 right-3 z-10 flex max-h-[calc(100%-68px)] w-[320px] max-w-[calc(100%-24px)] flex-col rounded-xl border border-border bg-popover text-[13px] text-popover-foreground shadow-md"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2" tabIndex={0} role="group" aria-label="Newest changes">
         {problem ? <p className="py-1 text-status-err">{problem}</p>

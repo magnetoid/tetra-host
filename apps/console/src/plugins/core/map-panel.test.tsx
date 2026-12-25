@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now })
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
-  chosen.view = ""
+  chosen.view = "map"
   resetSampleStore()
   api.mockImplementation(backend)
 })
@@ -41,6 +41,7 @@ async function open(search: Record<string, string>, project?: string) {
   return shown
 }
 const panel = (name: string) => screen.getByRole("complementary", { name })
+const card = (name: string) => screen.getByRole("link", { name: new RegExp(`^${name}, `) })
 const tab = (name: string) => within(screen.getByRole("navigation", { name: "App" })).getByRole("link", { name })
 
 describe("what is open beside the map", () => {
@@ -138,11 +139,11 @@ describe("closing", () => {
   it("happens with Close and with Escape", async () => {
     await open({ open: "app:web" })
     await userEvent.click(within(panel("web")).getByRole("button", { name: "Close" }))
-    expect(router.push).toHaveBeenLastCalledWith(OVERVIEW, { scroll: false })
+    expect(router.push).toHaveBeenLastCalledWith(`${OVERVIEW}?view=map`, { scroll: false })
     router.push.mockClear()
     act(() => tab("Variables").focus())
     await userEvent.keyboard("{Escape}")
-    expect(router.push).toHaveBeenCalledWith(OVERVIEW, { scroll: false })
+    expect(router.push).toHaveBeenCalledWith(`${OVERVIEW}?view=map`, { scroll: false })
   })
 
   it("doesn't happen with the Escape of a dialog, a menu or a field", async () => {
@@ -156,6 +157,42 @@ describe("closing", () => {
     await userEvent.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
     expect(router.push).not.toHaveBeenCalled()
+  })
+
+  it("still happens with Escape after another tab was chosen, which the keyboard is not thrown out by", async () => {
+    const { rerender } = await open({ open: "app:web" })
+    act(() => tab("Variables").focus())
+    rerender(await settled(await page({ open: "app:web", tab: "variables" })))
+    await waitFor(() => expect(tab("Variables")).toHaveAttribute("aria-current", "page"))
+    expect(panel("web").contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard("{Escape}")
+    expect(router.push).toHaveBeenCalledWith(`${OVERVIEW}?view=map`, { scroll: false })
+  })
+
+  it("happens with Escape when nothing has the keyboard", async () => {
+    await open({ open: "app:web" })
+    act(() => (document.activeElement as HTMLElement).blur())
+    await userEvent.keyboard("{Escape}")
+    expect(router.push).toHaveBeenCalledWith(`${OVERVIEW}?view=map`, { scroll: false })
+  })
+
+  it("waits until a log no longer fills the screen", async () => {
+    await open({ open: "app:web", tab: "logs" })
+    const full = await within(panel("web")).findByRole("button", { name: "Full screen" })
+    await userEvent.click(full)
+    await userEvent.keyboard("{Escape}")
+    expect(router.push).not.toHaveBeenCalled()
+    await userEvent.keyboard("{Escape}")
+    expect(router.push).toHaveBeenCalledWith(`${OVERVIEW}?view=map`, { scroll: false })
+  })
+
+  it("isn't needed to go on when the open database was removed", async () => {
+    const { rerender } = await open({ open: "database:db-harbor" })
+    await backend("/console/projects/harbor-cafe/services/db-harbor?confirm=database&env=production", { method: "DELETE" })
+    rerender(await settled(await page({ open: "database:db-harbor" })))
+    expect(await screen.findByText("This service is no longer here.")).toBeInTheDocument()
+    expect(panel("Database")).toBeInTheDocument()
+    expect(card("web")).toBeInTheDocument()
   })
 
   it("puts the keyboard back on the card", async () => {

@@ -61,7 +61,7 @@ export function MailDomain({
   }
 
   return (
-    <div className="grid max-w-[1016px] gap-10">
+    <div className="grid gap-10">
       <section aria-labelledby="mail-usage">
         <h2 id="mail-usage" className="sr-only">What your plan allows</h2>
         <UsageLine usage={detail.usage} />

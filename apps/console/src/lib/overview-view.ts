@@ -6,9 +6,9 @@ export const VIEW_COOKIE = "tetra-overview"
 
 const known = (view: string | null | undefined): OverviewView | null => (view === "map" || view === "list" ? view : null)
 
-/** What the address asks for, then what this browser chose last. On a phone the list comes first. */
-export function overviewView(asked: string | undefined, remembered: string | undefined, userAgent: string | null): OverviewView {
-  return known(asked) ?? known(remembered) ?? (/\bMobile\b|iPhone/.test(userAgent ?? "") ? "list" : "map")
+/** What the address asks for, then what this browser chose last, otherwise the list. */
+export function overviewView(asked: string | undefined, remembered: string | undefined): OverviewView {
+  return known(asked) ?? known(remembered) ?? "list"
 }
 
 /** Client-only. */

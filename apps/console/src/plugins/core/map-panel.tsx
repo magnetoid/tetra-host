@@ -9,16 +9,22 @@ import { Button } from "@/components/ui/button"
 import { panelAddress } from "@/lib/panel-address"
 
 /** A service's pages beside the map. `page` is where they are on their own. */
-export function MapPanel({ project, title, page, onClose, children }: {
+export function MapPanel({ project, title, page, address, onClose, children }: {
   project: string
   title: string
   page: string
+  /** Changes with what is shown. */
+  address: string
   onClose: () => void
   children: ReactNode
 }) {
   const router = useRouter()
   const panel = useRef<HTMLElement>(null)
   useEffect(() => panel.current?.focus({ preventScroll: true }), [title])
+  // The link that led to another page in here is gone with the last one, and the keyboard with it.
+  useEffect(() => {
+    if ((document.activeElement ?? document.body) === document.body) panel.current?.focus({ preventScroll: true })
+  }, [address])
 
   // The screens in here are the same as on the service's own pages and know nothing of the map. In the capture phase,
   // since Next's links go on their own when the click bubbles.

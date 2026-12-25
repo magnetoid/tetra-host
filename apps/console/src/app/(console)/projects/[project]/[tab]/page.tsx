@@ -17,7 +17,7 @@ export default async function TabPage({ params, searchParams }: Props) {
           ...props,
           cards: <OverviewCards {...props} />,
           pluginServices: <AllPluginServices project={props.project} />,
-          pluginCards: tab === "overview" ? pluginCards(capabilities, props.project) : [],
+          pluginCards: () => pluginCards(capabilities, props.project),
           panel: tab === "overview" && props.searchParams.open
             ? <ServicePanel project={props.project} searchParams={props.searchParams} capabilities={capabilities} /> : undefined,
         }) ?? <SwitchedOff role={capabilities.person.role} />

@@ -1,14 +1,13 @@
 import type { Page } from "@playwright/test"
 
-import { expect, LIST, test } from "./start"
+import { expect, test } from "./start"
 
 const detail = (page: Page) => page.getByRole("region", { name: "Chosen deployment" })
 /** The tabs of an app's page. */
 const app = (page: Page) => page.getByRole("navigation", { name: "App", exact: true })
 const menu = (page: Page) => page.getByRole("navigation", { name: "Main" })
 
-test("deploys a project and puts it live", async ({ page, context, baseURL }) => {
-  await context.addCookies([{ ...LIST, url: baseURL! }])
+test("deploys a project and puts it live", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("link", { name: "Harbor Cafe" }).click()
   await page.getByRole("region", { name: "Apps" }).getByRole("link", { name: "web", exact: true }).click()
@@ -70,8 +69,7 @@ test("switches a plugin off and on, and the panel follows", async ({ page }) => 
   await expect(tabs.getByRole("link", { name: "Analytics" })).toBeVisible()
 })
 
-test("makes a preview live", async ({ page, context, baseURL }) => {
-  await context.addCookies([{ ...LIST, url: baseURL! }])
+test("makes a preview live", async ({ page }) => {
   await page.goto("/projects/harbor-cafe/overview")
   await page.getByRole("button", { name: "Production" }).click()
   await page.getByRole("menuitem", { name: /new-menu/ }).click()
@@ -82,8 +80,7 @@ test("makes a preview live", async ({ page, context, baseURL }) => {
   await expect(detail(page).getByRole("status")).toHaveText(/^From a preview, live since/)
 })
 
-test("shows on Projects and Overview that a version is on its way, until it is live", async ({ page, context, baseURL }) => {
-  await context.addCookies([{ ...LIST, url: baseURL! }])
+test("shows on Projects and Overview that a version is on its way, until it is live", async ({ page }) => {
   await page.goto("/projects/harbor-cafe/apps/web/overview")
   await page.getByRole("button", { name: "Deploy", exact: true }).click()
   await expect(page).toHaveURL(/deployments\?id=/)

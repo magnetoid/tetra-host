@@ -11,12 +11,16 @@ function goSignIn(): Promise<never> {
   return new Promise<never>(() => {})
 }
 
-/** Call the backend from the browser, through the proxy that holds the session. */
-export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
+/**
+ * Call the backend from the browser, through the proxy that holds the session. With `keepalive` it still arrives when the
+ * page is left meanwhile, for up to 64 KB.
+ */
+export async function api<T>(path: string, init: ApiInit & { keepalive?: boolean } = {}): Promise<T> {
   const response = await fetch(`/api/proxy${path}`, {
     method: init.method ?? "GET",
     headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    keepalive: init.keepalive,
   })
   if (response.status === 401) return goSignIn()
   const body: unknown = response.status === 204 ? undefined : await response.json().catch(() => null)

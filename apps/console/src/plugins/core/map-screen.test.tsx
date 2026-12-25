@@ -9,13 +9,13 @@ import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
-import { renderServer } from "@/test/render-server"
+import { renderServer, settled } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
-const browser = vi.hoisted(() => ({ cookie: undefined as string | undefined, agent: "" }))
+const browser = vi.hoisted(() => ({ cookie: undefined as string | undefined }))
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === "tetra-overview" && browser.cookie ? { value: browser.cookie } : undefined) }),
-  headers: async () => new Headers({ "User-Agent": browser.agent }),
+  headers: async () => new Headers(),
 }))
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
   Object.assign(told, { refused: "", role: "" })
-  Object.assign(browser, { cookie: undefined, agent: "" })
+  browser.cookie = "map"
   sessionStorage.clear()
   resetSampleStore()
   api.mockImplementation(backend)
@@ -100,6 +100,56 @@ describe("the cards", () => {
   })
 })
 
+describe("when the page is read again", () => {
+  const again = async (shown: Awaited<ReturnType<typeof open>>, project = "harbor-cafe", search = {}) => {
+    shown.rerender(await settled(await page(project, search)))
+    await act(async () => {})
+  }
+
+  it("a plugin that stays silent stops nothing", async () => {
+    await backend("/plugins/storage", { method: "PUT", body: { enabled: true } })
+    told.refused = "/harbor-cafe/mail"
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const shown = await open("harbor-cafe")
+    await screen.findByRole("link", { name: "Menu photos, file storage" })
+    await again(shown)
+    await again(shown)
+    expect(card(/^Menu photos,/)).toBeInTheDocument()
+    expect(card(/^web,/)).toBeInTheDocument()
+  })
+
+  it("another environment starts anew, without the cards of the last one", async () => {
+    const shown = await open("harbor-cafe")
+    await screen.findByRole("link", { name: /, mail/ })
+    await again(shown, "harbor-cafe", { env: "new-menu" })
+    await screen.findAllByRole("button", { name: /^Actions for / }, { timeout: 10_000 })
+    expect(screen.queryByRole("link", { name: /, mail/ })).toBeNull()
+  })
+
+  it("the cards stay where they are when the map can't be read this time, and move again later", async () => {
+    await backend(PLACES, { method: "PUT", body: { places: [{ card: "service:web", x: 500, y: 500 }, { card: "service:db-harbor", x: 0, y: 0 }] } })
+    const at = () => document.querySelector<HTMLElement>('[data-id="service:web"]')!.style.transform
+    const shown = await open("harbor-cafe")
+    expect(at()).toContain("500px")
+    told.refused = "/harbor-cafe/map"
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    await again(shown)
+    expect(at()).toContain("500px")
+  })
+
+  it("nobody moves a card before the places are known", async () => {
+    told.refused = "/harbor-cafe/map"
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const shown = await open("harbor-cafe")
+    expect(await menuOf("web")).not.toContain("Move")
+    await userEvent.keyboard("{Escape}")
+    expect(screen.queryByRole("button", { name: "Tidy up" })).toBeNull()
+    told.refused = ""
+    await again(shown)
+    expect(await menuOf("web")).toContain("Move")
+  })
+})
+
 describe("the menu of a card", () => {
   it("has what goes for an app from Git, and for a database", async () => {
     await open("harbor-cafe")
@@ -150,7 +200,7 @@ describe("with the keyboard", () => {
     await menuOf("web")
     await userEvent.click(screen.getByRole("menuitem", { name: "Move" }))
     await waitFor(() => expect(card(/^web,/)).toHaveFocus())
-    expect(screen.getByText("Moving web. Use the arrow keys, then Enter.")).toBeInTheDocument()
+    expect(screen.getByText("Moving web. Use the arrow keys, then Enter. Escape puts it back.")).toBeInTheDocument()
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}{Enter}")
     await waitFor(() => expect(api).toHaveBeenCalledWith(PLACES, expect.objectContaining({ method: "PUT" })), { timeout: 3000 })
     const { places } = await map("harbor-cafe")
@@ -158,6 +208,23 @@ describe("with the keyboard", () => {
     expect(places).toContainEqual({ card: "service:db-harbor", x: 380, y: 0 })
     // The arrow leaves from the middle of its new right side.
     expect(document.querySelector(".react-flow__edge path")).toHaveAttribute("d", expect.stringMatching(/^M280,88 /))
+  })
+})
+
+describe("Escape while a card is moved", () => {
+  it("puts it back and saves nothing", async () => {
+    await open("harbor-cafe")
+    await menuOf("web")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move" }))
+    await waitFor(() => expect(card(/^web,/)).toHaveFocus())
+    const at = () => document.querySelector<HTMLElement>('[data-id="service:web"]')!.style.transform
+    const before = at()
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}")
+    expect(at()).not.toBe(before)
+    await userEvent.keyboard("{Escape}")
+    expect(at()).toBe(before)
+    await new Promise((done) => setTimeout(done, 700))
+    expect(api).not.toHaveBeenCalledWith(PLACES, expect.objectContaining({ method: "PUT" }))
   })
 })
 
@@ -193,21 +260,21 @@ describe("the tools", () => {
 describe("map or list", () => {
   const isMap = () => screen.queryByRole("region", { name: "Map" }) !== null
 
-  it("is a map, and a list on a phone, until somebody chooses", async () => {
+  it("is a list until somebody chooses the map, which is remembered", async () => {
+    browser.cookie = undefined
     await renderServer(await page("harbor-cafe"))
-    expect(isMap()).toBe(true)
-    expect(screen.getByRole("link", { name: "List" })).toHaveAttribute("href", "/projects/harbor-cafe/overview?view=list")
-    fireEvent.click(screen.getByRole("link", { name: "List" }))
-    expect(document.cookie).toContain("tetra-overview=list")
+    expect(isMap()).toBe(false)
+    const link = screen.getByRole("link", { name: "Map" })
+    expect(link).toHaveAttribute("href", "/projects/harbor-cafe/overview?view=map")
+    fireEvent.click(link)
+    expect(document.cookie).toContain("tetra-overview=map")
   })
 
-  it.each([["list", "", false], [undefined, "iPhone Mobile", false], ["map", "iPhone Mobile", true]])(
-    "with %s remembered in %j", async (cookie, agent, expected) => {
-      Object.assign(browser, { cookie, agent })
-      await renderServer(await page("harbor-cafe"))
-      expect(isMap()).toBe(expected)
-    },
-  )
+  it.each([["list", false], ["map", true]])("is the %s that was chosen last", async (cookie, expected) => {
+    browser.cookie = cookie
+    await renderServer(await page("harbor-cafe"))
+    expect(isMap()).toBe(expected)
+  })
 
   it("shows no map without services", async () => {
     await renderServer(await page("spring-campaign", { view: "map" }))

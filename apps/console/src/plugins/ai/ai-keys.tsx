@@ -69,7 +69,7 @@ export function AiKeys({ project, initial, canChange }: { project: string; initi
       {keys.length === 0 ? (
         <p className="text-muted-foreground">No keys in this project yet.</p>
       ) : (
-        <ul aria-labelledby="ai-keys" className="max-w-[720px] border-t border-border">
+        <ul aria-labelledby="ai-keys" className="border-t border-border">
           {keys.map((key) => (
             <li key={key.hash} className="border-b border-border py-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
@@ -115,7 +115,7 @@ export function AiKeys({ project, initial, canChange }: { project: string; initi
       )}
 
       {unlinked.length > 0 && (
-        <section aria-labelledby="ai-unlinked" className="mt-8 max-w-[720px]">
+        <section aria-labelledby="ai-unlinked" className="mt-8">
           <h3 id="ai-unlinked" className="font-semibold">Keys in no project</h3>
           <p className="mt-1 mb-3 text-muted-foreground">The team made these before keys belonged to projects.</p>
           <ul className="border-t border-border">

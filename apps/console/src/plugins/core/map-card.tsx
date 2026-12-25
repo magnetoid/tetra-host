@@ -106,7 +106,7 @@ export const CardOnMap = memo(function CardOnMap({ data: { card, label, open, mo
             <span className="min-w-0 truncate">
               {problem && !state?.busy && (
                 <>
-                  <Link href={problem.href} scroll={false} prefetch={false} draggable={false} className="nodrag relative text-status-err underline">
+                  <Link href={problem.href} scroll={false} prefetch={false} draggable={false} className="nodrag nopan relative text-status-err underline">
                     {problem.what}
                   </Link>
                   {state?.good && <span aria-hidden> · {small(state.label)}</span>}
@@ -118,7 +118,7 @@ export const CardOnMap = memo(function CardOnMap({ data: { card, label, open, mo
         )}
         <button
           type="button" aria-label={`Actions for ${name}`} aria-haspopup="menu"
-          className="nodrag absolute top-2 right-2 size-8 cursor-pointer rounded-md text-muted-foreground hover:bg-accent"
+          className="nodrag nopan absolute top-2 right-2 size-8 cursor-pointer rounded-md text-muted-foreground hover:bg-accent"
           onClick={(event) => {
             const box = event.currentTarget.getBoundingClientRect()
             menu(id, box.left, box.bottom + 4)

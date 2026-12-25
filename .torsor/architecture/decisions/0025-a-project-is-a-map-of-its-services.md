@@ -23,7 +23,7 @@ A project holds several apps, databases, mail and storage. The list says how eac
 owner asked for a canvas as Railway has it: the services as cards, with arrows, and a service's pages beside them.
 
 ## Decision
-Overview opens with a map. Each service is a card with its state, its address and the data it keeps. An arrow means
+Overview can be a list or a map. On the map each service is a card with its state, its address and the data it keeps. An arrow means
 that an app's variables refer to another service (`${{service.field}}`, ADR 0019); it is read from the variables and
 never drawn by hand. Where the cards are is kept for each environment, in `map_places`, and is the same for the whole
 team. Owners and admins move cards; members only look. A card nobody moved is placed by the map itself, and stays
@@ -33,7 +33,8 @@ A click opens the service's own pages in a panel beside the map (`?open=app:web&
 screens as `/projects/{project}/apps/{app}`, which stay the address of the page; links inside are led back to the
 panel in one place.
 
-The list stays. It is the better view on a phone, where it comes first, and this browser remembers the choice.
+The list is what Overview opens with, as the owner decided on 25 December 2026. The map is one click away, and this
+browser remembers the choice.
 
 `@xyflow/react` (React Flow, MIT) draws the ground, dragging and zooming. It is loaded only on this page, and its
 version is exact in `package.json`, because the cards and arrows lean on its internals.

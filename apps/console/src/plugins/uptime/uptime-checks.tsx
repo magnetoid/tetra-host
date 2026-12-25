@@ -71,7 +71,7 @@ export function UptimeChecks({ project, initial }: { project: string; initial: U
       {checks.length === 0 ? (
         <p className="text-muted-foreground">No checks in this project yet.</p>
       ) : (
-        <ul aria-labelledby="uptime-checks" className="max-w-[720px] border-t border-border">
+        <ul aria-labelledby="uptime-checks" className="border-t border-border">
           {checks.map((check) => (
             <li key={check.id} className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3 border-b border-border py-3">
               <div className="min-w-0 flex-1">
@@ -99,7 +99,7 @@ export function UptimeChecks({ project, initial }: { project: string; initial: U
       <AddCheck base={base} onAdded={(added) => setData((d) => ({ ...d, checks: [...d.checks, added] }))} />
 
       {unlinked.length > 0 && (
-        <section aria-labelledby="uptime-unlinked" className="mt-8 max-w-[720px]">
+        <section aria-labelledby="uptime-unlinked" className="mt-8">
           <h3 id="uptime-unlinked" className="font-semibold">Checks in no project</h3>
           <p className="mt-1 mb-3 text-muted-foreground">The team made these before checks belonged to projects.</p>
           <ul className="border-t border-border">

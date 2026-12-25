@@ -8,8 +8,8 @@ import { Tooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/cn"
 import { motionOff } from "@/lib/motion"
 
-/** Everything in view, but never larger than life. */
-export const FIT = { maxZoom: 1, padding: { x: "64px", y: "24px" } } as const
+/** Everything in view, clear of what floats over the map, but never larger than life. */
+export const FIT = { maxZoom: 1, padding: { x: "64px", top: "72px", bottom: "24px" } } as const
 
 /** The buttons at the side of the map. `onTidy` is null for people who can't move cards. */
 export function MapTools({ arrows, onArrows, onTidy }: { arrows: boolean; onArrows: () => void; onTidy: (() => void) | null }) {

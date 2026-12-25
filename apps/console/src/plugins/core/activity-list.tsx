@@ -51,7 +51,7 @@ export function ActivityList({
   const days = new Map<string, ActivityEvent[]>()
   for (const event of events) days.set(formatDay(event.at), [...(days.get(formatDay(event.at)) ?? []), event])
   return (
-    <div className="grid max-w-[760px] gap-6">
+    <div className="grid gap-6">
       {[...days].map(([day, list]) => (
         <section key={day} aria-label={day}>
           <h2 className="mb-1.5 text-[13px] font-medium text-muted-foreground">{day}</h2>

@@ -44,7 +44,7 @@ export async function ProjectMailTab({ project: { slug }, searchParams }: Projec
           />
         </div>
       ) : (
-        <section aria-labelledby="no-project-mail" className="max-w-[760px]">
+        <section aria-labelledby="no-project-mail">
           <h2 id="no-project-mail" className="text-base font-semibold">No mail in this project yet</h2>
           <p className="mt-1.5 text-muted-foreground">
             {mail.unlinked.length || mail.canSetUp.length

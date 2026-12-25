@@ -4,6 +4,8 @@ Status: approved on 25 December 2026. What reading the code changed afterwards i
 
 ## Changed after approval
 
+- **The list comes first**, on every screen size, as the owner asked on 25 December. The map is one click away and remembered. It goes from edge to edge, with its buttons floating over it.
+
 - **Sizes of data wait.** Nothing measures volumes today; measuring starts a container that reads the whole disk area, too much for a page that looks again by itself. Step 1 shows the names. Sizes come when something measures them in the background.
 - **A new environment starts with a map that arranges itself.** There is no making one environment from another here, so there are no places to take over.
 - **"Tidy up" forgets the saved places** for the whole team, with "Undo" in the message that follows, because undo itself is step 2.

@@ -63,7 +63,7 @@ it("shows the cards from a real backend", async () => {
     if (path.endsWith("cards/logs")) return Response.json({ app: "web", note: "The app hasn't been live yet.", lines: [], errors: 0, checked: 0 })
     return Response.json(path.endsWith("capabilities") ? capabilities : path.endsWith("deployments") ? [] : project)
   }))
-  await open("harbor-cafe", "overview")
+  await open("harbor-cafe", "overview", { view: "list" })
   expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Visitors" })).toBeInTheDocument()
   expect(screen.getByRole("heading", { name: "Uptime" })).toBeInTheDocument()

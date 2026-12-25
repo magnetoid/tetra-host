@@ -50,7 +50,7 @@ export async function ProjectDnsTab({ project: { slug }, searchParams }: Project
             : open.kept === "elsewhere" && <KeptElsewhere name={open.name} needed={!!entry?.hostnames.length} />}
         </div>
       ) : (
-        <section aria-labelledby="no-project-dns" className="max-w-[760px]">
+        <section aria-labelledby="no-project-dns">
           <h2 id="no-project-dns" className="text-base font-semibold">No domain in this project yet</h2>
           <p className="mt-1.5 text-muted-foreground">
             {"A domain shows here as soon as it opens one of this project's apps. "}

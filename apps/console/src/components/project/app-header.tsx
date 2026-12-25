@@ -27,7 +27,7 @@ export function AppHeader({ project, service, tabs, tab, canChange }: {
   return (
     <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-2">
       <title>{`${service.name}, ${tabs.find((t) => segmentOf(t) === tab)?.label ?? "Not available"} | ${name} | Tetra`}</title>
-      <div className="mx-auto max-w-[1016px]">
+      <div>
         <Link href={projectLink(slug, "overview", { env })} className="block w-fit max-w-full truncate text-[13px] text-muted-foreground hover:text-foreground hover:underline">
           {name}
         </Link>

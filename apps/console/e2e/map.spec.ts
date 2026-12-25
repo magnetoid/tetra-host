@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "./start"
 
 const OVERVIEW = "/projects/harbor-cafe/overview"
+const MAP = `${OVERVIEW}?view=map`
 const map = (page: Page) => page.getByRole("region", { name: "Map" })
 const card = (page: Page, name: string) => map(page).getByRole("link", { name: new RegExp(`^${name}, `) })
 const panel = (page: Page, name: string) => page.getByRole("complementary", { name })
@@ -10,7 +11,7 @@ const saved = (page: Page, method: string) =>
   page.waitForResponse((r) => r.request().method() === method && r.url().includes("/map/places") && r.ok())
 
 test("a card that is dragged stays there, and Tidy up and Undo go for all of them", async ({ page }) => {
-  await page.goto(OVERVIEW)
+  await page.goto(MAP)
   const web = card(page, "web")
   await expect(web).toBeVisible()
   const [before, other] = [(await web.boundingBox())!, (await card(page, "database").boundingBox())!]
@@ -21,7 +22,7 @@ test("a card that is dragged stays there, and Tidy up and Undo go for all of the
   await page.mouse.up()
   await kept
   // Letting go doesn't open the card, and nothing else moved.
-  await expect(page).toHaveURL(OVERVIEW)
+  await expect(page).toHaveURL(MAP)
   const moved = (await web.boundingBox())!
   expect(Math.abs(moved.y - (before.y - 120))).toBeLessThan(21)
   expect((await card(page, "database").boundingBox())!.y).toBeCloseTo(other.y, 0)
@@ -40,7 +41,7 @@ test("a card that is dragged stays there, and Tidy up and Undo go for all of the
 })
 
 test("a service opens beside the map, and Escape closes it", async ({ page }) => {
-  await page.goto(OVERVIEW)
+  await page.goto(MAP)
   await card(page, "web").click()
   await expect(panel(page, "web")).toBeVisible()
   await expect(page).toHaveURL(/open=app%3Aweb/)
@@ -52,7 +53,12 @@ test("a service opens beside the map, and Escape closes it", async ({ page }) =>
 
   await page.reload()
   await expect(panel(page, "web").getByText("DATABASE_URL")).toBeVisible()
-  await panel(page, "web").getByRole("link", { name: "Variables" }).focus()
+  await panel(page, "web").getByRole("link", { name: "Logs" }).click()
+  await panel(page, "web").getByRole("button", { name: "Full screen" }).click()
+  await page.keyboard.press("Escape")
+  await expect(panel(page, "web").getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false")
+  await panel(page, "web").getByRole("link", { name: "Variables" }).click()
+  await expect(panel(page, "web").getByText("DATABASE_URL")).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(panel(page, "web")).toHaveCount(0)
   await expect(card(page, "web")).toBeFocused()
@@ -62,7 +68,7 @@ test("a service opens beside the map, and Escape closes it", async ({ page }) =>
 })
 
 test("a deployment from a card shows its log beside the map", async ({ page }) => {
-  await page.goto(OVERVIEW)
+  await page.goto(MAP)
   await card(page, "web").click({ button: "right" })
   await page.getByRole("menuitem", { name: "Deploy" }).click()
   await expect(page).toHaveURL(/overview\?open=app%3Aweb&tab=deployments&id=/)
@@ -81,7 +87,7 @@ test("what was typed in the panel outlives a look at the news", async ({ page })
 })
 
 test("the keyboard goes from card to card, moves one and opens one", async ({ page }) => {
-  await page.goto(OVERVIEW)
+  await page.goto(MAP)
   await card(page, "web").focus()
   await page.keyboard.press("ArrowRight")
   await expect(card(page, "database")).toBeFocused()
@@ -94,12 +100,12 @@ test("the keyboard goes from card to card, moves one and opens one", async ({ pa
   await page.keyboard.press("ArrowDown")
   await page.keyboard.press("Enter")
   await kept
-  await expect(page).toHaveURL(OVERVIEW)
+  await expect(page).toHaveURL(MAP)
   await page.keyboard.press("Enter")
   await expect(panel(page, "web")).toBeVisible()
 })
 
-test("a phone starts with the list, and the panel covers the map", async ({ browser, baseURL }) => {
+test("the list comes first, the map is remembered, and on a phone the panel covers it", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL, viewport: { width: 375, height: 800 }, reducedMotion: "reduce",
     userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36",
@@ -119,7 +125,7 @@ test("a phone starts with the list, and the panel covers the map", async ({ brow
 })
 
 test("Activity lists the newest changes on the map", async ({ page }) => {
-  await page.goto(OVERVIEW)
+  await page.goto(MAP)
   await map(page).getByRole("button", { name: "Activity" }).click()
   await expect(map(page).getByRole("region", { name: "Activity" }).getByRole("listitem")).toHaveCount(10)
 })

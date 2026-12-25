@@ -40,13 +40,20 @@ function receive({ chosen, forgotten }: State, given: CardPlace[]): State {
   }
 }
 
-/** Where people put the cards. `path` is the address that keeps them. */
-export function usePlaces(path: string, given: CardPlace[]) {
-  const [state, setState] = useState<State>({ given, chosen: new Map(), forgotten: false })
+/**
+ * Where people put the cards. `path` is the address that keeps them. `given` is null when they couldn't be read: the last
+ * ones stay, and before any are known nothing may be moved.
+ */
+export function usePlaces(path: string, given: CardPlace[] | null) {
+  const [state, setState] = useState<State>({ given: given ?? [], chosen: new Map(), forgotten: false })
+  const [known, setKnown] = useState(given !== null)
   const [seen, setSeen] = useState(given)
   if (seen !== given) {
     setSeen(given)
-    setState(receive(state, given))
+    if (given) {
+      setKnown(true)
+      setState(receive(state, given))
+    }
   }
 
   const waiting = useRef({ moved: new Map<string, CardPlace>(), others: new Map<string, CardPlace>() })
@@ -60,22 +67,27 @@ export function usePlaces(path: string, given: CardPlace[]) {
     if (moved.size === 0) return
     waiting.current = { moved: new Map(), others: new Map() }
     const sent = [...others.values(), ...moved.values()]
-    const mark = (change: (chosen: Map<string, Chosen>, card: string, now: Chosen) => void) =>
+    const mark = (kept: boolean) =>
       setState((state) => {
         const chosen = new Map(state.chosen)
+        const given = new Map(state.given.map((p) => [p.card, p]))
         for (const place of sent) {
+          // A later move that fails comes back to here.
+          if (kept) given.set(place.card, place)
           const now = chosen.get(place.card)
           // It may have been moved again meanwhile.
-          if (now && samePoint(now, place)) change(chosen, place.card, now)
+          if (!now || !samePoint(now, place)) continue
+          if (kept) chosen.set(place.card, { ...now, kept, answers: 0 })
+          else chosen.delete(place.card)
         }
-        return { ...state, chosen }
+        return { ...state, given: [...given.values()], chosen }
       })
     queue.current = queue.current.then(async () => {
       try {
-        await api(path, { method: "PUT", body: { places: [...moved.values()], others: [...others.values()] } })
-        mark((chosen, card, now) => chosen.set(card, { ...now, kept: true, answers: 0 }))
+        await api(path, { method: "PUT", keepalive: true, body: { places: [...moved.values()], others: [...others.values()] } })
+        mark(true)
       } catch (error) {
-        mark((chosen, card) => chosen.delete(card))
+        mark(false)
         toast.error(reasonOf(error))
       }
     })
@@ -112,13 +124,17 @@ export function usePlaces(path: string, given: CardPlace[]) {
 
   /** The map arranges itself again, for everybody in the team. */
   function tidy() {
+    const asked = saved
     const before = [...saved].map(([card, at]) => ({ card, ...at }))
     clearTimeout(timer.current)
     waiting.current = { moved: new Map(), others: new Map() }
     queue.current = queue.current.then(async () => {
       try {
         await api(path, { method: "DELETE" })
-        setState({ given: [], chosen: new Map(), forgotten: true })
+        // What was moved since stays.
+        setState((now) => ({
+          given: [], forgotten: true, chosen: new Map([...now.chosen].filter(([card, at]) => !samePoint(asked.get(card), at))),
+        }))
         toast("The map is tidied up for everybody.", before.length > 0 ? { action: { label: "Undo", onClick: () => save(before, []) } } : undefined)
       } catch (error) {
         toast.error(reasonOf(error))
@@ -126,5 +142,5 @@ export function usePlaces(path: string, given: CardPlace[]) {
     })
   }
 
-  return { saved, save, tidy }
+  return { saved, known, save, tidy }
 }

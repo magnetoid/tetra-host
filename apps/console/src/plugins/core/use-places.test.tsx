@@ -20,7 +20,8 @@ afterEach(() => void vi.useRealTimers())
 
 const PATH = "/console/projects/shop/map/places?env=staging"
 const at = (card: string, x: number, y = 0): CardPlace => ({ card, x, y })
-const start = (given: CardPlace[]) => renderHook(({ places }) => usePlaces(PATH, places), { initialProps: { places: given } })
+const start = (given: CardPlace[] | null) =>
+  renderHook(({ places }: { places: CardPlace[] | null }) => usePlaces(PATH, places), { initialProps: { places: given } })
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 type Hook = ReturnType<typeof start>["result"]
 const shown = (hook: Hook) => Object.fromEntries([...hook.current.saved].map(([card, { x }]) => [card, x]))
@@ -34,7 +35,7 @@ it("saves what moved half a second later, in one go", async () => {
   await wait(499)
   expect(api).not.toHaveBeenCalled()
   await wait(1)
-  expect(api.mock.calls).toEqual([[PATH, { method: "PUT", body: { places: [at("a", 40)], others: [at("c", 5)] } }]])
+  expect(api.mock.calls).toEqual([[PATH, { method: "PUT", keepalive: true, body: { places: [at("a", 40)], others: [at("c", 5)] } }]])
 })
 
 it("keeps a card where it was put through an answer that is older", async () => {
@@ -59,6 +60,38 @@ it("puts a card back when its place can't be kept, and says why", async () => {
   expect(toast.error).toHaveBeenCalledWith("Only owners and admins can do this.")
 })
 
+it("puts a card back where it was last kept, not where it was before that", async () => {
+  const { result } = start([at("a", 1)])
+  act(() => result.current.save([at("a", 20)], []))
+  await wait(500)
+  api.mockRejectedValue(new Error("offline"))
+  act(() => result.current.save([at("a", 40)], []))
+  await wait(500)
+  expect(shown(result)).toEqual({ a: 20 })
+})
+
+it("keeps what it knows when the places can't be read", async () => {
+  const { result, rerender } = start(null)
+  expect(result.current.known).toBe(false)
+  rerender({ places: [at("a", 1)] })
+  expect(result.current.known).toBe(true)
+  rerender({ places: null })
+  expect(shown(result)).toEqual({ a: 1 })
+  expect(result.current.known).toBe(true)
+})
+
+it("leaves a card that was moved while the map was being tidied up", async () => {
+  let answer = () => {}
+  api.mockImplementationOnce(() => new Promise<void>((done) => { answer = done }))
+  const { result } = start([at("a", 1), at("b", 2)])
+  act(() => void result.current.tidy())
+  await wait(0)
+  act(() => result.current.save([at("a", 40)], []))
+  answer()
+  await wait(0)
+  expect(shown(result)).toEqual({ a: 40 })
+})
+
 it("saves at once when the map is left", async () => {
   const { result, unmount } = start([])
   act(() => result.current.save([at("a", 20)], []))
@@ -81,7 +114,7 @@ it("forgets all places, and brings them back", async () => {
   act(() => action.onClick())
   expect(shown(result)).toEqual({ a: 1, b: 2 })
   await wait(500)
-  expect(api).toHaveBeenLastCalledWith(PATH, { method: "PUT", body: { places: [at("a", 1), at("b", 2)], others: [] } })
+  expect(api).toHaveBeenLastCalledWith(PATH, { method: "PUT", keepalive: true, body: { places: [at("a", 1), at("b", 2)], others: [] } })
 })
 
 it("keeps the places when they can't be forgotten", async () => {

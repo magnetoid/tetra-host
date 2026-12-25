@@ -67,7 +67,7 @@ export function CronJobs({ project, initial }: { project: string; initial: Jobs 
       {jobs.length === 0 ? (
         <p className="text-muted-foreground">No cron jobs in this project yet.</p>
       ) : (
-        <ul aria-labelledby="cron-jobs" className="max-w-[720px] border-t border-border">
+        <ul aria-labelledby="cron-jobs" className="border-t border-border">
           {jobs.map((job) => (
             <li key={job.id} className="border-b border-border py-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
@@ -111,7 +111,7 @@ export function CronJobs({ project, initial }: { project: string; initial: Jobs 
       </section>
 
       {unlinked.length > 0 && (
-        <section aria-labelledby="cron-unlinked" className="mt-8 max-w-[720px]">
+        <section aria-labelledby="cron-unlinked" className="mt-8">
           <h3 id="cron-unlinked" className="font-semibold">Cron jobs in no project</h3>
           <p className="mt-1 mb-3 text-muted-foreground">The team made these before cron jobs belonged to projects.</p>
           <ul className="border-t border-border">

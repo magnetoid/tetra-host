@@ -17,12 +17,14 @@ import { OverviewSwitch } from "./overview-switch"
 import { ProjectMap } from "./project-map"
 import { pageOf } from "./service-page"
 
-const NOTHING: ProjectMapData = {
-  problems: [], data: [], arrows: [], places: [], dataNote: "What failed and what uses what couldn't be read just now.",
+type Read = Omit<ProjectMapData, "places"> & { places: ProjectMapData["places"] | null }
+
+const NOTHING: Read = {
+  problems: [], data: [], arrows: [], places: null, dataNote: "What failed and what uses what couldn't be read just now.",
 }
 
 /** The project's services as cards on a map, with what each uses. */
-export async function MapScreen({ project, searchParams, pluginCards = [], panel, capabilities }: ProjectScreenProps & { capabilities: Capabilities }) {
+export async function MapScreen({ project, searchParams, pluginCards, panel, capabilities }: ProjectScreenProps & { capabilities: Capabilities }) {
   const { slug, environment, services } = project
   const env = environment.slug
   const read = await readMap(slug, env)
@@ -33,9 +35,10 @@ export async function MapScreen({ project, searchParams, pluginCards = [], panel
   const key = (id: string) => `service:${id}`
   return (
     <ProjectMap
-      project={slug} env={env}
+      // Another environment is another map.
+      key={`${slug}/${env}`} project={slug} env={env}
       cards={services.map((s) => cardOf(project, s, read, capabilities))}
-      pluginCards={pluginCards}
+      pluginCards={pluginCards?.() ?? []}
       arrows={read.arrows.map((a) => ({ ...a, source: key(a.source), target: key(a.target) }))}
       places={read.places}
       open={card ? key(card.id) : null}
@@ -45,7 +48,7 @@ export async function MapScreen({ project, searchParams, pluginCards = [], panel
       note={read.dataNote}
       head={<OverviewSwitch project={slug} env={env} current="map" />}
       team={capabilities.team.slug}
-      panel={open && page ? { title: card?.name ?? open.ref, page } : null}
+      panel={open && page ? { title: card?.name ?? (open.kind === "app" ? open.ref : "Database"), page, address: shown.toString() } : null}
     >
       {/* Each page of a service loads on its own. Reading the same one again keeps what was typed into it. */}
       <Suspense key={shown.toString()} fallback={<Loading><Skeleton className="w-2/5" /><Skeleton className="w-3/5" /></Loading>}>
@@ -56,7 +59,7 @@ export async function MapScreen({ project, searchParams, pluginCards = [], panel
 }
 
 /** The cards are worth showing also without the rest. */
-async function readMap(slug: string, env: string): Promise<ProjectMapData> {
+async function readMap(slug: string, env: string): Promise<Read> {
   try {
     return await api<ProjectMapData>(`/console/projects/${encodeURIComponent(slug)}/map?${new URLSearchParams({ env })}`)
   } catch (error) {
@@ -66,7 +69,7 @@ async function readMap(slug: string, env: string): Promise<ProjectMapData> {
   }
 }
 
-function cardOf(project: ProjectDetail, service: Service, read: ProjectMapData, capabilities: Capabilities): MapCard {
+function cardOf(project: ProjectDetail, service: Service, read: Read, capabilities: Capabilities): MapCard {
   const { slug, environment: { slug: env } } = project
   const beside = (page: string) => panelAddress(page, slug) ?? page
   const page = pageOf(project, service, capabilities.items.service_pages)

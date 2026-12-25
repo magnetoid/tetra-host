@@ -1,4 +1,4 @@
-import { cookies, headers } from "next/headers"
+import { cookies } from "next/headers"
 
 import { AddApp } from "@/components/project/add-app"
 import { ServiceGroup, ServiceRows, type ServiceRow } from "@/components/project/service-group"
@@ -17,21 +17,21 @@ import { MapScreen } from "./map-screen"
 import { OverviewSwitch } from "./overview-switch"
 import { pageOf } from "./service-page"
 
-/** All the project's services and how each is doing, as a map or a list, then what plugins say about the project. */
+/** All the project's services and how each is doing, as a list or a map, then what plugins say about the project. */
 export async function OverviewScreen(props: ProjectScreenProps) {
   const { project, searchParams, cards, pluginServices } = props
   const { slug, environment, services, mainApp, keptData } = project
-  const [capabilities, remembered, browser] = await Promise.all([getCapabilities(), cookies(), headers()])
+  const [capabilities, remembered] = await Promise.all([getCapabilities(), cookies()])
   const production = environment.kind === "production"
   const kept = keptData.length > 0 && (
     <KeptDataGroup project={slug} kept={keptData} canDelete={capabilities.person.role !== "member"} />
   )
   // There is nothing to see on a map without services. What `open` names is shown beside one.
-  if (services.length > 0 && overviewView(searchParams.open ? "map" : searchParams.view, remembered.get(VIEW_COOKIE)?.value, browser.get("User-Agent")) === "map") {
+  if (services.length > 0 && overviewView(searchParams.open ? "map" : searchParams.view, remembered.get(VIEW_COOKIE)?.value) === "map") {
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
         <MapScreen {...props} capabilities={capabilities} />
-        <div className="mx-auto grid w-full max-w-[1016px] grid-cols-[minmax(0,1fr)] gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
           {kept && <Card className="pt-2">{kept}</Card>}
           {production && mainApp && cards}
