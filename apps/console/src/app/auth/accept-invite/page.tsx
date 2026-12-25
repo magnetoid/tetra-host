@@ -7,6 +7,8 @@ import type { InvitePreview } from "@/contract/team"
 import { askWithoutSession } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 
+const AS: Record<string, string> = { owner: "an owner", admin: "an admin" }
+
 type Props = { searchParams: Promise<{ token?: string | string[] }> }
 
 /** The invitation behind a link, or null when it was used, cancelled or is too old. */
@@ -34,7 +36,7 @@ export default async function AcceptInvitePage({ searchParams }: Props) {
   return (
     <AuthPage title={`Join ${invite.tenant_name || "the team"}`}>
       <p className="mb-6 text-muted-foreground">
-        {`You are invited as ${invite.role === "admin" ? "an admin" : "a member"}. Choose your name and a password.`}
+        {`You are invited as ${AS[invite.role] ?? "a member"}. Choose your name and a password.`}
       </p>
       <NewAccountForm
         address="/api/session/invite"

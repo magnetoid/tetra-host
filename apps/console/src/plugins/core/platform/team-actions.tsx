@@ -23,7 +23,7 @@ const STEPS: Record<TeamChange, Step> = {
   reject: { label: "Reject", done: "rejected", warning: "You can't undo this here." },
   suspend: {
     label: "Suspend", done: "suspended",
-    warning: "Its people can look but not change anything until you reactivate it. Its sites stay online.",
+    warning: "Its people can't use the panel until you reactivate it. Its sites stay online.",
   },
   reactivate: { label: "Reactivate", done: "reactivated" },
 }

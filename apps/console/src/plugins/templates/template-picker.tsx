@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation"
 import { useCallback, useId, useMemo, useRef, useState, type FormEvent } from "react"
 
 import { PlacePicker, type Place } from "@/components/project/place-picker"
+import { StartProblem } from "@/components/project/start-problem"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { Environment } from "@/contract/projects"
 import type { AppInstalled, AppTemplate } from "@/contract/templates"
-import { api, reasonOf } from "@/lib/api-client"
+import { api } from "@/lib/api-client"
 import { cn } from "@/lib/cn"
 import { projectLink } from "@/lib/project-link"
 
@@ -108,7 +109,7 @@ function InstallForm({
   const [place, setPlace] = useState<Place | null>(null)
   const [name, setName] = useState(template.slug)
   const [address, setAddress] = useState("")
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const placeChanged = useCallback((next: Place | null) => setPlace(next), [])
 
@@ -125,7 +126,7 @@ function InstallForm({
       })
       return router.push(projectLink(place.project, "overview", { env: place.environment.slug }))
     } catch (error) {
-      setProblem(reasonOf(error))
+      setProblem(error)
     }
     sending.current = false
     setBusy(false)
@@ -152,7 +153,7 @@ function InstallForm({
         />
         <p id={`${id}-address-help`} className="text-[13px] text-muted-foreground">You can add one later in Domains.</p>
       </div>
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      {problem !== null && <StartProblem error={problem} place={place} />}
       <div>
         <Button type="submit" variant="primary" disabled={busy || !place || !name.trim()}>Install</Button>
       </div>

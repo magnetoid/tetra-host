@@ -67,6 +67,12 @@ export function BackupList({
                 {backup.status === "error" && backup.error && (
                   <div className="text-[13px] text-status-err wrap-anywhere">{backup.error}</div>
                 )}
+                {backup.restore_status === "error" && (
+                  <div className="text-[13px] text-status-err wrap-anywhere">{backup.restore_error || "The restore failed."}</div>
+                )}
+                {backup.restore_status === "ok" && backup.restored_at && (
+                  <div className="text-[13px] text-status-ok">{`Restored on ${formatDayTime(backup.restored_at)}`}</div>
+                )}
               </div>
               <span className="text-[13px] text-muted-foreground">{stateOf(backup)}</span>
               {backup.status === "ok" && (

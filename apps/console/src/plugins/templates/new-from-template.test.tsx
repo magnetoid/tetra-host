@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import NewPage from "@/app/(console)/new/[item]/page"
+import { ApiError } from "@/lib/errors"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
@@ -64,4 +65,14 @@ it("asks for a project when opened from outside one", async () => {
   await userEvent.selectOptions(screen.getByLabelText("Project"), "harbor-cafe")
   await waitFor(() => expect(screen.getByLabelText("Environment")).toHaveValue("harbor-cafe:production"))
   expect(screen.getByRole("button", { name: "Install" })).toBeEnabled()
+})
+
+it("doesn't call it failed when no answer came in time, since it may be starting", async () => {
+  await open({ project: "harbor-cafe" })
+  await userEvent.click(screen.getByRole("button", { name: "Ghost" }))
+  api.mockRejectedValueOnce(new ApiError(503, { detail: "The server didn't answer. Try again.", code: "no_answer" }))
+  await userEvent.click(screen.getByRole("button", { name: "Install" }))
+  const problem = await screen.findByRole("alert")
+  expect(problem).toHaveTextContent("No answer came yet. It may still be starting. Look in Overview before you try again.")
+  expect(within(problem).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/projects/harbor-cafe/overview")
 })

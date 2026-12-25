@@ -41,6 +41,12 @@ export async function download(address: string, name: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
 }
 
+/** Nobody answered, or not in time. What was asked for may be going on all the same. */
+export function isUnanswered(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true
+  return error.status === 504 || (error.body as { code?: unknown } | null)?.code === "no_answer"
+}
+
 /** The reason to show a person when a request fails. */
 export function reasonOf(error: unknown): string {
   return error instanceof ApiError ? error.message : "The server didn't answer. Check your connection and try again."

@@ -12,6 +12,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 const silent = vi.hoisted(() => ({ docker: false }))
+const restored = vi.hoisted(() => ({ last: null as object | null }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
@@ -19,6 +20,10 @@ vi.mock("@/lib/api-server", async (original) => {
     // Docker didn't answer: the panel still knows the database, not whether it runs.
     api: async (path: string, init?: object) => {
       const answer = await real.api(path, init)
+      if (restored.last && path.endsWith("/backups")) {
+        const [newest, ...older] = answer as object[]
+        return [{ ...newest, ...restored.last }, ...older]
+      }
       return silent.docker && /^\/databases\/[^/]+$/.test(path) ? { ...(answer as object), status: "unknown" } : answer
     },
   }
@@ -28,6 +33,7 @@ beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
   silent.docker = false
+  restored.last = null
   resetSampleStore()
   api.mockImplementation(backend)
 })
@@ -140,4 +146,20 @@ it("says when the database isn't in this project", async () => {
 it("offers only apps deployed from Git to connect: the others can't use a variable", async () => {
   await open("old-journal", "db-archive")
   expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument()
+})
+
+it.each([
+  ["psql: the disk is full.", "psql: the disk is full."],
+  ["", "The restore failed."],
+])("says that the last restore failed, and why", async (reason, shown) => {
+  restored.last = { restore_status: "error", restore_error: reason }
+  await open("harbor-cafe", "db-harbor")
+  const newest = within(screen.getByRole("region", { name: "Backups" })).getAllByRole("listitem")[0]
+  expect(within(newest).getByText(shown)).toBeInTheDocument()
+})
+
+it("says when a backup was restored", async () => {
+  restored.last = { restore_status: "ok", restored_at: "2026-12-14T09:30:00Z" }
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.getByText(/^Restored on /)).toBeInTheDocument()
 })

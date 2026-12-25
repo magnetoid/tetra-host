@@ -54,6 +54,7 @@ it("approves at once, and asks before suspending", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Suspend Harbor Cafe" }))
   expect(client).not.toHaveBeenCalledWith("/tenants/harbor-cafe/suspend", expect.anything())
   const asked = within(screen.getByRole("alertdialog", { name: "Suspend Harbor Cafe?" }))
+  expect(asked.getByText("Its people can't use the panel until you reactivate it. Its sites stay online.")).toBeInTheDocument()
   await userEvent.click(asked.getByRole("button", { name: "Suspend" }))
   expect(client).toHaveBeenCalledWith("/tenants/harbor-cafe/suspend", { method: "POST" })
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())

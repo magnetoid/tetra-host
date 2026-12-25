@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import NewPage from "@/app/(console)/new/[item]/page"
+import { ApiError } from "@/lib/errors"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
@@ -74,4 +75,25 @@ it("shows the backend's reason when it refuses", async () => {
   await userEvent.click(create())
   expect(await screen.findByRole("alert")).toHaveTextContent("A database called cache already exists.")
   expect(router.push).not.toHaveBeenCalled()
+})
+
+it("doesn't call it failed when no answer came in time, since it may be starting", async () => {
+  await open({ project: "harbor-cafe" })
+  await userEvent.type(screen.getByLabelText("Name"), "orders")
+  api.mockRejectedValueOnce(new ApiError(504, null))
+  await userEvent.click(create())
+  const problem = await screen.findByRole("alert")
+  expect(problem).toHaveTextContent("No answer came yet. It may still be starting. Look in Overview before you try again.")
+  expect(within(problem).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/projects/harbor-cafe/overview")
+})
+
+it("keeps to the project chosen last when an earlier one answers later", async () => {
+  await open()
+  let answerFirst = () => {}
+  api.mockImplementationOnce((path: string) => new Promise((resolve) => { answerFirst = () => resolve(backend(path)) }))
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "atlas-docs")
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "harbor-cafe")
+  await waitFor(() => expect(options("Environment")).toEqual(["Production"]))
+  await act(async () => { answerFirst(); await new Promise((resolve) => setTimeout(resolve, 20)) })
+  expect(options("Environment")).toEqual(["Production"])
 })
