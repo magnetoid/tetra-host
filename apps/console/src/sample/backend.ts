@@ -10,6 +10,7 @@ import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
+import { adminBackups, backups } from "./backups"
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDns, projectDomains } from "./domains"
 import { mail, projectMail } from "./mail"
@@ -509,6 +510,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
   const usageOn = MANIFESTS.some((m) => m.key === "usage" && isOn(m, MANIFESTS, store.offEverywhere))
+  if (parts[0] === "admin" && parts[1] === "backups") {
+    if (store.offEverywhere.has("backups")) return refuse(404, "plugin_disabled")
+    return adminBackups(store, method, parts.slice(2), data, now)
+  }
   const forStaff = platform(store, method, parts, query, data, now, usageOn)
   if (forStaff) return forStaff
   if (parts[0] === "console" && parts[1] === "ai-apps") {
@@ -557,6 +562,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {
     if (!isPluginOn(store, "templates")) return refuse(404, "plugin_disabled")
     return templates(store, method, parts, data)
+  }
+  if (parts[0] === "backups") {
+    if (!isPluginOn(store, "backups")) return refuse(404, "plugin_disabled")
+    return backups(store, method, parts, query, data, now)
   }
   if (parts[0] === "databases") {
     if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")

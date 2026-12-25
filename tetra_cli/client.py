@@ -469,6 +469,34 @@ class TetraClient:
             return self._request("GET", "/databases/schedule", params=params)
         return self._request("PATCH", "/databases/schedule", json_body=body, params=params)
 
+    # ── Backups of apps ──
+
+    def backups(self, environment_id: str) -> Any:
+        """An environment's apps, what each has to back up, its last backup, and the schedule."""
+        return self._request("GET", "/backups", params={"environment_id": environment_id})
+
+    def backup_history(self, environment_id: str, item: str = "") -> Any:
+        params = {"environment_id": environment_id, **({"item": item} if item else {})}
+        return self._request("GET", "/backups/history", params=params)
+
+    def back_up_now(self, environment_id: str, days_away: int | None = None) -> Any:
+        body = {} if days_away is None else {"days_away": days_away}
+        params = {"environment_id": environment_id}
+        return self._request("POST", "/backups", json_body=body, params=params)
+
+    def backup_plan(self, environment_id: str, plan: dict[str, Any]) -> Any:
+        params = {"environment_id": environment_id}
+        return self._request("PUT", "/backups/plan", json_body=plan, params=params)
+
+    def backup_restore(self, backup_id: str, confirm: str) -> Any:
+        return self._request(
+            "POST", f"/backups/{quote(backup_id, safe='')}/restore", json_body={"confirm": confirm}
+        )
+
+    def backup_status(self) -> Any:
+        """Every team's backups and the panel's own, for platform admins."""
+        return self._request("GET", "/admin/backups")
+
     def db_get(self, database_id: str) -> Any:
         return self._request("GET", f"/databases/{database_id}")
 

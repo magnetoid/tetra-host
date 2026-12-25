@@ -12,11 +12,9 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from secrets import token_hex
 from typing import TYPE_CHECKING
-from weakref import WeakValueDictionary
 
 import yaml
 from fastapi import Request
@@ -45,6 +43,7 @@ from app.modules.deploys.app_settings import AppConfig, AppSettingsService, with
 from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_origin import refuse_other_origins
+from app.services.app_turns import one_at_a_time
 from app.services.builder import Builder, BuildError, Source, is_git_address
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
@@ -133,19 +132,6 @@ async def stop_deployments(tenant_id: str | None, project: str) -> None:
             # Without a task, or cancelled before its first step: nobody else ends it.
             if row and row.status not in _TERMINAL_STATES and (i not in tasks or tasks[i].done()):
                 _mark_cancelled(row, "the app was removed")
-
-
-# One deployment of an app at a time: builds share a folder, and the last push must win.
-_app_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-
-
-@asynccontextmanager
-async def _one_at_a_time(project: str) -> AsyncIterator[None]:
-    lock = _app_locks.get(project)
-    if lock is None:
-        lock = _app_locks[project] = asyncio.Lock()
-    async with lock:
-        yield
 
 
 def health_copy_name(project: str, deployment_id: str) -> str:
@@ -415,7 +401,8 @@ class DeploysService:
             await save()
 
         try:
-            async with _one_at_a_time(project):
+            # Builds share a folder, and the last push must win.
+            async with one_at_a_time(project):
                 steps.start("code")
                 await save(status=STATUS_BUILDING)
                 # Resolve variables (and their service references) first, so a broken
@@ -621,7 +608,7 @@ class DeploysService:
             env_project = preview.project if preview else project
             first = preview is None and not await was_live(session, tenant_id, project)
         try:
-            async with _one_at_a_time(project):
+            async with one_at_a_time(project):
                 env = await self.env_map_for_deploy(tenant_id, env_project)
                 plain, finished, _, _ = await self._stack(tenant_id, project, image, port, env)
                 compose = finished(apply_edge(plain, project=project, port=str(port)))
@@ -1177,7 +1164,7 @@ class DeploysService:
             await save()
 
         try:
-            async with _one_at_a_time(project):
+            async with one_at_a_time(project):
                 await self._roll_back(
                     deployment_id, tenant_id, project=project, image=image, port=port,
                     log=log, steps=steps, save=save, say=say,

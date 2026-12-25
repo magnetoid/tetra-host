@@ -11,7 +11,7 @@ export async function BackupsSection({ project }: ProjectScreenProps) {
   const schedule = await api<BackupSchedule>(path)
   return (
     <section>
-      <h2 className="mb-[18px] text-base font-semibold">Backups</h2>
+      <h2 className="mb-[18px] text-base font-semibold">Database backups</h2>
       {schedule.databases.length === 0 ? (
         <p className="text-muted-foreground">No database in this environment yet.</p>
       ) : (

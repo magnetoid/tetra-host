@@ -10,6 +10,8 @@ class ProviderAPIError(Exception):
     service: str
     message: str
     status_code: int | None = None
+    # The provider doesn't accept the key. ``status_code`` doesn't say so: see below.
+    refused: bool = False
 
     def __str__(self) -> str:
         return self.message
@@ -79,7 +81,8 @@ async def _send_with_retries(
         if response.status_code == 401:
             # Passed on as it is, it would tell the person at the panel to sign in again.
             raise ProviderAPIError(
-                service=service, message=f"{service} refused the panel's access.", status_code=502
+                service=service, message=f"{service} refused the panel's access.", status_code=502,
+                refused=True,
             )
         if response.is_error:
             raise ProviderAPIError(

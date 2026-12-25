@@ -271,6 +271,17 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.db_backups(a["database_id"]),
     },
     {
+        "name": "list_backups",
+        "description": "The backups of an environment's apps: what each app has (files, databases), "
+        "its last backup on the server and off it, and the schedule. Restoring is for people.",
+        "inputSchema": _schema(
+            {"environment_id": {"type": "string", "description": "Environment id from list_environments"}},
+            ["environment_id"],
+        ),
+        "write": False,
+        "handler": lambda c, a: c.backups(a["environment_id"]),
+    },
+    {
         "name": "list_previews",
         "description": "Per-branch preview environments (their branch, stack and URL).",
         "inputSchema": _schema(_project_arg("Optional app/project filter")),
@@ -489,6 +500,15 @@ _TOOLS: list[dict[str, Any]] = [
         ),
         "write": True,
         "handler": lambda c, a: c.db_backup(a["database_id"]),
+    },
+    {
+        "name": "back_up_now",
+        "description": "Start a backup of all apps of an environment now (runs in the background).",
+        "inputSchema": _schema(
+            {"environment_id": {"type": "string"}, **_CONFIRM}, ["environment_id", "confirm"]
+        ),
+        "write": True,
+        "handler": lambda c, a: c.back_up_now(a["environment_id"]),
     },
     {
         "name": "link_database",

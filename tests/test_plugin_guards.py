@@ -44,6 +44,8 @@ PLUGIN_ROUTES = [
     (r"POST /billing/credits$", "usage", "platform"),
     (r"\w+ /billing/pricing(/|$)", "usage", "platform"),
     (r"\w+ /importers/", "importers", "platform"),
+    (r"\w+ /backups(/|$)", "backups", "team"),
+    (r"\w+ /admin/backups(/|$)", "backups", "platform"),
 ]
 
 CORE_ROUTES = [

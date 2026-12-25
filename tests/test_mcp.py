@@ -421,6 +421,7 @@ def test_database_tools_hide_passwords_restore_and_delete():
     read_only = {t["name"] for t in MCPServer(_noop_client()).handle_message(
         _rpc("tools/list"))["result"]["tools"]}
     assert "list_databases" in read_only and "create_database" not in read_only
+    assert "back_up_now" in names - read_only and "list_backups" in read_only
 
 
 def test_create_database_requires_confirm():

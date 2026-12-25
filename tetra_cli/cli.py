@@ -1212,6 +1212,124 @@ def cmd_db_schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _off_server(b: dict) -> str:
+    """Where the copy off the server is, in a word or two."""
+    if b["away"]:
+        return "yes"
+    return {"error": "failed, trying again", "waiting": "waiting", "running": "copying"}.get(
+        b["away_status"], "no"
+    )
+
+
+def _utc_minute(when: str | None) -> str:
+    return when[:16].replace("T", " ") if when else "never"
+
+
+def cmd_backup_list(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    env_id = _environment_id(client, args.project, args.team)
+    rows = client.backup_history(env_id) if args.all else [
+        item["last"] or {**item, "app": app["app"], "id": "", "created_at": None}
+        for app in client.backups(env_id)["apps"] for item in app["items"]
+    ]
+    print_table(
+        ["ID", "APP", "WHAT", "MADE (UTC)", "STATUS", "SIZE", "HERE", "OFF THE SERVER", "NOTE"],
+        [
+            [
+                b["id"][:8], b["app"], b["label"], _utc_minute(b["created_at"]),
+                *([status_color(b["status"]), _size(b["size_bytes"]), "yes" if b["here"] else "no",
+                   _off_server(b),
+                   b["error"] or b["restore_error"] or b["away_error"] or b["note"]
+                   or ("Check this: much smaller than before" if b["suspicious"] else "")]
+                  if b["id"] else ["not backed up yet", "", "", "", ""]),
+            ]
+            for b in rows
+        ],
+    )
+    return 0
+
+
+def cmd_backup_now(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    started = client.back_up_now(_environment_id(client, args.project, args.team), args.days)
+    print(c("✓", "32") + f" {len(started)} backups started; see them with: tetra backup list {args.project}")
+    return 0
+
+
+def cmd_backup_restore(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    env_id = _environment_id(client, args.project, args.team)
+    found = [b for b in client.backup_history(env_id) if b["id"].startswith(args.backup)]
+    if len(found) != 1:
+        return die(f"{'no' if not found else 'more than one'} backup {args.backup}")
+    backup = found[0]
+    app = backup["app"]
+    print(
+        f"This puts back {backup['label']} of {app} as it was {_utc_minute(backup['created_at'])} UTC.\n"
+        "The app is offline meanwhile. What is there now is backed up first."
+    )
+    name = args.app
+    if not name:
+        if args.yes or not sys.stdin.isatty():
+            return die(f"say which app is replaced: --app {app}")
+        name = input("Type the app's name to go on: ").strip()
+    if name != app:
+        return die("that isn't the app's name, so nothing was changed")
+    if args.app and not args.yes:
+        if not sys.stdin.isatty():
+            return die("add --yes to restore without a question")
+        if input("Restore it? [y/N] ").strip().lower() not in {"y", "yes"}:
+            return die("nothing was changed")
+    client.backup_restore(backup["id"], name)
+    print(c("✓", "32") + f" restore started; check it with: tetra backup list {args.project} --all")
+    return 0
+
+
+def cmd_backup_schedule(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    env_id = _environment_id(client, args.project, args.team)
+    plan = client.backups(env_id)["plan"]
+    changes = {
+        k: v for k, v in (
+            ("time", args.time), ("days_here", args.days_here), ("days_away", args.days_away)
+        ) if v is not None
+    }
+    paused = [a for a in plan["paused_apps"] if a not in (args.no_pause or [])]
+    paused += [a for a in args.pause or [] if a not in paused]
+    if changes or paused != plan["paused_apps"]:
+        plan = client.backup_plan(env_id, {**plan, **changes, "paused_apps": paused})
+    print(
+        f"every day at {plan['time']} UTC, kept {plan['days_here']} days on the server and "
+        f"{plan['days_away']} days off it"
+    )
+    if plan["paused_apps"]:
+        print("paused while files are copied: " + ", ".join(plan["paused_apps"]))
+    return 0
+
+
+def cmd_backup_status(args: argparse.Namespace) -> int:
+    s = client_from_config().backup_status()
+    storage = s["storage"]
+    print(f"Recovery key  {'confirmed' if s['recovery_key_confirmed_at'] else 'not confirmed yet'}")
+    if storage["connected"]:
+        state = "protected" if storage["protected"] else "not protected"
+        print(f"Storage       {storage['bucket']}, {state}. {storage['problem']}".rstrip())
+    else:
+        print("Storage       not connected: nothing is kept off the server")
+    panel = s["panel"][0] if s["panel"] else None
+    print("The panel     " + (
+        f"{panel['status']}, {_utc_minute(panel['created_at'])} UTC, off the server: {_off_server(panel)}"
+        if panel else "not backed up yet"
+    ))
+    print(f"Free space    {_size(s['free_bytes'])}\n")
+    print_table(
+        ["TEAM", "LAST GOOD (UTC)", "FAILED", "NO COPY OFF THE SERVER", "HERE", "OFF THE SERVER"],
+        [[t["team"], _utc_minute(t["last_at"]), str(t["failed"]), str(t["late"]),
+          _size(t["here_bytes"]), _size(t["away_bytes"])] for t in s["teams"]],
+    )
+    return 0
+
+
 def cmd_apps_compute(args: argparse.Namespace) -> int:
     result = client_from_config().apps_compute(args.project)
     if not isinstance(result, dict):
@@ -2965,6 +3083,35 @@ def build_parser() -> argparse.ArgumentParser:
     sp = apps.add_parser("compute", help="live CPU/mem/net stats for an app")
     sp.add_argument("project")
     sp.set_defaults(func=cmd_apps_compute)
+
+    backup = sub.add_parser(
+        "backup", help="backups of apps: their files and databases, on the server and off it"
+    ).add_subparsers(dest="backup_cmd", required=True)
+
+    def of_project(name: str, func: Any, about: str) -> argparse.ArgumentParser:
+        sp = backup.add_parser(name, help=about)
+        sp.add_argument("project", help="<project> or <project>/<environment>")
+        sp.add_argument("--team")
+        sp.set_defaults(func=func)
+        return sp
+
+    sp = of_project("list", cmd_backup_list, "the last backup of each thing")
+    sp.add_argument("--all", action="store_true", help="every backup, the newest first")
+    sp = of_project("now", cmd_backup_now, "back up now")
+    sp.add_argument("--days", type=int, help="keep it off the server this many days (7 to 365)")
+    sp = of_project("restore", cmd_backup_restore, "put a backup back; the present state is kept first")
+    sp.add_argument("backup", help="backup id (a prefix is enough)")
+    sp.add_argument("--app", help="the name of the app that is replaced")
+    sp.add_argument("--yes", action="store_true", help="don't ask; --app is still needed")
+    sp = of_project("schedule", cmd_backup_schedule, "see or change when backups are made and kept")
+    sp.add_argument("--time", help="HH:MM, UTC")
+    sp.add_argument("--days-here", type=int, help="1 to 7")
+    sp.add_argument("--days-away", type=int, help="7 to 90")
+    sp.add_argument("--pause", action="append", metavar="APP", help="pause it while its files are copied")
+    sp.add_argument("--no-pause", action="append", metavar="APP")
+    backup.add_parser(
+        "status", help="all teams, the storage and the panel's own backup (platform admins)"
+    ).set_defaults(func=cmd_backup_status)
 
     db = sub.add_parser("db", help="managed databases and backups").add_subparsers(
         dest="db_cmd", required=True

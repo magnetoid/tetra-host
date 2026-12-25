@@ -55,7 +55,7 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await expect(page.getByRole("menuitem", { name: /Database/ })).toHaveCount(0)
   await page.keyboard.press("Escape")
   await page.goto(`/projects/${project}/settings`)
-  await expect(page.getByRole("link", { name: "Backups" })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Database backups" })).toHaveCount(0)
   await page.goto("/settings/plugins")
   await turn(page)
   await expect(page.getByRole("switch", { name: "Databases", exact: true })).toBeChecked()
