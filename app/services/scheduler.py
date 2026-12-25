@@ -24,6 +24,8 @@ from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger("tetra.scheduler")
 
+JOBS_AT_ONCE = 10
+
 
 async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob, patience: float = 30.0) -> tuple[str, str, int]:
     start = time.monotonic()
@@ -40,33 +42,44 @@ async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob, patience: 
 async def run_due_jobs(http_client: httpx.AsyncClient, now: datetime) -> int:
     """Run every enabled job whose cron matches ``now``. Returns how many fired.
 
-    Jobs of teams that switched the plugin off stay as they are and don't catch up later.
+    Jobs of teams that switched the plugin off stay as they are and don't catch up later. No
+    session is open while an address is waited for: SQLite has one writer.
     """
     async with session_scope() as session:
         paused = await PluginStateService(session, get_settings()).paused("cron")
-        jobs = list(
-            (await session.scalars(select(ScheduledJob).where(ScheduledJob.enabled.is_(True)))).all()
-        )
+        jobs = await session.scalars(select(ScheduledJob).where(ScheduledJob.enabled.is_(True)))
         due = [
-            job for job in jobs if cron_matches(job.cron, now) and not paused.covers(job.tenant_id)
+            (job, float((await plugin_settings(session, "cron", job.tenant_id))["patience"]))
+            for job in jobs.all()
+            if cron_matches(job.cron, now) and not paused.covers(job.tenant_id)
         ]
-        for job in due:
-            status, detail, duration = await _execute(
-                http_client, job,
-                float((await plugin_settings(session, "cron", job.tenant_id))["patience"]),
+    turns = asyncio.Semaphore(JOBS_AT_ONCE)
+
+    async def run(job: ScheduledJob, patience: float) -> None:
+        async with turns:
+            await _record_run(job.id, now, await _execute(http_client, job, patience))
+
+    await asyncio.gather(*(run(*one) for one in due))
+    return len(due)
+
+
+async def _record_run(job_id: str, now: datetime, answer: tuple[str, str, int]) -> None:
+    status, detail, duration = answer
+    async with session_scope() as session:
+        job = await session.get(ScheduledJob, job_id)
+        if job is None:  # Removed while its address was waited for.
+            return
+        if status == JOB_STATUS_ERROR:
+            logger.warning("scheduled job %s (%s) failed: %s", job.id, job.name, detail)
+        session.add(
+            JobRun(
+                job_id=job.id, tenant_id=job.tenant_id, status=status,
+                detail=detail, duration_ms=duration,
             )
-            if status == JOB_STATUS_ERROR:
-                logger.warning("scheduled job %s (%s) failed: %s", job.id, job.name, detail)
-            session.add(
-                JobRun(
-                    job_id=job.id, tenant_id=job.tenant_id, status=status,
-                    detail=detail, duration_ms=duration,
-                )
-            )
-            job.last_run_at = now
-            job.last_status = status
-            job.last_detail = detail
-        return len(due)
+        )
+        job.last_run_at = now
+        job.last_status = status
+        job.last_detail = detail
 
 
 async def run_uptime_checks() -> int:

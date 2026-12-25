@@ -14,6 +14,7 @@ from app.services.notifications import (
     DEPLOY_SUCCEEDED,
     NotificationService,
 )
+from tests.other_writer import somebody_else_saves
 
 
 def _mock_transport(captured: list, *, status: int = 200):
@@ -126,6 +127,25 @@ def test_unreachable_endpoint_is_swallowed():
 
     ok, label = asyncio.run(go())
     assert ok is False and label == "unreachable"
+
+
+def test_others_can_save_while_webhooks_are_called():
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await somebody_else_saves()
+        return httpx.Response(200)
+
+    async def go():
+        await init_db()
+        async with session_scope() as s:
+            svc = NotificationService(s, transport=httpx.MockTransport(slow))
+            # Not saved yet, like what a caller may have written before it tells the webhooks.
+            for name in ("a", "b"):
+                await svc.create("t1", name=name, url=f"https://{name}.example/hook")
+            assert await svc.dispatch("t1", DEPLOY_FAILED, {}) == 2
+        async with session_scope() as s:
+            return [c.last_status for c in await NotificationService(s).list_for_tenant("t1")]
+
+    assert asyncio.run(go()) == ["ok", "ok"]
 
 
 def test_deploys_service_notify_helper_dispatches_best_effort():

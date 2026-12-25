@@ -2,12 +2,14 @@ import asyncio
 from datetime import UTC, datetime
 
 import httpx
+from sqlalchemy import select
 
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant
-from app.models.job import ScheduledJob
+from app.models.job import JobRun, ScheduledJob
 from app.modules.auth.service import AuthService
 from app.services.scheduler import run_due_jobs
+from tests.other_writer import somebody_else_saves
 
 
 async def _seed() -> str:
@@ -109,3 +111,34 @@ def test_scheduler_fires_due_job_and_records_run(client):
     assert len(runs) == 1
     assert runs[0]["status"] == "ok"
     assert runs[0]["detail"] == "200"
+
+
+async def _add_jobs(*addresses: str) -> None:
+    async with session_scope() as session:
+        session.add_all([
+            ScheduledJob(tenant_id=f"team-{i}", name=f"job {i}", cron="* * * * *", url=url)
+            for i, url in enumerate(addresses)
+        ])
+
+
+async def _outcomes() -> dict[str, tuple[str, str]]:
+    """What each job says of its last run, by address."""
+    async with session_scope() as session:
+        jobs = {j.id: j for j in await session.scalars(select(ScheduledJob))}
+        runs = list(await session.scalars(select(JobRun)))
+        assert sorted(r.job_id for r in runs) == sorted(j.id for j in jobs.values() if j.last_run_at)
+        return {j.url: (j.last_status, j.last_detail) for j in jobs.values()}
+
+
+def test_others_can_save_while_jobs_wait_for_an_answer(client):
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await somebody_else_saves()
+        return httpx.Response(200)
+
+    async def go():
+        await _add_jobs("https://one.test/", "https://two.test/")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
+            assert await run_due_jobs(http, datetime(2026, 7, 10, 3, 4, tzinfo=UTC)) == 2
+        return await _outcomes()
+
+    assert asyncio.run(go()) == {"https://one.test/": ("ok", "200"), "https://two.test/": ("ok", "200")}

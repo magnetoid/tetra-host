@@ -7,6 +7,7 @@ import httpx
 from app.db import init_db, session_scope
 from app.models.uptime import UPTIME_DOWN, UPTIME_UNKNOWN, UPTIME_UP
 from app.services.uptime import APP_DOWN, APP_UP, UptimeService
+from tests.other_writer import somebody_else_saves
 
 
 def _transport(status: int | None):
@@ -108,6 +109,54 @@ def test_scheduler_run_uptime_checks_wrapper():
         return await run_uptime_checks()
 
     assert asyncio.run(go()) == 1
+
+
+def test_others_can_save_while_sites_are_asked():
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await somebody_else_saves()
+        return httpx.Response(500)
+
+    async def notify(*_) -> None:
+        await somebody_else_saves()
+
+    async def go():
+        await init_db()
+        async with session_scope() as s:
+            for name in ("a", "b"):
+                await UptimeService(s).create("t1", name=name, url=f"https://{name}.example")
+        async with session_scope() as s:
+            svc = UptimeService(s, transport=httpx.MockTransport(slow))
+            assert await svc.run_all_due(notify) == 2
+        async with session_scope() as s:
+            monitors = await UptimeService(s).list_for_tenant("t1")
+            # On demand it is the same.
+            await UptimeService(s, transport=httpx.MockTransport(slow)).check_one(monitors[0], notify)
+            return [m.status for m in monitors]
+
+    assert asyncio.run(go()) == [UPTIME_DOWN, UPTIME_DOWN]
+
+
+def test_a_check_changed_while_its_site_is_asked_stays_as_changed():
+    async def meanwhile(request: httpx.Request) -> httpx.Response:
+        async with session_scope() as s:
+            for monitor in await UptimeService(s).list_for_tenant("t1"):
+                if monitor.name == "paused":
+                    monitor.enabled = False
+                elif request.url.host == "gone.example" and monitor.name == "gone":
+                    await UptimeService(s).delete("t1", monitor.id)
+        return httpx.Response(200)
+
+    async def go():
+        await init_db()
+        async with session_scope() as s:
+            for name in ("gone", "paused"):
+                await UptimeService(s).create("t1", name=name, url=f"https://{name}.example")
+        async with session_scope() as s:
+            await UptimeService(s, transport=httpx.MockTransport(meanwhile)).run_all_due()
+        async with session_scope() as s:
+            return [(m.name, m.enabled, m.status) for m in await UptimeService(s).list_for_tenant("t1")]
+
+    assert asyncio.run(go()) == [("paused", False, UPTIME_UNKNOWN)]
 
 
 def test_delete_scoped_to_tenant():
