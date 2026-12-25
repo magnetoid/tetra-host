@@ -103,12 +103,15 @@ def _hook_url(hook_id: str) -> str:
 
 
 class ConsoleService:
-    """Everything is asked for the team of the person signed in."""
+    """Everything is asked for the team of the person signed in, or for ``team``: a platform admin
+    may look at the projects of another one, and change nothing there."""
 
-    def __init__(self, session: AsyncSession, admin: AdminUser, request: Request) -> None:
+    def __init__(
+        self, session: AsyncSession, admin: AdminUser, request: Request, *, team: str | None = None
+    ) -> None:
         self.session = session
         self.admin = admin
-        self.team = admin.tenant_id or ""
+        self.team = team or admin.tenant_id or ""
         self.request = request
         self.workspaces = WorkspaceService(session)
         self.deploys = DeploysService(request)
