@@ -303,3 +303,21 @@ def test_the_limiter_forgets_what_is_over(monkeypatch):
         return len(limiter._buckets)
 
     assert asyncio.run(run()) == 1
+
+
+def test_giving_one_back_leaves_the_others_as_they_were(monkeypatch):
+    """A starts, B is wrong, then A turns out right: B's still counts for as long as it should."""
+    now = 1000.0
+    monkeypatch.setattr("app.rate_limit.monotonic", lambda: now)
+
+    async def run() -> bool:
+        nonlocal now
+        limiter = InMemoryRateLimiter()
+        first = await limiter.check("key", 1 + 1, 60)
+        now += 50
+        await limiter.check("key", 1 + 1, 60)
+        await limiter.give_back("key", first.counted_at)
+        now += 20  # 70 seconds after A, 20 after B
+        return (await limiter.check("key", 1, 60)).allowed
+
+    assert asyncio.run(run()) is False

@@ -80,11 +80,11 @@ class SignInLimits:
 
     @asynccontextmanager
     async def _counted(self, limits: list[tuple[str, int, int]]) -> AsyncIterator[None]:
-        counted: list[str] = []
+        counted: list[tuple[str, float]] = []
 
         async def give_back() -> None:
-            for key in counted:
-                await self._limiter.give_back(key)
+            for key, counted_at in counted:
+                await self._limiter.give_back(key, counted_at)
 
         for key, limit, window in limits:
             if limit <= 0:
@@ -93,7 +93,7 @@ class SignInLimits:
             if not decision.allowed:
                 await give_back()
                 raise TooManyAttempts(decision.retry_after_seconds)
-            counted.append(key)
+            counted.append((key, decision.counted_at))
         # Breaking off (CancelledError) isn't an Exception, so it stays counted.
         try:
             yield

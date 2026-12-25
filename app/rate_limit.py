@@ -11,6 +11,8 @@ class RateLimitDecision:
     allowed: bool
     retry_after_seconds: int
     remaining: int
+    # Which one this was, for ``give_back``.
+    counted_at: float = 0.0
 
 
 class InMemoryRateLimiter:
@@ -43,14 +45,15 @@ class InMemoryRateLimiter:
                 allowed=True,
                 retry_after_seconds=0,
                 remaining=remaining,
+                counted_at=now,
             )
 
-    async def give_back(self, key: str) -> None:
-        """Take back one that was counted, because it turned out not to count."""
+    async def give_back(self, key: str, counted_at: float) -> None:
+        """Take back that one, because it turned out not to count. Others that came meanwhile stay."""
         async with self._lock:
             bucket = self._buckets.get(key)
-            if bucket:
-                bucket.pop()
+            if bucket and counted_at in bucket:
+                bucket.remove(counted_at)
             if not bucket:
                 self._buckets.pop(key, None)
 
