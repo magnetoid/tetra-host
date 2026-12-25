@@ -368,6 +368,23 @@ def test_list_and_delete_app_passwords():
 # ── quarantine ──────────────────────────────────────────────────────────────
 
 
+def test_names_in_addresses_are_quoted():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(200, json=[])
+
+    asyncio.run(_client(handler).list_app_passwords("a+b@acme.test"))
+    asyncio.run(_client(handler).list_app_passwords("victim%40rival.test?x@acme.test"))
+    asyncio.run(_client(handler).get_dkim("rival.test?x.acme.test"))
+    assert seen == [
+        "/api/v1/get/app-passwd/all/a%2Bb@acme.test",
+        "/api/v1/get/app-passwd/all/victim%2540rival.test%3Fx@acme.test",
+        "/api/v1/get/dkim/rival.test%3Fx.acme.test",
+    ]
+
+
 def test_list_quarantine_normalizes():
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == "https://mail.test/api/v1/get/quarantine/all"

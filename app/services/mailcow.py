@@ -1,5 +1,6 @@
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ConfigDict
@@ -375,7 +376,7 @@ class MailcowClient:
             self.http_client,
             service="Mailcow",
             method="GET",
-            url=f"{self.base_url}/api/v1/get/dkim/{domain}",
+            url=f"{self.base_url}/api/v1/get/dkim/{quote(domain, safe='')}",
             headers=self.headers(),
         )
         return payload if isinstance(payload, dict) else {}
@@ -463,7 +464,7 @@ class MailcowClient:
             self.http_client,
             service="Mailcow",
             method="GET",
-            url=f"{self.base_url}/api/v1/get/app-passwd/all/{mailbox}",
+            url=f"{self.base_url}/api/v1/get/app-passwd/all/{quote(mailbox, safe='@')}",
             headers=self.headers(),
         )
         if not isinstance(payload, list):

@@ -9,6 +9,7 @@ report instead of failing the whole operation on a DNS hiccup.
 
 import asyncio
 import logging
+import re
 import secrets
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -47,6 +48,10 @@ logger = logging.getLogger(__name__)
 # App-password plaintext is write-only in mailcow (stored hashed, never echoed),
 # so we generate a strong secret here and reveal it to the caller exactly once.
 _APP_PW_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # no ambiguous 0/o/1/l
+
+
+# One "@", and nothing that means something else in the address of a request to Mailcow.
+_MAILBOX = re.compile(r"[^@%?#/\\\s\x00-\x1f\x7f]+@[^@%?#/\\\s\x00-\x1f\x7f]+")
 
 
 def generate_password() -> str:
@@ -175,7 +180,9 @@ class MailService:
     async def _ensure_mailbox_access(
         self, session: AsyncSession, tenant_id: str | None, username: str
     ) -> None:
-        if not await self._mailbox_accessible(session, tenant_id, username):
+        if not _MAILBOX.fullmatch(username) or not await self._mailbox_accessible(
+            session, tenant_id, username
+        ):
             # 404, not 403 — don't leak which mailboxes exist on the platform.
             raise ProviderAPIError(
                 service="Mailcow", message="Mailbox not found.", status_code=404
