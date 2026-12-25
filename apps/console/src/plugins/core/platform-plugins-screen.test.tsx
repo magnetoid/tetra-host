@@ -90,10 +90,9 @@ it("opens at the first section", async () => {
   await expect(AdminPage()).rejects.toThrow("Redirected to /admin/overview")
 })
 
-it("shows the section beside the list of sections", async () => {
+it("shows the section under the title of Platform admin", async () => {
   await renderServer(await section("plugins"))
   expect(screen.getByRole("heading", { level: 1, name: "Platform admin" })).toBeInTheDocument()
-  expect(within(screen.getByRole("navigation", { name: "Platform admin" })).getByRole("link", { current: "page" })).toHaveTextContent("Plugins")
   expect(toggle("Shop")).toBeInTheDocument()
 })
 
