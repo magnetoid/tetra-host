@@ -4,14 +4,18 @@ import { Badge } from "@/components/ui/badge"
 import { Empty } from "@/components/ui/empty"
 import { Cell, Row, Table } from "@/components/ui/table"
 import type { PlatformTeam } from "@/contract/platform"
+import type { Plan } from "@/contract/usage"
 import { allPages } from "@/lib/all-pages"
 
+import { answerTo } from "./answer-to"
+import { ChangePlan } from "./change-plan"
 import { TeamActions } from "./team-actions"
 import { STATE, STATE_TONE } from "./words"
 
 /** Every team on the platform. New ones wait here for a yes. */
 export async function TeamsScreen() {
-  const teams = await allPages<PlatformTeam>("/tenants")
+  // Without plans, as when Usage is switched off, the rest still works.
+  const [teams, plans] = await Promise.all([allPages<PlatformTeam>("/tenants"), answerTo<Plan[]>("/plans")])
   const waiting = teams.filter((t) => t.status === "pending")
   const others = teams.filter((t) => t.status !== "pending")
   return (
@@ -30,7 +34,12 @@ export async function TeamsScreen() {
               </Cell>
               <Cell className="text-[13px] text-muted-foreground">{team.plan_key || "No plan"}</Cell>
               <Cell><Badge tone={STATE_TONE[team.status]}>{STATE[team.status]}</Badge></Cell>
-              <Cell><TeamActions team={team} /></Cell>
+              <Cell>
+                <div className="flex flex-wrap gap-2">
+                  {plans && plans.length > 0 && team.status !== "rejected" && <ChangePlan team={team} plans={plans} />}
+                  <TeamActions team={team} />
+                </div>
+              </Cell>
             </Row>
           ))}
         </Table>

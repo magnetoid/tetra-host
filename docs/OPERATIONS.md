@@ -298,6 +298,10 @@ Migration `0021_backups` adds the tables.
   `0013_plan_mail_limits` adds them with these defaults: free 1 mailbox and 1 GB, pro 25 and
   25 GB, business 200 and 200 GB. A plan with 0 of either has no mail. Lowering a limit takes
   nothing away; the team can't add more until it is under it.
+- A team starts on the free plan. A platform admin puts it on another under Platform admin,
+  Teams, Change plan, or with `tetra tenants plan SLUG PLAN`. When the team has more apps or
+  mail than the new plan allows, that is said first and needs a second yes (`--even-if-over`).
+  Apps it already has keep the memory and vCPU they were given.
 - `MAIL_WEBMAIL_URL` is the webmail address shown on the Mail tab. Empty hides the link.
   `MAIL_HOSTNAME` is the MX target, and IMAP and SMTP settings are shown only when it is set.
 - "Add missing records" adds only records that are missing, and only in a zone kept here. A

@@ -14,6 +14,9 @@ export type PlatformTeam = {
   plan_key: string
 }
 
+/** `PUT /tenants/{slug}/plan`. A 409 means the team has more than the plan allows; `even_if_over` changes it anyway. */
+export type TeamPlanInput = { plan_key: string; even_if_over: boolean }
+
 /** `team` is a name, empty when the event has no team or the team is gone. */
 export type AuditEvent = { actor_email: string; action: string; target: string; details: string; created_at: string; team: string; through: string }
 /** `GET /audit`, newest first. `total` counts everything that fits the filter. */

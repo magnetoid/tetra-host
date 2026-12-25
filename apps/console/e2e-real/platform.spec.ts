@@ -40,6 +40,15 @@ test("plans and credit are kept by the real backend", async ({ page, team }) => 
   await expect(plan).toContainText("$9.50")
   await expect(plan).toContainText("2 apps, 3 domains, no mailboxes")
 
+  await page.goto("/admin/teams")
+  const row = page.getByRole("table", { name: "Teams" }).getByRole("row").filter({ hasText: team.slug })
+  await row.getByRole("button", { name: "Change plan of Acme" }).click()
+  const asked = page.getByRole("alertdialog", { name: "Change plan of Acme" })
+  await asked.getByLabel("Plan").selectOption(`${team.slug}: 2 apps, no mailboxes`)
+  await asked.getByRole("button", { name: "Change plan" }).click()
+  await expect(page.getByText(`Acme is on ${team.slug} now`)).toBeVisible()
+  await expect(asked).toHaveCount(0)
+
   // Every test's team is called Acme.
   const who = `Acme (${team.slug})`
   await page.goto("/admin/ai-credits")

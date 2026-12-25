@@ -808,6 +808,12 @@ class TenantCreateRequest(BaseModel):
     slug: str
 
 
+class TenantPlanRequest(BaseModel):
+    plan_key: str = Field(min_length=1, max_length=64)
+    # The team keeps what it has over the new limits, and can't add more.
+    even_if_over: bool = False
+
+
 class TenantAdminCreateRequest(BaseModel):
     tenant_slug: str
     email: str

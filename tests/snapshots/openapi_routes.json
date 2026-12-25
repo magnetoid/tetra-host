@@ -2785,5 +2785,14 @@
     ],
     "request": "SSOConfigRequest",
     "response": "SSOConfigResponse"
+  },
+  "PUT /api/v1/tenants/{tenant_slug}/plan": {
+    "operationId": "api_change_tenant_plan_api_v1_tenants__tenant_slug__plan_put",
+    "parameters": [
+      "header:authorization",
+      "path:tenant_slug!"
+    ],
+    "request": "TenantPlanRequest",
+    "response": "TenantSummary"
   }
 }

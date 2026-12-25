@@ -37,6 +37,7 @@ it("lists them all, however many there are", async () => {
 it("offers only the steps the backend allows", async () => {
   await openAdmin("teams")
   const buttons = within(screen.getByRole("table", { name: "Teams" })).getAllByRole("button")
+    .filter((b) => !b.getAttribute("aria-label")?.startsWith("Change plan"))
   expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
     "Approve Field Notes", "Reject Field Notes", "Approve Paper Kite", "Reject Paper Kite",
     "Suspend Northlight Studio", "Suspend Harbor Cafe", "Reactivate Old Mill",
@@ -65,6 +66,71 @@ it("says so when somebody else was faster", async () => {
   expect(await screen.findByText("Field Notes was changed by somebody else. The list is up to date now.")).toBeInTheDocument()
   expect(screen.queryByText(/tenant/)).not.toBeInTheDocument()
   expect(router.refresh).toHaveBeenCalled()
+})
+
+const planButton = (team: string) => screen.queryByRole("button", { name: `Change plan of ${team}` })
+
+it("puts a team on another plan", async () => {
+  await openAdmin("teams")
+  await userEvent.click(planButton("Harbor Cafe")!)
+  const asked = within(screen.getByRole("alertdialog", { name: "Change plan of Harbor Cafe" }))
+  expect(asked.getAllByRole("option").map((o) => o.textContent)).toEqual([
+    "Starter: 3 apps, 5 mailboxes", "Pro: 10 apps, 25 mailboxes",
+  ])
+  const send = asked.getByRole("button", { name: "Change plan" })
+  expect(send).toBeDisabled()
+  await userEvent.selectOptions(asked.getByLabelText("Plan"), "pro")
+  await userEvent.click(send)
+  expect(client).toHaveBeenCalledWith("/tenants/harbor-cafe/plan", { method: "PUT", body: { plan_key: "pro", even_if_over: false } })
+  expect(await screen.findByText("Harbor Cafe is on Pro now")).toBeInTheDocument()
+  expect(router.refresh).toHaveBeenCalled()
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+})
+
+it("asks again when the plan is too small, and forgets that for another plan", async () => {
+  stage.store.platform.plans[0].max_apps = 1
+  stage.store.platform.plans.push({ ...stage.store.platform.plans[0], id: "p-mini", key: "mini", name: "Mini", is_default: false })
+  await openAdmin("teams")
+  await userEvent.click(planButton("Northlight Studio")!)
+  const asked = within(screen.getByRole("alertdialog"))
+  await userEvent.selectOptions(asked.getByLabelText("Plan"), "starter")
+  await userEvent.click(asked.getByRole("button", { name: "Change plan" }))
+  expect(await asked.findByRole("alert")).toHaveTextContent(/^Northlight Studio has more than Starter allows: \d+ apps \(1 allowed\)\. It would keep them, but couldn't add more\.$/)
+
+  await userEvent.selectOptions(asked.getByLabelText("Plan"), "mini")
+  expect(asked.queryByRole("alert")).not.toBeInTheDocument()
+  await userEvent.click(asked.getByRole("button", { name: "Change plan" }))
+  await userEvent.click(await asked.findByRole("button", { name: "Change anyway" }))
+  expect(client).toHaveBeenLastCalledWith("/tenants/northlight/plan", { method: "PUT", body: { plan_key: "mini", even_if_over: true } })
+  expect(await screen.findByText("Northlight Studio is on Mini now")).toBeInTheDocument()
+})
+
+it("keeps the choice open when it fails for another reason", async () => {
+  await openAdmin("teams")
+  await userEvent.click(planButton("Harbor Cafe")!)
+  const asked = within(screen.getByRole("alertdialog"))
+  await userEvent.selectOptions(asked.getByLabelText("Plan"), "pro")
+  client.mockRejectedValueOnce(new ApiError(422, { detail: "Pro is archived. Choose another plan." }))
+  await userEvent.click(asked.getByRole("button", { name: "Change plan" }))
+  expect(await asked.findByRole("alert")).toHaveTextContent("Pro is archived. Choose another plan.")
+  expect(asked.getByRole("button", { name: "Change plan" })).toBeEnabled()
+})
+
+it("lets a team off an archived plan, and a waiting one get its first", async () => {
+  stage.store.platform.teams[1].plan_key = "legacy"
+  await openAdmin("teams")
+  await userEvent.click(planButton("Harbor Cafe")!)
+  expect(screen.getByLabelText("Plan")).toHaveDisplayValue("Choose a plan")
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(planButton("Paper Kite")).toBeInTheDocument()
+  expect(planButton("Tin Drum")).not.toBeInTheDocument()
+})
+
+it("still shows the teams when plans can't be had", async () => {
+  stage.refused = "/plans"
+  await openAdmin("teams")
+  expect(screen.getByRole("button", { name: "Suspend Harbor Cafe" })).toBeInTheDocument()
+  expect(planButton("Harbor Cafe")).not.toBeInTheDocument()
 })
 
 it("says how teams get here when there are none", async () => {

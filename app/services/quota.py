@@ -77,7 +77,7 @@ class MailUsage:
     unlimited: bool = False
 
 
-def _gb(mb: int) -> str:
+def format_gb(mb: int) -> str:
     """1024 → "1 GB", 1536 → "1.5 GB"."""
     return f"{mb / 1024:.1f}".removesuffix(".0") + " GB"
 
@@ -169,8 +169,8 @@ class QuotaService:
         if add_storage_mb > 0 and usage.storage_mb_used + add_storage_mb > usage.storage_mb_limit:
             raise QuotaExceeded(
                 reason=(
-                    f"Your plan allows {_gb(usage.storage_mb_limit)} of mail and "
-                    f"{_gb(usage.storage_mb_used)} is given to mailboxes. Choose a smaller size, "
+                    f"Your plan allows {format_gb(usage.storage_mb_limit)} of mail and "
+                    f"{format_gb(usage.storage_mb_used)} is given to mailboxes. Choose a smaller size, "
                     "or ask for a larger plan."
                 ),
                 limit=usage.storage_mb_limit,

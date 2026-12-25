@@ -1462,6 +1462,19 @@ def cmd_tenants_reactivate(args: argparse.Namespace) -> int:
     return _cmd_tenant_action("reactivate", args)
 
 
+def cmd_tenants_plan(args: argparse.Namespace) -> int:
+    try:
+        team = client_from_config().tenant_plan(
+            args.slug, args.plan, even_if_over=args.even_if_over
+        )
+    except TetraError as exc:
+        if exc.status == 409:
+            return die(f"{exc} To change it anyway, add --even-if-over.")
+        raise
+    print(c("✓", "32") + f" {team['slug']} is on the plan {team['plan_key']}")
+    return 0
+
+
 IMPORT_BUSY = {"staging", "cutting_over", "rolling_back", "finalizing"}
 
 
@@ -3599,6 +3612,15 @@ def build_parser() -> argparse.ArgumentParser:
         _sp = tenants.add_parser(_action, help=_help)
         _sp.add_argument("slug", help="tenant slug")
         _sp.set_defaults(func=globals()[f"cmd_tenants_{_action}"])
+
+    _sp = tenants.add_parser("plan", help="put a team on another plan")
+    _sp.add_argument("slug", help="team slug")
+    _sp.add_argument("plan", help="the plan's key, from `tetra plans list`")
+    _sp.add_argument(
+        "--even-if-over", action="store_true",
+        help="also when the team has more than the plan allows: it keeps that, but can't add more",
+    )
+    _sp.set_defaults(func=cmd_tenants_plan)
 
     admin = sub.add_parser("admin", help="platform operator tools (platform-admin)").add_subparsers(
         dest="admin_cmd", required=True

@@ -149,6 +149,7 @@ from app.api.contracts import (
     TenantAdminCreateRequest,
     TenantCreateRequest,
     TenantCreditOverview,
+    TenantPlanRequest,
     TenantResourceCreateRequest,
     TenantResourceSummary,
     TenantStatusCounts,
@@ -213,6 +214,7 @@ from app.modules.errors.service import ErrorsService
 from app.modules.jobs.service import JobError, JobsService
 from app.modules.mail.service import MailService, generate_password
 from app.modules.plans.service import DEFAULT_PLAN_KEY, PlanInUse, PlanService, describe_changes
+from app.modules.plans.team_plan import PlanRefused, PlanTooSmall, TeamPlanService
 from app.modules.reseller.ai_service import AiResellerService
 from app.modules.reseller.service import ResellerError, ResellerService
 from app.modules.reseller.storage_service import StorageService
@@ -3539,6 +3541,32 @@ async def api_reactivate_tenant(
     await session.flush()
     plan_key = await _resolve_plan_key(session, tenant.plan_id)
     return _tenant_summary(tenant, plan_key)
+
+
+@router.put(
+    "/tenants/{tenant_slug}/plan", response_model=TenantSummary, dependencies=_USAGE_PLATFORM
+)
+async def api_change_tenant_plan(
+    tenant_slug: str,
+    payload: TenantPlanRequest,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_platform_admin),
+) -> TenantSummary:
+    """Put a team on another plan. 409 when it has more than the plan allows: send
+    ``even_if_over`` to change it anyway."""
+    tenant = await AuthService(session).get_tenant_by_slug(tenant_slug)
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found.")
+    try:
+        plan = await TeamPlanService(session, MailService(request)).change(
+            current_admin, tenant, payload.plan_key, even_if_over=payload.even_if_over
+        )
+    except PlanRefused as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    except PlanTooSmall as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return _tenant_summary(tenant, plan.key)
 
 
 @router.post("/tenant-admins", response_model=AdminSummary)
