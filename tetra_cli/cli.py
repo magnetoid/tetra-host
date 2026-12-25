@@ -1478,6 +1478,70 @@ def cmd_tenants_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _owner_names(account: dict) -> str:
+    return ", ".join(o["email"] for o in account["owners"]) or "no owner yet"
+
+
+def _print_owner_link(link: dict) -> None:
+    print(f"  Send this link to {link['email']}:")
+    print("  " + c(link["accept_url"], "36"))
+    print("  It works once, for 14 days, and isn't shown again. Put your console's address in front of it.")
+
+
+def cmd_accounts_list(args: argparse.Namespace) -> int:
+    print_table(
+        ["ACCOUNT", "NAME", "OWNER", "PLAN", "STATE", "PEOPLE", "PROJECTS", "LAST SIGN-IN"],
+        [
+            [a["slug"], a["name"], _owner_names(a), a["plan_key"], status_color(a["status"]),
+             str(a["people"]), str(a["projects"]), _utc_minute(a["last_sign_in"])]
+            for a in client_from_config().accounts()
+        ],
+    )
+    return 0
+
+
+def cmd_accounts_show(args: argparse.Namespace) -> int:
+    account = client_from_config().account(args.slug)
+    print(c(account["name"], "1") + f"  {account['slug']}  {status_color(account['status'])}")
+    print(f"  owner: {_owner_names(account)}")
+    use = account["use"]
+    parts = []
+    for what in ("apps", "domains", "mailboxes"):
+        used, limit = use[what], use[f"{what}_limit"]
+        text = f"{what} {'unknown' if used is None else used}"
+        parts.append(text if limit is None or used is None else f"{text} of {limit}")
+    print(f"  plan {account['plan_name'] or 'none'}: " + ", ".join(parts))
+    print(c("people", "1"))
+    print_table(["NAME", "EMAIL", "ROLE", "SECOND STEP", "LAST SIGN-IN"], [
+        [p["name"], p["email"], p["role"], f"second step {'on' if p['second_step'] else 'off'}",
+         _utc_minute(p["last_sign_in"])]
+        for p in account["team"]
+    ])
+    if account["invites"]:
+        print(c("invited", "1"))
+        print_table(["EMAIL", "ROLE", "LINK WORKS"], [
+            [i["email"], i["role"], f"until {_utc_minute(i['expires_at'])}"] for i in account["invites"]
+        ])
+    if account["project_list"]:
+        print(c("projects", "1"))
+        print_table(["PROJECT", "ADDRESS", "STATE"], [
+            [p["name"], p["address"] or "", status_color(p["state"])] for p in account["project_list"]
+        ])
+    return 0
+
+
+def cmd_accounts_new(args: argparse.Namespace) -> int:
+    made = client_from_config().create_account(args.name, args.owner, args.plan)
+    print(c("✓", "32") + f" account {made['account']['slug']} made")
+    _print_owner_link(made["link"])
+    return 0
+
+
+def cmd_accounts_owner_link(args: argparse.Namespace) -> int:
+    _print_owner_link(client_from_config().account_owner_link(args.slug, args.email))
+    return 0
+
+
 IMPORT_BUSY = {"staging", "cutting_over", "rolling_back", "finalizing"}
 
 
@@ -3686,6 +3750,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp = plans.add_parser("archive", help="archive a plan")
     sp.add_argument("plan_id", help="plan ID")
     sp.set_defaults(func=cmd_plans_archive)
+
+    accounts = sub.add_parser(
+        "accounts", help="every account on the platform, and new ones (platform admins)"
+    ).add_subparsers(dest="accounts_cmd", required=True)
+    accounts.add_parser("list", help="accounts with their owners").set_defaults(func=cmd_accounts_list)
+    sp = accounts.add_parser("show", help="one account: its people, projects and use of its plan")
+    sp.add_argument("slug", help="the account, as `tetra accounts list` shows it")
+    sp.set_defaults(func=cmd_accounts_show)
+    sp = accounts.add_parser("new", help="make an account, and a link for its owner")
+    sp.add_argument("name")
+    sp.add_argument("--owner", required=True, metavar="EMAIL", help="the owner's email")
+    sp.add_argument("--plan", default="", help="the plan's key, from `tetra plans list`")
+    sp.set_defaults(func=cmd_accounts_new)
+    sp = accounts.add_parser("owner-link", help="a new link for an owner; the one before stops working")
+    sp.add_argument("slug")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_accounts_owner_link)
 
     tenants = sub.add_parser("tenants", help="manage tenants (platform-admin)").add_subparsers(
         dest="tenants_cmd", required=True

@@ -812,6 +812,23 @@ class TetraClient:
         )
 
     # ── Platform admin ────────────────────────────────────────────────────
+    def accounts(self) -> list[dict]:
+        """Every account on the platform, with its owners."""
+        return self._request("GET", "/admin/accounts")
+
+    def account(self, slug: str) -> Any:
+        return self._request("GET", f"/admin/accounts/{slug}")
+
+    def create_account(self, name: str, owner_email: str, plan_key: str = "") -> Any:
+        """The account and the link for its owner, which is answered only here."""
+        return self._request(
+            "POST", "/admin/accounts",
+            json_body={"name": name, "owner_email": owner_email, "plan_key": plan_key},
+        )
+
+    def account_owner_link(self, slug: str, email: str) -> Any:
+        return self._request("POST", f"/admin/accounts/{slug}/owner-link", json_body={"email": email})
+
     def admin_overview(self) -> Any:
         return self._request("GET", "/admin/overview")
 

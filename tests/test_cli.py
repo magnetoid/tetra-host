@@ -1086,6 +1086,75 @@ def test_the_cli_makes_an_owner():
     assert args.role == "owner"
 
 
+ACCOUNT = {
+    "slug": "harbor", "name": "Harbor Cafe", "status": "active", "plan_key": "small", "is_platform": False,
+    "owners": [{"name": "Ana", "email": "ana@harbor.example"}], "people": 2, "projects": 1,
+    "last_sign_in": "2026-12-24T14:05:00Z",
+}
+OWNER_LINK = {
+    "email": "ana@harbor.example", "accept_url": "/auth/accept-invite?token=raw", "expires_at": "2027-01-08T10:00:00Z",
+}
+
+
+def _accounts_answer(monkeypatch, answer, asked):
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        asked.append((request.method, request.url.path, body))
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+
+def test_accounts_list(monkeypatch, capsys):
+    asked = []
+    nobody = {**ACCOUNT, "slug": "blue", "name": "Blue", "owners": [], "plan_key": "", "last_sign_in": None}
+    _accounts_answer(monkeypatch, [ACCOUNT, nobody], asked)
+    assert main(["accounts", "list"]) == 0
+    assert asked == [("GET", "/api/v1/admin/accounts", None)]
+    out = capsys.readouterr().out
+    for text in ("harbor", "Harbor Cafe", "ana@harbor.example", "small", "active", "2026-12-24 14:05", "no owner yet", "never"):
+        assert text in out
+
+
+def test_accounts_show(monkeypatch, capsys):
+    asked = []
+    person = {"id": "p-1", "name": "Ana", "email": "ana@harbor.example", "role": "owner", "second_step": True, "last_sign_in": None}
+    _accounts_answer(monkeypatch, {
+        **ACCOUNT, "plan_name": "Small",
+        "team": [person, {**person, "name": "Max", "role": "member", "second_step": False}],
+        "invites": [{"id": "i-1", "email": "eva@harbor.example", "role": "owner", "expires_at": "2027-01-08T10:00:00Z"}],
+        "use": {"apps": 1, "apps_limit": 5, "domains": 2, "domains_limit": None, "mailboxes": None, "mailboxes_limit": 20},
+        "project_list": [{"slug": "shop", "name": "Shop", "address": "shop.harbor.example", "state": "live", "deployments": []}],
+    }, asked)
+    assert main(["accounts", "show", "harbor"]) == 0
+    assert asked == [("GET", "/api/v1/admin/accounts/harbor", None)]
+    out = capsys.readouterr().out
+    for text in (
+        "second step on", "second step off", "apps 1 of 5", "domains 2", "mailboxes unknown",
+        "eva@harbor.example", "until 2027-01-08", "Shop", "shop.harbor.example", "live",
+    ):
+        assert text in out
+    assert "domains 2 of" not in out
+
+
+def test_a_new_account_and_a_new_owner_link(monkeypatch, capsys):
+    asked = []
+    _accounts_answer(monkeypatch, {"account": ACCOUNT, "link": OWNER_LINK}, asked)
+    assert main(["accounts", "new", "Harbor Cafe", "--owner", "ana@harbor.example", "--plan", "small"]) == 0
+    once = "It works once, for 14 days, and isn't shown again. Put your console's address in front of it."
+    out = capsys.readouterr().out
+    assert "/auth/accept-invite?token=raw" in out and once in out
+    _accounts_answer(monkeypatch, OWNER_LINK, asked)
+    assert main(["accounts", "owner-link", "harbor", "ana@harbor.example"]) == 0
+    out = capsys.readouterr().out
+    assert "/auth/accept-invite?token=raw" in out and once in out
+    assert asked == [
+        ("POST", "/api/v1/admin/accounts",
+         {"name": "Harbor Cafe", "owner_email": "ana@harbor.example", "plan_key": "small"}),
+        ("POST", "/api/v1/admin/accounts/harbor/owner-link", {"email": "ana@harbor.example"}),
+    ]
+
+
 def test_client_sso_set_and_get_paths():
     seen = {}
 
