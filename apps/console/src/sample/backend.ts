@@ -560,7 +560,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (store.offEverywhere.has("backups")) return refuse(404, "plugin_disabled")
     return adminBackups(store, method, parts.slice(2), data, now)
   }
-  const forStaff = platform(store, method, parts, query, data, now, usageOn)
+  const forStaff = platform(store, method, parts, query, data, now, usageOn, () => store.projects.map((p) => summary(p, now)))
   if (forStaff) return forStaff
   if (parts[0] === "console" && parts[1] === "ai-apps") {
     return isPluginOn(store, "mcp") ? aiApps(store, method, parts, data, now) : refuse(404, "plugin_disabled")

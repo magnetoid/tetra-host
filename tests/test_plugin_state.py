@@ -355,7 +355,7 @@ def test_the_core_lists_teams_for_platform_admins():
         return [item.id for item in staff["admin_sections"]], owner["admin_sections"]
 
     staff, owner = run(scenario)
-    assert "core.teams" in staff
+    assert "core.accounts" in staff
     assert owner == []
 
 
@@ -370,5 +370,5 @@ def test_plans_leave_platform_admin_when_usage_is_off():
 
     on, off = run(scenario)
     assert "usage.plans" in on
-    assert "core.teams" in off
+    assert "core.accounts" in off
     assert not [item for item in off if item.startswith("usage.")]

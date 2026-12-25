@@ -32,12 +32,12 @@ it("shows who is waiting, what works and what is connected", async () => {
   expect(within(part("Providers")).getByText("Cloudflare").closest("li")).toHaveTextContent("Not set up")
 })
 
-it("counts teams, what they have and what they were promised", async () => {
+it("counts accounts, what they have and what they were promised", async () => {
   await openAdmin("overview")
-  expect(["Active", "Waiting", "Suspended", "Rejected"].map((t) => number("Teams", t))).toEqual(["2", "2", "1", "1"])
-  expect(within(part("Teams")).getByRole("link", { name: "All teams" })).toHaveAttribute("href", "/admin/teams")
+  expect(["Active", "Waiting", "Suspended", "Rejected"].map((t) => number("Accounts", t))).toEqual(["2", "2", "1", "1"])
+  expect(within(part("Accounts")).getByRole("link", { name: "All accounts" })).toHaveAttribute("href", "/admin/accounts")
   expect(["People", "Apps", "Databases", "Plans"].map((t) => number("In total", t))).toEqual(["9", "14", "4", "2"])
-  expect(["vCPU", "Memory", "Disk"].map((t) => number("Promised to teams", t))).toEqual(["9", "18 GB", "90 GB"])
+  expect(["vCPU", "Memory", "Disk"].map((t) => number("Promised to accounts", t))).toEqual(["9", "18 GB", "90 GB"])
 })
 
 it("shows the five latest changes", async () => {
@@ -50,7 +50,7 @@ it("shows the five latest changes", async () => {
 
 it("leaves out money parts that are all zero", async () => {
   await openAdmin("overview")
-  expect(number("AI", "Credit held for teams")).toBe("$45.60")
+  expect(number("AI", "Credit held for accounts")).toBe("$45.60")
   expect(screen.queryByRole("region", { name: "Sales" })).not.toBeInTheDocument()
 })
 

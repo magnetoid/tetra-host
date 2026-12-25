@@ -8,6 +8,7 @@ it("keeps old addresses of this console working", () => {
     "/projects/:project/settings/storage": "/projects/:project/storage",
     "/account/security": "/account/profile",
     "/account/api-keys": "/account/profile",
+    "/admin/teams": "/admin/accounts",
   })
   expect(movedRedirects().every((r) => !r.permanent)).toBe(true)
 })

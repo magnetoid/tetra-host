@@ -82,7 +82,7 @@ const checking = <p className="text-muted-foreground">Checking…</p>
 const short = (n: number) => String(Math.round(n * 10) / 10)
 
 export async function PlatformOverviewScreen() {
-  const { tenant_status: teams, totals, committed_resources: promised, revenue, ai, pending_tenants, recent_events } =
+  const { tenant_status: accounts, totals, committed_resources: promised, revenue, ai, pending_tenants, recent_events } =
     await api<PlatformOverview>("/admin/overview")
   const sold = [revenue.resale_total_usd, revenue.margin_total_usd, revenue.resale_30d_usd]
   const spent = [ai.credit_float_usd, ai.spend_30d_usd, ai.requests_30d]
@@ -93,13 +93,13 @@ export async function PlatformOverviewScreen() {
         {pending_tenants.length > 0 && (
           <Part id="waiting" title="Waiting for approval" wide>
             <ul className={ROWS}>
-              {pending_tenants.map((team) => (
-                <li key={team.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              {pending_tenants.map((account) => (
+                <li key={account.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
                   <div className="min-w-0 flex-1 basis-[180px]">
-                    <p className="truncate font-medium">{team.name}</p>
-                    <p className="truncate text-[13px] text-muted-foreground">{team.slug}</p>
+                    <p className="truncate font-medium">{account.name}</p>
+                    <p className="truncate text-[13px] text-muted-foreground">{account.slug}</p>
                   </div>
-                  <TeamActions team={team} />
+                  <TeamActions account={account} />
                 </li>
               ))}
             </ul>
@@ -112,13 +112,13 @@ export async function PlatformOverviewScreen() {
         <Part id="providers" title="Providers">
           <Suspense fallback={checking}><ProviderStates /></Suspense>
         </Part>
-        <Part id="teams" title="Teams" more={<Link href="/admin/teams" className="text-link hover:underline">All teams</Link>}>
-          <Numbers of={[["Active", teams.active], ["Waiting", teams.pending], ["Suspended", teams.suspended], ["Rejected", teams.rejected]]} />
+        <Part id="accounts" title="Accounts" more={<Link href="/admin/accounts" className="text-link hover:underline">All accounts</Link>}>
+          <Numbers of={[["Active", accounts.active], ["Waiting", accounts.pending], ["Suspended", accounts.suspended], ["Rejected", accounts.rejected]]} />
         </Part>
         <Part id="total" title="In total">
           <Numbers of={[["People", totals.admins], ["Apps", totals.apps], ["Databases", totals.databases], ["Plans", totals.plans]]} />
         </Part>
-        <Part id="promised" title="Promised to teams">
+        <Part id="promised" title="Promised to accounts">
           <Numbers of={[
             ["vCPU", short(promised.cpu_millicores / 1000)],
             ["Memory", `${short(promised.mem_mb / 1024)} GB`],
@@ -133,7 +133,7 @@ export async function PlatformOverviewScreen() {
         {spent.some(Boolean) && (
           <Part id="ai" title="AI">
             <Numbers of={[
-              ["Credit held for teams", formatUsd(spent[0])], ["Spent in 30 days", formatUsd(spent[1])],
+              ["Credit held for accounts", formatUsd(spent[0])], ["Spent in 30 days", formatUsd(spent[1])],
               ["Calls in 30 days", spent[2].toLocaleString("en-US")],
             ]} />
           </Part>

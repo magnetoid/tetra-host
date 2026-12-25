@@ -37,7 +37,7 @@ const SCREENS = {
   Plugins: "/settings/plugins",
   "A plugin": "/settings/plugins/analytics",
   "Platform overview": "/admin/overview",
-  "Platform teams": "/admin/teams",
+  "Platform accounts": "/admin/accounts",
   "Platform admins": "/admin/admins",
   "Platform plans": "/admin/plans",
   "Platform AI credits": "/admin/ai-credits",

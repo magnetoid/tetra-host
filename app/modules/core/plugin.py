@@ -47,7 +47,7 @@ class CorePlugin:
             ),
             admin_sections=(
                 Item("core.overview", "Overview", 10),
-                Item("core.teams", "Teams", 20),
+                Item("core.accounts", "Accounts", 20),
                 Item("core.admins", "Admins", 30),
                 Item("core.audit-log", "Audit log", 60),
                 Item("core.plugins", "Plugins", 90),

@@ -34,7 +34,7 @@ it("sends old addresses to where they are now, also once the classic dashboard i
     "/deploys/:path*": "/projects",
     "/logs/:path*": "/projects",
     "/super-admin/:path*": "/admin",
-    "/tenants/:path*": "/admin/teams",
+    "/tenants/:path*": "/admin/accounts",
     "/plans/:path*": "/admin/plans",
     "/credits/:path*": "/admin/ai-credits",
     "/audit/:path*": "/admin/audit-log",
