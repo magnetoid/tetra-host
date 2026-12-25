@@ -191,20 +191,28 @@ class AuthService:
         return used.rowcount == 1
 
     async def _consume_backup_code(self, admin: AdminUser, code: str) -> bool:
-        if not admin.totp_backup_codes:
-            return False
-        try:
-            hashes: list[str] = json.loads(admin.totp_backup_codes)
-        except (ValueError, TypeError):
-            return False
         candidate = totp.hash_backup_code(code)
-        if candidate not in hashes:
-            return False
-        hashes.remove(candidate)
-        admin.totp_backup_codes = json.dumps(hashes)
-        await self.session.flush()
-        logger.info("2fa backup code consumed for admin %s (%d left)", admin.id, len(hashes))
-        return True
+        while admin.totp_backup_codes:
+            stored = admin.totp_backup_codes
+            try:
+                hashes: list[str] = json.loads(stored)
+            except (ValueError, TypeError):
+                return False
+            if candidate not in hashes:
+                return False
+            hashes.remove(candidate)
+            # Only if nobody used one meanwhile, or this one could work twice and theirs come back.
+            used = await self.session.execute(
+                update(AdminUser)
+                .where(AdminUser.id == admin.id, AdminUser.totp_backup_codes == stored)
+                .values(totp_backup_codes=json.dumps(hashes))
+                .execution_options(synchronize_session=False)
+            )
+            await self.session.refresh(admin, ["totp_backup_codes"])
+            if used.rowcount == 1:
+                logger.info("2fa backup code consumed for admin %s (%d left)", admin.id, len(hashes))
+                return True
+        return False
 
     @staticmethod
     def validate_password(password: str) -> None:

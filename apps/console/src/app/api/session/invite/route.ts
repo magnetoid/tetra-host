@@ -11,5 +11,5 @@ export async function POST(request: Request): Promise<Response> {
   if (!token) return refuse(400, "This invitation link isn't complete.")
   if (!full_name || full_name.length > 120) return refuse(400, "Enter a name of at most 120 characters.")
   if (password.length < PASSWORD_LENGTH) return refuse(400, PASSWORD_TOO_SHORT)
-  return startFrom("/auth/accept-invite", { token, full_name, password })
+  return startFrom("/auth/accept-invite", { token, full_name, password }, request.headers.get("X-Forwarded-For"))
 }

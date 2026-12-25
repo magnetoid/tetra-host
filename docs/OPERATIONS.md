@@ -30,7 +30,7 @@ Only failures count, on every way in: signing in (console, old panel, API, CLI) 
 
 Beyond that the answer is 429 with `Retry-After`, also for the right password. Sessions that are open keep working. Invites have only the limit per address. The counts are in memory: restarting the panel clears them.
 
-The address comes from `X-Forwarded-For`, which nginx sets and the console passes on. If something else stands in front of nginx, such as a CDN, nginx has to be told to take the person's address from it (`set_real_ip_from`), or everybody behind it shares one limit.
+The address comes from `X-Forwarded-For`, which nginx sets and the console passes on. If something else stands in front of nginx, such as a CDN, nginx has to be told to take the person's address from it (`set_real_ip_from`), or everybody behind it shares one limit. The same is true for a few minutes while the first version with these limits is rolled out, until the console is switched too, and after `--rollback-console` to an older one.
 
 A code from an authenticator app works once.
 

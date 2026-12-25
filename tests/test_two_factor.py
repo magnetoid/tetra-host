@@ -198,21 +198,46 @@ def test_setting_it_up_anew_starts_afresh(client):
     _enroll(client)  # With a code of the same half minute.
 
 
-def test_the_same_code_twice_at_the_same_moment_works_once(client):
-    _headers_ignored, secret, _codes = _enroll(client)
-    code = _next_code(secret)
+def use_at_the_same_moment(*codes: str) -> list[bool]:
+    """Every one has read the account before any of them writes."""
+    ready = 0
 
-    async def use() -> bool:
+    async def use(code: str) -> bool:
+        nonlocal ready
         async with session_scope() as session:
             auth = AuthService(session)
             person = await auth.get_admin_by_email(ADMIN_EMAIL)
-            read.append(person.totp_last_step)
-            while len(read) < 2:  # Both have read before either writes.
+            ready += 1
+            while ready < len(codes):
                 await asyncio.sleep(0.01)
             return await auth.verify_totp_login(person, code)
 
-    async def both() -> list[bool]:
-        return await asyncio.gather(use(), use())
+    async def all_of_them() -> list[bool]:
+        return await asyncio.gather(*(use(code) for code in codes))
 
-    read: list[int | None] = []
-    assert sorted(asyncio.run(both())) == [False, True]
+    return sorted(asyncio.run(all_of_them()))
+
+
+def test_the_same_code_twice_at_the_same_moment_works_once(client):
+    _headers_ignored, secret, _codes = _enroll(client)
+    code = _next_code(secret)
+    assert use_at_the_same_moment(code, code) == [False, True]
+
+
+def test_a_backup_code_twice_at_the_same_moment_works_once(client):
+    _headers_ignored, _secret, codes = _enroll(client)
+    assert use_at_the_same_moment(codes[0], codes[0]) == [False, True]
+
+
+def test_two_backup_codes_at_the_same_moment_are_both_used_up(client):
+    headers, _secret, codes = _enroll(client)
+    assert use_at_the_same_moment(codes[0], codes[1]) == [True, True]
+    left = client.get("/api/v1/account/2fa", headers=headers).json()["backup_codes_remaining"]
+    assert left == len(codes) - 2
+
+
+def test_a_code_in_other_digits_is_a_code(client):
+    _headers_ignored, secret, _codes = _enroll(client)
+    arabic = _next_code(secret).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+    assert _api_login(client, code=arabic).status_code == 200
+    assert _api_login(client, code="²²²²²²").status_code == 401

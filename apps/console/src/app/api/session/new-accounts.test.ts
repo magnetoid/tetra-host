@@ -40,9 +40,10 @@ it("doesn't sign in when the backend gives no session, as for an email that is k
 
 it("accepts an invitation", async () => {
   const fetch = backend({ token: "secret-token" })
-  expect((await send(invite, INVITED)).status).toBe(204)
+  expect((await send(invite, INVITED, { "X-Forwarded-For": "203.0.113.7" })).status).toBe(204)
   expect(String(fetch.mock.calls[0][0])).toMatch(/\/auth\/accept-invite$/)
   expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual(INVITED)
+  expect(fetch.mock.calls[0][1].headers).toMatchObject({ "X-Forwarded-For": "203.0.113.7" })
 })
 
 it("keeps the reason of a refusal", async () => {

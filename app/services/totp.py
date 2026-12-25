@@ -46,7 +46,8 @@ def _hotp(secret: str, counter: int) -> str:
 
 
 def _normalize_code(code: str) -> str:
-    return "".join(ch for ch in (code or "") if ch.isdigit())
+    # A phone's keyboard may write its own digits, such as Arabic ones.
+    return "".join(str(int(ch)) for ch in (code or "") if ch.isdecimal())
 
 
 def verify(secret: str, code: str, *, window: int = 1, at: float | None = None) -> bool:
