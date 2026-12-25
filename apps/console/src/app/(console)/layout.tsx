@@ -14,7 +14,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
   if (person.role !== "platform_admin" && team.status !== "active") {
     return <><TeamClosed team={team} person={person} /><Toaster /></>
   }
-  const icons = Object.fromEntries(items.menu.map(({ id }) => {
+  const icons = Object.fromEntries([...items.menu, ...(person.role === "platform_admin" ? items.admin_sections : [])].map(({ id }) => {
     const Icon = iconFor(id)
     return [id, <Icon key={id} aria-hidden="true" />]
   }))

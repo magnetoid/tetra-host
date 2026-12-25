@@ -57,6 +57,27 @@ describe("bottom of the menu", () => {
     expect(screen.queryByRole("link", { name: "Platform admin" })).not.toBeInTheDocument()
   })
 
+  it("shows the menu of Platform admin instead of the main one, with a way back", () => {
+    place.pathname = "/admin/accounts/harbor-cafe"
+    render(<Rail capabilities={capabilities} />)
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument()
+    const menu = within(screen.getByRole("navigation", { name: "Platform admin" }))
+    expect(menu.getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Overview", "/admin/overview"], ["Accounts", "/admin/accounts"], ["Admins", "/admin/admins"], ["Plans", "/admin/plans"],
+      ["AI credits", "/admin/ai-credits"], ["Backups", "/admin/backups"], ["Audit log", "/admin/audit-log"], ["Plugins", "/admin/plugins"],
+    ])
+    expect(menu.getByRole("link", { current: "page" })).toHaveTextContent("Accounts")
+    expect(screen.getByRole("link", { name: "Back to Projects" })).toHaveAttribute("href", "/projects")
+    expect(screen.queryByRole("link", { name: "Platform admin" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the main menu for others who open an address of Platform admin", () => {
+    place.pathname = "/admin/accounts"
+    render(<Rail capabilities={{ ...capabilities, person: { ...capabilities.person, role: "owner" } }} />)
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Platform admin" })).not.toBeInTheDocument()
+  })
+
   it("switches between light and dark from the account menu", async () => {
     document.documentElement.dataset.theme = "light"
     render(<Rail capabilities={capabilities} />)

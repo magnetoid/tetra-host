@@ -1,6 +1,6 @@
 "use client"
 
-import { History, ShieldCheck } from "lucide-react"
+import { ArrowLeft, History, ShieldCheck } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
@@ -13,13 +13,16 @@ import { AccountMenu } from "./account-menu"
 import { MainMenu } from "./main-menu"
 import { MenuLink } from "./menu-link"
 
-/** The menu on the left, or on top of a narrow screen. The same on every page. `narrow` leaves only its icons. */
+/** The menu on the left, or on top of a narrow screen. The same on every page, except that Platform admin has
+ *  its own in place of the main one. `narrow` leaves only its icons. */
 export function Rail({ capabilities, icons, narrow = false }: {
   capabilities: Capabilities; icons?: Record<string, ReactNode>; narrow?: boolean
 }) {
   const pathname = usePathname()
   const { items, person, team } = capabilities
   const classic = classicHref("/dashboard")
+  const isAdmin = person.role === "platform_admin"
+  const inAdmin = isAdmin && /^\/admin(\/|$)/.test(pathname)
   return (
     <div
       className={cn(
@@ -34,7 +37,12 @@ export function Rail({ capabilities, icons, narrow = false }: {
         <span className={narrow ? "wide:sr-only" : undefined}>Tetra</span>
       </Link>
       <div className="order-last w-full min-w-0 wide:order-none">
-        <MainMenu items={items.menu} pathname={pathname} icons={icons} narrow={narrow} />
+        {inAdmin ? (
+          <MainMenu
+            key="admin" label="Platform admin" under="/admin" items={items.admin_sections}
+            pathname={pathname} icons={icons} narrow={narrow}
+          />
+        ) : <MainMenu key="main" items={items.menu} pathname={pathname} icons={icons} narrow={narrow} />}
       </div>
       <div className="flex min-w-0 items-center gap-0.5 wide:mt-auto wide:flex-col wide:items-stretch wide:p-0.5">
         {classic && (
@@ -46,11 +54,10 @@ export function Rail({ capabilities, icons, narrow = false }: {
             <span className={narrow ? "wide:sr-only" : undefined}>Classic dashboard</span>
           </a>
         )}
-        {person.role === "platform_admin" && (
-          <MenuLink
-            href="/admin" label="Platform admin" icon={<ShieldCheck aria-hidden="true" />}
-            current={pathname.startsWith("/admin")} narrow={narrow}
-          />
+        {/* In the same place, so that one click leads in and one out. */}
+        {isAdmin && (inAdmin
+          ? <MenuLink href="/projects" label="Back to Projects" icon={<ArrowLeft aria-hidden="true" />} current={false} narrow={narrow} />
+          : <MenuLink href="/admin" label="Platform admin" icon={<ShieldCheck aria-hidden="true" />} current={false} narrow={narrow} />
         )}
         {/* On a wide screen it is in the top right corner of the page. */}
         <div className="min-w-0 wide:hidden"><AccountMenu person={person} team={team} /></div>

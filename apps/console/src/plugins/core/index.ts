@@ -1,4 +1,4 @@
-import { Activity, FolderKanban, Settings } from "lucide-react"
+import { Activity, Blocks, Building2, FolderKanban, LayoutDashboard, ScrollText, Settings, UserCog } from "lucide-react"
 
 import type { Screens } from "../registry"
 import { ActivityScreen } from "./activity-screen"
@@ -29,7 +29,10 @@ import { TeamGeneral } from "./team-general"
 import { VariablesScreen } from "./variables-screen"
 import { VolumesSection } from "./volumes-section"
 
-export const icons = { "core.projects": FolderKanban, "core.activity": Activity, "core.settings": Settings }
+export const icons = {
+  "core.projects": FolderKanban, "core.activity": Activity, "core.settings": Settings,
+  "core.overview": LayoutDashboard, "core.accounts": Building2, "core.admins": UserCog, "core.audit-log": ScrollText, "core.plugins": Blocks,
+}
 
 export const screens: Screens = {
   menu: {
