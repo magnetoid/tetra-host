@@ -100,12 +100,18 @@ def host(monkeypatch):
     async def exists(self, image):
         return True
 
+    async def no_volumes(self):
+        return {}
+
+    async def no_mounts(self, project):
+        return []
+
     monkeypatch.setattr("app.services.builder.Builder.build_from_git", build)
     engine = "app.services.docker_engine.DockerEngine."
     for name, fake in {
         "deploy_stack": up, "remove_stack": down, "container_state": look, "logs": logs, "list_stacks": stacks,
         "edge_containers": edge_containers, "ensure_network": ensure_network, "look_at": look_at,
-        "let_router_in": let_router_in,
+        "let_router_in": let_router_in, "_all_volumes": no_volumes, "stack_mounts": no_mounts,
     }.items():
         monkeypatch.setattr(engine + name, fake)
     monkeypatch.setattr("app.services.health.HealthCheck.__init__.__kwdefaults__", {

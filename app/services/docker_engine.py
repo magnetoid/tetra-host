@@ -18,6 +18,7 @@ from typing import IO, Any
 
 from app.config import get_settings
 from app.services.child_env import child_env
+from app.services.compose_guard import volume_names
 
 logger = logging.getLogger(__name__)
 
@@ -479,6 +480,54 @@ class DockerEngine:
                 )
         mounts.sort(key=lambda m: (m["service"], m["destination"]))
         return mounts
+
+    # ── Volumes ──────────────────────────────────────────────────────────
+
+    async def _all_volumes(self) -> dict[str, str]:
+        """Each volume on the server and the stack whose Compose made it, "" for none."""
+        out = await self._docker(
+            "volume", "ls", "--format", '{{.Name}}\t{{.Label "com.docker.compose.project"}}'
+        )
+        rows = (line.partition("\t") for line in out.splitlines() if line.strip())
+        return {name.strip(): stack.strip() for name, _, stack in rows}
+
+    async def stack_volumes(self, project: str) -> list[str]:
+        """Those that Compose made for the stack, and those its containers use without another
+        stack having made them: the importer makes its own, and an image may declare some."""
+        project = sanitize_project_name(project)
+        used = {mount["name"] for mount in await self.stack_mounts(project)}
+        return sorted(
+            name for name, stack in (await self._all_volumes()).items()
+            if stack == project or (not stack and name in used)
+        )
+
+    async def leftover_volumes(self, project: str, compose_yaml: str) -> list[str]:
+        """What a stack that is new under this name would find and take for its own. Compose gives
+        it a volume of the right name whoever made it, and "blog" with a volume "x_db" makes the
+        same name as "blog_x" with "db"."""
+        project = sanitize_project_name(project)
+        wanted = volume_names(project, compose_yaml)
+        return sorted(
+            name for name, stack in (await self._all_volumes()).items()
+            if stack == project or name in wanted
+        )
+
+    async def existing_volumes(self, names: list[str]) -> list[str]:
+        if not names:
+            return []
+        there = await self._all_volumes()
+        return sorted(name for name in names if name in there)
+
+    async def remove_volumes(self, names: list[str]) -> list[str]:
+        """Gives back those that are still there."""
+        if not names:
+            return []
+        for name in names:
+            try:
+                await self._docker("volume", "rm", name)
+            except DockerEngineError as exc:  # Already gone with the stack, or in use.
+                logger.info("volume %s was not removed: %s", name, exc)
+        return await self.existing_volumes(names)
 
     async def remove_stack(self, project: str, *, volumes: bool = False) -> dict[str, Any]:
         project = sanitize_project_name(project)

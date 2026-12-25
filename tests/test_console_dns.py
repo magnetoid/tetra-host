@@ -122,7 +122,7 @@ def test_each_record_says_what_it_is_for_and_where_that_is_managed(shop, mailcow
     records = shop.call_api("GET", "/dns?zone=z1").json()["records"]
     uses = [(r["use"] or {}).get("kind") for r in records]
     assert uses == ["app", "proof", "mail", "mail", "mail", "mail", None, None]
-    assert records[0]["use"]["path"] == f"/projects/shop/domains?app={app}"
+    assert records[0]["use"]["path"] == f"/projects/shop/apps/{app}/domains"
     assert records[0]["use"]["label"].endswith("in Shop")
     assert records[2]["use"]["path"] == "/projects/shop/mail?mail=shop.example"
 

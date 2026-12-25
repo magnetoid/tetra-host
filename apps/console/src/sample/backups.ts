@@ -110,7 +110,7 @@ export function backups(
       return ok(answer)
     }
     case "GET history":
-      return ok(here.map(shown))
+      return ok(here.filter((b) => !query("app") || b.app === query("app")).map(shown))
     case "PUT plan": {
       const { time, days_here, days_away, paused_apps = [] } = data as BackupPlan
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return refuse(422, "Enter a time such as 03:00.")

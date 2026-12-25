@@ -41,6 +41,7 @@ class PluginItemOut(BaseModel):
     roles: list[str]
     for_git_apps: bool
     kind: str
+    in_project: str
 
 
 class PluginItemsOut(BaseModel):
@@ -53,6 +54,9 @@ class PluginItemsOut(BaseModel):
     overview_services: list[PluginItemOut]
     overview_cards: list[PluginItemOut]
     project_settings: list[PluginItemOut]
+    app_tabs: list[PluginItemOut]
+    app_settings: list[PluginItemOut]
+    app_cards: list[PluginItemOut]
     domain_tabs: list[PluginItemOut]
     team_settings: list[PluginItemOut]
     admin_sections: list[PluginItemOut]

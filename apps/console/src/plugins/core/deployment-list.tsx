@@ -7,7 +7,7 @@ import { StatusDot } from "@/components/project/status-dot"
 import { useRefreshWhile } from "@/components/project/use-refresh-while"
 import type { Deployment } from "@/contract/projects"
 import { isRunning, stateOf, versionName } from "@/lib/format"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 import { DeploymentDetail } from "./deployment-detail"
 
@@ -16,14 +16,12 @@ export function DeploymentList({
   project,
   env,
   app,
-  mainApp,
   deployments,
   chosen: current,
 }: {
   project: string
   env: string
   app: string
-  mainApp: string | null
   deployments: Deployment[]
   chosen: Deployment
 }) {
@@ -46,7 +44,7 @@ export function DeploymentList({
         {deployments.map((d) => (
           <li key={d.id}>
             <Link
-              href={projectLink(project, "deployments", { env, app, mainApp, id: d.id })}
+              href={appLink(project, app, "deployments", { env, id: d.id })}
               scroll={false}
               aria-current={d.id === current.id || undefined}
               onClick={showDetail}
@@ -69,7 +67,6 @@ export function DeploymentList({
         ref={detail}
         project={project}
         env={env}
-        mainApp={mainApp}
         deployment={current}
         liveId={live?.id}
       />

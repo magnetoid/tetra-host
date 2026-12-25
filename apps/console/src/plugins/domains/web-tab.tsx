@@ -2,7 +2,7 @@ import { unstable_rethrow } from "next/navigation"
 
 import type { Address, ZoneSettings, ZoneTraffic } from "@/contract/domains"
 import { api } from "@/lib/api-server"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 import type { DomainScreenProps } from "../registry"
 import { DomainAddresses } from "./domain-addresses"
@@ -25,7 +25,7 @@ export async function WebTab({ domain, role }: DomainScreenProps) {
     h.service
       ? {
           text: `Opens ${h.service.name} in ${h.service.project_name}`,
-          href: projectLink(h.service.project_slug, "domains", { env: h.service.environment_slug, app: h.service.name }),
+          href: appLink(h.service.project_slug, h.service.name, "domains", { env: h.service.environment_slug }),
         }
       : undefined,
   ]).filter(([, place]) => place)) as Record<string, { text: string; href: string }>

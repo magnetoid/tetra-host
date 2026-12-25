@@ -54,7 +54,7 @@ def test_plain_passwords_are_named_but_never_shown(shop):  # noqa: F811
     check = look(shop)["variables"]
     assert check["state"] == "fix"
     assert [f["name"] for f in check["found"]] == ["SMTP_PASSWORD"]
-    assert check["found"][0]["path"].endswith("/variables?app=" + shop.made["app"])
+    assert check["found"][0]["path"]== f"/projects/shop/apps/{shop.made['app']}/variables"
 
 
 def test_what_counts_as_a_password():

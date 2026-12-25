@@ -9,6 +9,7 @@ const SAID: Record<string, string> = {
   "environment.delete": "deleted the environment {t}",
   "app.install": "installed {t}",
   "app.remove": "removed {t}",
+  "app.data_delete": "deleted the kept data of {t}",
   "app.start": "started {t}",
   "app.stop": "stopped {t}",
   "app.up": "started {t}",

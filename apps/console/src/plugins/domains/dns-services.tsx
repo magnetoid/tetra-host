@@ -18,7 +18,7 @@ export function DnsServices({ project: { slug } }: ProjectScreenProps) {
     <PluginServices<ProjectDns>
       title="DNS"
       path={`/console/projects/${encodeURIComponent(slug)}/dns`}
-      none={<>No domain yet. <Link href={projectLink(slug, "domains")} className="text-link hover:underline">Add one</Link></>}
+      none={<>No domain yet. <Link href={`/new/domain?${new URLSearchParams({ project: slug })}`} className="text-link hover:underline">Add one</Link></>}
       rows={({ domains }) => domains.map(({ name, kept }) => ({
         name,
         href: `${projectLink(slug, "dns")}?${new URLSearchParams({ domain: name })}`,

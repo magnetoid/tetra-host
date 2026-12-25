@@ -15,7 +15,7 @@ class DatabasesPlugin:
             project_settings=(Item("databases.schedule", "Database backups", 51),),
             service_pages=(Item("databases.databases", "Database", 10, kind="database"),),
             new_items=(
-                Item("databases.database", "Database", 40, "Postgres, MySQL, MariaDB or Redis"),
+                Item("databases.database", "Database", 40, "Postgres, MySQL, MariaDB or Redis", in_project="Database"),
             ),
         ),
         settings=(

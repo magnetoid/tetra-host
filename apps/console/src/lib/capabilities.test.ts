@@ -14,7 +14,7 @@ beforeEach(() => vi.stubEnv("TETRA_SAMPLE_DATA", ""))
 afterEach(() => vi.unstubAllEnvs())
 
 it("finds an item by the last part of its address", () => {
-  expect(findItem(capabilities, "project_settings", "health-check")?.label).toBe("Health check")
+  expect(findItem(capabilities, "app_settings", "health-check")?.label).toBe("Health check")
 })
 
 it("finds nothing for a plugin that is off", () => {

@@ -2,12 +2,10 @@ import { OriginNote } from "@/components/project/origin-note"
 import type { Variables } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 
-import type { ProjectScreenProps } from "../registry"
+import type { AppScreenProps } from "../registry"
 import { VariablesEditor } from "./variables-editor"
 
-export async function VariablesScreen({ project, app }: ProjectScreenProps) {
-  const service = project.services.find((s) => s.kind === "app" && s.name === app)
-  if (!service) return null
+export async function VariablesScreen({ project, service }: AppScreenProps) {
   if (service.origin === "imported" || service.origin === "template") {
     return (
       <>

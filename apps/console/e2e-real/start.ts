@@ -33,6 +33,15 @@ export const test = base.extend<{ team: Team }>({
   },
 })
 
+/** How many apps a new team may have. Tests run one after another: put it back to 1. */
+export async function appsInFreePlan(request: APIRequestContext, count: number) {
+  const headers = { Authorization: `Bearer ${await tokenOf(request, PLATFORM_ADMIN)}` }
+  const plans = (await (await request.get(`${API}/plans`, { headers })).json()) as { id: string; key: string }[]
+  const free = plans.find((plan) => plan.key === "free")!
+  const answer = await request.patch(`${API}/plans/${free.id}`, { headers, data: { max_apps: count, cpu_millicores: 500 * count, mem_mb: 512 * count } })
+  expect(answer.ok(), await answer.text()).toBe(true)
+}
+
 export async function signIn(page: Page, email: string, password = PASSWORD) {
   if (!new URL(page.url(), "http://x").pathname.startsWith("/auth/")) await page.goto("/auth/login")
   await page.getByLabel("Email").fill(email)

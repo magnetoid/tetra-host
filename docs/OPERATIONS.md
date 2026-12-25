@@ -106,7 +106,7 @@ systemctl restart tetra-host
   databases yet.
 - A backup or restore interrupted by a restart is marked failed on the next start.
 - Non-platform tenants may create `MAX_DATABASES_PER_TENANT` databases (default 3).
-- In the new console a database is a service of a project: "+ New", Database adds one to an
+- In the new console a database is a service of a project: "+ New service", Database adds one to an
   environment, and its row on Overview opens its own page (connection details on request,
   backups, restore, removal). The schedule is set once per environment, in the project's
   settings under Database backups; it writes the same `backup_cron` and `backup_keep` on each database
@@ -114,8 +114,18 @@ systemctl restart tetra-host
 - Databases made before projects sit in the shared "Databases" project. Sort them with Move a
   service in a project's General settings (`tetra project move`); a move is refused, with the
   variables named, while a `${{service.field}}` reference ties the service to its environment.
-- Apps from a template are added with "+ New", App from a template. Removing one keeps its
+- Apps from a template are added with "+ New service", App from a template. Removing one keeps its
   volumes unless "Also delete its data" is ticked (`tetra project rm-service --data`).
+- **Kept data.** Docker gives a volume to whatever is next started under the same name. So a removed app
+  whose volumes are still there keeps its name: nobody can take it, on any way an app is made (table
+  `kept_data`, `app/services/kept_data.py`). The project's Overview lists it, and owners and admins delete the
+  data there (`tetra project delete-data SLUG NAME --yes`). Its backups on this server go too. A project or
+  environment can't be deleted before that. When Docker can't say what is left, the name stays taken.
+  Volumes of apps removed before migration `0022_kept_data` are in no list. A template or an import isn't put
+  where such volumes are, and the panel's log names them. Docker joins the app and the volume with "_", so the
+  volume in the way can be of an app with a shorter name: `wiki` with `db_data` and `wiki_db` with `data` are the
+  same volume. Look at one with `docker volume inspect <name>`, and remove it by hand only when you know whose it
+  was: `docker volume ls --filter label=com.docker.compose.project=<app>`.
 - The classic dashboard's `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` now lead
   into the new console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
@@ -207,7 +217,7 @@ Migration `0021_backups` adds the tables.
   from `systemd/tetra-host.service`; copy that unit to servers installed before, then run
   `systemctl daemon-reload`.
 - Removing an app also deletes its variables, push hooks and build settings, so that a new app of the
-  same name starts clean. Its domains go too. Volumes are handled as before.
+  same name starts clean. Its domains go too. For its volumes, see Kept data.
 - Migration `0010_deployment_details` adds the columns and `app_settings`.
 
 ### The GitHub token

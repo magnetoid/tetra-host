@@ -659,6 +659,20 @@ def test_project_security_is_a_read_tool():
     assert done["result"].get("isError") is not True
 
 
+def test_get_project_service_only_looks():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/apps/wiki")
+        assert request.url.params["env"] == "staging"
+        return httpx.Response(200, json={"parts": []})
+
+    server = MCPServer(make_client(handler))
+    arguments = {"project": "shop", "app": "wiki", "environment": "staging"}
+    call = _rpc("tools/call", {"name": "get_project_service", "arguments": arguments})
+    assert server.handle_message(call)["result"].get("isError") is not True
+    bad = _rpc("tools/call", {"name": "get_project_service", "arguments": {**arguments, "app": "../x"}})
+    assert server.handle_message(bad)["result"]["isError"] is True
+
+
 def test_project_mail_is_a_read_tool():
     def handler(request: httpx.Request) -> httpx.Response:
         assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/mail")

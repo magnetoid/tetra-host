@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import DomainPage from "@/app/(console)/domains/[name]/[tab]/page"
 import MenuPage from "@/app/(console)/[menu]/page"
 import NewPage from "@/app/(console)/new/[item]/page"
-import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { Toaster } from "@/components/ui/toaster"
 import type { Address, DomainEntry, Provider } from "@/contract/domains"
 import type { Capabilities, Role } from "@/contract/plugins"
@@ -14,6 +13,7 @@ import { ApiError } from "@/lib/errors"
 import { handle } from "@/sample/backend"
 import { addHardCase } from "@/sample/hard-case"
 import { createStore, type Store } from "@/sample/store"
+import { appTab } from "@/test/app-pages"
 import { address, waiting } from "@/test/domains"
 import { renderServer } from "@/test/render-server"
 
@@ -62,7 +62,7 @@ const openMenu = async () => renderServer(await MenuPage({ params: Promise.resol
 const openDomain = async (name: string, tab: string) =>
   renderServer(await DomainPage({ params: Promise.resolve({ name, tab }), searchParams: search() }))
 const openProject = async (project: string, values = {}) =>
-  renderServer(<>{await TabPage({ params: Promise.resolve({ project, tab: "domains" }), searchParams: search(values) })}<Toaster /></>)
+  renderServer(<>{await appTab(project, "domains", values)}<Toaster /></>)
 const openNew = async (values = {}) =>
   renderServer(<>{await NewPage({ params: Promise.resolve({ item: "domain" }), searchParams: search(values) })}<Toaster /></>)
 const list = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem")
@@ -188,7 +188,7 @@ it("says when records can't be read, and when they don't count yet", async () =>
 it("shows the addresses under a domain and where they open", async () => {
   await openDomain("harborcafe.example", "web")
   expect(list("Addresses")).toHaveLength(1)
-  expect(screen.getByRole("link", { name: "Opens web in Harbor Cafe" })).toHaveAttribute("href", "/projects/harbor-cafe/domains?app=web")
+  expect(screen.getByRole("link", { name: "Opens web in Harbor Cafe" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/domains")
   expect(screen.getByText(/5,959 requests from about 94 visitors a day\. Cloudflare answered 60%/)).toBeInTheDocument()
 })
 
@@ -248,7 +248,6 @@ it("shows members the settings without a way to change them", async () => {
 
 it("adds a domain to the chosen app, proves it and puts it live", async () => {
   await openProject("atlas-docs", { app: "api" })
-  expect(screen.getByRole("button", { name: "App: api" })).toBeInTheDocument()
   expect(screen.getByText("No domain of your own yet.")).toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "Add a domain" }))
   await userEvent.type(screen.getByLabelText("Domain"), "https://API.atlas.example/start{Enter}")
@@ -274,7 +273,6 @@ it("shows why a domain was refused and keeps what was typed", async () => {
 it.each([
   ["old-journal", {}, "This app was imported. Its addresses are still set up on the server."],
   ["harbor-cafe", { env: "new-menu" }, "A preview only has its automatic address."],
-  ["spring-campaign", {}, "Add an app first. A domain opens an app."],
 ])("says why %s can't have one", async (project, values, note) => {
   await openProject(project, values)
   expect(screen.getByText(note)).toBeInTheDocument()
@@ -297,7 +295,7 @@ it("asks what a new domain opens, then for the domain, then shows its records", 
   await userEvent.selectOptions(await screen.findByLabelText("App"), "api")
   await userEvent.click(screen.getByRole("button", { name: "Add domain" }))
   expect(await screen.findByRole("group", { name: "TXT record for docs.acme.example" })).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "Go to the domains of Atlas Docs" })).toHaveAttribute("href", "/projects/atlas-docs/domains?app=api")
+  expect(screen.getByRole("link", { name: "Go to the domains of Atlas Docs" })).toHaveAttribute("href", "/projects/atlas-docs/apps/api/domains")
   expect(store.addresses[0]).toMatchObject({ app: "api", env: "production" })
 })
 

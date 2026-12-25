@@ -12,15 +12,16 @@ import { renderServer } from "@/test/render-server"
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
-const refused = vi.hoisted(() => ({ path: "" }))
+const refused = vi.hoisted(() => ({ path: "", role: "" }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
     ...real,
-    api: (path: string, init?: object) =>
-      refused.path && path.includes(refused.path)
-        ? Promise.reject(new ApiError(502, { detail: "Analytics is down" }))
-        : real.api(path, init),
+    api: async (path: string, init?: object) => {
+      if (refused.path && path.includes(refused.path)) throw new ApiError(502, { detail: "Analytics is down" })
+      const body = await real.api<{ person?: object }>(path, init)
+      return refused.role && path === "/meta/capabilities" ? { ...body, person: { ...body.person, role: refused.role } } : body
+    },
   }
 })
 
@@ -28,7 +29,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now })
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
-  refused.path = ""
+  Object.assign(refused, { path: "", role: "" })
   resetSampleStore()
   api.mockImplementation(backend)
 })
@@ -41,46 +42,12 @@ const open = async (project: string, search: Record<string, string> = {}) =>
   renderServer(
     await TabPage({ params: Promise.resolve({ project, tab: "overview" }), searchParams: Promise.resolve(search) }),
   )
-const fact = (name: string) => screen.getByText(name, { selector: "dt" }).nextElementSibling
-
-it("shows what is live", async () => {
-  await open("harbor-cafe")
-  expect(within(fact("Address") as HTMLElement).getByRole("link")).toHaveAttribute("href", "https://harbor-cafe.example")
-  expect(fact("Version")).toHaveTextContent("Christmas opening hours")
-  expect(fact("From")).toHaveTextContent("main branch, commit 30fa97b")
-  expect(fact("Deployed")).toHaveTextContent("13 Dec by Sam Reed, in 48 seconds")
-  expect(screen.getByRole("link", { name: "See the build log" })).toHaveAttribute(
-    "href", expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=d\d+$/),
-  )
-})
-
-it.each([
-  ["running", "Live"],
-  ["stopped", "Stopped"],
-  ["unknown", "The server can't say if this is running"],
-])("says so when the main app is %s", async (state, heading) => {
-  await open("harbor-cafe")
-  cleanup()
-  const store = (globalThis as unknown as { __tetraSample: { projects: { slug: string; services: { state: string }[] }[] } }).__tetraSample
-  store.projects.find((p) => p.slug === "harbor-cafe")!.services[0].state = state
-  await open("harbor-cafe")
-  expect(screen.getByRole("heading", { level: 2, name: heading })).toBeInTheDocument()
-  expect(fact("Version")).toHaveTextContent("Christmas opening hours")
-})
-
-it("leaves out what isn't known", async () => {
-  await open("old-journal")
-  expect(screen.getByText("Imported from another server. Deploying from Git isn't available for this app.")).toBeInTheDocument()
-  expect(fact("Deployed")).toHaveTextContent(/^4 Dec$/)
-  expect(screen.queryByText("From", { selector: "dt" })).not.toBeInTheDocument()
-  expect(screen.queryByRole("link", { name: "See the build log" })).not.toBeInTheDocument()
-})
 
 it("lists services with their state", async () => {
   await open("harbor-cafe")
   const group = (name: string) => within(screen.getByRole("region", { name })).getAllByRole("listitem").map((l) => l.textContent)
   expect(group("Apps")).toEqual([
-    "webNext.js app, 212 MB of memory · harbor-cafe.example (opens in a new tab)Running•••",
+    "webNext.js app, 212 MB of memory · harbor-cafe.example (opens in a new tab)Live since 13 Dec•••",
   ])
   expect(group("Databases")).toEqual(["databasePostgres 17, 640 MB, backed up at 03:00Running•••"])
 })
@@ -125,99 +92,25 @@ it("leads to a database's page only while Databases is on", async () => {
   const { unmount } = await open("harbor-cafe")
   const services = () => within(screen.getByRole("region", { name: "Services" }))
   expect(services().getByRole("link", { name: /database/ })).toHaveAttribute("href", "/projects/harbor-cafe/databases/db-harbor")
-  expect(services().getByRole("link", { name: "web" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
+  expect(services().getByRole("link", { name: "web" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/overview")
   unmount()
   await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
   await open("harbor-cafe")
   expect(services().queryByRole("link", { name: /database/ })).not.toBeInTheDocument()
 })
 
-it("offers to roll back to a version that is still kept", async () => {
-  await open("harbor-cafe")
-  await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu/ }))
-  expect(screen.getByText("Live from 9 Dec to 13 Dec.")).toBeInTheDocument()
-  await userEvent.click(screen.getByRole("button", { name: "Roll back to this version" }))
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/deployments\?id=/)))
-  expect(api.mock.calls[0][0]).toMatch(/\/console\/projects\/harbor-cafe\/deployments\/d\d+\/rollback/)
-})
-
-it("offers to build a version again when its image is gone", async () => {
-  await open("harbor-cafe")
-  await userEvent.click(screen.getByRole("button", { name: /^First version/ }))
-  expect(screen.getByText(/Its image is no longer kept\./)).toBeInTheDocument()
-  await userEvent.click(screen.getByRole("button", { name: "Build this commit again" }))
-  expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deploy", {
-    method: "POST", body: { env: "production", app: "web", commit: "1f0c3a9b2" },
-  })
-})
-
-it("offers nothing for a past version that is the same as the live one", async () => {
-  const path = "/console/projects/harbor-cafe"
-  const versions = await backend<{ id: string; commit: string }[]>(`${path}/deployments?env=production&app=web`)
-  await backend(`${path}/deployments/${versions.find((d) => d.commit.startsWith("e4418c3"))!.id}/rollback`, { method: "POST" })
-  vi.setSystemTime(now.getTime() + 2 * 24 * 60 * 60 * 1000)
-  await open("harbor-cafe")
-  await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu, live from/ }))
-  expect(screen.getByText(/The same version is live now\./)).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: /Roll back|Build this/ })).not.toBeInTheDocument()
-})
-
-it("explains a failure and leads to its log", async () => {
-  await open("field-notes")
-  await userEvent.click(screen.getByRole("button", { name: "Import notes from a file, failed on 15 Dec" }))
-  expect(screen.getByText("Failed on 15 Dec. It never reached visitors.")).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "See what went wrong" })).toHaveAttribute(
-    "href", expect.stringMatching(/field-notes\/deployments\?id=d\d+$/),
-  )
-})
-
-it("leads from joined versions to the list", async () => {
-  for (const at of [0, 60, 120]) {
-    vi.setSystemTime(now.getTime() + at * 1000)
-    await backend("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
-  }
-  vi.setSystemTime(now.getTime() + 24 * 60 * 60 * 1000)
-  await open("harbor-cafe")
-  await userEvent.click(screen.getByRole("button", { name: /^2 versions/ }))
-  expect(screen.getByRole("link", { name: "See these versions" })).toHaveAttribute("href", "/projects/harbor-cafe/deployments")
-})
-
-it("leads from joined failures to the list", async () => {
-  const path = "/console/projects/field-notes/deployments"
-  const all = await backend<{ id: string; status: string }[]>(`${path}?env=production&app=web`)
-  const store = (globalThis as unknown as { __tetraSample: { projects: { slug: string; deployments: { id: string }[] }[] } }).__tetraSample
-  const { deployments } = store.projects.find((p) => p.slug === "field-notes")!
-  deployments.push({ ...deployments.find((d) => d.id === all.find((x) => x.status === "error")!.id)!, id: "again" })
-  await open("field-notes")
-  await userEvent.click(screen.getByRole("button", { name: "2 deployments, failed on 15 Dec" }))
-  expect(screen.getByText("They failed close together and never reached visitors.")).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "See these deployments" })).toHaveAttribute("href", "/projects/field-notes/deployments")
-})
-
-it("says when a new version is on its way", async () => {
-  const { id } = await backend<{ id: string }>("/console/projects/harbor-cafe/deploy", { method: "POST", body: {} })
-  const { unmount } = await open("harbor-cafe")
-  expect(screen.getByRole("link", { name: "Winter drinks" })).toHaveAttribute("href", `/projects/harbor-cafe/deployments?id=${id}`)
-  expect(screen.getByText(/^Deploying now:/)).toBeInTheDocument()
-  unmount()
-  vi.setSystemTime(now.getTime() + 60_000)
-  await open("harbor-cafe")
-  expect(screen.queryByText(/^Deploying now:/)).not.toBeInTheDocument()
-})
-
 it("shows a card for each plugin that is on, in order", async () => {
   await open("harbor-cafe")
   const cards = within(screen.getByRole("region", { name: "From plugins" }))
-  expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Errors", "Latest log lines"])
+  expect(cards.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Visitors", "Uptime", "Latest log lines"])
   expect(cards.getByText("All 2 up")).toBeInTheDocument()
-  expect(cards.getByText("2 seen since the last deployment")).toBeInTheDocument()
 })
 
 it("shows the newest log lines, and leads to the errors", async () => {
   await open("harbor-cafe")
   expect(within(screen.getByRole("list", { name: "Newest lines" })).getAllByRole("listitem")).toHaveLength(5)
-  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/activity?level=error")
-  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/activity")
+  expect(screen.getByRole("link", { name: /^\d+ errors$/ })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs?level=error")
+  expect(screen.getByRole("link", { name: "See all logs" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs")
 })
 
 it("still shows the other cards when one fails", async () => {
@@ -225,26 +118,69 @@ it("still shows the other cards when one fails", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {})
   await open("harbor-cafe")
   expect(screen.getByText("Visitors couldn't be loaded.")).toBeInTheDocument()
-  expect(screen.getByText("2 seen since the last deployment")).toBeInTheDocument()
+  expect(screen.getByText("All 2 up")).toBeInTheDocument()
 })
 
-it("makes a preview live", async () => {
-  await open("harbor-cafe", { env: "new-menu" })
-  expect(screen.getByText(/Visitors don't see this version\./)).toBeInTheDocument()
-  expect(screen.queryByRole("group", { name: "Versions in the last 30 days" })).not.toBeInTheDocument()
-  expect(screen.queryByRole("region", { name: "From plugins" })).not.toBeInTheDocument()
-  await userEvent.click(screen.getByRole("button", { name: "Make it live" }))
-  expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/make-live", { method: "POST", body: { env: "new-menu" } })
-  await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/harbor-cafe\/deployments\?id=/)),
-  )
+it("shows services, not one app's versions", async () => {
+  await open("atlas-docs")
+  expect(within(screen.getByRole("region", { name: "Apps" })).getAllByRole("link", { name: /^(web|api)$/ }).map((l) => l.getAttribute("href")))
+    .toEqual(["/projects/atlas-docs/apps/web/overview", "/projects/atlas-docs/apps/api/overview"])
+  expect(screen.queryByText("Last 30 days")).not.toBeInTheDocument()
+  expect(screen.queryByRole("link", { name: "See the build log" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /^Deploy/ })).not.toBeInTheDocument()
 })
 
-it("helps to add the first app", async () => {
-  await open("spring-campaign")
-  expect(screen.getByText("Add an app to put this project online.")).toBeInTheDocument()
-  await userEvent.click(screen.getByRole("button", { name: "+ New" }))
-  expect(screen.getByRole("menuitem", { name: /Project from Git/ })).toHaveAttribute("href", "/new/project?project=spring-campaign")
+it("says in its row what an app is up to", async () => {
+  const store = (globalThis as unknown as { __tetraSample: { projects: { slug: string; services: { name: string; state: string; everRan: boolean; origin: string }[] }[] } }).__tetraSample
+  const web = store.projects.find((p) => p.slug === "atlas-docs")!.services.find((s) => s.name === "web")!
+  const row = async () => {
+    cleanup()
+    await open("atlas-docs")
+    return within(screen.getByRole("region", { name: "Apps" })).getAllByRole("listitem")[0]
+  }
+  await backend("/console/projects/atlas-docs/deploy", { method: "POST", body: { app: "web" } })
+  expect(await row()).toHaveTextContent("Deploying now")
+  vi.setSystemTime(now.getTime() + 60_000)
+  expect(await row()).toHaveTextContent("Live since 15 Dec")
+  web.state = "stopped"
+  expect(await row()).toHaveTextContent("Stopped")
+  web.state = "unknown"
+  expect(await row()).toHaveTextContent("Unknown")
+  Object.assign(web, { state: "running", origin: "template" })
+  expect(await row()).toHaveTextContent("Running")
+  Object.assign(web, { origin: "git", everRan: false })
+  expect(await row()).toHaveTextContent("Not live yet")
+})
+
+describe("+ New service", () => {
+  const header = () => within(document.querySelector("header")!)
+
+  it("offers what a project can hold, and says where it goes", async () => {
+    await open("atlas-docs", { env: "staging" })
+    await userEvent.click(header().getByRole("button", { name: "+ New service" }))
+    expect(screen.getAllByRole("menuitem").map((i) => [i.firstChild!.textContent, i.getAttribute("href")])).toEqual([
+      ["App from Git", "/new/project?project=atlas-docs&env=staging"],
+      ["Database", "/new/database?project=atlas-docs&env=staging"],
+      ["App from a template", "/new/template?project=atlas-docs&env=staging"],
+    ])
+  })
+
+  it("helps to add the first app", async () => {
+    await open("spring-campaign")
+    expect(screen.getByText("Add an app to put this project online.")).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole("button", { name: "+ New service" })[1])
+    expect(screen.getByRole("menuitem", { name: /App from Git/ })).toHaveAttribute("href", "/new/project?project=spring-campaign")
+  })
+
+  it("isn't offered to members or in a preview", async () => {
+    await open("harbor-cafe", { env: "new-menu" })
+    expect(screen.queryByRole("button", { name: "+ New service" })).not.toBeInTheDocument()
+    cleanup()
+    refused.role = "member"
+    await open("spring-campaign")
+    expect(screen.queryByRole("button", { name: "+ New service" })).not.toBeInTheDocument()
+    expect(screen.getByText("No app here yet")).toBeInTheDocument()
+  })
 })
 
 describe("a service's menu", () => {
@@ -302,10 +238,13 @@ describe("a service's menu", () => {
     expect(api).toHaveBeenCalledWith("/apps/web/restart", { method: "POST" })
   })
 
-  it("offers a Git app only Remove: it is started by deploying", async () => {
+  it("deploys a Git app, which is how it is started", async () => {
     await open("harbor-cafe")
     await menu("web")
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Remove"])
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Deploy", "Remove"])
+    await userEvent.click(screen.getByRole("menuitem", { name: "Deploy" }))
+    expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deploy", { method: "POST", body: { env: "production", app: "web" } })
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/apps\/web\/deployments\?id=/)))
   })
 
   it("leaves a database out while Databases is off, as the backend does", async () => {

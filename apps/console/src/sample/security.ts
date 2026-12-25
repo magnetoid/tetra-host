@@ -10,7 +10,7 @@ const SECRET_NAME = /PASSW(OR)?D|SECRET|TOKEN|(API|ACCESS|PRIVATE)_?KEY/i
 /** As the backend answers `GET /console/projects/{slug}/security`. */
 export function securityOf(project: StoredProject, email: string, secondStep: boolean): Security {
   const production = project.services.filter((s) => s.kind === "app" && s.env === "production")
-  const page = (tab: string, app: string) => `/projects/${project.slug}/${tab}?app=${encodeURIComponent(app)}`
+  const page = (tab: string, app: string) => `/projects/${project.slug}/apps/${encodeURIComponent(app)}/${tab}`
   const check = (
     id: string, found: SecurityFound[], bad: [title: string, text: string], good: [title: string, text: string],
   ): SecurityCheck => {

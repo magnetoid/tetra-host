@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections import Counter, defaultdict
@@ -45,14 +46,15 @@ from app.modules.deploys.app_settings import (
 from app.modules.deploys.service import DeploysService, stop_deployments
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
-from app.services import app_logs
+from app.services import app_logs, kept_data
 from app.services.app_origin import app_origin, origin_from
+from app.services.app_turns import one_at_a_time
 from app.services.audit import record
 from app.services.deployment_history import forget_app, remove_app_data
-from app.services.docker_engine import DockerEngineError
+from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
-from app.services.stack_names import stack_owner
+from app.services.stack_names import name_holder
 
 logger = logging.getLogger(__name__)
 
@@ -426,11 +428,7 @@ class ConsoleService:
         environments = [row.environment for row in await self.workspaces.list_environments(project)]
         services = await self._services([env.id])
         main = self._main_app(env, services)
-        live = None
-        if main is not None:
-            rows = await self._all_of(main.external_id)
-            found = view.live_version(rows)
-            live = found and view.view_deployment(found, can_roll_back=False)
+        live = await self.live_of(main.external_id) if main else None
         return view.ProjectDetailOut(
             slug=project.slug,
             name=project.name,
@@ -440,7 +438,57 @@ class ConsoleService:
             services=await self._view_services(services),
             main_app=main.external_id if main else None,
             live=live,
+            kept_data=[
+                view.KeptDataOut(id=row.id, name=row.stack, removed_at=view.aware(row.removed_at))
+                for row in await kept_data.in_environments(self.session, [env.id])
+            ],
         )
+
+    async def live_of(self, stack: str) -> view.DeploymentOut | None:
+        """What visitors of one app see now."""
+        found = view.live_version(await self._all_of(stack))
+        return view.view_deployment(found, can_roll_back=False) if found else None
+
+    async def app(self, slug: str, env: str, name: str) -> view.AppDetailOut:
+        await self.refresh_index()
+        app = await self._app(slug, env, name)
+        [service] = await self._view_services([app])
+        parts, note = [], ""
+        if service.ever_ran:
+            try:
+                if service.state == "unknown":  # Docker has just kept silent.
+                    raise TimeoutError
+                parts = view.view_parts(await asyncio.wait_for(
+                    self.deploys.engine.stack_ps(app.external_id), LIST_STACKS_SECONDS
+                ))
+            except (DockerEngineError, TimeoutError) as exc:
+                logger.info("console: parts of '%s' not read: %s", app.external_id, exc)
+                note = "The server couldn't be asked for the parts just now."
+        return view.AppDetailOut(
+            service=service, live=await self.live_of(app.external_id), parts=parts, parts_note=note
+        )
+
+    async def _versions(self, stacks: list[str]) -> tuple[set[str], dict[str, datetime]]:
+        """The apps that are being deployed, and since when each one is live."""
+        rows = await self.session.execute(
+            select(
+                Deployment.project, Deployment.status,
+                func.max(func.coalesce(Deployment.live_at, Deployment.updated_at)),
+            )
+            .where(
+                Deployment.tenant_id == self.team, Deployment.project.in_(stacks),
+                Deployment.removed_at.is_(None),
+                Deployment.status.in_([STATUS_QUEUED, STATUS_BUILDING, STATUS_READY]),
+            )
+            .group_by(Deployment.project, Deployment.status)
+        )
+        deploying, live = set(), {}
+        for stack, status, when in rows:
+            if status == STATUS_READY:
+                live[stack] = view.aware(when)
+            else:
+                deploying.add(stack)
+        return deploying, live
 
     @staticmethod
     def _view_environment(env: Environment) -> view.EnvironmentOut:
@@ -457,7 +505,9 @@ class ConsoleService:
                         select(ManagedDatabase).where(ManagedDatabase.tenant_id == self.team)
                     )
                 }
-        addresses = await self._addresses([s for s in services if s.kind != KIND_DATABASE])
+        apps = [s for s in services if s.kind != KIND_DATABASE]
+        addresses = await self._addresses(apps)
+        deploying, live = await self._versions([a.external_id for a in apps])
         out = []
         for s in services:
             if s.kind == KIND_DATABASE:
@@ -477,6 +527,7 @@ class ConsoleService:
                 view.ServiceOut(
                     id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
                     address=(addresses.get(s.external_id) or None) if ever_ran else None, ever_ran=ever_ran,
+                    deploying=s.external_id in deploying, live_since=live.get(s.external_id),
                 )
             )
         return out
@@ -553,7 +604,7 @@ class ConsoleService:
         wanted = wanted[:40].strip("-")
         for number in range(1, 100):
             name = wanted if number == 1 else f"{wanted}-{number}"
-            taken = await stack_owner(self.session, name) is not None or await self.session.scalar(
+            taken = await name_holder(self.session, name) is not None or await self.session.scalar(
                 select(WorkspaceApp.id).where(WorkspaceApp.external_id == name).limit(1)
             )
             if not taken:
@@ -665,6 +716,27 @@ class ConsoleService:
         await self.session.delete(service)
         await self.session.flush()
 
+    async def delete_kept_data(self, slug: str, kept_id: str, *, confirm: str) -> None:
+        """What a removed app left on the server. ``confirm`` is the app's name, typed."""
+        project = await self._project(slug)
+        WorkspaceService.ensure_can_write(self.admin)
+        self.deploys._require_actions()
+        environments = [r.environment.id for r in await self.workspaces.list_environments(project)]
+        rows = await kept_data.in_environments(self.session, environments)
+        row = next((r for r in rows if r.id == kept_id), None)
+        if row is None:
+            raise WorkspaceError("Kept data not found.", 404)
+        name = row.stack
+        if confirm.strip() != name:
+            raise WorkspaceError("Type the name of the app to delete its data.", 422)
+        async with one_at_a_time(name):
+            gone = await kept_data.delete(self.session, self.deploys.engine, row)
+            if gone:
+                record(self.session, self.admin, "app.data_delete", name)
+            await self.session.commit()
+        if not gone:
+            raise WorkspaceError("Some of the data couldn't be deleted. Try again.", 502)
+
     async def _remove_previews(self, stack: str) -> None:
         """The previews of an app go before it."""
         previews = list(
@@ -735,7 +807,11 @@ class ConsoleService:
             )
         )
         never_ran = [s for s in services if await self._never_ran(s)]
-        left = [s.name for s in services if s not in never_ran]
+        environments = [r.environment.id for r in await self.workspaces.list_environments(project)]
+        left = [s.name for s in services if s not in never_ran] + [
+            f"{row.stack} (its kept data)"
+            for row in await kept_data.in_environments(self.session, environments)
+        ]
         if left:
             raise ProjectNotEmpty(left)
         for service in never_ran:

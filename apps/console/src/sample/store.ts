@@ -1,6 +1,6 @@
 import type { AiApp } from "@/contract/ai-apps"
 import type { DnsRecord, ZoneSettings } from "@/contract/domains"
-import type { Environment, Service } from "@/contract/projects"
+import type { Environment, KeptData, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
 import { sampleBackups, type SampleBackups } from "./backups"
@@ -33,15 +33,19 @@ export type StoredDeployment = {
   timing: { code: number; build: number; health: number }
 }
 
+/** The rest is worked out when it is read. */
+export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "liveSince"> & { env: string }
+
 export type StoredProject = {
   slug: string
   name: string
   address: string | null
   /** Their `id` is made up when they are read. */
   environments: (Omit<Environment, "id"> & { address: string | null })[]
-  /** So is their `ref`. */
-  services: (Omit<Service, "ref" | "address"> & { env: string })[]
+  services: StoredService[]
   mainApp: string | null
+  /** What apps left that were removed without their data. */
+  kept?: (KeptData & { env: string })[]
   deployments: StoredDeployment[]
   /** What the next deployment of an app brings. */
   next: Record<string, { message: string; commit: string; outcome: "ready" | "health_error" }>

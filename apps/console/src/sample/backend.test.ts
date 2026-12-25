@@ -4,7 +4,7 @@ import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/co
 import type { MailboxChanged, MailDomainDetail, MailSetup } from "@/contract/mail"
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
-import type { Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
+import type { AppDetail, Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
 import type { Plan, PlanInput, TeamCredit } from "@/contract/usage"
 
 import { handle } from "./backend"
@@ -536,5 +536,49 @@ describe("the platform", () => {
     expect(call("PUT", "/tenants/harbor-cafe/plan", { plan_key: "pro" }).status).toBe(404)
     expect(call("GET", "/billing/credits/overview").status).toBe(404)
     expect(call("GET", "/tenants").status).toBe(200)
+  })
+})
+
+it("lists the data that a removed app leaves, until it is deleted", () => {
+  const service = project("old-journal").services.find((s) => s.origin === "imported")!
+  expect(call("DELETE", `/console/projects/old-journal/services/${service.id}?confirm=${service.name}`).status).toBe(204)
+  const [kept] = project("old-journal").keptData
+  expect(kept).toMatchObject({ name: service.name, removedAt: start.toISOString() })
+  const place = `/console/projects/old-journal/kept-data/${kept.id}`
+  expect(call("DELETE", `${place}?confirm=no`).status).toBe(422)
+  expect(call("DELETE", `${place}?confirm=${kept.name}`).status).toBe(204)
+  expect(project("old-journal").keptData).toEqual([])
+  expect(call("DELETE", `${place}?confirm=${kept.name}`).status).toBe(404)
+})
+
+describe("one app of a project", () => {
+  const app = (slug: string, name: string, query = "", now = start) => call("GET", `/console/projects/${slug}/apps/${name}${query}`, undefined, now)
+
+  it("says what is live of it and what it is made of", () => {
+    const seen = app("old-journal", "web").body as AppDetail
+    expect(seen.service).toEqual(project("old-journal").services[0])
+    expect(seen.live).toMatchObject({ app: "web", status: "ready" })
+    expect(seen.service.liveSince).toBe(seen.live?.liveAt)
+    expect(seen.parts.map((p) => [p.name, p.state])).toEqual([["app", "running"], ["db", "running"], ["mailer", "stopped"]])
+  })
+
+  it("is deploying alone, while the version before stays live", () => {
+    const before = (app("atlas-docs", "api").body as AppDetail).live
+    deploy("atlas-docs", "api")
+    const services = project("atlas-docs", at(1)).services.filter((s) => s.kind === "app")
+    expect(services.map((s) => [s.name, s.deploying])).toEqual([["web", false], ["api", true]])
+    expect((app("atlas-docs", "api", "", at(1)).body as AppDetail).live).toEqual(before)
+  })
+
+  it("isn't found in another project or environment", () => {
+    for (const [slug, name, query] of [["harbor-cafe", "api", ""], ["harbor-cafe", "database", ""], ["atlas-docs", "web", "?env=gone"]]) {
+      expect(app(slug, name, query).status).toBe(404)
+    }
+  })
+
+  it("has crashes of its own", () => {
+    const errors = (slug: string, query: string) => call("GET", `/console/projects/${slug}/cards/errors${query}`)
+    expect(errors("atlas-docs", "?env=production&app=api").body).toMatchObject({ app: "api", count: 0 })
+    expect(errors("atlas-docs", "?env=production&app=nope").status).toBe(404)
   })
 })

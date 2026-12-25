@@ -1,8 +1,8 @@
 import { screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import SectionPage from "@/app/(console)/projects/[project]/settings/[section]/page"
 import { resetSampleStore } from "@/lib/api-server"
+import { appSettings } from "@/test/app-pages"
 import { renderServer } from "@/test/render-server"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 async function open(project: string, search: Record<string, string> = {}) {
-  const page = await SectionPage({ params: Promise.resolve({ project, section: "volumes" }), searchParams: Promise.resolve(search) })
+  const page = await appSettings(project, "volumes", search)
   return renderServer(page)
 }
 

@@ -48,7 +48,17 @@ export type Service = {
   origin: "git" | "imported" | "template" | null
   /** False for an app whose first deployment failed. It goes along when the project is deleted. */
   everRan: boolean
+  /** A new version of the app is on its way. False for databases. */
+  deploying: boolean
+  /** Since when visitors see the version that is live. Null for databases, and for an app that never was. */
+  liveSince: string | null
 }
+
+/** One of the containers an app is made of. */
+export type Part = { name: string; image: string; state: Service["state"] }
+
+/** `GET /console/projects/{slug}/apps/{app}`. `partsNote` says why the parts can't be told now. */
+export type AppDetail = { service: Service; live: Deployment | null; parts: Part[]; partsNote: string }
 
 export type ProjectSummary = {
   slug: string
@@ -68,7 +78,12 @@ export type ProjectDetail = {
   services: Service[]
   mainApp: string | null
   live: Deployment | null
+  /** Of the open environment. */
+  keptData: KeptData[]
 }
+
+/** A removed app whose data is still on the server. Its name stays taken until that is deleted. */
+export type KeptData = { id: string; name: string; removedAt: string }
 
 export type AppAdded = { slug: string; app: string; deploymentId: string }
 

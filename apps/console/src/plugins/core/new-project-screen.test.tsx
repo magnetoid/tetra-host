@@ -7,6 +7,8 @@ import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
+import { NewProjectForm } from "./new-project-form"
+
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
@@ -34,14 +36,16 @@ it("makes a project named after the repository and opens its first deployment", 
     }],
   ])
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/corner-shop\/deployments\?app=corner-shop&id=d\d+$/)),
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/projects\/corner-shop\/apps\/corner-shop\/deployments\?id=d\d+$/)),
   )
   expect(deploy()).toBeDisabled()
 })
 
 it("adds an app to the project and environment it was opened from", async () => {
   await open({ project: "atlas-docs", env: "staging" })
-  expect(screen.getByLabelText("Add it to")).toHaveValue("atlas-docs")
+  expect(screen.getByRole("heading", { name: "App from Git" })).toBeInTheDocument()
+  expect(screen.getByText("Goes to Atlas Docs, Staging.")).toBeInTheDocument()
+  expect(screen.queryByLabelText("Add it to")).not.toBeInTheDocument()
   await userEvent.type(screen.getByLabelText("Git repository"), "github.com/acme/search")
   await userEvent.clear(screen.getByLabelText("App name"))
   await userEvent.type(screen.getByLabelText("App name"), "Finder")
@@ -51,8 +55,18 @@ it("adds an app to the project and environment it was opened from", async () => 
     { method: "POST", body: { name: "Finder", repository: "github.com/acme/search", branch: "main" } },
   ])
   await waitFor(() =>
-    expect(router.push).toHaveBeenCalledWith(expect.stringContaining("/projects/atlas-docs/deployments?env=staging&app=finder&id=")),
+    expect(router.push).toHaveBeenCalledWith(expect.stringContaining("/projects/atlas-docs/apps/finder/deployments?env=staging&id=")),
   )
+})
+
+it("names the environment for visitors when its address isn't production", async () => {
+  api.mockResolvedValue({ slug: "atlas-docs", app: "search", deploymentId: "d1" })
+  const environment = { id: "e-live", slug: "live", name: "Live", kind: "production" } as const
+  await renderServer(<NewProjectForm projects={[{ slug: "atlas-docs", name: "Atlas Docs" }]} into="atlas-docs" environment={environment} />)
+  await userEvent.type(screen.getByLabelText("Git repository"), "github.com/acme/search")
+  await userEvent.click(deploy())
+  expect(api.mock.calls[0][0]).toBe("/console/projects/atlas-docs/apps?env=live")
+  expect(router.push).toHaveBeenCalledWith("/projects/atlas-docs/apps/search/deployments?env=live&id=d1")
 })
 
 it("says what is wrong and lets you try again", async () => {

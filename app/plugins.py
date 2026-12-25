@@ -31,10 +31,13 @@ class Item:
     description: str = ""
     # Who may see it. Everyone when empty.
     roles: tuple[str, ...] = ()
-    # Project settings that only make sense for an app deployed from Git.
+    # A tab or a settings section that only makes sense for an app deployed from Git.
     for_git_apps: bool = False
     # On a service's page: the kind of service it shows, "app" or "database".
     kind: str = ""
+    # On something new: what it is called inside a project, such as "App from Git". Without it,
+    # it isn't a service, so a project doesn't offer it.
+    in_project: str = ""
 
     @property
     def segment(self) -> str:
@@ -51,6 +54,11 @@ class Contributes:
     overview_services: tuple[Item, ...] = ()
     overview_cards: tuple[Item, ...] = ()
     project_settings: tuple[Item, ...] = ()
+    # The page of one app, at /projects/{project}/apps/{app}: its tabs, the sections of its
+    # settings, and the cards on its overview.
+    app_tabs: tuple[Item, ...] = ()
+    app_settings: tuple[Item, ...] = ()
+    app_cards: tuple[Item, ...] = ()
     # The tabs of one domain's page.
     domain_tabs: tuple[Item, ...] = ()
     team_settings: tuple[Item, ...] = ()
@@ -160,6 +168,9 @@ def problems(metas: Sequence[PluginMeta]) -> list[str]:
             if (setting.kind == "choice" and setting.default not in {c.value for c in setting.choices})
             or (setting.kind == "number" and not setting.least <= int(setting.default) <= setting.most)
         ]
+        for item in (*meta.contributes.project_tabs, *meta.contributes.service_pages):
+            if item.segment == "apps":
+                found.append(f"{item.id} is at the address of the apps' own pages")
     tabs = set(segments["project_tabs"])
     for meta in by_key.values():
         for item in meta.contributes.service_pages:

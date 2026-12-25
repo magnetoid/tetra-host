@@ -6,10 +6,10 @@ import { toast } from "sonner"
 
 import type { Deployment } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 /** Start something that makes a new deployment, then open it. A second click while one is open does nothing. */
-export function useDeploymentAction(project: string, mainApp: string | null) {
+export function useDeploymentAction(project: string) {
   const router = useRouter()
   const open = useRef(false)
   const [sending, setSending] = useState(false)
@@ -25,7 +25,7 @@ export function useDeploymentAction(project: string, mainApp: string | null) {
         method: "POST",
         body,
       })
-      leave(() => router.push(projectLink(project, "deployments", { env, app, mainApp, id })))
+      leave(() => router.push(appLink(project, app, "deployments", { env, id })))
     } catch (error) {
       toast.error(reasonOf(error))
     } finally {

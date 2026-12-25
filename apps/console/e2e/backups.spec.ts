@@ -21,16 +21,19 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
 
     test("backs up, plans and restores an app", async ({ page }) => {
       await page.goto("/projects/harbor-cafe/settings/backups")
+      await page.getByLabel("Keep on this server").fill(kind === "a desk" ? "5" : "4")
+      await page.getByRole("button", { name: "Save changes" }).click()
+      await expect(page.getByText("Changes saved")).toBeVisible()
+      await expectGood(page)
+      await page.screenshot({ path: `test-results/plan-${width}.png`, fullPage: true })
+      await page.getByRole("table", { name: "Apps and their backups" }).getByRole("link", { name: "web" }).click()
+
       const all = page.getByRole("region", { name: "All backups" })
       await expect(page.getByRole("table", { name: "What is backed up" })).toBeVisible()
       await expectGood(page)
       const before = await all.getByRole("listitem").count()
-      await all.getByRole("button", { name: "Back up now" }).click()
+      await page.getByRole("button", { name: "Back up now" }).click()
       await expect(all.getByRole("listitem")).toHaveCount(Math.min(before + 2, 10))
-
-      await page.getByLabel("Keep on this server").fill(kind === "a desk" ? "5" : "4")
-      await page.getByRole("button", { name: "Save changes" }).click()
-      await expect(page.getByText("Changes saved")).toBeVisible()
 
       await all.getByRole("button", { name: /^Restore app files/ }).first().click()
       const question = page.getByRole("alertdialog")

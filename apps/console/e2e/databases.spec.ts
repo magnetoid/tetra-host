@@ -24,7 +24,7 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
 
     test("adds a database, backs it up and restores it, moves it to staging and removes it", async ({ page }) => {
       await page.goto("/projects/atlas-docs/overview")
-      await services(page).getByRole("button", { name: "+ New" }).click()
+      await page.getByRole("button", { name: "+ New service" }).click()
       await page.getByRole("menuitem", { name: /Database/ }).click()
       await page.getByLabel("Name").fill("orders")
       await expectGood(page)

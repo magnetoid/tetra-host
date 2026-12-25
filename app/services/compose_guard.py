@@ -102,6 +102,12 @@ def _refuse_shared(kind: str, items: Any) -> str | None:
     return None
 
 
+def volume_names(project: str, compose_yaml: str) -> list[str]:
+    """What Docker calls the volumes of a stack that ``why_refused`` lets through."""
+    volumes = (yaml.load(compose_yaml, Loader=SafeLoader) or {}).get("volumes")  # noqa: S506
+    return [f"{project}_{key}" for key in volumes or {}]
+
+
 def why_refused(compose_yaml: str) -> str | None:
     """Why an app may not run, or None. Ask with what ``normalize_compose_for_engine`` returns,
     before the panel adds its own networks and labels."""

@@ -1,7 +1,7 @@
 import type { Mount, Volumes } from "@/contract/volumes"
 import { api } from "@/lib/api-server"
 
-import type { ProjectScreenProps } from "../registry"
+import type { AppScreenProps } from "../registry"
 
 function what(mount: Mount): string {
   if (mount.type === "volume") return mount.name
@@ -10,8 +10,8 @@ function what(mount: Mount): string {
 }
 
 /** Where an app keeps data that outlives a restart. Read only for now. */
-export async function VolumesSection({ project, app }: ProjectScreenProps) {
-  const query = new URLSearchParams({ env: project.environment.slug, ...(app && { app }) })
+export async function VolumesSection({ project, app }: AppScreenProps) {
+  const query = new URLSearchParams({ env: project.environment.slug, app })
   const seen = await api<Volumes>(`/console/projects/${encodeURIComponent(project.slug)}/volumes?${query}`)
   return (
     <section>

@@ -8,16 +8,14 @@ export function DeployButton({
   project,
   env,
   app,
-  mainApp,
   label,
 }: {
   project: string
   env: string
   app: string
-  mainApp: string | null
   label: string
 }) {
-  const { busy, start } = useDeploymentAction(project, mainApp)
+  const { busy, start } = useDeploymentAction(project)
   return (
     <Button
       variant="primary"

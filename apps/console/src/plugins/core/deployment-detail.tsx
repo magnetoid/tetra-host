@@ -22,21 +22,19 @@ const READ_EVERY = 1000
 export function DeploymentDetail({
   project,
   env,
-  mainApp,
   deployment,
   liveId,
   ref,
 }: {
   project: string
   env: string
-  mainApp: string | null
   deployment: Deployment
   /** The version visitors see now, if any. */
   liveId: string | undefined
   ref?: Ref<HTMLElement>
 }) {
   const router = useRouter()
-  const { busy, start } = useDeploymentAction(project, mainApp)
+  const { busy, start } = useDeploymentAction(project)
   const [newer, setNewer] = useState<Deployment | null>(null)
   const [lost, setLost] = useState(false)
   const [gone, setGone] = useState(false)

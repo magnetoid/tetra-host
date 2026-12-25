@@ -27,8 +27,8 @@ const options = (label: string) =>
 
 it("goes into the project and environment it was opened from, and opens its page", async () => {
   await open({ project: "atlas-docs", env: "staging" })
-  expect(screen.getByLabelText("Project")).toHaveValue("atlas-docs")
-  expect(screen.getByLabelText("Environment")).toHaveValue("atlas-docs:staging")
+  expect(screen.getByText("Goes to Atlas Docs, Staging.")).toBeInTheDocument()
+  expect(screen.queryByLabelText("Project")).not.toBeInTheDocument()
   await userEvent.type(screen.getByLabelText("Name"), "orders")
   await userEvent.selectOptions(screen.getByLabelText("Engine"), "mysql")
   expect(options("Version")).toEqual(["8.4", "8.0"])
@@ -42,8 +42,12 @@ it("goes into the project and environment it was opened from, and opens its page
 })
 
 it("leaves previews out", async () => {
-  await open({ project: "harbor-cafe" })
-  expect(options("Environment")).toEqual(["Production"])
+  const { unmount } = await open({ project: "harbor-cafe", env: "new-menu" })
+  expect(screen.getByText("Goes to Harbor Cafe, Production.")).toBeInTheDocument()
+  unmount()
+  await open()
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "harbor-cafe")
+  await waitFor(() => expect(options("Environment")).toEqual(["Production"]))
 })
 
 it("asks for a project when opened from outside one, then lists its environments", async () => {

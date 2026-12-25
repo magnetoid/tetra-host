@@ -6,7 +6,7 @@ import { Empty } from "@/components/ui/empty"
 import { LinkMenu } from "@/components/ui/link-menu"
 import type { ProjectDetail, ProjectSummary } from "@/contract/projects"
 import { api } from "@/lib/api-server"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 import type { MenuScreenProps } from "../registry"
 import { ActivityViews } from "./activity-views"
@@ -38,7 +38,7 @@ export async function ActivityScreen({ searchParams }: MenuScreenProps) {
   )
 }
 
-/** The log of a project's main app in production. The project's own Activity has the others. */
+/** The log of a project's main app in production. Each app's own page has its log too. */
 async function LogOfProject({ slug }: { slug?: string }) {
   const projects = await api<ProjectSummary[]>("/console/projects")
   const chosen = projects.find((p) => p.slug === slug)
@@ -51,8 +51,8 @@ async function LogOfProject({ slug }: { slug?: string }) {
           none="Choose a project"
           options={projects.map((p) => ({ label: p.name, href: logOf(p.slug), current: p === chosen }))}
         />
-        {project && (
-          <Link href={projectLink(project.slug, "activity")} className="text-link hover:underline">Open in the project</Link>
+        {project?.mainApp && (
+          <Link href={appLink(project.slug, project.mainApp, "logs")} className="text-link hover:underline">Open in the project</Link>
         )}
       </div>
       {!project ? (

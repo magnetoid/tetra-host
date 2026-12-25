@@ -10,14 +10,13 @@ import { Card } from "@/components/ui/card"
 import type { Deployment } from "@/contract/projects"
 import { bandStart } from "@/lib/band"
 import { formatDay, versionName } from "@/lib/format"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 /** The band of versions, and what can be done with the chosen one. */
 export function VersionHistory({
   project,
   env,
   app,
-  mainApp,
   deployments,
   fromGit,
   now,
@@ -25,15 +24,14 @@ export function VersionHistory({
   project: string
   env: string
   app: string
-  mainApp: string | null
   deployments: Deployment[]
   fromGit: boolean
   now: string
 }) {
   const [chosen, setChosen] = useState<string[]>([])
-  const { busy, start } = useDeploymentAction(project, mainApp)
+  const { busy, start } = useDeploymentAction(project)
   const today = new Date(now)
-  const link = (id?: string) => projectLink(project, "deployments", { env, app, mainApp, id })
+  const link = (id?: string) => appLink(project, app, "deployments", { env, id })
 
   const versions = deployments.filter((d) => d.liveAt).sort((a, b) => b.liveAt!.localeCompare(a.liveAt!))
   const live = versions[0]

@@ -2,7 +2,7 @@ import type { AllAnalytics, Analytics, AtCloudflare } from "@/contract/analytics
 import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
-import type { AppAdded, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import type { AppAdded, AppDetail, Part, ProjectDetail, ProjectSummary, Service, Variables } from "@/contract/projects"
 import type { ActivityEvent } from "@/contract/team"
 import type { TeamApp } from "@/contract/team-apps"
 import type { Usage } from "@/contract/usage"
@@ -21,7 +21,7 @@ import { MANIFESTS } from "./manifests"
 import { liveApps, platform } from "./platform"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { securityOf } from "./security"
-import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject } from "./store"
+import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject, type StoredService } from "./store"
 import { account } from "./account"
 import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
@@ -130,6 +130,37 @@ function opensAt(project: StoredProject, env: string, app: string): string | nul
   return `${env === "production" ? "" : `${env}-`}${app}.apps.example`
 }
 
+function viewService(project: StoredProject, { env, ...service }: StoredService, now: Date): Service {
+  if (service.kind === "database") return { ...service, ref: service.id, address: null, deploying: false, liveSince: null }
+  const all = inApp(project, env, service.name)
+  const live = liveVersions(all, now)[0]
+  return {
+    ...service, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null,
+    deploying: all.some((d) => isRunning(d, now)), liveSince: live ? viewDeployment(live, all, now).liveAt : null,
+  }
+}
+
+/** Made up: an app from Git is one container, any other also has a database, and an imported one a mail sender that stopped. */
+function partsOf(service: StoredService): Part[] {
+  const { state } = service
+  if (!service.everRan) return []
+  if (service.origin === "git") return [{ name: "app", image: `tetra-${service.name}:9d51c7e20`, state }]
+  const parts: Part[] = [{ name: "app", image: `${service.name}:2`, state }, { name: "db", image: "postgres:17", state }]
+  return service.origin === "imported" ? [...parts, { name: "mailer", image: "registry.example/mailer:1", state: "stopped" }] : parts
+}
+
+function appDetail(project: StoredProject, env: string, name: string, now: Date): Answer {
+  if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
+  const service = project.services.find((s) => s.kind === "app" && s.env === env && s.name === name)
+  if (!service) return refuse(404, "App not found.")
+  const all = inApp(project, env, name)
+  const live = liveVersions(all, now)[0]
+  return ok({
+    service: viewService(project, service, now), live: live ? viewDeployment(live, all, now) : null,
+    parts: partsOf(service), partsNote: "",
+  } satisfies AppDetail)
+}
+
 function detail(store: Store, project: StoredProject, envSlug: string, now: Date): Answer {
   const environment = project.environments.find((e) => e.slug === envSlug)
   if (!environment) return refuse(404, "This environment no longer exists.")
@@ -148,11 +179,10 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
     address: environment.address,
     services: services
       .filter((s) => s.kind !== "database" || isPluginOn(store, "databases"))
-      .map(({ env, ...s }) => ({
-        ...s, ref: s.kind === "database" ? s.id : s.name, address: s.kind === "app" && s.everRan ? opensAt(project, env, s.name) : null,
-      })),
+      .map((s) => viewService(project, s, now)),
     mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
     live: live ? viewDeployment(live, all, now) : null,
+    keptData: (project.kept ?? []).filter((k) => k.env === envSlug).map(({ env: _, ...k }) => k),
   } satisfies ProjectDetail)
 }
 
@@ -273,7 +303,7 @@ function aboutProject(store: Store, slug: string): ((event: ActivityEvent) => bo
   }
 }
 
-function card(store: Store, project: StoredProject, segment: string, now: Date): Answer {
+function card(store: Store, project: StoredProject, segment: string, env: string, asked: string | null, now: Date): Answer {
   // The core's own, which is never off.
   if (segment === "logs") return ok(logsCard(project.slug, project.mainApp, now))
   const owner = CARD_OWNER[segment]
@@ -287,9 +317,11 @@ function card(store: Store, project: StoredProject, segment: string, now: Date):
     case "uptime":
       return ok(uptimeCard(store, project.slug, now))
     case "errors": {
-      if (!project.mainApp) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
-      const issues = crashesOf(project, now)
-      return ok({ count: issues.length, note: "", app: project.mainApp, dsn: `https://key@errors.example/${project.slug}`, issues })
+      const app = asked ?? project.mainApp
+      if (asked && !project.services.some((s) => s.kind === "app" && s.env === env && s.name === asked)) return refuse(404, "App not found.")
+      if (!app) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
+      const issues = app === project.mainApp ? crashesOf(project, now) : []
+      return ok({ count: issues.length, note: "", app, dsn: `https://key@errors.example/${project.slug}`, issues })
     }
     default:
       return ok(storageCard(store, project.slug))
@@ -426,6 +458,9 @@ function deleteEnvironment(project: StoredProject, slug: string): Answer {
   if (!env) return refuse(404, "This environment no longer exists.")
   if (env.kind === "production") return refuse(409, "Production stays. Delete the project instead.")
   const inside = project.services.filter((s) => s.env === slug)
+  if (project.kept?.some((k) => k.env === slug)) {
+    return refuse(409, "Delete the kept data of removed apps in this environment first.")
+  }
   if (env.kind !== "preview" && inside.length > 0) return refuse(409, "Move the environment's apps before deleting it.")
   project.services = project.services.filter((s) => s.env !== slug)
   project.deployments = project.deployments.filter((d) => d.env !== slug)
@@ -587,7 +622,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
 
   if (at("GET console/projects/*")) return detail(store, project, query("env") ?? "production", now)
   if (at("DELETE console/projects/*")) {
-    const left = project.services.filter((s) => s.env === "production").map((s) => s.name)
+    const left = [
+      ...project.services.filter((s) => s.env === "production").map((s) => s.name),
+      ...(project.kept ?? []).map((k) => `${k.name} (its kept data)`),
+    ]
     if (left.length) return refuse(409, "Remove everything in this project first.", { left })
     store.projects = store.projects.filter((p) => p !== project)
     // Its cron jobs, uptime checks, buckets and keys stay, in no project, as in the backend.
@@ -624,8 +662,16 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/settings/*") || at("PATCH console/projects/*/settings/*")) {
     return settings(project, parts[4], query("app") ?? project.mainApp ?? "", method === "PATCH" ? data : null)
   }
-  if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query)
-  if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data)
+  if (at("GET console/projects/*/apps/*")) return appDetail(project, query("env") ?? "production", parts[4], now)
+  if (at("DELETE console/projects/*/services/*")) return removeService(store, project, parts[4], query, now)
+  if (at("DELETE console/projects/*/kept-data/*")) {
+    const row = project.kept?.find((k) => k.id === parts[4])
+    if (!row) return refuse(404, "Kept data not found.")
+    if ((query("confirm") ?? "").trim() !== row.name) return refuse(422, "Type the name of the app to delete its data.")
+    project.kept = project.kept?.filter((k) => k !== row)
+    return ok(null, 204)
+  }
+  if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data, now)
   if (at("GET console/projects/*/volumes")) return volumes(project, query("env") ?? "production", query("app"))
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
   if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
@@ -653,7 +699,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (scheduled) return scheduled
   const resold = reseller(store, project.slug, method, parts, data, query, (key) => isPluginOn(store, key))
   if (resold) return resold
-  if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], now)
+  if (at("GET console/projects/*/cards/*")) return card(store, project, parts[4], query("env") ?? "production", query("app"), now)
   if (at("GET console/projects/*/errors/*/explain")) {
     if (!isPluginOn(store, "errors")) return refuse(404, "plugin_disabled")
     const issue = crashesOf(project, now).find((i) => i.id === parts[4])
@@ -671,7 +717,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
 }
 
 /** Typed name first. A database takes its backups along; an app its previews. */
-function removeService(store: Store, project: StoredProject, id: string, query: (name: string) => string | null): Answer {
+function removeService(store: Store, project: StoredProject, id: string, query: (name: string) => string | null, now: Date): Answer {
   const env = query("env") ?? "production"
   const service = project.services.find((s) => s.id === id && s.env === env)
   if (!service) return refuse(404, "Service not found.")
@@ -679,6 +725,9 @@ function removeService(store: Store, project: StoredProject, id: string, query: 
   if (service.kind === "database") {
     forgetDatabase(store, id)
     return ok(null, 204)
+  }
+  if (service.origin !== "git" && query("data") !== "true") {
+    project.kept = [...(project.kept ?? []), { id: `kept-${id}`, name: service.name, removedAt: now.toISOString(), env }]
   }
   project.services = project.services.filter((s) => !(s.kind === "app" && s.name === service.name && (s.env === env || isPreview(project, s.env))))
   if (project.mainApp === service.name && env === "production") {
@@ -700,7 +749,7 @@ function appAction(store: Store, name: string, action: string): Answer {
 
 /** Refused while a variable refers to it with `${{…}}`: such a reference only works inside one environment. */
 function moveService(
-  store: Store, project: StoredProject, id: string, query: (name: string) => string | null, data: Record<string, unknown>,
+  store: Store, project: StoredProject, id: string, query: (name: string) => string | null, data: Record<string, unknown>, now: Date,
 ): Answer {
   const env = query("env") ?? "production"
   const service = project.services.find((s) => s.id === id && s.env === env)
@@ -737,7 +786,7 @@ function moveService(
   }
   service.env = toEnv
   target.services.push(service)
-  return ok({ ...service, ref: service.kind === "database" ? service.id : service.name, address: null })
+  return ok(viewService(target, service, now))
 }
 
 /** Every service of the team, with its project and environment. */

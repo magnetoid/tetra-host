@@ -17,7 +17,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.activity",
@@ -26,7 +27,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.settings",
@@ -35,7 +37,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_tabs": [
@@ -46,16 +49,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
-        },
-        {
-          "id": "core.deployments",
-          "label": "Deployments",
-          "order": 20,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.activity",
@@ -64,16 +59,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
-        },
-        {
-          "id": "core.variables",
-          "label": "Variables",
-          "order": 60,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.settings",
@@ -82,7 +69,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_services": [],
@@ -94,7 +82,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_settings": [
@@ -105,8 +94,63 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "app_tabs": [
+        {
+          "id": "core.overview",
+          "label": "Overview",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
         },
+        {
+          "id": "core.deployments",
+          "label": "Deployments",
+          "order": 20,
+          "description": "",
+          "roles": [],
+          "for_git_apps": true,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "core.logs",
+          "label": "Logs",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "core.variables",
+          "label": "Variables",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "core.settings",
+          "label": "Settings",
+          "order": 60,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "app_settings": [
         {
           "id": "core.git",
           "label": "Git",
@@ -114,7 +158,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": true,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.build",
@@ -123,7 +168,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": true,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.health-check",
@@ -132,7 +178,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": true,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.volumes",
@@ -141,9 +188,21 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "core.remove",
+          "label": "Remove",
+          "order": 90,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
         }
       ],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -153,7 +212,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.members",
@@ -162,7 +222,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.plugins",
@@ -171,7 +232,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.notifications",
@@ -180,7 +242,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "admin_sections": [
@@ -191,7 +254,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.teams",
@@ -200,7 +264,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.admins",
@@ -209,7 +274,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.audit-log",
@@ -218,7 +284,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "core.plugins",
@@ -227,7 +294,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "account_sections": [
@@ -238,7 +306,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "new_items": [
@@ -249,7 +318,8 @@
           "description": "Connect a repository and deploy it",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": "App from Git"
         }
       ],
       "service_pages": []
@@ -275,7 +345,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_services": [
@@ -286,11 +357,15 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [
         {
           "id": "mail.mail",
@@ -299,7 +374,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "team_settings": [],
@@ -317,7 +393,8 @@
             "platform_admin"
           ],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "service_pages": []
@@ -342,19 +419,11 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_tabs": [
-        {
-          "id": "domains.domains",
-          "label": "Domains",
-          "order": 50,
-          "description": "",
-          "roles": [],
-          "for_git_apps": false,
-          "kind": ""
-        },
         {
           "id": "domains.dns",
           "label": "DNS",
@@ -362,7 +431,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_services": [
@@ -373,11 +443,26 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [
+        {
+          "id": "domains.domains",
+          "label": "Domains",
+          "order": 40,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [
         {
           "id": "domains.dns",
@@ -386,7 +471,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "domains.web",
@@ -395,7 +481,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "team_settings": [],
@@ -413,7 +500,8 @@
             "platform_admin"
           ],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "service_pages": []
@@ -442,9 +530,13 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -457,7 +549,8 @@
           "description": "Postgres, MySQL, MariaDB or Redis",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": "Database"
         }
       ],
       "service_pages": [
@@ -468,7 +561,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": "database"
+          "kind": "database",
+          "in_project": ""
         }
       ]
     },
@@ -517,9 +611,24 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [
+        {
+          "id": "backups.backups",
+          "label": "Backups",
+          "order": 50,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [
@@ -530,7 +639,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "account_sections": [],
@@ -557,7 +667,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_tabs": [
@@ -568,7 +679,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_services": [],
@@ -580,10 +692,14 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -648,7 +764,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_settings": [
@@ -659,9 +776,13 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -671,7 +792,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "admin_sections": [],
@@ -722,7 +844,11 @@
       "menu": [],
       "project_tabs": [],
       "overview_services": [],
-      "overview_cards": [
+      "overview_cards": [],
+      "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [
         {
           "id": "errors.errors",
           "label": "Errors",
@@ -730,10 +856,10 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
-      "project_settings": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -765,9 +891,13 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -777,7 +907,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "admin_sections": [],
@@ -826,6 +957,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -838,7 +972,8 @@
           "description": "WordPress, Ghost and others",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": "App from a template"
         }
       ],
       "service_pages": []
@@ -863,13 +998,17 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "project_tabs": [],
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [
@@ -880,7 +1019,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         },
         {
           "id": "usage.ai-credits",
@@ -889,7 +1029,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "account_sections": [],
@@ -917,7 +1058,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_services": [
@@ -928,11 +1070,15 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -942,7 +1088,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "admin_sections": [],
@@ -959,7 +1106,8 @@
             "platform_admin"
           ],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "service_pages": []
@@ -985,12 +1133,16 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -1022,9 +1174,13 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -1034,7 +1190,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "admin_sections": [],
@@ -1051,7 +1208,8 @@
             "platform_admin"
           ],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "service_pages": []
@@ -1084,6 +1242,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [
         {
@@ -1093,7 +1254,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "admin_sections": [],
@@ -1118,6 +1280,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -1142,6 +1307,9 @@
       "overview_services": [],
       "overview_cards": [],
       "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
       "domain_tabs": [],
       "team_settings": [],
       "admin_sections": [],
@@ -1153,7 +1321,8 @@
           "description": "",
           "roles": [],
           "for_git_apps": false,
-          "kind": ""
+          "kind": "",
+          "in_project": ""
         }
       ],
       "new_items": [],

@@ -2,7 +2,8 @@
 
 A compose project name (and the hostname derived from it) is shared by every tenant on the box,
 so a new workload must not reuse a name any tenant already runs: git deploys and template
-installs (``TenantResource`` docker/app), managed databases and preview stacks.
+installs (``TenantResource`` docker/app), managed databases and preview stacks. Nor one whose
+app is gone while its data is still there, because Docker would hand that data over.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ManagedDatabase, PreviewEnv, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.services import kept_data
 
 # Ends the name of the stack that carries an app's own addresses. No app can be called that.
 _ROUTES = "_domains"
@@ -45,3 +47,10 @@ async def stack_owner(session: AsyncSession, project: str) -> str | None:
         if owner is not None:
             return str(owner)
     return None
+
+
+async def name_holder(session: AsyncSession, project: str) -> str | None:
+    """Whose the name is: who runs a stack under it, else who has data under it. ``None`` when
+    a new stack may have it."""
+    owner = await stack_owner(session, project)
+    return owner if owner is not None else await kept_data.owner(session, project)

@@ -2,11 +2,11 @@ import { act, cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { Toaster } from "@/components/ui/toaster"
 import type { Deployment } from "@/contract/projects"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
+import { appTab } from "@/test/app-pages"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
@@ -36,7 +36,7 @@ afterEach(() => {
 })
 
 async function open(project: string, search: Record<string, string> = {}) {
-  const page = await TabPage({ params: Promise.resolve({ project, tab: "deployments" }), searchParams: Promise.resolve(search) })
+  const page = await appTab(project, "deployments", search)
   return renderServer(<>{page}<Toaster /></>)
 }
 const list = () => within(screen.getByRole("list", { name: "Deployments" }))
@@ -77,7 +77,7 @@ describe("list", () => {
   it("links each entry", async () => {
     await open("atlas-docs", { env: "staging", app: "api" })
     expect(list().getByRole("link")).toHaveAttribute(
-      "href", expect.stringMatching(/^\/projects\/atlas-docs\/deployments\?env=staging&app=api&id=d\d+$/),
+      "href", expect.stringMatching(/^\/projects\/atlas-docs\/apps\/api\/deployments\?env=staging&id=d\d+$/),
     )
   })
 
@@ -173,7 +173,7 @@ describe("steps and log", () => {
     const whole = (await backend(`/console/projects/field-notes/deployments/${d.id}`)) as Deployment
     const steps = whole.steps.map((s) => ({ ...s, state: s.name === "live" ? ("failed" as const) : ("done" as const) }))
     render(
-      <DeploymentDetail project="field-notes" env="production" mainApp="web" deployment={{ ...whole, steps }} liveId="other" />,
+      <DeploymentDetail project="field-notes" env="production" deployment={{ ...whole, steps }} liveId="other" />,
     )
     expect(screen.getByText(/The old version may have stopped\. Open the site to check\./)).toBeInTheDocument()
     expect(screen.queryByText(/Visitors still see the old version/)).not.toBeInTheDocument()
@@ -233,7 +233,7 @@ describe("actions", () => {
     expect(api.mock.calls.filter(([path]) => path.endsWith("/deploy"))).toEqual([
       ["/console/projects/field-notes/deploy", { method: "POST", body: { env: "production", app: "web", commit: "f7714e0c2" } }],
     ])
-    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/field-notes\/deployments\?id=d\d+$/))
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/field-notes\/apps\/web\/deployments\?id=d\d+$/))
   })
 
   it("tries the cancelled version again, not a newer one", async () => {

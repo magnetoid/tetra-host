@@ -76,7 +76,10 @@ Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that w
 `NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. It is only there as a way back: no address leads
 there by itself. The one thing it has that isn't here is the AI playground. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
 
-Old addresses lead to their new place through `MOVED` in `src/lib/classic.ts`, with or without the classic dashboard.
+Every app has its own page, `/projects/{project}/apps/{app}`. Addresses from when a project's tabs were about one app
+lead there through `src/lib/old-app-address.ts`. Make links with `appLink` and `projectLink` from `src/lib/project-link.ts`.
+
+Old addresses of the classic dashboard lead to their new place through `MOVED` in `src/lib/classic.ts`, with or without the classic dashboard.
 Registering, invitations (`/auth/accept-invite`), single sign-on (`/auth/sso/...`), `/docs` and `/status` have the same
 addresses as before, because they are in e-mails and at identity providers.
 
@@ -85,8 +88,9 @@ dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead t
 
 ## Plugins add everything
 
-The panel has fixed places: the menu, the project's tabs, the cards on Overview, a domain's tabs, "+ New", project
-settings and team settings. A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
+The panel has fixed places: the menu, the project's tabs, the cards on Overview, an app's tabs, settings and cards, a
+domain's tabs, "+ New", project settings and team settings. What is about one app goes on that app's page, not on a
+project tab with a choice of app (ADR 0024). A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
 draws only those, so a plugin that is off leaves no trace.
 
 To add something to a plugin:

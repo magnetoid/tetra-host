@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test"
 
 import { repository } from "./repository"
-import { expect, signIn, test } from "./start"
+import { appsInFreePlan, expect, signIn, test } from "./start"
 
 const state = (page: Page) => page.getByRole("region", { name: "Chosen deployment" }).getByRole("status")
-const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Project" }).getByRole("link", { name })
+const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "App", exact: true }).getByRole("link", { name })
 
 test("a project from Git: online, a broken version, back to an older one", async ({ page, browser, team }) => {
   const slug = `shop-${Date.now()}`
@@ -30,7 +30,7 @@ test("a project from Git: online, a broken version, back to an older one", async
   await expect(page.getByText("The new version stopped right after it started.", { exact: true })).toBeVisible()
   await expect(page.getByText("Visitors still see the old version.")).toBeVisible()
   await expect(page.getByRole("region", { name: "Build log" })).toContainText("Error: no such table")
-  await tab(page, "Activity").click()
+  await tab(page, "Logs").click()
   await expect(page.getByRole("region", { name: "Output" })).toContainText("First version is running")
 
   code.commit("Prices in euro, fixed", { remove: ["broken"] })
@@ -41,7 +41,7 @@ test("a project from Git: online, a broken version, back to an older one", async
   await page.getByRole("list", { name: "Deployments" }).getByRole("link", { name: /First version/ }).click()
   await page.getByRole("button", { name: "Roll back to this version" }).click()
   await expect(state(page)).toContainText("Rollback, live since")
-  await tab(page, "Activity").click()
+  await tab(page, "Logs").click()
   await expect(page.getByRole("region", { name: "Output" })).toContainText("First version is running")
 
   // A build that fails says why.
@@ -82,7 +82,7 @@ test("variables and settings are kept, and secrets stay secret", async ({ page, 
   await expect(page.getByText("Secret, not shown")).toHaveCount(2)
   expect(await page.content()).not.toContain("hush-hush")
 
-  await page.goto(`/projects/${slug}/settings/health-check`)
+  await page.goto(`/projects/${slug}/apps/${slug}/settings/health-check`)
   await page.getByLabel("Page to check").fill("/nothing-here")
   await page.getByLabel("Give up after").fill("2")
   await page.getByRole("button", { name: "Save changes" }).click()
@@ -90,7 +90,7 @@ test("variables and settings are kept, and secrets stay secret", async ({ page, 
   await page.getByRole("button", { name: "Deploy", exact: true }).click()
   await expect(page.getByText(/didn't pass its health check within 2 seconds: \/nothing-here answered 404/).first()).toBeVisible()
 
-  await page.goto(`/projects/${slug}/settings/health-check`)
+  await page.goto(`/projects/${slug}/apps/${slug}/settings/health-check`)
   await page.getByLabel("Page to check").fill("/health")
   await page.getByRole("button", { name: "Save changes" }).click()
   await expect(page.getByText("Changes saved")).toBeVisible()
@@ -124,4 +124,67 @@ test("a project whose first version never ran can be deleted, but not by a membe
   await elsewhere.close()
   await remove(page)
   await expect(page.getByRole("link", { name: "Add your first project" })).toBeVisible()
+})
+
+test.describe("in a team that may have two apps", () => {
+  test.beforeEach(({ request }) => appsInFreePlan(request, 2))
+  test.afterEach(({ request }) => appsInFreePlan(request, 1))
+
+  test("a project with an app, a database and one more app, by keyboard and by old links", async ({ page, team }) => {
+    const slug = `store-${Date.now() % 1000000}`
+    const [code, second] = [repository(slug), repository(`${slug}-api`)]
+    code.commit("First version")
+    second.commit("The first api")
+    await page.goto("/new/project")
+    await signIn(page, team.owner)
+    await page.getByLabel("Git repository").fill(code.address)
+    await page.getByRole("button", { name: "Deploy" }).click()
+    await expect(state(page)).toContainText("Live since")
+    const first = new URL(page.url()).searchParams.get("id")!
+
+    const add = async (what: RegExp) => {
+      await page.goto(`/projects/${slug}/overview`)
+      await page.getByRole("button", { name: "+ New service" }).click()
+      await page.getByRole("menuitem", { name: what }).click()
+      await expect(page.getByText(`Goes to ${slug}, Production.`)).toBeVisible()
+    }
+    await add(/^Database/)
+    await page.getByLabel("Name").fill("orders")
+    await page.getByRole("button", { name: "Create database" }).click()
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}/databases/`))
+    await add(/^App from Git/)
+    await page.getByLabel("Git repository").fill(second.address)
+    await page.getByRole("button", { name: "Deploy" }).click()
+    await expect(page).toHaveURL(new RegExp(`/projects/${slug}/apps/${slug}-api/deployments`))
+    await expect(state(page)).toContainText("Live since")
+
+    await page.goto(`/projects/${slug}/overview`)
+    const apps = page.getByRole("region", { name: "Apps", exact: true })
+    await expect(apps.getByText(/^Live since/)).toHaveCount(2)
+    await expect(page.getByRole("region", { name: "Databases" }).getByRole("link", { name: "orders" })).toBeVisible()
+    await apps.getByRole("link", { name: `${slug}-api`, exact: true }).click()
+
+    // Every tab opens with the keyboard, and stays with this app.
+    for (const [name, address] of [["Deployments", "deployments"], ["Logs", "logs"], ["Domains", "domains"], ["Variables", "variables"], ["Settings", "settings/git"], ["Overview", "overview"]]) {
+      await tab(page, name).press("Enter")
+      await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/${address}`)
+      await expect(tab(page, name)).toHaveAttribute("aria-current", "page")
+    }
+
+    // Addresses from before apps had pages.
+    await page.goto(`/projects/${slug}/deployments?id=${first}`)
+    await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}/deployments?id=${first}`)
+    await expect(page.getByRole("heading", { level: 2, name: "First version" })).toBeVisible()
+    await page.goto(`/projects/${slug}/variables?app=${slug}-api`)
+    await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/variables`)
+
+    // Its own page removes it, and leads back to the project.
+    await page.goto(`/projects/${slug}/apps/${slug}-api/settings/remove`)
+    await page.getByRole("button", { name: "Remove app" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await dialog.getByLabel(`Type ${slug}-api to confirm`).fill(`${slug}-api`)
+    await dialog.getByRole("button", { name: "Remove" }).click()
+    await expect(page).toHaveURL(`/projects/${slug}/overview`)
+    await expect(apps.getByRole("listitem")).toHaveCount(1)
+  })
 })

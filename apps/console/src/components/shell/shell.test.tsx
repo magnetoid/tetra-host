@@ -102,7 +102,9 @@ describe("+ New", () => {
 
   it("passes on the project and environment", async () => {
     render(<NewMenu items={capabilities.items.new_items} project="harbor-cafe" env="staging" />)
-    await userEvent.click(screen.getByRole("button", { name: "+ New" }))
+    await userEvent.click(screen.getByRole("button", { name: "+ New service" }))
+    // Only what a project can hold. A domain and a mailbox aren't services.
+    expect(screen.getAllByRole("menuitem").map((i) => i.firstChild!.textContent)).toEqual(["App from Git", "Database", "App from a template"])
     expect(screen.getByRole("menuitem", { name: /Database/ })).toHaveAttribute(
       "href", "/new/database?project=harbor-cafe&env=staging",
     )

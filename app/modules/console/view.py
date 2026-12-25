@@ -1,5 +1,6 @@
 """What the console is told about projects. The same shapes as ``apps/console/src/contract/projects.ts``."""
 
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
@@ -71,6 +72,9 @@ class ServiceOut(Out):
     origin: Origin | None
     # False for an app whose first deployment failed. It goes along when the project is deleted.
     ever_ran: bool
+    # A new version of the app is on its way, and since when the one before it is live.
+    deploying: bool = False
+    live_since: datetime | None = None
 
 
 class ProjectSummaryOut(Out):
@@ -82,6 +86,14 @@ class ProjectSummaryOut(Out):
     deployments: list[DeploymentOut]
 
 
+class KeptDataOut(Out):
+    """A removed app whose data is still on the server. ``name`` stays taken until it is deleted."""
+
+    id: str
+    name: str
+    removed_at: datetime
+
+
 class ProjectDetailOut(Out):
     slug: str
     name: str
@@ -91,6 +103,25 @@ class ProjectDetailOut(Out):
     services: list[ServiceOut]
     main_app: str | None
     live: DeploymentOut | None
+    # Of the open environment.
+    kept_data: list[KeptDataOut]
+
+
+class PartOut(Out):
+    """One of the containers an app is made of."""
+
+    name: str
+    image: str
+    state: Literal["running", "stopped", "unknown"]
+
+
+class AppDetailOut(Out):
+    """``parts_note`` says why there are no parts, when that isn't because the app never ran."""
+
+    service: ServiceOut
+    live: DeploymentOut | None
+    parts: list[PartOut]
+    parts_note: str = ""
 
 
 class AppAddedOut(Out):
@@ -170,6 +201,19 @@ def kept_images(rows: Sequence[Deployment], keep: int | None) -> set[str]:
     different images, newest first. Without ``keep`` nothing is ever cleaned up."""
     ready = sorted((d for d in rows if d.status == STATUS_READY and d.image), key=lambda d: aware(d.created_at))
     return set(list(dict.fromkeys(d.image for d in reversed(ready)))[:keep])
+
+
+def view_parts(containers: Sequence[dict]) -> list[PartOut]:
+    """By name. A part that has several containers runs when one of them does."""
+    parts: dict[str, PartOut] = {}
+    for container in containers:
+        name, said = str(container.get("Service") or ""), str(container.get("State") or "")
+        state = "running" if said == "running" else "stopped" if said else "unknown"
+        # A name and password may be in front of the registry. Nobody needs to see those.
+        image = re.sub(r"^[^/]*@(?=[^/]+/)", "", str(container.get("Image") or ""))
+        if name and (name not in parts or state == "running"):
+            parts[name] = PartOut(name=name, image=image, state=state)
+    return sorted(parts.values(), key=lambda part: part.name)
 
 
 def failure_of(d: Deployment) -> FailureOut | None:

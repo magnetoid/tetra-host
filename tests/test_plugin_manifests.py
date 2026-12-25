@@ -67,6 +67,38 @@ def test_service_page_names_its_kind():
     ]
 
 
+def test_the_pages_of_apps_keep_their_address():
+    """/projects/{project}/apps/{app}/{tab}"""
+    for place, extra in (("project_tabs", {}), ("service_pages", {"kind": "app"})):
+        meta = shop(contributes=Contributes(**{place: (Item("shop.apps", "Apps", 1, **extra),)}))
+        assert problems([meta]) == ["shop.apps is at the address of the apps' own pages"]
+
+
+def _of_an_app(place: str) -> list[tuple[str, bool]]:
+    items = [i for p in registry.plugins() for i in getattr(p.meta.contributes, place)]
+    return [(i.id, i.for_git_apps) for i in sorted(items, key=lambda i: i.order)]
+
+
+def test_what_the_page_of_an_app_has():
+    assert _of_an_app("app_tabs") == [
+        ("core.overview", False), ("core.deployments", True), ("core.logs", False), ("domains.domains", False),
+        ("core.variables", False), ("core.settings", False),
+    ]
+    assert _of_an_app("app_settings") == [
+        ("core.git", True), ("core.build", True), ("core.health-check", True), ("core.volumes", False),
+        ("backups.backups", False), ("core.remove", False),
+    ]
+    assert _of_an_app("app_cards") == [("errors.errors", False)]
+
+
+def test_what_can_be_added_to_a_project():
+    items = [i for p in registry.plugins() for i in p.meta.contributes.new_items]
+    # Domains, mailboxes, storage and AI access aren't services with a page of their own.
+    assert {i.id: i.in_project for i in items if i.in_project} == {
+        "core.project": "App from Git", "templates.template": "App from a template", "databases.database": "Database",
+    }
+
+
 def test_databases_have_a_page():
     databases = next(p.meta for p in registry.plugins() if p.meta.key == "databases")
     assert [(i.id, i.kind) for i in databases.contributes.service_pages] == [("databases.databases", "database")]

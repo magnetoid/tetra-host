@@ -9,6 +9,7 @@ from app.db import session_scope
 from app.models import Deployment, WorkspaceApp
 from app.services.app_catalog import AppTemplate
 from app.services.builder import BuildError
+from tests.kept_fakes import volumes  # noqa: F401  (fixture)
 from tests.test_databases import _headers, _seed, engine_fakes  # noqa: F401  (fixture)
 
 
@@ -93,7 +94,7 @@ def test_another_teams_environment_is_refused(client, engine_fakes, monkeypatch)
     assert engine_fakes["deployed"] == {}
 
 
-def test_template_install_is_placed(client, engine_fakes, monkeypatch):  # noqa: F811
+def test_template_install_is_placed(client, engine_fakes, volumes, monkeypatch):  # noqa: F811
     asyncio.run(_seed("acme"))
     h = _headers(client, "acme")
     env_id = _production_env(client, h, "acme", "site")

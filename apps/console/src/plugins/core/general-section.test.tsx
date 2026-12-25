@@ -29,6 +29,12 @@ async function open(slug: string) {
 }
 const move = () => within(screen.getByRole("region", { name: "Move a service" }))
 
+it("says what the main app is for", async () => {
+  await open("atlas-docs")
+  expect(screen.getByLabelText("Main app"))
+    .toHaveAccessibleDescription("Visit site and the newest log lines on Overview are about this app.")
+})
+
 it("moves a service to another environment", async () => {
   await open("atlas-docs")
   await userEvent.selectOptions(move().getByLabelText("Service"), "db-cache")
@@ -50,7 +56,7 @@ it("move_lists_blocking_variables", async () => {
   await userEvent.click(move().getByRole("button", { name: "Move" }))
   const alert = within(await move().findByRole("alert"))
   expect(alert.getByText("Change these variables first: they only work inside one environment.")).toBeInTheDocument()
-  expect(alert.getByRole("link", { name: "web DATABASE_URL" })).toHaveAttribute("href", "/projects/harbor-cafe/variables")
+  expect(alert.getByRole("link", { name: "web DATABASE_URL" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/variables")
 })
 
 it("picks another service once the one moved is gone", async () => {

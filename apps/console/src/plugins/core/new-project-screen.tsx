@@ -1,11 +1,11 @@
-import type { ProjectSummary } from "@/contract/projects"
-import { api } from "@/lib/api-server"
+import { lasting, pick } from "@/components/project/environment-options"
+import { placesFor } from "@/components/project/places"
 
 import type { NewItemProps } from "../registry"
 import { NewProjectForm } from "./new-project-form"
 
 export async function NewProjectScreen({ project, env }: NewItemProps) {
-  const projects = (await api<ProjectSummary[]>("/console/projects")).map(({ slug, name }) => ({ slug, name }))
-  const into = projects.find((p) => p.slug === project)?.slug
-  return <NewProjectForm projects={projects} into={into} env={into && env} />
+  const { projects, project: into, environments } = await placesFor(project)
+  const environment = into ? pick(lasting(environments ?? []), env) : undefined
+  return <NewProjectForm projects={projects} into={into} environment={environment} />
 }

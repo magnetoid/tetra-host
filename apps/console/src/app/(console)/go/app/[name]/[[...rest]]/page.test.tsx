@@ -20,15 +20,15 @@ const go = (name: string, ...rest: string[]) => GoToApp({ params: Promise.resolv
 
 // In the sample every app is called "web"; the first is the one of Harbor Cafe.
 it.each([
-  [[], "overview"], [["deployments"], "deployments"], [["env"], "variables"], [["metrics"], "analytics"],
-  [["errors"], "overview"], [["compute"], "overview"], [["constructor"], "overview"],
-])("an app's old page %j is on its project's %s", async (rest, tab) => {
-  expect(await go("web", ...rest)).toBe(`/projects/harbor-cafe/${tab}?app=web`)
+  [[], "apps/web/overview"], [["deployments"], "apps/web/deployments"], [["env"], "apps/web/variables"], [["metrics"], "analytics?app=web"],
+  [["errors"], "apps/web/overview"], [["compute"], "apps/web/overview"], [["constructor"], "apps/web/overview"],
+])("an app's old page %j is at %s of its project", async (rest, there) => {
+  expect(await go("web", ...rest)).toBe(`/projects/harbor-cafe/${there}`)
 })
 
 it("goes to Overview when Analytics is off", async () => {
   await api("/plugins/analytics", { method: "PUT", body: { enabled: false } })
-  expect(await go("web", "metrics")).toBe("/projects/harbor-cafe/overview?app=web")
+  expect(await go("web", "metrics")).toBe("/projects/harbor-cafe/apps/web/overview")
 })
 
 it("goes to Projects when the app isn't known", async () => {

@@ -12,7 +12,7 @@ test("backups: set up by a platform admin, then made and restored by a team", as
   await page.goto("/new/project")
   await page.getByLabel("Git repository").fill(code.address)
   await page.getByRole("button", { name: "Deploy" }).click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${name}/deployments`))
+  await expect(page).toHaveURL(new RegExp(`/projects/${name}/apps/${name}/deployments`))
   await expect(page.getByRole("region", { name: "Chosen deployment" }).getByRole("status")).toContainText("Live since")
 
   await page.goto(`/projects/${name}/settings/backups`)
@@ -35,6 +35,8 @@ test("backups: set up by a platform admin, then made and restored by a team", as
 
   await page.reload()
   await expect(page.getByText(/so the copies are only on this server/)).toBeVisible()
+  await page.getByRole("table", { name: "Apps and their backups" }).getByRole("link", { name }).click()
+  await expect(page).toHaveURL(`/projects/${name}/apps/${name}/settings/backups`)
   await page.getByRole("button", { name: "Back up now" }).click()
   const made = page.getByRole("region", { name: "All backups" }).getByRole("listitem")
   await expect(made).toHaveCount(1)

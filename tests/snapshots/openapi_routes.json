@@ -111,6 +111,17 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/kept-data/{kept_id}": {
+    "operationId": "api_console_delete_kept_data_api_v1_console_projects__slug__kept_data__kept_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:kept_id!",
+      "path:slug!",
+      "query:confirm"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/projects/{slug}/mail/{domain}": {
     "operationId": "api_console_let_mail_go_api_v1_console_projects__slug__mail__domain__delete",
     "parameters": [
@@ -638,6 +649,7 @@
     "operationId": "backup_history_api_v1_backups_history_get",
     "parameters": [
       "header:authorization",
+      "query:app",
       "query:environment_id!",
       "query:item"
     ],
@@ -810,11 +822,23 @@
     "request": null,
     "response": "AtCloudflare"
   },
+  "GET /api/v1/console/projects/{slug}/apps/{app}": {
+    "operationId": "api_console_app_api_v1_console_projects__slug__apps__app__get",
+    "parameters": [
+      "header:authorization",
+      "path:app!",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "AppDetailOut"
+  },
   "GET /api/v1/console/projects/{slug}/cards/errors": {
     "operationId": "api_console_errors_card_api_v1_console_projects__slug__cards_errors_get",
     "parameters": [
       "header:authorization",
       "path:slug!",
+      "query:app",
       "query:env"
     ],
     "request": null,

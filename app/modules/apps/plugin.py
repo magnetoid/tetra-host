@@ -6,7 +6,10 @@ plugin = DeclaredPlugin(
         "templates", "Templates", "Ready-made apps such as WordPress and Ghost",
         contributes=Contributes(
             new_items=(
-                Item("templates.template", "App from a template", 50, "WordPress, Ghost and others"),
+                Item(
+                    "templates.template", "App from a template", 50, "WordPress, Ghost and others",
+                    in_project="App from a template",
+                ),
             ),
         ),
     )

@@ -1106,15 +1106,18 @@ def cmd_db_create(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_db_show(args: argparse.Namespace) -> int:
-    client = client_from_config()
-    d = client.db_get(_db_id(client, args.database))
+def _print_database(d: dict[str, Any]) -> None:
     for key, value in [
         ("name", d["name"]), ("engine", f"{d['engine_label']} {d['version']}"),
         ("status", status_color(d["status"])), ("host", f"{d['host']}:{d['port']}"),
         ("backups", f"{d['backup_cron'] or 'off'} (keep {d['backup_keep']})"), ("id", d["id"]),
     ]:
         print(f"{key:<8} {value}")
+
+
+def cmd_db_show(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    _print_database(client.db_get(_db_id(client, args.database)))
     return 0
 
 
@@ -1761,6 +1764,9 @@ def cmd_project_show(args: argparse.Namespace) -> int:
         ])
     if not project["services"]:
         print("\nNo apps or databases here yet.")
+    group("Removed, data kept", [
+        (k["name"], f"removed {k['removedAt'][:10]}", "") for k in project.get("keptData", [])
+    ])
     for title, read in _parts_of(project, client, args.project):
         try:
             group(title, read())
@@ -1768,6 +1774,38 @@ def cmd_project_show(args: argparse.Namespace) -> int:
             # 404: its plugin is off.
             if exc.status != 404:
                 print(f"\n{c(title, '1')}\n  can't be read right now")
+    return 0
+
+
+def cmd_project_service(args: argparse.Namespace) -> int:
+    """What the Overview of one app says, or `tetra db show` for a database."""
+    client = client_from_config()
+    services = client.console_project(args.project, args.env)["services"]
+    found = next((s for s in services if s["name"] == args.name), None)
+    if found is None:
+        raise TetraError(f"No service '{args.name}' in {args.project}/{args.env}.")
+    if found["kind"] == "database":
+        _print_database(client.db_get(found["ref"]))
+        return 0
+    app = client.console_app(args.project, found["ref"], args.env)
+    service, live = app["service"], app["live"]
+    print(f"{c(service['name'], '1')}  {service['state']}")
+    print("  " + ", ".join(filter(None, (service["detail"], service["address"]))))
+    if live is None:
+        print("  Live: nothing yet")
+    else:
+        version = ", ".join(filter(None, (live["commit"][:7], live["branch"])))
+        name = f"{live['message']} ({version})" if live["message"] and version else live["message"] or version
+        since = f"since {live['liveAt'][:16].replace('T', ' ')} UTC"
+        print("  Live: " + ", ".join(filter(None, (name, since, live["author"] and f"by {live['author']}"))))
+    if service["deploying"]:
+        print("  A new version is being deployed.")
+    if app["parts"]:
+        print("\n" + c("Parts", "1"))
+    for part in app["parts"]:
+        print("  " + "  ".join(filter(None, (part["name"], part["state"], part["image"]))))
+    if app["partsNote"]:
+        print(f"  {app['partsNote']}")
     return 0
 
 
@@ -1789,6 +1827,23 @@ def cmd_project_rm_service(args: argparse.Namespace) -> int:
     service_id, name = _service(client, args.project, args.env, args.service, args.team)
     client.remove_service(args.project, service_id, name, env=args.env, data=args.data)
     print(c("✓", "32") + f" {name} removed")
+    return 0
+
+
+def cmd_project_delete_data(args: argparse.Namespace) -> int:
+    if not args.yes:
+        print(
+            f"Refusing to delete the data of {args.name} without --yes. Its backups on the server go too. "
+            "This can't be undone."
+        )
+        return 1
+    client = client_from_config()
+    kept = client.console_project(args.project, args.env)["keptData"]
+    found = next((k for k in kept if k["name"] == args.name), None)
+    if found is None:
+        raise TetraError(f"No data of a removed app called {args.name} is kept here.")
+    client.delete_kept_data(args.project, found["id"], args.name)
+    print(c("✓", "32") + f" the data of {args.name} is deleted")
     return 0
 
 
@@ -3667,6 +3722,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("project", help="its slug")
     sp.add_argument("--env", default="production", help="environment slug (default: production)")
     sp.set_defaults(func=cmd_project_show)
+    sp = projects.add_parser("service", help="how one service of a project is doing, and what it is made of")
+    sp.add_argument("project", help="its slug")
+    sp.add_argument("name", help="the service, as `tetra project show` lists it")
+    sp.add_argument("--env", default="production", help="environment slug (default: production)")
+    sp.set_defaults(func=cmd_project_service)
     sp = projects.add_parser("mail", help="a project's mail domains, or bring one in and take one out")
     sp.add_argument("project", help="its slug")
     which = sp.add_mutually_exclusive_group()
@@ -3694,6 +3754,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--team")
     sp.add_argument("--yes", action="store_true")
     sp.set_defaults(func=cmd_project_rm_service)
+    sp = projects.add_parser("delete-data", help="delete what a removed app left on the server")
+    sp.add_argument("project", help="its slug")
+    sp.add_argument("name", help="the removed app, as `tetra project show` lists it")
+    sp.add_argument("--env", default="production")
+    sp.add_argument("--yes", action="store_true")
+    sp.set_defaults(func=cmd_project_delete_data)
 
     envs = sub.add_parser(
         "environment", help="project environments (`tetra deploys env` manages env vars)"

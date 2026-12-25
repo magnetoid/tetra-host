@@ -5,8 +5,8 @@ import pytest
 
 from app.cache import TTLCache
 from app.services.glitchtip import GlitchtipClient
-from tests.deploy_fakes import host  # noqa: F401
-from tests.test_console_projects import API, never_live, shop  # noqa: F401
+from tests.deploy_fakes import GIT, host  # noqa: F401
+from tests.test_console_projects import API, never_live, shop, wait  # noqa: F401
 
 OLD = "2020-01-01T00:00:00Z"
 NEW = "2999-01-01T00:00:00Z"
@@ -25,7 +25,11 @@ def glitchtip(monkeypatch):
     def answer(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/api/0/organizations/acme/projects/":
-            return httpx.Response(200, json=[{"slug": "shop", "name": "shop"}])
+            return httpx.Response(200, json=[{"slug": n, "name": n} for n in ("shop", "api")])
+        if path == "/api/0/projects/acme/api/keys/":
+            return httpx.Response(200, json=[{"dsn": {"public": "https://key@gt.test/2"}}])
+        if path == "/api/0/projects/acme/api/issues/":
+            return httpx.Response(200, json=ISSUES[:1])
         if path == "/api/0/projects/acme/shop/keys/":
             return httpx.Response(200, json=[{"dsn": {"public": "https://key@gt.test/1"}}])
         if path == "/api/0/projects/acme/shop/issues/":
@@ -57,6 +61,16 @@ def test_the_card_shows_three_at_most(shop, glitchtip):  # noqa: F811
     glitchtip["issues"] = [{**ISSUES[0], "id": str(n)} for n in range(5)]
     card = shop.call("GET", "/cards/errors").json()
     assert (card["count"], [i["id"] for i in card["issues"]]) == (5, ["0", "1", "2"])
+
+
+def test_the_card_of_one_app(client, shop, glitchtip):  # noqa: F811
+    made = shop.call("POST", "/apps", {"name": "api", "repository": GIT}).json()
+    wait(client, shop.people.owner, "shop", made["deploymentId"])
+    card = shop.call("GET", "/cards/errors", app="api").json()
+    assert (card["app"], card["count"], card["dsn"]) == ("api", 1, "https://key@gt.test/2")
+    assert shop.call("GET", "/cards/errors", app="shop").json()["count"] == 2
+    unknown = shop.call("GET", "/cards/errors", app="nope")
+    assert (unknown.status_code, unknown.json()["detail"]) == (404, "App not found.")
 
 
 def test_an_error_is_explained(shop, glitchtip):  # noqa: F811

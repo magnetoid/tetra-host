@@ -68,7 +68,7 @@ export function NewDatabaseForm({
   return (
     <form noValidate onSubmit={create} className="grid max-w-[560px] gap-[18px]">
       <h2 className="text-base font-semibold">Database</h2>
-      <PlacePicker projects={projects} project={project} environments={environments} env={env} onChange={placeChanged} />
+      <PlacePicker projects={projects} project={project} environments={environments} env={env} fixed={Boolean(project)} onChange={placeChanged} />
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-name`} className="font-medium">Name</label>
         <Input

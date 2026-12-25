@@ -35,6 +35,7 @@ class FakeHost:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
         self.volumes = {f"{UUID}_mtio-postgres-data"}
+        self.made_by: dict[str, str] = {}
         self.images = {f"{UUID}_mtio-web:abc123", f"{UUID}_mtio-mailer:abc123", "kong:2.8.1"}
         self.running = {UUID}
         self.stacks: dict[str, str] = {}
@@ -54,6 +55,8 @@ class FakeHost:
             if "du" in args:
                 return 0, "64\t/v\n", ""
             return 0, "", ""
+        if args[:2] == ["volume", "ls"]:
+            return 0, "".join(f"{name}\t{self.made_by.get(name, '')}\n" for name in self.volumes), ""
         if args[:2] == ["volume", "inspect"]:
             return (0, "[]", "") if args[2] in self.volumes else (1, "", "no such volume")
         if args[:2] == ["volume", "create"]:
@@ -245,6 +248,70 @@ def test_stage_then_cutover_then_rollback(actions_on):
         if c[:2] == ["volume", "create"] and c[2] == "mtio_mtio-postgres-data"
     )
     assert stop_at < copy_at
+
+
+@pytest.mark.parametrize("name", ["mtio_mtio-postgres-data", "mtio-staging_mtio-postgres-data"])
+@pytest.mark.parametrize("label", ["", "mtio_mtio"])
+def test_plan_refuses_to_write_over_a_volume(actions_on, name, label):
+    """The copy empties the volume it goes to."""
+    fake = FakeHost()
+    fake.volumes.add(name)
+    fake.made_by[name] = label
+
+    async def main():
+        try:
+            with pytest.raises(ImporterError) as refused:
+                await _plan(_importer(fake), await _tenant_id())
+            return refused.value
+        finally:
+            await close_db()
+
+    error = asyncio.run(main())
+    assert (error.status_code, error.message) == (409, "The name 'mtio' is taken. Choose another name.")
+
+
+@pytest.mark.parametrize("action, name", [("stage", "mtio-staging"), ("cutover", "mtio")])
+def test_what_came_between_is_left_alone(actions_on, action, name):
+    """Somebody made an app of that name after the import was planned."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        tenant_id = await _tenant_id()
+        run_id = await _plan(importer, tenant_id)
+        if action == "cutover":
+            await _act(importer, tenant_id, run_id, "stage")
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id=tenant_id, provider="docker", resource_type="app", external_id=name, display_name=name,
+            ))
+        before = len(fake.calls)
+        await _act(importer, tenant_id, run_id, action)
+        run = await _run(run_id)
+        await close_db()
+        return run, fake.calls[before:]
+
+    run, calls = asyncio.run(main())
+    assert f"The name '{name}' is taken" in run.error, run.log
+    assert not any(c[:2] == ["volume", "create"] or name in c for c in calls), calls
+    assert UUID in fake.running
+
+
+def test_the_same_app_can_be_imported_again(actions_on):
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        tenant_id = await _tenant_id()
+        run_id = await _plan(importer, tenant_id)
+        for action in ("stage", "cutover", "rollback"):
+            await _act(importer, tenant_id, run_id, action)
+        assert "mtio_mtio-postgres-data" in fake.volumes
+        again = await _run(await _plan(importer, tenant_id))
+        await close_db()
+        return again
+
+    assert asyncio.run(main()).state == IMPORT_PLANNED
 
 
 def test_failed_cutover_restores_coolify(actions_on):

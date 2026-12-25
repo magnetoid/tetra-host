@@ -223,7 +223,7 @@ function zoneCall(store: Store, zone: StoredZone, method: string, parts: string[
 /** What each record is for, as the backend works it out. */
 function useOf(store: Store, zone: StoredZone, r: DnsRecord): DnsUse | null {
   const address = (hostname: string) => store.addresses.find((a) => a.hostname === hostname)
-  const path = (a: StoredAddress) => `/projects/${a.project}/domains?app=${a.app}${a.env === "production" ? "" : `&env=${a.env}`}`
+  const path = (a: StoredAddress) => `/projects/${a.project}/apps/${a.app}/domains${a.env === "production" ? "" : `?env=${a.env}`}`
   const opens = ["A", "AAAA", "CNAME"].includes(r.type) && address(r.name)
   if (opens) {
     const project = store.projects.find((p) => p.slug === opens.project)

@@ -750,6 +750,12 @@ class TetraClient:
         """One environment of a project with its apps and databases, as the console shows it."""
         return self._request("GET", f"/console/projects/{quote(project, safe='')}", params={"env": env})
 
+    def console_app(self, project: str, app: str, env: str = "production") -> Any:
+        """One app of a project: what is live of it and the parts it is made of."""
+        return self._request(
+            "GET", f"/console/projects/{quote(project, safe='')}/apps/{quote(app, safe='')}", params={"env": env}
+        )
+
     def project_security(self, project: str) -> Any:
         """What to put right in a project, the worst first."""
         return self._request("GET", f"/console/projects/{quote(project, safe='')}/security")
@@ -862,6 +868,12 @@ class TetraClient:
         if data:
             params["data"] = "true"
         return self._request("DELETE", f"/console/projects/{project}/services/{service_id}", params=params)
+
+    def delete_kept_data(self, project: str, kept_id: str, confirm: str) -> Any:
+        """What an app left that was removed without its data. ``confirm`` is the app's name."""
+        return self._request(
+            "DELETE", f"/console/projects/{project}/kept-data/{kept_id}", params={"confirm": confirm}
+        )
 
     def move_app(self, team: str, app_id: str, environment_id: str) -> Any:
         return self._request(

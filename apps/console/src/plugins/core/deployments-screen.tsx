@@ -1,20 +1,16 @@
 import { Rocket } from "lucide-react"
 
 import { DeployButton } from "@/components/project/deploy-button"
-import { OriginNote } from "@/components/project/origin-note"
 import { Empty } from "@/components/ui/empty"
 import type { Deployment } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { isNotFound } from "@/lib/errors"
 
-import type { ProjectScreenProps } from "../registry"
+import type { AppScreenProps } from "../registry"
 import { DeploymentList } from "./deployment-list"
 
-export async function DeploymentsScreen({ project, app, searchParams }: ProjectScreenProps) {
-  const { slug, environment, services, mainApp } = project
-  const service = services.find((s) => s.kind === "app" && s.name === app)
-  if (!service) return null
-  if (service.origin !== "git") return <OriginNote origin={service.origin} />
+export async function DeploymentsScreen({ project, service, searchParams }: AppScreenProps) {
+  const { slug, environment } = project
   const env = environment.slug
   const path = `/console/projects/${encodeURIComponent(slug)}/deployments`
   const deployments = await api<Deployment[]>(`${path}?${new URLSearchParams({ env, app: service.name })}`)
@@ -22,7 +18,7 @@ export async function DeploymentsScreen({ project, app, searchParams }: ProjectS
     return (
       <Empty
         icon={Rocket} title="Nothing deployed yet"
-        action={<DeployButton project={slug} env={env} app={service.name} mainApp={mainApp} label="Deploy" />}
+        action={<DeployButton project={slug} env={env} app={service.name} label="Deploy" />}
       >
         The first deployment puts {service.name} online.
       </Empty>
@@ -43,7 +39,6 @@ export async function DeploymentsScreen({ project, app, searchParams }: ProjectS
       project={slug}
       env={env}
       app={service.name}
-      mainApp={mainApp}
       deployments={deployments}
       chosen={chosen}
     />

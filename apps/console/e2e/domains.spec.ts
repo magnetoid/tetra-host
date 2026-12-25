@@ -21,7 +21,7 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
     })
 
     test("connects a domain to a project, and gives it up", async ({ page }) => {
-      await page.goto("/projects/harbor-cafe/domains")
+      await page.goto("/projects/harbor-cafe/apps/web/domains")
       await page.getByRole("button", { name: "Add a domain" }).click()
       await page.getByLabel("Domain", { exact: true }).fill("menu.oldshop.example")
       await expectGood(page)
@@ -98,10 +98,10 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
 }
 
 test("adds a domain from anywhere", async ({ page }) => {
-  await page.goto("/projects/atlas-docs/overview")
+  await page.goto("/projects")
   await page.getByRole("button", { name: "+ New" }).click()
   await page.getByRole("menuitem", { name: /^Domain/ }).click()
-  await expect(page.getByLabel("Project it opens")).toHaveValue("atlas-docs")
+  await page.getByLabel("Project it opens").selectOption("atlas-docs")
   await page.getByLabel("App").selectOption("api")
   await page.getByLabel("Domain", { exact: true }).fill("api.atlas.example")
   await page.getByRole("button", { name: "Add domain" }).click()

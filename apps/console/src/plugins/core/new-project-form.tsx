@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation"
 import { useId, useRef, useState, type FormEvent } from "react"
 
+import { PlaceText } from "@/components/project/place-picker"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
-import type { AppAdded } from "@/contract/projects"
+import type { AppAdded, Environment } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 /** "shop" from "github.com/acme/shop.git" */
 const nameFrom = (repository: string) => /[/:]([^/:]+?)(?:\.git)?\/*$/.exec(repository.trim())?.[1] ?? ""
@@ -17,12 +18,12 @@ const nameFrom = (repository: string) => /[/:]([^/:]+?)(?:\.git)?\/*$/.exec(repo
 export function NewProjectForm({
   projects,
   into,
-  env,
+  environment,
 }: {
   projects: { slug: string; name: string }[]
-  /** The project this was started from, and the environment. */
+  /** The project this was started from, and the environment. The app goes there then. */
   into?: string
-  env?: string
+  environment?: Environment
 }) {
   const router = useRouter()
   const id = useId()
@@ -42,7 +43,7 @@ export function NewProjectForm({
     sending.current = true
     setBusy(true)
     setProblem(null)
-    const place = target === into ? env : undefined
+    const place = environment && environment.slug !== "production" ? environment.slug : undefined
     try {
       const { slug, app, deploymentId } = await api<AppAdded>(
         target
@@ -51,7 +52,7 @@ export function NewProjectForm({
         { method: "POST", body: { name, repository, branch } },
       )
       // Stays busy until the new page is there.
-      return router.push(projectLink(slug, "deployments", { env: place, app, id: deploymentId }))
+      return router.push(appLink(slug, app, "deployments", { env: place, id: deploymentId }))
     } catch (error) {
       setProblem(reasonOf(error))
     }
@@ -61,7 +62,8 @@ export function NewProjectForm({
 
   return (
     <form noValidate onSubmit={create} className="grid max-w-[560px] gap-[18px]">
-      <h2 className="text-base font-semibold">Project from Git</h2>
+      <h2 className="text-base font-semibold">{into ? "App from Git" : "Project from Git"}</h2>
+      {into && <PlaceText project={projects.find((p) => p.slug === into)?.name} environment={environment?.name} />}
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-repository`} className="font-medium">Git repository</label>
         <Input
@@ -77,7 +79,7 @@ export function NewProjectForm({
         <label htmlFor={`${id}-branch`} className="font-medium">Branch to deploy</label>
         <Input id={`${id}-branch`} value={branch} autoComplete="off" spellCheck={false} onChange={(event) => setBranch(event.target.value)} />
       </div>
-      {projects.length > 0 && (
+      {!into && projects.length > 0 && (
         <div className="grid gap-1.5">
           <label htmlFor={`${id}-target`} className="font-medium">Add it to</label>
           <Select id={`${id}-target`} value={target} onChange={(event) => setTarget(event.target.value)}>

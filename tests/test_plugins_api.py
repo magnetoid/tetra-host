@@ -51,6 +51,7 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     assert body["items"]["new_items"][0] == {
         "id": "core.project", "label": "Project from Git", "order": 10,
         "description": "Connect a repository and deploy it", "roles": [], "for_git_apps": False, "kind": "",
+        "in_project": "App from Git",
     }
 
 

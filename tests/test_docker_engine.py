@@ -303,3 +303,45 @@ def test_a_new_router_joins_every_app(edge, monkeypatch):
 
     asyncio.run(_engine(runner).let_router_in_everywhere())
     assert did == ["blog_default", "wiki_default"]
+
+
+def _with_volumes(there: dict[str, str], stuck: set[str] = frozenset(), mounts: list[str] = ()):
+    calls: list[list[str]] = []
+
+    async def runner(argv, stdin, env):
+        calls.append(argv[1:])
+        if argv[1:3] == ["volume", "ls"]:
+            return 0, "".join(f"{name}\t{stack}\n" for name, stack in there.items()), ""
+        if argv[1:3] == ["volume", "rm"]:
+            if argv[3] in stuck:
+                return 1, "", "volume is in use"
+            there.pop(argv[3], None)
+            return 0, "", ""
+        if "ps" in argv:
+            return 0, json.dumps([{"ID": "c1"}]) if mounts else "", ""
+        return 0, json.dumps([{"Mounts": [{"Type": "volume", "Name": m} for m in mounts]}]), ""
+
+    return _engine(runner), calls
+
+
+def test_volumes_of_a_stack_are_those_it_made_and_those_it_uses():
+    there = {"blog_db": "blog", "blog_files": "", "shop_db": "shop", "blog_x_db": ""}
+    engine, _ = _with_volumes(there, mounts=["blog_db", "blog_files", "shop_db"])
+    assert asyncio.run(engine.stack_volumes("blog")) == ["blog_db", "blog_files"]
+
+
+def test_leftover_volumes_are_those_a_new_stack_would_get():
+    """Compose joins the name and the key with "_", so "blog" with "x_db" meets "blog_x" with "db"."""
+    there = {"blog_db": "blog", "blog_files": "", "blog_x_db": "blog_x", "blog_y": "", "shop_db": "shop"}
+    compose = "services: {}\nvolumes: {files: {}, x_db: }\n"
+    engine, _ = _with_volumes(there)
+    assert asyncio.run(engine.leftover_volumes("blog", compose)) == ["blog_db", "blog_files", "blog_x_db"]
+    assert asyncio.run(engine.leftover_volumes("news", "services: {}")) == []
+
+
+def test_removing_volumes_says_which_are_still_there():
+    there = {"blog_db": "blog", "blog_files": "blog"}
+    engine, calls = _with_volumes(there, stuck={"blog_db"})
+    assert asyncio.run(engine.remove_volumes(["blog_db", "blog_files", "gone"])) == ["blog_db"]
+    assert asyncio.run(engine.remove_volumes([])) == []
+    assert [c[2] for c in calls if c[1] == "rm"] == ["blog_db", "blog_files", "gone"]

@@ -6,6 +6,8 @@ import { Select } from "@/components/ui/select"
 import type { Environment, ProjectDetail } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 
+import { lasting, pick } from "./environment-options"
+
 export type Place = { project: string; environment: Environment }
 
 /** Where a new service goes: a project, then one of its environments. Previews hold no services of their own. */
@@ -14,6 +16,7 @@ export function PlacePicker({
   project: startProject,
   environments: startEnvironments,
   env,
+  fixed = false,
   onChange,
 }: {
   projects: { slug: string; name: string }[]
@@ -21,6 +24,8 @@ export function PlacePicker({
   project?: string
   environments?: Environment[]
   env?: string
+  /** Started from inside that project, so the place is said instead of asked for. */
+  fixed?: boolean
   onChange: (place: Place | null) => void
 }) {
   const id = useId()
@@ -49,6 +54,9 @@ export function PlacePicker({
     }
   }
 
+  if (fixed && project && chosen) {
+    return <PlaceText project={projects.find((p) => p.slug === project)?.name} environment={environments.find((e) => e.id === chosen)?.name} />
+  }
   return (
     <>
       <div className="grid gap-1.5">
@@ -71,6 +79,7 @@ export function PlacePicker({
   )
 }
 
-const lasting = (environments: Environment[]) => environments.filter((e) => e.kind !== "preview")
-const pick = (environments: Environment[], slug?: string) =>
-  environments.find((e) => e.slug === slug) ?? environments.find((e) => e.kind === "production") ?? environments[0]
+/** Where a new service goes, when that isn't a question. */
+export function PlaceText({ project, environment }: { project?: string; environment?: string }) {
+  return <p className="text-muted-foreground wrap-anywhere">{`Goes to ${[project, environment].filter(Boolean).join(", ")}.`}</p>
+}

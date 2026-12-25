@@ -139,7 +139,7 @@ function InstallForm({
         <Button onClick={onBack}>Other templates</Button>
       </div>
       <p className="text-muted-foreground">{template.description}</p>
-      <PlacePicker projects={projects} project={project} environments={environments} env={env} onChange={placeChanged} />
+      <PlacePicker projects={projects} project={project} environments={environments} env={env} fixed={Boolean(project)} onChange={placeChanged} />
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-name`} className="font-medium">Name</label>
         <Input id={`${id}-name`} value={name} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />

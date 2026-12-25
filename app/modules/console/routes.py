@@ -143,6 +143,14 @@ async def api_console_add_app(
     return await console.add_app(slug, env, payload.name, payload.repository, payload.branch)
 
 
+@router.get("/{slug}/apps/{app}", response_model=view.AppDetailOut)
+async def api_console_app(
+    slug: str, app: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
+) -> view.AppDetailOut:
+    """One app: what is live of it, and the parts it is made of."""
+    return await console.app(slug, env, app)
+
+
 @router.post("/{slug}/services/{service_id}/move", response_model=view.ServiceOut)
 async def api_console_move_service(
     slug: str, service_id: str, payload: MoveIn, env: str = ENV_PRODUCTION,
@@ -163,6 +171,15 @@ async def api_console_remove_service(
     """``confirm`` is the service's name. ``data`` also deletes an imported or template app's
     volumes; a database's data and backups always go."""
     await console.remove_service(slug, env, service_id, confirm=confirm, data=data)
+    return Response(status_code=204)
+
+
+@router.delete("/{slug}/kept-data/{kept_id}", status_code=204, response_class=Response)
+async def api_console_delete_kept_data(
+    slug: str, kept_id: str, confirm: str = "", console: ConsoleService = Console
+) -> Response:
+    """For good: the data of an app that was removed without it. ``confirm`` is the app's name."""
+    await console.delete_kept_data(slug, kept_id, confirm=confirm)
     return Response(status_code=204)
 
 

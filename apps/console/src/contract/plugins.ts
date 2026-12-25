@@ -10,6 +10,10 @@ export const PLACES = [
   "overview_services",
   "overview_cards",
   "project_settings",
+  /** The page of one app, at /projects/{project}/apps/{app}. */
+  "app_tabs",
+  "app_settings",
+  "app_cards",
   "domain_tabs",
   "team_settings",
   "admin_sections",
@@ -31,10 +35,12 @@ export type Item = {
   description: string
   /** Who may see it. Everyone when empty. */
   roles: Role[]
-  /** Project settings that only make sense for an app deployed from Git. */
+  /** A tab or a settings section that only makes sense for an app deployed from Git. */
   for_git_apps: boolean
   /** On a service's page: the kind of service it shows. Empty elsewhere. */
   kind: "" | "app" | "database"
+  /** On something new: what it is called inside a project. Empty when a project can't hold it. */
+  in_project: string
 }
 
 /** Something a team may set for a plugin, on the plugin's own page. Values are text. */

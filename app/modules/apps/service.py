@@ -17,9 +17,10 @@ from app.config import get_settings
 from app.models import Deployment, TenantResource
 from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import KIND_APP
+from app.models.workspace import KIND_APP, WorkspaceApp
 from app.modules.domains.service import DomainsService
 from app.modules.workspaces.service import WorkspaceService
+from app.services import kept_data
 from app.services.app_catalog import (
     AppCatalog,
     AppTemplate,
@@ -34,7 +35,7 @@ from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
-from app.services.placement import ensure_stack_name_free, placement_environment
+from app.services.placement import ensure_stack_name_free, placement_environment, taken
 from app.services.quota import QuotaService
 from app.services.removals import data_is_gone
 from app.services.tenant_resources import TenantResourceFilter
@@ -157,6 +158,10 @@ class AppsService:
 
         project = sanitize_project_name(name or slug)
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
+        # An app removed before the panel remembered what is left. Whose it was, nobody can say.
+        if left := await self.engine.leftover_volumes(project, compose):
+            logger.warning("'%s' is refused: volumes are left: %s", project, ", ".join(left))
+            raise DockerEngineError(message=taken(project), code=409)
 
         resolved_domain = domain or (f"{project}.{self.base_domain}" if self.base_domain else "")
         # Attach Caddy routing labels + edge network (no-op unless the edge is configured).
@@ -184,6 +189,7 @@ class AppsService:
             # from network errors, TimeoutError, OSError, etc.
             logger.exception("app install failed for '%s' — releasing quota reservation", project)
             await quota.release(project)
+            await self._clear_failed_install(project)
             raise
 
         await forget_app(session, tenant_id, project)
@@ -213,6 +219,14 @@ class AppsService:
         logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
         return {"ok": True, "project": project, "domain": resolved_domain}
 
+    async def _clear_failed_install(self, project: str) -> None:
+        """What it wrote was made with passwords that nobody will see again, and would be in the
+        way of a second try. The name was free of volumes before, so all of them are its own."""
+        try:
+            await self.engine.remove_stack(project, volumes=True)
+        except DockerEngineError as exc:
+            logger.warning("'%s' didn't start and wasn't cleared: %s", project, exc)
+
     async def control_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, action: str
     ) -> dict:
@@ -239,7 +253,12 @@ class AppsService:
 
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
+        environment_id = await self._environment_of(session, tenant_id, clean_project)
+        had = await self.engine.stack_volumes(clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)
+        left = await self._volumes_left(had, remove=volumes)
+        if left:
+            await kept_data.keep(session, tenant_id, clean_project, environment_id, left)
         await DomainsService.for_request(self.request).remove_app(session, tenant_id, clean_project)
         await session.execute(
             delete(TenantResource).where(
@@ -258,9 +277,30 @@ class AppsService:
             )
         )
         await remove_app_data(session, tenant_id, clean_project)
-        if volumes:
+        if volumes and not left:
             await data_is_gone(session, tenant_id, clean_project)
         return result
+
+    async def _volumes_left(self, had: list[str], *, remove: bool) -> list[str]:
+        """When Docker can't say, they are taken to be there: a name that is free by mistake would
+        give one team's data to another."""
+        if not had:
+            return []
+        try:
+            return await (self.engine.remove_volumes(had) if remove else self.engine.existing_volumes(had))
+        except DockerEngineError as exc:
+            logger.warning("couldn't see which of %s are left: %s", ", ".join(had), exc)
+            return had
+
+    @staticmethod
+    async def _environment_of(session: AsyncSession, tenant_id: str | None, project: str) -> str:
+        where = select(WorkspaceApp.environment_id).where(
+            WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
+        )
+        if (found := await session.scalar(where)) is None:
+            await WorkspaceService(session).sync()
+            found = await session.scalar(where)
+        return found or ""
 
     async def logs_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, *, tail: int = 200,

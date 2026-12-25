@@ -25,7 +25,7 @@ test("a domain for an app: its records, then proof that isn't there, then gone",
   await expect(page.getByRole("region", { name: "Chosen deployment" }).getByRole("status")).toContainText("Live since")
 
   const hostname = `www.${slug}.example`
-  await page.getByRole("navigation", { name: "Project" }).getByRole("link", { name: "Domains" }).click()
+  await page.getByRole("navigation", { name: "App", exact: true }).getByRole("link", { name: "Domains" }).click()
   await expect(page.getByRole("link", { name: `${slug}.apps.example` })).toBeVisible()
   await page.getByRole("button", { name: "Add a domain" }).click()
   await page.getByLabel("Domain", { exact: true }).fill(hostname)

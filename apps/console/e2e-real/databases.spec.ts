@@ -50,8 +50,8 @@ test("a Postgres in a project: its page, a backup, and in the way of deleting th
   await page.goto(`/projects/${project}/overview`)
   await expect(services(page).getByText(name)).toHaveCount(0)
   // With nothing else in it, the project looks empty.
-  await page.getByRole("main").getByRole("button", { name: "+ New" }).click()
-  await expect(page.getByRole("menuitem", { name: /Project from Git/ })).toBeVisible()
+  await page.getByRole("button", { name: "+ New service" }).first().click()
+  await expect(page.getByRole("menuitem", { name: /App from Git/ })).toBeVisible()
   await expect(page.getByRole("menuitem", { name: /Database/ })).toHaveCount(0)
   await page.keyboard.press("Escape")
   await page.goto(`/projects/${project}/settings`)

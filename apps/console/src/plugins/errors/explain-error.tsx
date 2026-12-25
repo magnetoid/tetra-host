@@ -7,7 +7,7 @@ import type { ErrorExplanation } from "@/contract/errors"
 import { api, reasonOf } from "@/lib/api-client"
 
 /** Asks what a crash likely means. The answer opens under the crash's row. */
-export function ExplainError({ project, env, issue }: { project: string; env?: string; issue: string }) {
+export function ExplainError({ project, env, app, issue }: { project: string; env?: string; app: string; issue: string }) {
   const [answer, setAnswer] = useState<ErrorExplanation | null>(null)
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
@@ -17,10 +17,10 @@ export function ExplainError({ project, env, issue }: { project: string; env?: s
     if (answer) return setOpen(!open)
     setBusy(true)
     setProblem("")
-    const query = env && env !== "production" ? `?${new URLSearchParams({ env })}` : ""
+    const query = new URLSearchParams({ ...(env && env !== "production" && { env }), app })
     try {
       setAnswer(await api<ErrorExplanation>(
-        `/console/projects/${encodeURIComponent(project)}/errors/${encodeURIComponent(issue)}/explain${query}`,
+        `/console/projects/${encodeURIComponent(project)}/errors/${encodeURIComponent(issue)}/explain?${query}`,
       ))
       setOpen(true)
     } catch (error) {

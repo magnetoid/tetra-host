@@ -24,6 +24,7 @@ from app.models import (
     AuditEvent,
     Deployment,
     Environment,
+    KeptData,
     ManagedDatabase,
     PreviewEnv,
     Tenant,
@@ -44,6 +45,7 @@ from app.models.workspace import (
     KIND_DATABASE,
     SERVICE_KINDS,
 )
+from app.services import kept_data
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.project_links import unlink_project
 
@@ -209,9 +211,13 @@ class WorkspaceService:
         )
         if apps:
             raise WorkspaceError("Move or remove the project's apps before deleting it.", 409)
-        for env in (await self.session.scalars(
+        environments = (await self.session.scalars(
             select(Environment).where(Environment.project_id == project.id)
-        )).all():
+        )).all()
+        # Listed nowhere else, it couldn't be found again.
+        if await kept_data.in_environments(self.session, [env.id for env in environments]):
+            raise WorkspaceError("Delete the kept data of removed apps in this project first.", 409)
+        for env in environments:
             await self.session.delete(env)
         await unlink_project(self.session, project.id)
         await self.session.delete(project)
@@ -270,6 +276,8 @@ class WorkspaceService:
         )
         if apps:
             raise WorkspaceError("Move the environment's apps before deleting it.", 409)
+        if await kept_data.in_environments(self.session, [env.id]):
+            raise WorkspaceError("Delete the kept data of removed apps in this environment first.", 409)
         await self.session.delete(env)
         self._audit(actor, "environment.delete", f"{env.tenant_id}/{env.project_id}/{env.slug}")
         await self.session.flush()
@@ -474,12 +482,14 @@ class WorkspaceService:
         app.environment_id = env.id
 
     async def _drop_empty_previews(self) -> None:
-        """The environments that sync made for branches that no longer have a preview."""
+        """The environments that sync made for branches that no longer have a preview. One that
+        holds the data of a removed app stays, or nobody could find that data again."""
         for env in await self.session.scalars(
             select(Environment).where(
                 Environment.kind == ENV_PREVIEW,
                 Environment.slug.startswith(PREVIEW_SLUG, autoescape=True),
                 Environment.id.not_in(select(WorkspaceApp.environment_id)),
+                Environment.id.not_in(select(KeptData.environment_id)),
             )
         ):
             await self.session.delete(env)

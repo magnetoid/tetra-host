@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/select"
 import type { ProjectDetail } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 import { ApiError } from "@/lib/errors"
-import { projectLink } from "@/lib/project-link"
+import { appLink } from "@/lib/project-link"
 
 type Blocked = { reason: string; variables: string[] }
 
@@ -20,7 +20,7 @@ export function MoveService({ project, projects }: { project: ProjectDetail; pro
   const router = useRouter()
   const id = useId()
   const sending = useRef(false)
-  const { slug, environment, services, mainApp } = project
+  const { slug, environment, services } = project
   const [picked, setService] = useState(services[0]?.id ?? "")
   // After a move the one moved is gone from the list.
   const service = services.some((s) => s.id === picked) ? picked : (services[0]?.id ?? "")
@@ -74,7 +74,7 @@ export function MoveService({ project, projects }: { project: ProjectDetail; pro
               {blocked.variables.map((variable) => (
                 <li key={variable} className="min-w-0 wrap-anywhere">
                   <Link
-                    href={projectLink(slug, "variables", { env: environment.slug, app: variable.split(" ")[0], mainApp })}
+                    href={appLink(slug, variable.split(" ")[0], "variables", { env: environment.slug })}
                     className="text-link hover:underline"
                   >
                     {variable}
