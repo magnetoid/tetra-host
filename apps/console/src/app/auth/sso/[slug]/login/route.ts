@@ -9,7 +9,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   const { slug } = await params
   const back = new URLSearchParams({ redirect_uri: callbackAddress(publicOrigin(request.headers)) })
   try {
-    const { status, body } = await askWithoutSession(`/auth/sso/${encodeURIComponent(slug)}/authorize?${back}`)
+    const { status, body } = await askWithoutSession(
+      `/auth/sso/${encodeURIComponent(slug)}/authorize?${back}`, {}, request.headers.get("X-Forwarded-For"),
+    )
     const address = textIn(body, "authorize_url")
     const state = URL.canParse(address) ? new URL(address).searchParams.get("state") : null
     if (status >= 400 || !state) return backToSignIn("unavailable")

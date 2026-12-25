@@ -23,6 +23,7 @@ export async function POST(request: Request) {
   try {
     const result = await fetchBackend<LoginResponse>("/auth/accept-invite", {
       method: "POST",
+      forwardedFor: request.headers.get("X-Forwarded-For"),
       body: {
         token: payload.token,
         full_name: payload.full_name,

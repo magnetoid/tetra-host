@@ -38,8 +38,8 @@ function parsed(text: string): unknown {
 /**
  * One call to the real backend. `body` of the answer is null when it isn't JSON.
  *
- * `forwardedFor` is what the web server in front says about where the person is. The backend counts new accounts
- * per address, and would otherwise take everybody for this server.
+ * `forwardedFor` is what the web server in front says about where the person is. The backend counts wrong passwords
+ * and new accounts per address, and would otherwise take everybody for this server.
  */
 export async function callBackend(
   path: string,
@@ -52,7 +52,11 @@ export async function callBackend(
 }
 
 /** The same for a CSV file. Its `body` is the text, but a refusal's is what the backend says in JSON. */
-export async function callBackendText(path: string, token: string): Promise<{ status: number; body: unknown }> {
-  const { status, text } = await ask(path, {}, "text/csv", token)
+export async function callBackendText(
+  path: string,
+  token: string,
+  forwardedFor?: string | null,
+): Promise<{ status: number; body: unknown }> {
+  const { status, text } = await ask(path, {}, "text/csv", token, forwardedFor)
   return { status, body: status >= 400 ? parsed(text) : text }
 }

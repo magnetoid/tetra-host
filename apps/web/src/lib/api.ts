@@ -15,6 +15,8 @@ type FetchBackendOptions = {
   method?: string
   body?: unknown
   searchParams?: Record<string, string | undefined>
+  /** What the web server in front says about where the person is. The backend counts wrong passwords by address. */
+  forwardedFor?: string | null
 }
 
 function buildUrl(path: string, searchParams?: Record<string, string | undefined>): URL {
@@ -48,6 +50,10 @@ export async function fetchBackend<T>(
 
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`
+  }
+
+  if (options.forwardedFor) {
+    headers["X-Forwarded-For"] = options.forwardedFor
   }
 
   if (options.body !== undefined) {
@@ -90,6 +96,11 @@ export async function proxyBackendRequest(
   const headers = new Headers()
   headers.set("Accept", "application/json")
   headers.set("X-Forwarded-Proto", "https")
+
+  const forwardedFor = request.headers.get("X-Forwarded-For")
+  if (forwardedFor) {
+    headers.set("X-Forwarded-For", forwardedFor)
+  }
 
   const contentType = request.headers.get("content-type")
   if (contentType) {

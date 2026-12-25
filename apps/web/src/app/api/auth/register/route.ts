@@ -23,6 +23,7 @@ export async function POST(request: Request) {
   try {
     const result = await fetchBackend<LoginResponse>("/auth/signup", {
       method: "POST",
+      forwardedFor: request.headers.get("X-Forwarded-For"),
       body: {
         org_name: payload.org_name,
         email: payload.email,
