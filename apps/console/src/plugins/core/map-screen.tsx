@@ -1,12 +1,14 @@
 import { unstable_rethrow } from "next/navigation"
+import { Suspense } from "react"
 
 import { isWell, labelOf } from "@/components/project/service-state"
+import { Loading, Skeleton } from "@/components/ui/skeleton"
 import type { ProjectMapData } from "@/contract/map"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { canChangeServices, newServices } from "@/lib/capabilities"
-import { opened, panelAddress } from "@/lib/panel-address"
+import { opened, pageAddress, panelAddress } from "@/lib/panel-address"
 import { appLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
@@ -20,12 +22,14 @@ const NOTHING: ProjectMapData = {
 }
 
 /** The project's services as cards on a map, with what each uses. */
-export async function MapScreen({ project, searchParams, pluginCards = [], capabilities }: ProjectScreenProps & { capabilities: Capabilities }) {
+export async function MapScreen({ project, searchParams, pluginCards = [], panel, capabilities }: ProjectScreenProps & { capabilities: Capabilities }) {
   const { slug, environment, services } = project
   const env = environment.slug
   const read = await readMap(slug, env)
   const open = opened(searchParams.open)
   const card = services.find((s) => open && s.kind === open.kind && s.ref === open.ref)
+  const shown = new URLSearchParams(Object.entries(searchParams).filter((entry): entry is [string, string] => entry[1] !== undefined))
+  const page = pageAddress(shown, slug)
   const key = (id: string) => `service:${id}`
   return (
     <ProjectMap
@@ -40,7 +44,14 @@ export async function MapScreen({ project, searchParams, pluginCards = [], capab
       newItems={newServices(capabilities, project)}
       note={read.dataNote}
       head={<OverviewSwitch project={slug} env={env} current="map" />}
-    />
+      team={capabilities.team.slug}
+      panel={open && page ? { title: card?.name ?? open.ref, page } : null}
+    >
+      {/* Each page of a service loads on its own. Reading the same one again keeps what was typed into it. */}
+      <Suspense key={shown.toString()} fallback={<Loading><Skeleton className="w-2/5" /><Skeleton className="w-3/5" /></Loading>}>
+        {panel}
+      </Suspense>
+    </ProjectMap>
   )
 }
 

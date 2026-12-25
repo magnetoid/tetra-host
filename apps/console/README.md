@@ -104,6 +104,20 @@ To add something to a plugin:
 A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
 A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
 
+### Services on Overview
+
+A plugin whose things belong to a project, such as mail domains or buckets, names a source for them under
+`overview_services`: where they are read, one row for each, and what to say when there are none. The list and the map
+show the same rows; `onMap` says whether each is a card too.
+
+### The map
+
+`src/plugins/core/map-screen.tsx` puts the cards together on the server, `map-canvas.tsx` draws them in the browser, and
+`map-arrange.ts` places those that nobody has moved (ADR 0025). The pages of a service open beside it: `ServicePanel`
+finds the same screens that the app's own page shows. So a screen links to the real pages with `appLink`, and the panel
+leads those clicks back to itself through `src/lib/panel-address.ts`. In a panel `wide:` doesn't apply, so a screen is
+laid out there as on a phone.
+
 ## Imports
 
 - Outside `src/plugins`, only `@/plugins/registry` may be imported from it.

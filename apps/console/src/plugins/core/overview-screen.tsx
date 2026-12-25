@@ -26,8 +26,8 @@ export async function OverviewScreen(props: ProjectScreenProps) {
   const kept = keptData.length > 0 && (
     <KeptDataGroup project={slug} kept={keptData} canDelete={capabilities.person.role !== "member"} />
   )
-  // There is nothing to see on a map without services.
-  if (services.length > 0 && overviewView(searchParams.view, remembered.get(VIEW_COOKIE)?.value, browser.get("User-Agent")) === "map") {
+  // There is nothing to see on a map without services. What `open` names is shown beside one.
+  if (services.length > 0 && overviewView(searchParams.open ? "map" : searchParams.view, remembered.get(VIEW_COOKIE)?.value, browser.get("User-Agent")) === "map") {
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
         <MapScreen {...props} capabilities={capabilities} />

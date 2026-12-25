@@ -25,6 +25,8 @@ async function settle(node: ReactNode): Promise<ReactNode> {
 }
 
 /** The provider of tooltips is in the frame around every page. */
+export const settled = async (node: ReactNode) => <TooltipProvider>{await settle(node)}</TooltipProvider>
+
 export async function renderServer(node: ReactNode) {
-  return render(<TooltipProvider>{await settle(node)}</TooltipProvider>)
+  return render(await settled(node))
 }

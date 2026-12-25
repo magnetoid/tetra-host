@@ -117,12 +117,20 @@ function Canvas({ project, env, cards: services, pluginCards, arrows, places, op
     const view = inSight(box, flow.getViewport(), { width, height })
     if (view) void flow.setViewport(view, { duration: motionOff() ? 0 : 200 })
   }, [flow, width, height])
+  const ready = width > 0
+  useEffect(() => {
+    if (ready && !touched.current) void flow.fitView(FIT)
+  }, [cards.length, flow, ready])
   useEffect(() => {
     if (open) reveal(open)
   }, [open, reveal])
+
+  // Once the panel is closed, the keyboard is back on its card.
+  const last = useRef(open)
   useEffect(() => {
-    if (!touched.current && !open) void flow.fitView(FIT)
-  }, [cards.length, flow, open])
+    if (last.current && !open && (document.activeElement ?? document.body) === document.body) focus(last.current)
+    last.current = open
+  }, [open])
 
   // A service that was added from the ground's menu goes where that menu was.
   useEffect(() => {
@@ -191,7 +199,7 @@ function Canvas({ project, env, cards: services, pluginCards, arrows, places, op
           nodesDraggable={canArrange} nodeDragThreshold={4} snapToGrid snapGrid={[GRID, GRID]}
           nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
           disableKeyboardA11y deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null}
-          minZoom={0.2} maxZoom={1.5} zoomOnDoubleClick={false} fitView fitViewOptions={FIT}
+          minZoom={0.2} maxZoom={1.5} zoomOnDoubleClick={false}
         >
           <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.5} />
           <MapTools arrows={arrowsShown} onArrows={() => setArrowsShown((now) => !now)} onTidy={canArrange ? tidy : null} />

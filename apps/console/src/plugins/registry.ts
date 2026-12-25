@@ -34,6 +34,8 @@ export type ProjectScreenProps = {
   pluginServices?: ReactNode
   /** The same as cards of the map, one promise for each plugin. */
   pluginCards?: Promise<PluginCards | null>[]
+  /** The pages of the service that is open beside the map. */
+  panel?: ReactNode
 }
 
 /** Anything on the page of one app. `cards` is for its Overview only. */

@@ -7,7 +7,8 @@ const detail = (page: Page) => page.getByRole("region", { name: "Chosen deployme
 const app = (page: Page) => page.getByRole("navigation", { name: "App", exact: true })
 const menu = (page: Page) => page.getByRole("navigation", { name: "Main" })
 
-test("deploys a project and puts it live", async ({ page }) => {
+test("deploys a project and puts it live", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ ...LIST, url: baseURL! }])
   await page.goto("/projects")
   await page.getByRole("link", { name: "Harbor Cafe" }).click()
   await page.getByRole("region", { name: "Apps" }).getByRole("link", { name: "web", exact: true }).click()
