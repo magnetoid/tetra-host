@@ -34,6 +34,17 @@ The address comes from `X-Forwarded-For`, which nginx sets and the console passe
 
 A code from an authenticator app works once.
 
+## Accounts
+
+An account is one customer's: its people, projects, domains and mail. Its people are called a team, and "tenant" is only a word of the code. Platform admins see every account under Platform admin, Accounts (`/admin/accounts`), or with `tetra accounts list` and `tetra accounts show SLUG`.
+
+- **A new one**: New account, or `tetra accounts new NAME --owner EMAIL [--plan KEY]`. It answers with a link for its owner, who chooses their own name and password. The panel doesn't send it: you do. Without a plan it gets the one new accounts start on.
+- **The link** works once, for 14 days, and is shown only then: the panel keeps just its hash. When it is lost, make a new one on the account's page or with `tetra accounts owner-link SLUG EMAIL`; the one before stops working. The CLI prints the link without the console's address, which it doesn't know.
+- **An owner who can't get in**: make somebody else in the account an owner on its page, or send a link to another email with `owner-link`. An email that belongs to somebody in any account, also somebody who was removed, can't be used for a link.
+- **Owners** make other owners themselves under Settings, Members, or with `tetra team role ID owner`. An account always keeps at least one.
+
+What a platform admin does to an account is recorded in the platform's audit log and in that account's own Activity. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
+
 ## Database migrations (Alembic)
 
 Schema changes are versioned with Alembic (`alembic.ini` + `alembic/`). The
@@ -339,7 +350,7 @@ the map arranges itself.
   25 GB, business 200 and 200 GB. A plan with 0 of either has no mail. Lowering a limit takes
   nothing away; the team can't add more until it is under it.
 - A team starts on the free plan. A platform admin puts it on another under Platform admin,
-  Teams, Change plan, or with `tetra tenants plan SLUG PLAN`. When the team has more apps or
+  Accounts, Change plan, or with `tetra tenants plan SLUG PLAN`. When the team has more apps or
   mail than the new plan allows, that is said first and needs a second yes (`--even-if-over`).
   Apps it already has keep the memory and vCPU they were given.
 - `MAIL_WEBMAIL_URL` is the webmail address shown on the Mail tab. Empty hides the link.

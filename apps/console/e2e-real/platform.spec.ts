@@ -1,6 +1,6 @@
 import { expect, PLATFORM_ADMIN, signIn, test } from "./start"
 
-test("a platform admin suspends a team and finds it in the audit log", async ({ page, team }) => {
+test("a platform admin suspends an account and finds it in the audit log", async ({ page, team }) => {
   await page.goto("/admin")
   await signIn(page, PLATFORM_ADMIN)
   await expect(page).toHaveURL("/admin/overview")
@@ -8,9 +8,9 @@ test("a platform admin suspends a team and finds it in the audit log", async ({ 
   await expect(page.getByRole("region", { name: "Providers" }).getByText("Cloudflare")).toBeVisible()
 
   const sections = page.getByRole("navigation", { name: "Platform admin" })
-  await sections.getByRole("link", { name: "Teams" }).click()
+  await sections.getByRole("link", { name: "Accounts" }).click()
   // Every test's team is called Acme.
-  const row = page.getByRole("table", { name: "Teams" }).getByRole("row").filter({ hasText: team.slug })
+  const row = page.getByRole("table", { name: "Accounts" }).getByRole("row").filter({ hasText: team.slug })
   await row.getByRole("button", { name: "Suspend Acme" }).click()
   await page.getByRole("alertdialog", { name: "Suspend Acme?" }).getByRole("button", { name: "Suspend" }).click()
   await expect(row.getByText("Suspended")).toBeVisible()
@@ -40,8 +40,10 @@ test("plans and credit are kept by the real backend", async ({ page, team }) => 
   await expect(plan).toContainText("$9.50")
   await expect(plan).toContainText("2 apps, 3 domains, no mailboxes")
 
+  // The address from before.
   await page.goto("/admin/teams")
-  const row = page.getByRole("table", { name: "Teams" }).getByRole("row").filter({ hasText: team.slug })
+  await expect(page).toHaveURL("/admin/accounts")
+  const row = page.getByRole("table", { name: "Accounts" }).getByRole("row").filter({ hasText: team.slug })
   await row.getByRole("button", { name: "Change plan of Acme" }).click()
   const asked = page.getByRole("alertdialog", { name: "Change plan of Acme" })
   await asked.getByLabel("Plan").selectOption(`${team.slug}: 2 apps, no mailboxes`)
@@ -59,9 +61,9 @@ test("plans and credit are kept by the real backend", async ({ page, team }) => 
 })
 
 test("a team's owner has no platform admin", async ({ page, team }) => {
-  await page.goto("/admin/teams")
+  await page.goto("/admin/accounts")
   await signIn(page, team.owner)
   await expect(page.getByText("Only platform admins can open this page.")).toBeVisible()
-  await expect(page.getByRole("table", { name: "Teams" })).toHaveCount(0)
+  await expect(page.getByRole("table", { name: "Accounts" })).toHaveCount(0)
   expect((await page.request.get("/api/audit-export")).status()).toBe(403)
 })

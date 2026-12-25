@@ -83,8 +83,9 @@ Old addresses of the classic dashboard lead to their new place through `MOVED` i
 Registering, invitations (`/auth/accept-invite`), single sign-on (`/auth/sso/...`), `/docs` and `/status` have the same
 addresses as before, because they are in e-mails and at identity providers.
 
-Platform admin (overview, teams, admins, plans, AI credits, the audit log and plugins) is here, at `/admin`. The classic
-dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead there.
+Platform admin (overview, accounts, admins, plans, AI credits, the audit log and plugins) is here, at `/admin`. The classic
+dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead there. A section may have pages of its own
+under it, as `/admin/accounts/[slug]` has: `AdminPage` hands the rest of the address to the section's screen as `rest`.
 
 ## Plugins add everything
 
