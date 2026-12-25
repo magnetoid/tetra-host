@@ -1,6 +1,6 @@
 # Migration Center: sites from Plesk
 
-Status: waits for the owner's approval. Not built yet.
+Status: approved by the owner on 25 December 2026. Not built yet.
 
 ## Why
 
