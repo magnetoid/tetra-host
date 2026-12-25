@@ -21,6 +21,7 @@ from app.models.tenant_resource import (
 )
 from app.modules.auth.service import AuthService
 from app.modules.console.service import ConsoleService
+from app.modules.console.view import aware
 from app.modules.mail.service import MailService
 from app.modules.plans.service import PlanService
 from app.modules.platform_accounts.schemas import (
@@ -33,7 +34,7 @@ from app.modules.platform_accounts.schemas import (
     OwnerLink,
     OwnerName,
 )
-from app.modules.team.service import TeamService
+from app.modules.team.service import TeamService, one_at_a_time
 from app.modules.workspaces.service import slugify
 from app.services.audit import record
 from app.services.http import ProviderAPIError
@@ -45,6 +46,7 @@ LONGEST_NAME = 120
 MAIL_SECONDS = 5
 
 NO_ACCOUNT = "There is no account here."
+PANELS_OWN = "This is the panel's own account, so it can't get an owner."
 TAKEN = "That email already belongs to somebody in another account."
 
 
@@ -107,7 +109,9 @@ class AccountsService:
                     for p in people[a.id] if p.role == ROLE_OWNER
                 ],
                 people=len(people[a.id]), projects=projects.get(a.id, 0),
-                last_sign_in=max((p.last_login_at for p in people[a.id] if p.last_login_at), default=None),
+                last_sign_in=max(
+                    (aware(p.last_login_at) for p in people[a.id] if p.last_login_at), default=None
+                ),
             )
             for a in accounts
         ]
@@ -127,7 +131,8 @@ class AccountsService:
             plan_name=plan.name if plan else "",
             team=[_person(m) for m in members],
             invites=[
-                AccountInvite(id=i.id, email=i.email, role=i.role, expires_at=i.expires_at) for i in invites
+                AccountInvite(id=i.id, email=i.email, role=i.role, expires_at=aware(i.expires_at))
+                for i in invites
             ],
             use=await self._use(account, plan),
             project_list=project_list,
@@ -173,8 +178,11 @@ class AccountsService:
         )
         if has_mail is None:
             return 0
+        mail = MailService(self.request)
+        if not mail.client.is_configured():
+            return None
         try:
-            everything = await asyncio.wait_for(MailService(self.request).load(), MAIL_SECONDS)
+            everything = await asyncio.wait_for(mail.load(), MAIL_SECONDS)
         except (ProviderAPIError, TimeoutError):
             return None
         _, mailboxes = await TenantResourceFilter(self.session, account.id).filter_mail(*everything)
@@ -189,6 +197,9 @@ class AccountsService:
             raise AccountError(f"Enter a name of at most {LONGEST_NAME} characters.", 422)
         plan = await self._chosen_plan(plan_key)
         email = self._email(owner_email)
+        # Before anything is looked up, so that two at once don't take the same email or name. It is
+        # also what makes this one transaction on SQLite, where a savepoint alone would be kept.
+        await one_at_a_time(self.session, self.admin.tenant_id)
         if await self._somebody(email):
             raise AccountError(TAKEN, 409)
         account = await self._add(name, plan)
@@ -224,7 +235,8 @@ class AccountsService:
     async def _add(self, name: str, plan: Plan | None) -> Tenant:
         wanted = short_name(name)
         for _ in range(2):
-            taken = set(
+            # `default` is the panel's own account, also where that has another short name.
+            taken = {"default"} | set(
                 await self.session.scalars(
                     select(Tenant.slug).where(Tenant.slug.startswith(wanted, autoescape=True))
                 )
@@ -247,6 +259,8 @@ class AccountsService:
     async def invite_owner(self, slug: str, email: str) -> OwnerLink:
         """A link that makes an owner. One made before for the same email stops working."""
         account = await self._account(slug)
+        if account.is_platform_scope:
+            raise AccountError(PANELS_OWN, 422)
         if account.status == TENANT_REJECTED:
             raise AccountError("This account was rejected, so it can't get an owner.", 422)
         email = self._email(email)
@@ -267,11 +281,20 @@ class AccountsService:
         invite, token = await self.team.create_invite(account.id, self.admin, email, as_owner=True)
         record(self.session, self.admin, "team.invite", email, ROLE_OWNER, account=account.id)
         return OwnerLink(
-            email=email, accept_url=f"/auth/accept-invite?token={token}", expires_at=invite.expires_at
+            email=email, accept_url=f"/auth/accept-invite?token={token}", expires_at=aware(invite.expires_at)
         )
+
+    async def cancel_invite(self, slug: str, invite_id: str) -> None:
+        """So that a link sent to a wrong address stops working."""
+        account = await self._account(slug)
+        invite = await self.team.revoke_invite(account.id, invite_id)
+        record(self.session, self.admin, "team.invite_cancel", invite.email, account=account.id)
 
     async def change_role(self, slug: str, person_id: str, role: str) -> AccountPerson:
         account = await self._account(slug)
+        # An owner there would see what every account has.
+        if account.is_platform_scope and role.strip().lower() == ROLE_OWNER:
+            raise AccountError(PANELS_OWN, 422)
         person = await self.team.change_role(account.id, person_id, role)
         record(self.session, self.admin, "team.role", person.email, person.role, account=account.id)
         return _person(person)
@@ -280,5 +303,6 @@ class AccountsService:
 def _person(m: AdminUser) -> AccountPerson:
     return AccountPerson(
         id=m.id, name=m.full_name, email=m.email, role=m.role,
-        second_step=m.totp_enabled, last_sign_in=m.last_login_at,
+        second_step=m.totp_enabled,
+        last_sign_in=aware(m.last_login_at) if m.last_login_at else None,
     )

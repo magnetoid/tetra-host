@@ -12,7 +12,12 @@ import { api, reasonOf } from "@/lib/api-client"
 import { OwnerLinkShown } from "./owner-link-shown"
 
 /** Makes a link for an owner. With `email` it is a new one for somebody who has one already. */
-export function MakeOwnerLink({ account, email }: { account: { slug: string; name: string }; email?: string }) {
+export function MakeOwnerLink({ account, email, another = false }: {
+  account: { slug: string; name: string }
+  email?: string
+  /** Somebody else was sent one already. */
+  another?: boolean
+}) {
   const router = useRouter()
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -44,7 +49,7 @@ export function MakeOwnerLink({ account, email }: { account: { slug: string; nam
   return (
     <>
       <Button aria-label={email && `Make a new link for ${email}`} onClick={() => setOpen(true)}>
-        {email ? "Make a new link" : "Make a link for its owner"}
+        {email ? "Make a new link" : another ? "Make a link for another email" : "Make a link for its owner"}
       </Button>
       <ConfirmDialog open={open} disabled={!wanted || busy} onConfirm={make} onClose={close}
         title={email ? `Make a new link for ${email}?` : `Make a link for the owner of ${account.name}`}

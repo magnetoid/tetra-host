@@ -39,11 +39,11 @@ A code from an authenticator app works once.
 An account is one customer's: its people, projects, domains and mail. Its people are called a team, and "tenant" is only a word of the code. Platform admins see every account under Platform admin, Accounts (`/admin/accounts`), or with `tetra accounts list` and `tetra accounts show SLUG`.
 
 - **A new one**: New account, or `tetra accounts new NAME --owner EMAIL [--plan KEY]`. It answers with a link for its owner, who chooses their own name and password. The panel doesn't send it: you do. Without a plan it gets the one new accounts start on.
-- **The link** works once, for 14 days, and is shown only then: the panel keeps just its hash. When it is lost, make a new one on the account's page or with `tetra accounts owner-link SLUG EMAIL`; the one before stops working. The CLI prints the link without the console's address, which it doesn't know.
+- **The link** works once, for 14 days, and is shown only then: the panel keeps just its hash. When it is lost, make a new one on the account's page or with `tetra accounts owner-link SLUG EMAIL`; the one before stops working. A link that went to a wrong address is ended with Cancel the link, or `tetra accounts cancel-link SLUG EMAIL`. The CLI prints the link without the console's address, which it doesn't know.
 - **An owner who can't get in**: make somebody else in the account an owner on its page, or send a link to another email with `owner-link`. An email that belongs to somebody in any account, also somebody who was removed, can't be used for a link.
 - **Owners** make other owners themselves under Settings, Members, or with `tetra team role ID owner`. An account always keeps at least one.
 
-What a platform admin does to an account is recorded in the platform's audit log and in that account's own Activity. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
+Making an account, links for its owners and changed roles are recorded in the platform's audit log and in that account's own Activity. Approving, rejecting, suspending, reactivating and another plan are only in the audit log. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
 
 ## Database migrations (Alembic)
 

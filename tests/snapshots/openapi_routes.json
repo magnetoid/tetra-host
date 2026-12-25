@@ -26,6 +26,16 @@
     "request": null,
     "response": "object"
   },
+  "DELETE /api/v1/admin/accounts/{slug}/invites/{invite_id}": {
+    "operationId": "cancel_invite_api_v1_admin_accounts__slug__invites__invite_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:invite_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "object"
+  },
   "DELETE /api/v1/admin/backups/{backup_id}": {
     "operationId": "delete_backup_api_v1_admin_backups__backup_id__delete",
     "parameters": [

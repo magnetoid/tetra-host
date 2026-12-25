@@ -88,6 +88,19 @@ it("asks before a new link ends the old one", async () => {
   expect(await screen.findByRole("alertdialog", { name: "Send this link to noa@paperkite.example" })).toBeInTheDocument()
 })
 
+it("ends a link that went to a wrong address, and makes one for another", async () => {
+  await openAccount("paper-kite")
+  await userEvent.click(screen.getByRole("button", { name: "Make a link for another email" }))
+  const form = asked("Make a link for the owner of Paper Kite")
+  await userEvent.type(form.getByLabelText("Owner's email"), "noa@paper-kite.example{Enter}")
+  expect(client).toHaveBeenLastCalledWith("/admin/accounts/paper-kite/owner-link", { method: "POST", body: { email: "noa@paper-kite.example" } })
+  await userEvent.click(within(await screen.findByRole("alertdialog", { name: /^Send this link/ })).getByRole("button", { name: "Done" }))
+  await userEvent.click(screen.getByRole("button", { name: "Cancel the link for noa@paperkite.example" }))
+  expect(client).toHaveBeenLastCalledWith("/admin/accounts/paper-kite/invites/i-noa", { method: "DELETE" })
+  expect(await screen.findByText("The link for noa@paperkite.example no longer works.")).toBeInTheDocument()
+  expect(stage.store.platform.accounts.invites["paper-kite"].map((i) => i.email)).toEqual(["noa@paper-kite.example"])
+})
+
 it("says when a link ran out", async () => {
   const [invite] = stage.store.platform.accounts.invites["paper-kite"]
   invite.expires_at = "2026-01-05T10:00:00Z"
@@ -138,6 +151,17 @@ it("leaves the panel's own account alone", async () => {
   expect(screen.getByText("This panel")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /^(Change plan|Suspend)/ })).not.toBeInTheDocument()
   expect(number("Apps")).toMatch(/^\d+$/)
+})
+
+it("asks for no owner in the panel's own account", async () => {
+  stage.store.platform.own = "northlight"
+  stage.store.team.members.forEach((m) => { m.role = m.role === "owner" ? "platform_admin" : "member" })
+  await openAccount("northlight")
+  expect(part("Owner").getByText("Platform admins look after this account.")).toBeInTheDocument()
+  expect(screen.queryByText("No owner yet")).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /link/ })).not.toBeInTheDocument()
+  const [role] = screen.getAllByRole("combobox")
+  expect(within(role).getAllByRole("option").map((o) => o.textContent)).toEqual(["Admin", "Member"])
 })
 
 it("is for platform admins only", async () => {

@@ -113,6 +113,8 @@ def test_full_sso_login_provisions_member(client, monkeypatch):
                      json={"code": "auth-code", "state": state2, "redirect_uri": REDIRECT_URI})
     assert r2.status_code == 200
     assert r2.json()["admin"]["id"] == admin["id"]
+    people = client.get("/api/v1/team", headers=owner).json()["members"]
+    assert next(m for m in people if m["id"] == admin["id"])["last_login_at"]
 
 
 def test_sso_domain_restriction_and_bad_state(client, monkeypatch):

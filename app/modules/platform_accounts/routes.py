@@ -70,6 +70,15 @@ async def make_owner_link(
         return await service.invite_owner(slug, body.email)
 
 
+@router.delete("/{slug}/invites/{invite_id}")
+async def cancel_invite(
+    slug: str, invite_id: str, service: AccountsService = Depends(accounts)
+) -> dict[str, bool]:
+    with said_plainly():
+        await service.cancel_invite(slug, invite_id)
+    return {"ok": True}
+
+
 @router.post("/{slug}/people/{person_id}/role", response_model=AccountPerson)
 async def change_role(
     slug: str, person_id: str, body: RoleIn, service: AccountsService = Depends(accounts)

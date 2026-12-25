@@ -14,7 +14,7 @@ rules:
   severity: warn
 - id: tetra-account-keeps-an-owner
   description: An account always keeps at least one active owner. Every way that changes a role or removes somebody
-    asks `TeamService`, which locks the owners while it counts them.
+    goes through `TeamService`, which calls `one_at_a_time` before it counts them.
   severity: error
 ---
 
@@ -36,7 +36,10 @@ password. The link is an invitation like any other: it works once, for 14 days, 
 An owner can make other owners. The invitation that owners send still offers no owner: whoever joins is made one
 afterwards, by name.
 
-What a platform admin does to an account is written both to the audit log and to that account's own Activity.
+Making an account, links for its owners and changed roles are written both to the audit log and to that account's own
+Activity. Its state and plan are still only in the audit log.
+
+The panel's own account has platform staff and no owner: an owner there would see what every account has.
 
 These endpoints aren't given to AI apps (ADR 0012).
 

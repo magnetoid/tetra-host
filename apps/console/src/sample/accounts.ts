@@ -49,6 +49,7 @@ export function sampleAccounts(now: Date): SampleAccounts {
   }
 }
 
+const PANELS_OWN = "This is the panel's own account, so it can't get an owner."
 const TAKEN = "That email already belongs to somebody in another account."
 
 function peopleOf(store: Store, slug: string): AccountPerson[] {
@@ -138,6 +139,7 @@ export function accounts(
   if (!team) return refuse(404, "There is no account here.")
   if (method === "GET" && parts.length === 3) return ok(detail(store, team, projectsOf(team.slug)))
   if (method === "POST" && parts.length === 4 && parts[3] === "owner-link") {
+    if (team.slug === platform.own) return refuse(422, PANELS_OWN)
     if (team.status === "rejected") return refuse(422, "This account was rejected, so it can't get an owner.")
     const email = wanted(data.email)
     if (!isEmail(email)) return refuse(422, "Enter the owner's email address.")
@@ -147,12 +149,21 @@ export function accounts(
     note("team.invite", email, "owner")
     return ok(linkFor(platform, team.slug, email, now), 201)
   }
+  if (method === "DELETE" && parts.length === 5 && parts[3] === "invites") {
+    const all = platform.accounts.invites[team.slug] ?? []
+    const invite = all.find((i) => i.id === parts[4])
+    if (!invite) return refuse(404, "Invite not found.")
+    platform.accounts.invites[team.slug] = all.filter((i) => i !== invite)
+    note("team.invite_cancel", invite.email)
+    return ok({ ok: true })
+  }
   if (method === "POST" && parts.length === 6 && parts[3] === "people" && parts[5] === "role") {
     const people = peopleOf(store, team.slug)
     const person = people.find((p) => p.id === parts[4])
     if (!person) return refuse(404, "Member not found.")
     const role = String(data.role ?? "")
     if (!["owner", "admin", "member"].includes(role)) return refuse(400, "Role must be 'owner', 'admin' or 'member'.")
+    if (role === "owner" && team.slug === platform.own) return refuse(422, PANELS_OWN)
     if (person.role === "owner" && role !== "owner" && people.filter((p) => p.role === "owner").length <= 1) {
       return refuse(400, "An account must keep at least one owner.")
     }

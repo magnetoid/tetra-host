@@ -4,13 +4,12 @@ import asyncio
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
 
 from app.db import session_scope
 from app.models import AdminUser, Tenant
 from app.models.audit import AuditEvent
 from app.modules.auth.service import AuthService
-from app.modules.team import service as team_service
+from app.modules.team.service import TeamError, TeamService
 from app.services.audit import record
 
 TEAM = "/api/v1/team"
@@ -104,11 +103,48 @@ def test_somebody_removed_is_not_made_an_owner(signed_in, give):
     assert give(signed_in("owner@acme"), "gone@acme", "owner").status_code == 404
 
 
-def test_the_owners_are_read_under_a_lock():
-    """Two owners who make each other an admin at once would otherwise both see two owners.
-    SQLite has one writer at a time."""
-    query = str(team_service.active_owners("t").compile(dialect=postgresql.dialect()))
-    assert "FOR UPDATE" in query
+@pytest.mark.parametrize("remove", [False, True])
+def test_two_owners_cannot_push_each_other_out_at_the_same_time(ids, remove):
+    """Both would otherwise count two owners before either has changed anything."""
+
+    async def go() -> tuple[list[str], int]:
+        async with session_scope() as session:
+            (await session.get(AdminUser, ids["admin@acme"])).role = "owner"
+
+        async def push(by: str, whom: str) -> str:
+            try:
+                async with session_scope() as session:
+                    team = TeamService(session)
+                    acting = await session.get(AdminUser, ids[by])
+                    if remove:
+                        await team.remove_member(ids["acme"], ids[whom], acting)
+                    else:
+                        await team.change_role(ids["acme"], ids[whom], "member")
+            except TeamError as error:
+                return error.message
+            return "done"
+
+        said = await asyncio.gather(
+            push("owner@acme", "admin@acme"), push("admin@acme", "owner@acme")
+        )
+        async with session_scope() as session:
+            owners = await session.scalars(select(AdminUser).where(
+                AdminUser.tenant_id == ids["acme"], AdminUser.role == "owner",
+                AdminUser.is_active.is_(True),
+            ))
+            return sorted(said), len(owners.all())
+
+    assert asyncio.run(go()) == ([LAST_OWNER, "done"], 1)
+
+
+def test_joining_by_a_link_counts_as_signing_in(client, signed_in):
+    invited = client.post(
+        f"{TEAM}/invites", headers=signed_in("owner@acme"), json={"email": "new@acme.test"}
+    ).json()
+    joined = {"token": invited["token"], "full_name": "New", "password": "a-long-password"}
+    assert client.post("/api/v1/auth/accept-invite", json=joined).status_code == 200
+    people = client.get(TEAM, headers=signed_in("owner@acme")).json()["members"]
+    assert next(p for p in people if p["email"] == "new@acme.test")["last_login_at"]
 
 
 def test_a_record_can_be_filed_under_another_account(ids):

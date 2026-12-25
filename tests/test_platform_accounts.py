@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event, select
 
+from app.config import get_settings
 from app.db import session_scope
 from app.db.session import get_engine
 from app.models import AdminUser, Deployment, Plan, Tenant, TenantResource, WorkspaceProject
@@ -22,6 +23,7 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_MAIL_DOMAIN,
 )
 from app.modules.auth.service import AuthService
+from app.modules.team.service import TeamError
 from app.services.docker_engine import DockerEngineError
 from tests.mail_fakes import mailcow  # noqa: F401
 from tests.plugin_people import PASSWORD, sign_in
@@ -368,3 +370,98 @@ def test_making_an_account_is_recorded_in_it(client, world):
     assert asyncio.run(recorded()) == [
         ("account.create", "blue-door"), ("team.invite", "ida@blue.example"),
     ]
+
+
+def test_the_panels_own_account_gets_no_owner(client, world, docker, mailcow):  # noqa: F811
+    """An owner there would see what every account has, as platform admins do."""
+    rows = client.get(API, headers=world.platform).json()
+    own = next(a["slug"] for a in rows if a["is_platform"])
+    refused = client.post(
+        f"{API}/{own}/owner-link", headers=world.platform, json={"email": "new@panel.example"}
+    )
+    text = "This is the panel's own account, so it can't get an owner."
+    assert (refused.status_code, refused.json()["detail"]) == (422, text)
+
+    async def colleague() -> str:
+        async with session_scope() as session:
+            tenant = await session.scalar(select(Tenant).where(Tenant.slug == own))
+            person = AdminUser(
+                tenant_id=tenant.id, email="lea@panel.example", full_name="Lea", role="member",
+                password_hash="x",
+            )
+            session.add(person)
+            await session.flush()
+            return person.id
+
+    role = client.post(
+        f"{API}/{own}/people/{asyncio.run(colleague())}/role", headers=world.platform, json={"role": "owner"}
+    )
+    assert (role.status_code, role.json()["detail"]) == (422, text)
+
+
+def test_nothing_stays_of_an_account_whose_link_failed(client, world, monkeypatch):
+    async def fails(*args, **kwargs):
+        raise TeamError("No link today.")
+
+    monkeypatch.setattr("app.modules.team.service.TeamService.create_invite", fails)
+    assert make(client, world.platform).status_code == 400
+    assert "blue-door" not in slugs(client, world.platform)
+
+
+def test_an_account_cannot_take_the_short_name_of_the_panel(client, world):
+    """`default` is the panel's own account, also where that one has another short name."""
+
+    async def rename():
+        async with session_scope() as session:
+            tenant = await session.scalar(select(Tenant).where(Tenant.slug == "default"))
+            tenant.slug = "panel"
+
+    asyncio.run(rename())
+    assert make(client, world.platform, name="Default").json()["account"]["slug"] == "default-2"
+
+
+def test_a_link_to_a_wrong_address_is_cancelled(client, world, docker, mailcow):  # noqa: F811
+    wrong = make(client, world.platform, email="ida@blu.example").json()["link"]
+    path = f"{API}/blue-door"
+    invite = client.get(path, headers=world.platform).json()["invites"][0]
+    for headers in (world.owner, world.member):
+        assert client.delete(f"{path}/invites/{invite['id']}", headers=headers).status_code == 403
+    # Of another account.
+    assert client.delete(f"{API}/harbor/invites/{invite['id']}", headers=world.platform).status_code == 404
+    assert client.delete(f"{path}/invites/{invite['id']}", headers=world.platform).status_code == 200
+    assert client.get(path, headers=world.platform).json()["invites"] == []
+    joined = {"token": token_of(wrong), "full_name": "Ida", "password": PASSWORD}
+    assert client.post("/api/v1/auth/accept-invite", json=joined).status_code == 404
+    right = client.post(f"{path}/owner-link", headers=world.platform, json={"email": "ida@blue.example"})
+    assert right.status_code == 201
+
+
+def test_times_say_their_zone(client, world, docker, mailcow):  # noqa: F811
+    client.post(f"{API}/studio/owner-link", headers=world.platform, json={"email": "new@studio.example"})
+    studio = client.get(f"{API}/studio", headers=world.platform).json()
+    harbor = client.get(f"{API}/harbor", headers=world.platform).json()
+    listed = next(a for a in client.get(API, headers=world.platform).json() if a["slug"] == "harbor")
+    for when in (
+        studio["invites"][0]["expires_at"], harbor["last_sign_in"], listed["last_sign_in"],
+        harbor["team"][0]["last_sign_in"],
+    ):
+        assert when.endswith(("Z", "+00:00")), when
+
+
+@pytest.mark.parametrize("answer", [{"type": "error", "msg": "no"}, [None], "nonsense"])
+def test_the_page_opens_when_the_mail_server_answers_nonsense(client, world, docker, monkeypatch, answer):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "mailcow_url", "https://mail.example")
+    monkeypatch.setattr(settings, "mailcow_api_key", "test-key")
+
+    async def nonsense(*args, **kwargs):
+        return answer
+
+    monkeypatch.setattr("app.services.mailcow.request_json", nonsense)
+    account = client.get(f"{API}/harbor", headers=world.platform)
+    assert account.status_code == 200, account.text
+    assert account.json()["use"]["mailboxes"] is None
+
+
+def test_mailboxes_are_unknown_without_a_mail_server(client, world, docker):
+    assert client.get(f"{API}/harbor", headers=world.platform).json()["use"]["mailboxes"] is None

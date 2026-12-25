@@ -15,7 +15,7 @@ import { roleOf } from "@/lib/role-words"
 const SMALL = "text-[13px] text-muted-foreground"
 
 /** Who is in the account. A platform admin changes roles here, for when its owner can't. */
-export function AccountPeople({ account }: { account: Pick<AccountDetail, "slug" | "name" | "team"> }) {
+export function AccountPeople({ account }: { account: Pick<AccountDetail, "slug" | "name" | "is_platform" | "team"> }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const oneOwner = account.team.filter((p) => p.role === "owner").length === 1
@@ -46,7 +46,8 @@ export function AccountPeople({ account }: { account: Pick<AccountDetail, "slug"
             </Cell>
             <Cell>
               {lastOwner || p.role === "platform_admin" ? <Badge>{roleOf(p.role)}</Badge> : (
-                <RoleChoice name={name} role={p.role} account={account.name} disabled={busy} onChoose={(role) => change(p.id, name, role)} />
+                <RoleChoice name={name} role={p.role} account={account.name} disabled={busy} noOwner={account.is_platform}
+                  onChoose={(role) => change(p.id, name, role)} />
               )}
               {lastOwner && account.team.length > 1 && <p className={`mt-1 ${SMALL}`}>The only owner. Make somebody else an owner first.</p>}
             </Cell>

@@ -12,11 +12,11 @@ import logging
 import secrets
 from datetime import UTC, datetime
 
-from sqlalchemy import Select, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AdminUser, TenantInvite
+from app.models import AdminUser, Tenant, TenantInvite
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_MCP
 from app.models.team import (
@@ -48,17 +48,15 @@ class InviteNotFound(TeamError, WrongSecret):
     """No such invite, or not any more. Counts as a guess."""
 
 
-def active_owners(tenant_id: str) -> Select[tuple[AdminUser]]:
-    """Locked until the request is done, so that two owners who take each other's role at the same
-    moment don't both count two."""
-    return (
-        select(AdminUser)
-        .where(
-            AdminUser.tenant_id == tenant_id,
-            AdminUser.role == ROLE_OWNER,
-            AdminUser.is_active.is_(True),
-        )
-        .with_for_update(of=AdminUser)
+async def one_at_a_time(session: AsyncSession, tenant_id: str) -> None:
+    """Whoever changes the owners of an account waits here for the one before to be done, so that
+    two owners who push each other out at the same moment don't both count two. It has to be a
+    write: SQLite has no other lock, and starts a transaction only with the first one."""
+    await session.execute(
+        update(Tenant)
+        .where(Tenant.id == tenant_id)
+        .values(name=Tenant.name, updated_at=Tenant.updated_at)
+        .execution_options(synchronize_session=False)
     )
 
 
@@ -92,7 +90,14 @@ class TeamService:
         return list(result.scalars().all())
 
     async def _active_owner_count(self, tenant_id: str) -> int:
-        return len((await self.session.scalars(active_owners(tenant_id))).all())
+        count = await self.session.scalar(
+            select(func.count()).select_from(AdminUser).where(
+                AdminUser.tenant_id == tenant_id,
+                AdminUser.role == ROLE_OWNER,
+                AdminUser.is_active.is_(True),
+            )
+        )
+        return count or 0
 
     async def member(self, tenant_id: str, member_id: str) -> AdminUser:
         result = await self.session.execute(
@@ -100,6 +105,8 @@ class TeamService:
                 AdminUser.id == member_id,
                 AdminUser.tenant_id == tenant_id,
             )
+            # As they are now, also when this request has read them before.
+            .execution_options(populate_existing=True)
         )
         member = result.scalar_one_or_none()
         if member is None:
@@ -230,7 +237,8 @@ class TeamService:
         invite.status = INVITE_ACCEPTED
         invite.accepted_admin_id = admin.id
         invite.accepted_at = datetime.now(UTC)
-        await self.session.flush()
+        # Joining signs them in.
+        await self.auth.touch_last_login(admin)
         logger.info(
             "invite %s accepted: admin %s joined tenant %s", invite.id, admin.id, invite.tenant_id
         )
@@ -241,6 +249,7 @@ class TeamService:
         role = (role or "").strip().lower()
         if role not in GIVABLE_ROLES:
             raise TeamError("Role must be 'owner', 'admin' or 'member'.")
+        await one_at_a_time(self.session, tenant_id)
         member = await self.member(tenant_id, member_id)
         if not member.is_active:
             raise TeamError("Member not found.", status_code=404)
@@ -257,6 +266,7 @@ class TeamService:
     async def remove_member(
         self, tenant_id: str, member_id: str, acting_admin: AdminUser
     ) -> AdminUser:
+        await one_at_a_time(self.session, tenant_id)
         member = await self.member(tenant_id, member_id)
         if member.id == acting_admin.id:
             raise TeamError("You cannot remove yourself.")

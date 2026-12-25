@@ -217,6 +217,21 @@ it("makes accounts without plans too", async () => {
   })
 })
 
+it("leaves the list of parts to the menu on the left", async () => {
+  await openAdmin("accounts")
+  expect(screen.getByRole("heading", { level: 1, name: "Platform admin" })).toBeInTheDocument()
+  expect(screen.queryByRole("navigation", { name: "Platform admin" })).not.toBeInTheDocument()
+})
+
+it("doesn't miss an owner in the panel's own account", async () => {
+  stage.store.platform.own = "northlight"
+  stage.store.team.members.forEach((m) => { m.role = "platform_admin" })
+  await openAdmin("accounts")
+  const own = within(screen.getByText("This panel").closest("[role=row]") as HTMLElement)
+  expect(own.getByText("Platform admins")).toBeInTheDocument()
+  expect(own.queryByText("No owner yet")).not.toBeInTheDocument()
+})
+
 it("doesn't offer to suspend the panel's own account", async () => {
   stage.store.platform.teams[0].name = "The panel"
   stage.store.platform.own = "northlight"

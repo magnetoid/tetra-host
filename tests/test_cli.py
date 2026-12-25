@@ -1155,6 +1155,21 @@ def test_a_new_account_and_a_new_owner_link(monkeypatch, capsys):
     ]
 
 
+def test_a_link_to_a_wrong_address_is_cancelled(monkeypatch, capsys):
+    asked = []
+    link = {"id": "i-1", "email": "eva@harbor.example", "role": "owner", "expires_at": "2027-01-08T10:00:00Z"}
+    _accounts_answer(monkeypatch, {**ACCOUNT, "invites": [link]}, asked)
+    assert main(["accounts", "cancel-link", "harbor", "Eva@harbor.example"]) == 0
+    assert "eva@harbor.example" in capsys.readouterr().out
+    assert asked == [
+        ("GET", "/api/v1/admin/accounts/harbor", None),
+        ("DELETE", "/api/v1/admin/accounts/harbor/invites/i-1", None),
+    ]
+    assert main(["accounts", "cancel-link", "harbor", "ana@harbor.example"]) == 1
+    assert "no link" in capsys.readouterr().err
+    assert len(asked) == 3
+
+
 def test_client_sso_set_and_get_paths():
     seen = {}
 

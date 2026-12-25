@@ -829,6 +829,9 @@ class TetraClient:
     def account_owner_link(self, slug: str, email: str) -> Any:
         return self._request("POST", f"/admin/accounts/{slug}/owner-link", json_body={"email": email})
 
+    def account_cancel_link(self, slug: str, invite_id: str) -> Any:
+        return self._request("DELETE", f"/admin/accounts/{slug}/invites/{invite_id}")
+
     def admin_overview(self) -> Any:
         return self._request("GET", "/admin/overview")
 

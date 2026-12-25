@@ -1542,6 +1542,18 @@ def cmd_accounts_owner_link(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_accounts_cancel_link(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    wanted = args.email.strip().lower()
+    invites = client.account(args.slug)["invites"]
+    invite = next((i for i in invites if i["email"] == wanted), None)
+    if invite is None:
+        return die(f"there is no link for {wanted} in {args.slug}")
+    client.account_cancel_link(args.slug, invite["id"])
+    print(c("✓", "32") + f" the link for {wanted} no longer works")
+    return 0
+
+
 IMPORT_BUSY = {"staging", "cutting_over", "rolling_back", "finalizing"}
 
 
@@ -3767,6 +3779,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("slug")
     sp.add_argument("email")
     sp.set_defaults(func=cmd_accounts_owner_link)
+    sp = accounts.add_parser("cancel-link", help="end a link that wasn't used, such as one to a wrong address")
+    sp.add_argument("slug")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_accounts_cancel_link)
 
     tenants = sub.add_parser("tenants", help="manage tenants (platform-admin)").add_subparsers(
         dest="tenants_cmd", required=True

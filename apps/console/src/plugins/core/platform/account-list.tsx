@@ -48,7 +48,7 @@ function OneAccount({ account, plans }: { account: AccountRow; plans: Plan[] }) 
       </Cell>
       <Cell><Badge tone={STATE_TONE[status]}>{STATE[status]}</Badge></Cell>
       <Cell className="basis-full">
-        {owners.length === 0 && <p className="text-muted-foreground">No owner yet</p>}
+        {owners.length === 0 && <p className="text-muted-foreground">{is_platform ? "Platform admins" : "No owner yet"}</p>}
         {owners.map((owner) => (
           <div key={owner.email}>
             {owner.name && <p>{owner.name}</p>}

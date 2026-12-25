@@ -14,6 +14,7 @@ import { roleOf } from "@/lib/role-words"
 
 import { AccountPeople } from "./account-people"
 import { answerTo } from "./answer-to"
+import { CancelOwnerLink } from "./cancel-owner-link"
 import { ChangePlan } from "./change-plan"
 import { MakeOwnerLink } from "./make-owner-link"
 import { TeamActions } from "./team-actions"
@@ -95,7 +96,7 @@ function Part({ id, title, children }: { id: string; title: string; children: Re
 function Owner({ account }: { account: AccountDetail }) {
   const owners = account.team.filter((p) => p.role === "owner")
   const invited = account.invites.filter((i) => i.role === "owner")
-  const mayInvite = account.status !== "rejected"
+  const mayInvite = account.status !== "rejected" && !account.is_platform
   return (
     <div className="grid gap-3">
       {owners.map((owner) => (
@@ -105,7 +106,7 @@ function Owner({ account }: { account: AccountDetail }) {
           <p className={SMALL}>{owner.last_sign_in ? `Last sign-in ${formatDay(owner.last_sign_in)}` : "Never signed in"}</p>
         </div>
       ))}
-      {owners.length === 0 && <p>No owner yet</p>}
+      {owners.length === 0 && <p>{account.is_platform ? "Platform admins look after this account." : "No owner yet"}</p>}
       {invited.map((i) => (
         <div key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="min-w-0 wrap-anywhere text-muted-foreground">
@@ -114,9 +115,10 @@ function Owner({ account }: { account: AccountDetail }) {
               : `The link for ${i.email} ran out on ${formatDay(i.expires_at)}.`}
           </p>
           {mayInvite && <MakeOwnerLink account={account} email={i.email} />}
+          <CancelOwnerLink slug={account.slug} invite={i} />
         </div>
       ))}
-      {owners.length === 0 && invited.length === 0 && mayInvite && <div><MakeOwnerLink account={account} /></div>}
+      {owners.length === 0 && mayInvite && <div><MakeOwnerLink account={account} another={invited.length > 0} /></div>}
     </div>
   )
 }
