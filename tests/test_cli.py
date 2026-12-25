@@ -1081,6 +1081,11 @@ def test_client_team_role_and_remove_paths():
     assert seen["DELETE"] == "/api/v1/team/members/m-1"
 
 
+def test_the_cli_makes_an_owner():
+    args = cli.build_parser().parse_args(["team", "role", "m-1", "owner"])
+    assert args.role == "owner"
+
+
 def test_client_sso_set_and_get_paths():
     seen = {}
 

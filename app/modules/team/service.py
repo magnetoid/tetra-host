@@ -12,7 +12,7 @@ import logging
 import secrets
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from app.models import AdminUser, TenantInvite
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_MCP
 from app.models.team import (
+    GIVABLE_ROLES,
     INVITABLE_ROLES,
     INVITE_ACCEPTED,
     INVITE_PENDING,
@@ -30,6 +31,8 @@ from app.services.api_tokens import ApiTokenService
 from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
+
+LAST_OWNER = "An account must keep at least one owner."
 
 
 class TeamError(Exception):
@@ -43,6 +46,20 @@ class TeamError(Exception):
 
 class InviteNotFound(TeamError, WrongSecret):
     """No such invite, or not any more. Counts as a guess."""
+
+
+def active_owners(tenant_id: str) -> Select[tuple[AdminUser]]:
+    """Locked until the request is done, so that two owners who take each other's role at the same
+    moment don't both count two."""
+    return (
+        select(AdminUser)
+        .where(
+            AdminUser.tenant_id == tenant_id,
+            AdminUser.role == ROLE_OWNER,
+            AdminUser.is_active.is_(True),
+        )
+        .with_for_update(of=AdminUser)
+    )
 
 
 def _hash_token(raw: str) -> str:
@@ -75,14 +92,7 @@ class TeamService:
         return list(result.scalars().all())
 
     async def _active_owner_count(self, tenant_id: str) -> int:
-        result = await self.session.execute(
-            select(AdminUser).where(
-                AdminUser.tenant_id == tenant_id,
-                AdminUser.role == ROLE_OWNER,
-                AdminUser.is_active.is_(True),
-            )
-        )
-        return len(list(result.scalars().all()))
+        return len((await self.session.scalars(active_owners(tenant_id))).all())
 
     async def member(self, tenant_id: str, member_id: str) -> AdminUser:
         result = await self.session.execute(
@@ -99,12 +109,13 @@ class TeamService:
 
     # ── Invites ──────────────────────────────────────────────────────────
     async def create_invite(
-        self, tenant_id: str, inviter: AdminUser, email: str, role: str
+        self, tenant_id: str, inviter: AdminUser, email: str, role: str = "", *, as_owner: bool = False
     ) -> tuple[TenantInvite, str]:
         """Create a pending invite. Returns (invite, raw_token). The raw token
-        is shown to the inviter exactly once; only its hash is stored."""
-        role = (role or "").strip().lower()
-        if role not in INVITABLE_ROLES:
+        is shown to the inviter exactly once; only its hash is stored. ``as_owner`` is for
+        platform admins: a team invites admins and members."""
+        role = ROLE_OWNER if as_owner else (role or "").strip().lower()
+        if not as_owner and role not in INVITABLE_ROLES:
             raise TeamError("Role must be 'admin' or 'member'.")
 
         normalized = self.auth.normalize_email(email)
@@ -228,13 +239,16 @@ class TeamService:
     # ── Members ──────────────────────────────────────────────────────────
     async def change_role(self, tenant_id: str, member_id: str, role: str) -> AdminUser:
         role = (role or "").strip().lower()
-        if role not in INVITABLE_ROLES:
-            raise TeamError("Role must be 'admin' or 'member'.")
+        if role not in GIVABLE_ROLES:
+            raise TeamError("Role must be 'owner', 'admin' or 'member'.")
         member = await self.member(tenant_id, member_id)
+        if not member.is_active:
+            raise TeamError("Member not found.", status_code=404)
         if member.role == ROLE_PLATFORM_ADMIN:
             raise TeamError("Platform staff roles are managed separately.", status_code=403)
-        if member.role == ROLE_OWNER and await self._active_owner_count(tenant_id) <= 1:
-            raise TeamError("A tenant must keep at least one owner.")
+        stops_owning = member.role == ROLE_OWNER and role != ROLE_OWNER
+        if stops_owning and await self._active_owner_count(tenant_id) <= 1:
+            raise TeamError(LAST_OWNER)
         member.role = role
         await self.session.flush()
         logger.info("member %s role changed to %s (tenant %s)", member_id, role, tenant_id)
@@ -249,7 +263,7 @@ class TeamService:
         if member.role == ROLE_PLATFORM_ADMIN:
             raise TeamError("Platform staff are managed separately.", status_code=403)
         if member.role == ROLE_OWNER and await self._active_owner_count(tenant_id) <= 1:
-            raise TeamError("A tenant must keep at least one owner.")
+            raise TeamError(LAST_OWNER)
         # Deactivate rather than delete — preserves audit trail + resource authorship.
         member.is_active = False
         # So that they don't work again if the person comes back.

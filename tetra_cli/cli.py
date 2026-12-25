@@ -3585,7 +3585,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_team_revoke)
     sp = team.add_parser("role", help="change a member's role")
     sp.add_argument("member_id")
-    sp.add_argument("role", choices=["member", "admin"])
+    sp.add_argument("role", choices=["member", "admin", "owner"])
     sp.set_defaults(func=cmd_team_role)
     sp = team.add_parser("remove", help="deactivate a member")
     sp.add_argument("member_id")

@@ -14,11 +14,14 @@ _LONGEST_DETAILS = 500
 
 
 def record(
-    session: AsyncSession, admin: AdminUser, action: str, target: str, details: str = ""
+    session: AsyncSession, admin: AdminUser, action: str, target: str, details: str = "",
+    *, account: str | None = None,
 ) -> None:
+    """``account``: the id of the one it is about, when a platform admin works in one that isn't
+    their own. Its people then see it."""
     session.add(
         AuditEvent(
-            tenant_id=admin.tenant_id, actor_email=admin.email, action=action,
+            tenant_id=account or admin.tenant_id, actor_email=admin.email, action=action,
             target=target[:_LONGEST_TARGET], details=details[:_LONGEST_DETAILS],
         )
     )

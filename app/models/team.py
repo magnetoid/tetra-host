@@ -8,11 +8,13 @@ from app.db.base import Base
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 
 # Assignable tenant roles for invited teammates. `owner` and `platform_admin`
-# are deliberately NOT invitable — ownership transfer and platform staff are
-# separate, higher-privilege flows. See app/models/admin.py for the full set.
+# are deliberately NOT invitable by a team: an owner is made from somebody who is in it, or by a
+# platform admin's link (`TeamService.create_invite(as_owner=True)`).
 ROLE_ADMIN = "admin"
 ROLE_MEMBER = "member"
 INVITABLE_ROLES = frozenset({ROLE_ADMIN, ROLE_MEMBER})
+# What somebody who is in the team can be made.
+GIVABLE_ROLES = INVITABLE_ROLES | {ROLE_OWNER}
 
 # Who may change what belongs to the team. Everybody else in it can look.
 TEAM_MANAGERS = frozenset({ROLE_OWNER, ROLE_ADMIN, ROLE_PLATFORM_ADMIN})

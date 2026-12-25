@@ -113,8 +113,8 @@ export function team(
     const owners = t.members.filter((m) => m.role === "owner" && m.is_active).length
     if (method === "POST" && parts[3] === "role") {
       const role = String(data.role ?? "")
-      if (!["admin", "member"].includes(role)) return refuse(400, "Role must be 'admin' or 'member'.")
-      if (member.role === "owner" && owners <= 1) return refuse(400, "A tenant must keep at least one owner.")
+      if (!["owner", "admin", "member"].includes(role)) return refuse(400, "Role must be 'owner', 'admin' or 'member'.")
+      if (member.role === "owner" && role !== "owner" && owners <= 1) return refuse(400, "An account must keep at least one owner.")
       member.role = role
       return ok(member)
     }
@@ -125,7 +125,7 @@ export function team(
     }
     if (method === "DELETE" && parts.length === 3) {
       if (member.email === "sam@northlight.example") return refuse(400, "You cannot remove yourself.")
-      if (member.role === "owner" && owners <= 1) return refuse(400, "A tenant must keep at least one owner.")
+      if (member.role === "owner" && owners <= 1) return refuse(400, "An account must keep at least one owner.")
       // Like the real one: kept, but can't sign in.
       member.is_active = false
       return ok(member)
