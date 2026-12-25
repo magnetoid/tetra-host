@@ -14,7 +14,8 @@
 
 ## Admin access
 
-- Bootstrap admin credentials come from `ADMIN_BOOTSTRAP_*` during initial creation.
+- Bootstrap admin credentials come from `ADMIN_BOOTSTRAP_*` during initial creation. Later starts
+  make no admin from them while there is a platform admin who can sign in.
 - To create the first admin or recover an environment, run `scripts/bootstrap-admin.sh`.
 - Rotate passwords by updating the local admin record through the application code path before production handoff.
 

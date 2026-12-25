@@ -353,7 +353,20 @@ class AuthService:
         # Reload with relationships populated.
         return await self.get_admin_by_id(admin.id)
 
-    async def ensure_bootstrap_admin(self, settings: Settings) -> AdminUser | None:
+    async def _has_platform_admin(self) -> bool:
+        found = await self.session.scalar(
+            select(AdminUser.id)
+            .where(AdminUser.role == ROLE_PLATFORM_ADMIN, AdminUser.is_active.is_(True))
+            .limit(1)
+        )
+        return found is not None
+
+    async def ensure_bootstrap_admin(
+        self, settings: Settings, *, beside_others: bool = False
+    ) -> AdminUser | None:
+        """The platform admin from the settings. At a start they are made only while nobody can
+        sign in as one, or the old address and password would come back after the admin changed
+        them. ``beside_others`` is for `scripts/bootstrap-admin.sh`, the way back in."""
         if not settings.admin_bootstrap_password:
             return None
 
@@ -364,6 +377,8 @@ class AuthService:
                 admin.tenant_id = tenant.id
                 await self.session.flush()
             return await self.get_admin_by_id(admin.id)
+        if not beside_others and await self._has_platform_admin():
+            return None
 
         admin = AdminUser(
             tenant_id=tenant.id,
