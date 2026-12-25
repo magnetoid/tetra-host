@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/contract/domains"
+import type { ProjectMapData } from "@/contract/map"
 import type { MailboxChanged, MailDomainDetail, MailSetup } from "@/contract/mail"
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
@@ -47,6 +48,50 @@ describe("a domain that opens another project's app", () => {
       expect(call("POST", `${at}/${name}/move`).status).toBe(409)
       expect(JSON.stringify(call("GET", `/console/projects/harbor-cafe/${area}`).body)).toContain(name)
     }
+  })
+})
+
+describe("the map", () => {
+  const map = (slug: string, query = "") => call("GET", `/console/projects/${slug}/map${query}`).body as ProjectMapData
+  const put = (places: unknown[], query = "") => call("PUT", `/console/projects/atlas-docs/map/places${query}`, { places })
+
+  it("has an arrow from an app to the database it refers to", () => {
+    expect(map("harbor-cafe").arrows).toEqual([{ source: "web", target: "db-harbor", variables: ["DATABASE_URL"] }])
+    expect(map("harbor-cafe", "?env=new-menu").arrows).toEqual([])
+  })
+
+  it("says what failed and names data", () => {
+    const [failed] = list("field-notes", "web")
+    expect(map("field-notes")).toMatchObject({
+      problems: [{ service: "web", what: "Build failed", deployment: failed.id }], data: [{ service: "web", names: ["uploads"] }],
+    })
+    expect(map("atlas-docs").problems).toEqual([])
+  })
+
+  it("keeps places apart for each environment, and the ones that didn't move", () => {
+    const [web, api] = [{ card: "service:web", x: 40, y: 60 }, { card: "service:api", x: 400, y: 0 }]
+    expect(put([web, api]).status).toBe(204)
+    expect(put([{ ...api, x: 420 }]).status).toBe(204)
+    expect(map("atlas-docs").places).toEqual([{ ...api, x: 420 }, web])
+    expect(map("atlas-docs", "?env=staging").places).toEqual([])
+    expect(call("DELETE", "/console/projects/atlas-docs/map/places").status).toBe(204)
+    expect(map("atlas-docs").places).toEqual([])
+  })
+
+  it.each([[{ card: "anything", x: 0, y: 0 }], [{ card: "mail.mail:a", x: 100_001, y: 0 }], [{ card: "mail.mail:a", x: 0.5, y: 0 }]])(
+    "refuses %j", (place) => expect(put([place]).status).toBe(422),
+  )
+
+  it("shows nothing of a database whose plugin is off", () => {
+    store.off.add("databases")
+    expect(map("harbor-cafe")).toMatchObject({ arrows: [], data: [] })
+  })
+
+  it("has a project with more than a hundred services", () => {
+    addHardCase(store, start)
+    expect(project("hard-case").services).toHaveLength(102)
+    expect(map("hard-case").problems).toHaveLength(1)
+    expect(map("hard-case").arrows.length).toBeGreaterThan(5)
   })
 })
 

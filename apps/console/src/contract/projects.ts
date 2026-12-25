@@ -50,6 +50,8 @@ export type Service = {
   everRan: boolean
   /** A new version of the app is on its way. False for databases. */
   deploying: boolean
+  /** Docker starts it again and again, because it keeps stopping. */
+  crashing: boolean
   /** Since when visitors see the version that is live. Null for databases, and for an app that never was. */
   liveSince: string | null
 }

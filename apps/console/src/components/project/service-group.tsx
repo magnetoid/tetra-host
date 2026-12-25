@@ -1,10 +1,7 @@
-import { unstable_rethrow } from "next/navigation"
 import Link from "next/link"
 import { useId, type ReactNode } from "react"
 
 import { Loading, Skeleton } from "@/components/ui/skeleton"
-import { api } from "@/lib/api-server"
-import { NotBuiltError } from "@/lib/errors"
 
 import { StatusDot } from "./status-dot"
 
@@ -48,36 +45,8 @@ export function ServiceRows({ rows }: { rows: (ServiceRow & { id: string })[] })
   )
 }
 
-/** A plugin's group. It is read on its own, and only it says so when that fails. */
-export async function PluginServices<T>({
-  title, path, none, rows,
-}: {
-  title: string
-  path: string
-  /** What to show when the project has none. */
-  none: ReactNode
-  rows: (data: T) => ServiceRow[]
-}) {
-  let found: ServiceRow[] | null = null
-  try {
-    found = rows(await api<T>(path))
-  } catch (error) {
-    unstable_rethrow(error)
-    if (error instanceof NotBuiltError) return null
-    console.error(error)
-  }
-  return (
-    <ServiceGroup title={title}>
-      {found === null ? <Note>{title} {"can't be read right now."}</Note>
-        : found.length === 0 ? <Note>{none}</Note>
-        : <ServiceRows rows={found.map((row, n) => ({ ...row, id: `${n}` }))} />}
-    </ServiceGroup>
-  )
-}
-
-function Note({ children }: { children: ReactNode }) {
-  return <p className="py-2.5 text-muted-foreground">{children}</p>
-}
+/** What a plugin adds to the map. `id` is the key of the card's place, `title` says what kind of service it is. */
+export type PluginCards = (Pick<ServiceRow, "name" | "href" | "detail" | "state"> & { id: string; title: string; icon: ReactNode })[]
 
 export function ServiceGroupLoading({ title }: { title: string }) {
   return (

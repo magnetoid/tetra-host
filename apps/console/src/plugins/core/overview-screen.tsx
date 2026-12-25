@@ -1,13 +1,12 @@
 import { AddApp } from "@/components/project/add-app"
 import { ServiceGroup, ServiceRows, type ServiceRow } from "@/components/project/service-group"
 import { ServiceMenu } from "@/components/project/service-menu"
-import { isWell, stateOf } from "@/components/project/service-state"
+import { isWell, labelOf } from "@/components/project/service-state"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { Card } from "@/components/ui/card"
 import { segmentOf, type Capabilities, type Item } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { canChangeServices, getCapabilities, newServices } from "@/lib/capabilities"
-import { formatDay } from "@/lib/format"
 import { appLink, projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
@@ -65,13 +64,6 @@ function rowOf(project: ProjectDetail, service: Service, capabilities: Capabilit
       ? <ServiceMenu project={project.slug} env={project.environment.slug} service={service} />
       : null,
   }
-}
-
-function labelOf(service: Service): string {
-  if (service.deploying) return "Deploying now"
-  // Only an app from Git gets new versions, so only there the day says something.
-  if (isWell(service) && service.origin === "git" && service.liveSince) return `Live since ${formatDay(service.liveSince)}`
-  return stateOf(service)
 }
 
 /** A service whose kind has a page, from a plugin that is on, leads to it, and any other app to its own page. */

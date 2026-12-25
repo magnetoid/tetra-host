@@ -34,7 +34,7 @@ export type StoredDeployment = {
 }
 
 /** The rest is worked out when it is read. */
-export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "liveSince"> & { env: string }
+export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "crashing" | "liveSince"> & { env: string; crashing?: boolean }
 
 export type StoredProject = {
   slug: string
@@ -86,6 +86,8 @@ export type Store = {
   /** What the team set for its plugins, by plugin and setting. */
   pluginSettings: Record<string, Record<string, string>>
   projects: StoredProject[]
+  /** Where cards are on the map, by `{project}/{environment}` and card. */
+  places: Map<string, Map<string, { x: number; y: number }>>
   zones: StoredZone[]
   addresses: StoredAddress[]
   mail: SampleMail
@@ -131,6 +133,7 @@ export function createStore(now: Date): Store {
     offEverywhere: new Set(),
     pluginSettings: {},
     projects: [],
+    places: new Map(),
     ...sampleDomains(),
     mail: sampleMail(now),
     databases: sampleDatabases(now),

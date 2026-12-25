@@ -15,7 +15,7 @@ export default async function TabPage({ params, searchParams }: Props) {
         openScreen(capabilities, "project_tabs", tab, {
           ...props,
           cards: <OverviewCards {...props} />,
-          pluginServices: <AllPluginServices {...props} />,
+          pluginServices: <AllPluginServices project={props.project} />,
         }) ?? <SwitchedOff role={capabilities.person.role} />
       }
     </ProjectFrame>

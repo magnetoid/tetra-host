@@ -1,6 +1,6 @@
 import { createElement, type ComponentType, type ReactElement } from "react"
 
-import type { Capabilities, Place } from "@/contract/plugins"
+import type { Capabilities, Item, Place } from "@/contract/plugins"
 import {
   screenFor,
   type AppScreenProps,
@@ -9,16 +9,17 @@ import {
   type NewItemProps,
   type ProjectScreenProps,
   type ServicePageProps,
+  type ServiceSource,
   type SettingsScreenProps,
 } from "@/plugins/registry"
 
 import { findItem } from "./capabilities"
 
-type ProjectPlace = "project_tabs" | "overview_services" | "overview_cards" | "project_settings"
+type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
 type AppPlace = "app_tabs" | "app_settings" | "app_cards"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "overview_services">, segment: string): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "team_settings", segment: string, props: SettingsScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "menu", segment: string, props: MenuScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
@@ -30,4 +31,12 @@ export function openScreen(capabilities: Capabilities, place: Place, segment: st
   const item = findItem(capabilities, place, segment)
   const Screen = item && (screenFor(place, item.id) as ComponentType<object> | undefined)
   return Screen ? createElement(Screen, props) : null
+}
+
+/** What the switched-on plugins count among a project's services, in their order. */
+export function serviceSources(capabilities: Capabilities): { item: Item; source: ServiceSource<unknown> }[] {
+  return capabilities.items.overview_services.flatMap((item) => {
+    const source = screenFor("overview_services", item.id)
+    return source ? [{ item, source }] : []
+  })
 }

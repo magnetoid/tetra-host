@@ -1,6 +1,7 @@
 import { Blocks, type LucideIcon } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 
+import type { PluginCards, ServiceRow } from "@/components/project/service-group"
 import type { DomainEntry } from "@/contract/domains"
 import type { Place, Role } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
@@ -31,6 +32,8 @@ export type ProjectScreenProps = {
   cards?: ReactNode
   /** On Overview: the groups of services that plugins add. */
   pluginServices?: ReactNode
+  /** The same as cards of the map, one promise for each plugin. */
+  pluginCards?: Promise<PluginCards | null>[]
 }
 
 /** Anything on the page of one app. `cards` is for its Overview only. */
@@ -59,6 +62,18 @@ export type NewItemProps = { project?: string; env?: string; searchParams?: Reco
 /** `rest` is what follows the section in the address: /settings/{section}/{rest}. */
 export type SettingsScreenProps = { rest?: string }
 
+/** What a plugin counts among a project's services. The list and the map on Overview show the same rows. */
+export type ServiceSource<T> = {
+  /** Where the panel reads them, for a project in production. */
+  path(project: ProjectDetail): string
+  rows(data: T, project: ProjectDetail): ServiceRow[]
+  /** What to show when there are none. */
+  none(project: ProjectDetail): ReactNode
+  icon: LucideIcon
+  /** Whether each is a card on the map too. */
+  onMap: boolean
+}
+
 /** A plugin's screens, by place and item id. */
 export type Screens = {
   menu?: Record<string, ComponentType<MenuScreenProps>>
@@ -67,7 +82,7 @@ export type Screens = {
   account_sections?: Record<string, ComponentType>
   new_items?: Record<string, ComponentType<NewItemProps>>
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
-  overview_services?: Record<string, ComponentType<ProjectScreenProps>>
+  overview_services?: Record<string, ServiceSource<unknown>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>
   app_tabs?: Record<string, ComponentType<AppScreenProps>>
