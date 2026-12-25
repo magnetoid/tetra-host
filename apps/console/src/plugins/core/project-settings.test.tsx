@@ -31,19 +31,19 @@ const save = () => screen.getByRole("button", { name: "Save changes" })
 describe("sections", () => {
   it("follow the plugins that are on", async () => {
     const { unmount } = await open("harbor-cafe", "general")
-    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Volumes", "Backups", "Uptime", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Git", "Build", "Health check", "Volumes", "Backups", "Database backups", "Uptime", "Cron jobs"])
     unmount()
     await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
     await open("harbor-cafe", "general")
-    expect(sections()).not.toContain("Backups")
+    expect(sections()).not.toContain("Database backups")
   })
 
   it("leave out what needs Git for an imported app and for a project without one", async () => {
     const { unmount } = await open("old-journal", "general")
-    expect(sections()).toEqual(["General", "Volumes", "Backups", "Uptime", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Volumes", "Backups", "Database backups", "Uptime", "Cron jobs"])
     unmount()
     await open("spring-campaign", "general")
-    expect(sections()).toEqual(["General", "Volumes", "Backups", "Uptime", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Volumes", "Backups", "Database backups", "Uptime", "Cron jobs"])
   })
 
   it("explain why when one is opened by its address", async () => {
@@ -60,7 +60,7 @@ describe("form", () => {
     ["git", ["Git repository", "Branch to deploy"]],
     ["build", ["Folder", "Build command", "Start command"]],
     ["health-check", ["Page to check", "Give up after"]],
-    ["backups", ["Back up every day at", "Keep backups for"]],
+    ["schedule", ["Back up every day at", "Keep backups for"]],
   ])("shows the fields of %s", async (section, labels) => {
     await open("harbor-cafe", section)
     for (const label of labels) expect(screen.getByLabelText(label)).not.toHaveValue("")
@@ -123,9 +123,9 @@ describe("form", () => {
   })
 })
 
-describe("backups", () => {
+describe("database backups", () => {
   it("are one schedule for every database of the environment", async () => {
-    await open("harbor-cafe", "backups")
+    await open("harbor-cafe", "schedule")
     expect(screen.getByText("database")).toBeInTheDocument()
     const days = screen.getByLabelText("Keep backups for")
     await userEvent.clear(days)
@@ -140,7 +140,7 @@ describe("backups", () => {
   })
 
   it("say so when the environment has no database", async () => {
-    await open("spring-campaign", "backups")
+    await open("spring-campaign", "schedule")
     expect(screen.getByText("No database in this environment yet.")).toBeInTheDocument()
     expect(screen.queryByLabelText("Keep backups for")).not.toBeInTheDocument()
   })

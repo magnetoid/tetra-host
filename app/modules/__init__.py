@@ -3,6 +3,7 @@ from app.modules.admin.plugin import AdminPlugin
 from app.modules.analytics.plugin import plugin as analytics
 from app.modules.apps.plugin import plugin as templates
 from app.modules.auth.plugin import AuthPlugin
+from app.modules.backups.plugin import BackupsPlugin
 from app.modules.billing.plugin import plugin as usage
 from app.modules.console.plugin import ConsolePlugin
 from app.modules.core.plugin import CorePlugin
@@ -40,6 +41,7 @@ def load_plugins() -> None:
     registry.add(DeploysPlugin())
     registry.add(ConsolePlugin())
     registry.add(DatabasesPlugin())
+    registry.add(BackupsPlugin())
     for plugin in (analytics, uptime, errors, cron, templates, usage, storage, security, ai, addons):
         registry.add(plugin)
     registry.add(ImportersPlugin())

@@ -3,6 +3,7 @@ import type { DnsRecord, ZoneSettings } from "@/contract/domains"
 import type { Environment, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
+import { sampleBackups, type SampleBackups } from "./backups"
 import { sampleAiApps } from "./ai-apps"
 import { sampleAccount, type SampleAccount } from "./account"
 import { samplePlatform, type SamplePlatform } from "./platform"
@@ -85,6 +86,8 @@ export type Store = {
   addresses: StoredAddress[]
   mail: SampleMail
   databases: StoredDatabase[]
+  /** Of apps, of the panel, and how they are set up. */
+  backups: SampleBackups
   team: SampleTeam
   account: SampleAccount
   aiApps: AiApp[]
@@ -127,6 +130,7 @@ export function createStore(now: Date): Store {
     ...sampleDomains(),
     mail: sampleMail(now),
     databases: sampleDatabases(now),
+    backups: sampleBackups(now),
     team: sampleTeam(now),
     account: sampleAccount(now),
     aiApps: sampleAiApps(now),
@@ -189,7 +193,6 @@ export function createStore(now: Date): Store {
         "git:web": { repository: "github.com/northlight/harbor-cafe", branch: "main", pushes: "previews" },
         "build:web": { ...buildSettings },
         "health-check:web": { ...healthSettings },
-        backups: { time: "03:00", days: "14" },
         "ai-access": { limit: "20" },
       },
       variables: {
@@ -238,7 +241,6 @@ export function createStore(now: Date): Store {
         "build:api": { folder: "/", build: "pip install -r requirements.txt", start: "uvicorn main:app" },
         "health-check:web": { path: "/", seconds: "60" },
         "health-check:api": { path: "/ready", seconds: "30" },
-        backups: { time: "03:00", days: "30" },
         "ai-access": { limit: "20" },
       },
       variables: {},
@@ -260,7 +262,6 @@ export function createStore(now: Date): Store {
         "git:web": { repository: "github.com/northlight/field-notes", branch: "main", pushes: "previews" },
         "build:web": { ...buildSettings },
         "health-check:web": { ...healthSettings },
-        backups: { time: "03:00", days: "14" },
         "ai-access": { limit: "20" },
       },
       variables: {},
@@ -275,7 +276,6 @@ export function createStore(now: Date): Store {
       deployments: [past(11, null, "", { outcome: "imported", branch: "" })],
       next: {},
       settings: {
-        backups: { time: "03:00", days: "14" },
         "ai-access": { limit: "20" },
       },
       variables: {},
@@ -289,7 +289,7 @@ export function createStore(now: Date): Store {
       mainApp: null,
       deployments: [],
       next: {},
-      settings: { backups: { time: "03:00", days: "14" }, "ai-access": { limit: "20" } },
+      settings: { "ai-access": { limit: "20" } },
       variables: {},
     },
   ]

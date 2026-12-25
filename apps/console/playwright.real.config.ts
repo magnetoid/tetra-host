@@ -77,6 +77,10 @@ export default defineConfig({
         ALLOWED_HOSTS_RAW: "127.0.0.1,localhost,*.apps.example",
         DOCKER_BIN: DOCKER,
         DATABASE_BACKUP_DIR: path.join(FOLDER, "db-backups"),
+        BACKUP_DIR: path.join(FOLDER, "backup-store"),
+        BACKUP_WORK_DIR: path.join(FOLDER, "backup-work"),
+        // Nothing real is written, however full this machine is.
+        BACKUP_KEEP_FREE_GB: "0",
         XDG_CONFIG_HOME: SETTINGS,
         PLUGINS_DISABLED: "",
         ADMIN_BOOTSTRAP_EMAIL: "platform@tetra.example",

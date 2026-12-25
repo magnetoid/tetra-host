@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import IO, Any
 
 from app.config import get_settings
 from app.services.child_env import child_env
@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 # (argv, stdin, env) -> (returncode, stdout, stderr)
 CommandRunner = Callable[[list[str], str | None, dict[str, str] | None], Awaitable[tuple[int, str, str]]]
 
-# (argv, gzip file to stream into stdin, gzip file to write stdout into) -> (returncode, stderr)
+# (argv, file to stream into stdin, file to write stdout into) -> (returncode, stderr). Files that
+# end in .gz are packed.
 PipeRunner = Callable[[list[str], str | None, str | None], Awaitable[tuple[int, str]]]
 
 _CHUNK = 1 << 16
@@ -126,10 +127,14 @@ async def _default_runner(
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
 
+def _open(path: str, mode: str) -> IO[bytes]:
+    return gzip.open(path, mode) if path.endswith(".gz") else open(path, mode)  # type: ignore[return-value]
+
+
 async def _default_pipe_runner(
     argv: list[str], stdin_path: str | None, stdout_path: str | None
 ) -> tuple[int, str]:
-    """Run ``argv`` streaming a gzip file into stdin and/or stdout into a gzip file.
+    """Run ``argv`` streaming a file into stdin and/or stdout into a file, packed if it ends in .gz.
 
     Streams in chunks, so a dump or restore never has to fit in memory.
     """
@@ -144,7 +149,7 @@ async def _default_pipe_runner(
     async def feed() -> None:
         assert proc.stdin is not None
         try:
-            with gzip.open(stdin_path, "rb") as src:  # type: ignore[arg-type]
+            with _open(stdin_path, "rb") as src:  # type: ignore[arg-type]
                 while chunk := src.read(_CHUNK):
                     proc.stdin.write(chunk)
                     await proc.stdin.drain()
@@ -155,7 +160,7 @@ async def _default_pipe_runner(
 
     async def drain_out() -> None:
         assert proc.stdout is not None
-        with gzip.open(stdout_path, "wb") as dst:  # type: ignore[arg-type]
+        with _open(stdout_path, "wb") as dst:  # type: ignore[arg-type]
             while chunk := await proc.stdout.read(_CHUNK):
                 dst.write(chunk)
 
@@ -205,6 +210,22 @@ def _parse_json_objects(text: str) -> list[dict[str, Any]]:
         if isinstance(obj, dict):
             objects.append(obj)
     return objects
+
+
+@dataclass(frozen=True, slots=True)
+class Mount:
+    """A folder of the server or a Docker volume, seen inside a container at ``target``."""
+
+    source: str
+    target: str
+    read_only: bool = False
+
+    def as_option(self) -> str:
+        if "," in self.source + self.target:
+            raise ValueError("A path with a comma can't be mounted.")
+        kind = "bind" if self.source.startswith("/") else "volume"
+        option = f"type={kind},source={self.source},target={self.target}"
+        return f"{option},readonly" if self.read_only else option
 
 
 class DockerEngine:
@@ -325,6 +346,13 @@ class DockerEngine:
         out = await self._docker("compose", "-p", project, "ps", "--all", "--format", "json")
         return _parse_json_objects(out)
 
+    async def inspect_stack(self, project: str) -> list[dict[str, Any]]:
+        """All that Docker knows of a stack's containers, stopped ones too. It holds the app's
+        passwords and the server's folders: never hand it on as it is."""
+        ids = [str(c.get("ID") or c.get("Id") or "") for c in await self.stack_ps(project)]
+        ids = [cid for cid in ids if cid]
+        return _parse_json_objects(await self._docker("inspect", *ids)) if ids else []
+
     async def container_state(self, project: str) -> ContainerState:
         ids = [str(c.get("ID") or c.get("Id") or "") for c in await self.stack_ps(project)]
         ids = [cid for cid in ids if cid]
@@ -374,10 +402,11 @@ class DockerEngine:
             log_ends=log.get("Type") != "json-file" or "max-size" in (log.get("Config") or {}),
         )
 
-    async def start_stack(self, project: str) -> dict[str, Any]:
+    async def start_stack(self, project: str, services: list[str] | None = None) -> dict[str, Any]:
+        """All of it, or only these services."""
         project = sanitize_project_name(project)
         logger.info("starting compose stack %s", project)
-        await self._docker("compose", "-p", project, "start")
+        await self._docker("compose", "-p", project, "start", *(services or []))
         return {"ok": True, "project": project}
 
     async def stop_stack(self, project: str) -> dict[str, Any]:
@@ -385,6 +414,17 @@ class DockerEngine:
         logger.info("stopping compose stack %s", project)
         await self._docker("compose", "-p", project, "stop")
         return {"ok": True, "project": project}
+
+    async def pause_stack(self, project: str) -> None:
+        """Its programs stand still, so nothing they write is half done."""
+        await self._docker("compose", "-p", sanitize_project_name(project), "pause")
+
+    async def unpause_stack(self, project: str) -> None:
+        await self._docker("compose", "-p", sanitize_project_name(project), "unpause")
+
+    async def stop_services(self, project: str, services: list[str]) -> None:
+        if services:
+            await self._docker("compose", "-p", sanitize_project_name(project), "stop", *services)
 
     async def restart_stack(self, project: str) -> dict[str, Any]:
         project = sanitize_project_name(project)
@@ -530,6 +570,41 @@ class DockerEngine:
                 raise
         logger.info("docker network %s ready", name)
 
+    # ── One-off containers ───────────────────────────────────────────────
+
+    async def run_once(
+        self, image: str, args: list[str], *, name: str, mounts: list[Mount],
+        env: dict[str, str], network: bool, entrypoint: str = "",
+    ) -> tuple[int, str, str]:
+        """Run a program in a container of its own, with little of the server's power, and answer
+        its exit code, output and errors. ``env`` never shows in the list of processes."""
+        argv = [
+            self.docker, "run", "--rm", "--name", name, "--cpus", "1", "--memory", "1g",
+            "--network", "bridge" if network else "none",
+        ]
+        for mount in mounts:
+            argv += ["--mount", mount.as_option()]
+        for key in env:
+            argv += ["-e", key]
+        if entrypoint:
+            argv += ["--entrypoint", entrypoint]
+        try:
+            return await self._run([*argv, image, *args], None, env)
+        except OSError as exc:
+            raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
+        except asyncio.CancelledError:
+            # Stopping the docker command doesn't stop its container.
+            await self._run([self.docker, "rm", "--force", name], None, None)
+            raise
+
+    async def remove_named(self, prefix: str) -> int:
+        """Remove every container whose name starts like this, running or not."""
+        out = await self._docker("ps", "--all", "--filter", f"name=^/?{prefix}", "--format", "{{.Names}}")
+        names = [name for name in out.split() if name.startswith(prefix)]
+        if names:
+            await self._docker("rm", "--force", *names)
+        return len(names)
+
     # ── Streaming exec (database dumps and restores) ─────────────────────
 
     async def _exec_piped(
@@ -552,4 +627,21 @@ class DockerEngine:
 
     async def exec_from_gzip(self, project: str, service: str, script: str, path: str) -> None:
         """Run ``script`` in the service's container with the gzip file ``path`` as stdin."""
+        await self._exec_piped(project, service, script, stdin_path=path)
+
+    async def exec_to_file(self, project: str, service: str, script: str, path: str) -> None:
+        """Like ``exec_to_gzip`` but unpacked: two packed files share nothing, however alike they
+        were, and backups store only what changed."""
+        await self._exec_piped(project, service, script, stdout_path=path)
+
+    async def exec_works(self, project: str, service: str, script: str) -> bool:
+        """Whether ``script`` ends well in the service's container."""
+        argv = [self.docker, "compose", "-p", sanitize_project_name(project), "exec", "-T", service]
+        try:
+            code, _, _ = await self._run([*argv, "sh", "-c", script], None, None)
+        except OSError as exc:
+            raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
+        return code == 0
+
+    async def exec_from_file(self, project: str, service: str, script: str, path: str) -> None:
         await self._exec_piped(project, service, script, stdin_path=path)

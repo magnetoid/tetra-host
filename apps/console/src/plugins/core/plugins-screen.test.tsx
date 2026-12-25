@@ -52,7 +52,7 @@ const sent = () => api.mock.calls.map(([path, init]) => [path, (init as { body: 
 
 it("has a switch for every plugin but not for the core", () => {
   open()
-  expect(screen.getAllByRole("switch")).toHaveLength(14)
+  expect(screen.getAllByRole("switch")).toHaveLength(15)
   expect(screen.queryByRole("switch", { name: "Core" })).not.toBeInTheDocument()
   expect(toggle("Analytics")).toBeChecked()
   expect(toggle("File storage")).not.toBeChecked()

@@ -27,6 +27,7 @@ from app.services.app_catalog import (
     refused_templates,
     render_service_vars,
 )
+from app.services.app_turns import refuse_while_restored
 from app.services.compose_guard import why_refused
 from app.services.compute import ComputeSample, parse_compute_samples
 from app.services.deployment_history import forget_app, remove_app_data
@@ -35,6 +36,7 @@ from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
 from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
+from app.services.removals import data_is_gone
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -216,6 +218,7 @@ class AppsService:
     ) -> dict:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
+        refuse_while_restored(sanitize_project_name(project))
         logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
         if action == "start":
             return await self.engine.start_stack(project)
@@ -230,6 +233,7 @@ class AppsService:
     ) -> dict:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
+        refuse_while_restored(sanitize_project_name(project))
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
         from app.modules.deploys.service import stop_deployments
 
@@ -254,6 +258,8 @@ class AppsService:
             )
         )
         await remove_app_data(session, tenant_id, clean_project)
+        if volumes:
+            await data_is_gone(session, tenant_id, clean_project)
         return result
 
     async def logs_for_tenant(

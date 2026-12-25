@@ -26,6 +26,15 @@
     "request": null,
     "response": "object"
   },
+  "DELETE /api/v1/admin/backups/{backup_id}": {
+    "operationId": "delete_backup_api_v1_admin_backups__backup_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:backup_id!"
+    ],
+    "request": null,
+    "response": "BackupDone"
+  },
   "DELETE /api/v1/ai/keys/{key_hash}": {
     "operationId": "api_ai_revoke_key_api_v1_ai_keys__key_hash__delete",
     "parameters": [
@@ -419,6 +428,14 @@
     "request": null,
     "response": "AdminResponse"
   },
+  "GET /api/v1/admin/backups": {
+    "operationId": "all_backups_api_v1_admin_backups_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "AdminBackupsOut"
+  },
   "GET /api/v1/admin/overview": {
     "operationId": "api_admin_overview_api_v1_admin_overview_get",
     "parameters": [
@@ -607,6 +624,25 @@
     ],
     "request": null,
     "response": "SSOAuthorizeResponse"
+  },
+  "GET /api/v1/backups": {
+    "operationId": "project_backups_api_v1_backups_get",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": null,
+    "response": "ProjectBackupsOut"
+  },
+  "GET /api/v1/backups/history": {
+    "operationId": "backup_history_api_v1_backups_history_get",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!",
+      "query:item"
+    ],
+    "request": null,
+    "response": "list[BackupOut]"
   },
   "GET /api/v1/billing/charges": {
     "operationId": "api_billing_charges_api_v1_billing_charges_get",
@@ -1879,6 +1915,30 @@
     "request": "CreateApiTokenRequest",
     "response": "ApiTokenCreated"
   },
+  "POST /api/v1/admin/backups/panel": {
+    "operationId": "back_up_panel_api_v1_admin_backups_panel_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "BackupOut"
+  },
+  "POST /api/v1/admin/backups/recovery-key": {
+    "operationId": "make_recovery_key_api_v1_admin_backups_recovery_key_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "RecoveryKeyOut"
+  },
+  "POST /api/v1/admin/backups/recovery-key/confirm": {
+    "operationId": "confirm_key_api_v1_admin_backups_recovery_key_confirm_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "RecoveryKeyIn",
+    "response": "BackupDone"
+  },
   "POST /api/v1/ai/chat": {
     "operationId": "api_ai_chat_api_v1_ai_chat_post",
     "parameters": [
@@ -1953,6 +2013,24 @@
     "parameters": [],
     "request": "SSOCallbackRequest",
     "response": "AuthResponse"
+  },
+  "POST /api/v1/backups": {
+    "operationId": "back_up_now_api_v1_backups_post",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": "BackupNowIn",
+    "response": "list[BackupOut]"
+  },
+  "POST /api/v1/backups/{backup_id}/restore": {
+    "operationId": "restore_backup_api_v1_backups__backup_id__restore_post",
+    "parameters": [
+      "header:authorization",
+      "path:backup_id!"
+    ],
+    "request": "RestoreIn",
+    "response": "BackupOut"
   },
   "POST /api/v1/billing/credits": {
     "operationId": "api_billing_topup_api_v1_billing_credits_post",
@@ -2635,6 +2713,14 @@
     "request": "PhotoRequest",
     "response": "MeSummary"
   },
+  "PUT /api/v1/admin/backups/storage": {
+    "operationId": "set_storage_api_v1_admin_backups_storage_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "BackupStorageIn",
+    "response": "BackupStorageOut"
+  },
   "PUT /api/v1/admin/plugins/{key}": {
     "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",
     "parameters": [
@@ -2643,6 +2729,15 @@
     ],
     "request": "PluginSwitchIn",
     "response": "list[PluginOut]"
+  },
+  "PUT /api/v1/backups/plan": {
+    "operationId": "set_backup_plan_api_v1_backups_plan_put",
+    "parameters": [
+      "header:authorization",
+      "query:environment_id!"
+    ],
+    "request": "BackupPlanIn",
+    "response": "BackupPlanOut"
   },
   "PUT /api/v1/billing/pricing/{offering_key}": {
     "operationId": "api_billing_set_pricing_api_v1_billing_pricing__offering_key__put",
