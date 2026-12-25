@@ -756,6 +756,12 @@ class TetraClient:
             "GET", f"/console/projects/{quote(project, safe='')}/apps/{quote(app, safe='')}", params={"env": env}
         )
 
+    def project_map(self, project: str, env: str = "production") -> dict[str, Any]:
+        """A project's services with what failed, their data and what uses what."""
+        services = self.console_project(project, env)["services"]
+        found = self._request("GET", f"/console/projects/{quote(project, safe='')}/map", params={"env": env})
+        return {"services": services, **{key: value for key, value in found.items() if key != "places"}}
+
     def project_security(self, project: str) -> Any:
         """What to put right in a project, the worst first."""
         return self._request("GET", f"/console/projects/{quote(project, safe='')}/security")

@@ -698,3 +698,23 @@ def test_dns_and_storage_are_read_tools(tool, arguments, asked):
 
     done = MCPServer(make_client(handler)).handle_message(_rpc("tools/call", {"name": tool, "arguments": arguments}))
     assert done["result"].get("isError") is not True
+
+
+def test_project_map_only_looks():
+    asked = []
+
+    def answer(request):
+        asked.append((request.method, request.url.path, request.url.params["env"]))
+        if request.url.path.endswith("/map"):
+            return httpx.Response(200, json={"problems": [], "data": [], "dataNote": "", "arrows": [], "places": []})
+        return httpx.Response(200, json={"services": [{"id": "s1"}], "name": "Shop"})
+
+    done = MCPServer(make_client(answer)).handle_message(
+        _rpc("tools/call", {"name": "project_map", "arguments": {"project": "shop", "environment": "staging"}})
+    )
+    assert json.loads(done["result"]["content"][0]["text"]) == {
+        "services": [{"id": "s1"}], "problems": [], "data": [], "dataNote": "", "arrows": [],
+    }
+    assert asked == [
+        ("GET", "/api/v1/console/projects/shop", "staging"), ("GET", "/api/v1/console/projects/shop/map", "staging"),
+    ]

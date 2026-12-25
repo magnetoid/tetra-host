@@ -1809,6 +1809,39 @@ def cmd_project_service(args: argparse.Namespace) -> int:
     return 0
 
 
+def _state_on_map(service: dict[str, Any]) -> str:
+    if service["deploying"]:
+        return "deploying"
+    if not service["everRan"]:
+        return "not live yet"
+    if service.get("crashing"):
+        return "keeps crashing"
+    return "live" if service["kind"] == "app" and service["state"] == "running" else service["state"]
+
+
+def cmd_project_map(args: argparse.Namespace) -> int:
+    """What the map on a project's Overview shows, in words."""
+    found = client_from_config().project_map(args.project, args.env)
+    names = {s["id"]: s["name"] for s in found["services"]}
+    for service in found["services"]:
+        what = "app" if service["kind"] == "app" else service["detail"]
+        print(f"{c(service['name'], '1')}  {what}, {_state_on_map(service)}")
+        for problem in found["problems"]:
+            if problem["service"] == service["id"]:
+                print(f"    problem: {problem['what']}")
+        for data in found["data"]:
+            if data["service"] == service["id"]:
+                print(f"    data: {', '.join(data['names'])}")
+        for arrow in found["arrows"]:
+            if arrow["source"] == service["id"] and arrow["target"] in names:
+                print(f"    uses {names[arrow['target']]} ({', '.join(arrow['variables'])})")
+    if not found["services"]:
+        print("No apps or databases here yet.")
+    if found["dataNote"]:
+        print(found["dataNote"])
+    return 0
+
+
 def cmd_project_security(args: argparse.Namespace) -> int:
     marks = {"fix": c("✗", "31"), "ok": c("✓", "32"), "unknown": c("?", "33")}
     for check in client_from_config().project_security(args.project)["checks"]:
@@ -3743,6 +3776,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = projects.add_parser("storage", help="a project's file storage")
     sp.add_argument("project", help="its slug")
     sp.set_defaults(func=cmd_project_storage)
+    sp = projects.add_parser("map", help="how a project's services are and what uses what")
+    sp.add_argument("project", help="its slug")
+    sp.add_argument("--env", default="production")
+    sp.set_defaults(func=cmd_project_map)
     sp = projects.add_parser("security", help="what to put right in a project, the worst first")
     sp.add_argument("project", help="its slug")
     sp.set_defaults(func=cmd_project_security)

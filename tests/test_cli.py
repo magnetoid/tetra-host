@@ -2592,3 +2592,35 @@ def test_a_panel_that_cant_be_reached_is_said_in_a_line(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(nobody))
     assert main(["whoami"]) == 1
     assert "the panel can't be reached" in capsys.readouterr().err
+
+
+def test_project_map_prints_cards_and_arrows(monkeypatch, capsys):
+    def service(n: int, name: str, kind: str, **more) -> dict:
+        return {"id": f"s{n}", "name": name, "kind": kind, "detail": "", "state": "running", "everRan": True,
+                "deploying": False, "crashing": False, **more}
+
+    def answer(request):
+        assert request.url.params["env"] == "staging"
+        if request.url.path == "/api/v1/console/projects/shop/map":
+            return httpx.Response(200, json={
+                "problems": [{"service": "s1", "what": "Build failed", "deployment": "d1"}],
+                "data": [{"service": "s1", "names": ["uploads"]}], "dataNote": "",
+                "arrows": [{"source": "s1", "target": "s2", "variables": ["DATABASE_URL"]}],
+                "places": [{"card": "service:s1", "x": 1, "y": 2}],
+            })
+        assert request.url.path == "/api/v1/console/projects/shop"
+        return httpx.Response(200, json={"services": [
+            service(1, "website", "app"), service(2, "main-db", "database", detail="Postgres 17"),
+            service(3, "worker", "app", crashing=True, state="stopped"),
+        ]})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(answer))
+    assert main(["project", "map", "shop", "--env", "staging"]) == 0
+    assert capsys.readouterr().out == (
+        "website  app, live\n"
+        "    problem: Build failed\n"
+        "    data: uploads\n"
+        "    uses main-db (DATABASE_URL)\n"
+        "main-db  Postgres 17, running\n"
+        "worker  app, keeps crashing\n"
+    )

@@ -365,6 +365,23 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.console_app(a["project"], a["app"], a.get("environment") or "production"),
     },
     {
+        "name": "project_map",
+        "description": (
+            "A project as a map: each app and database with its state, what failed in its newest deployment, "
+            "the names of its data, and which app uses which database through which variables (names only, "
+            "never values). Changes nothing."
+        ),
+        "inputSchema": _schema(
+            {
+                "project": {"type": "string", "description": "The project's slug"},
+                "environment": {"type": "string", "description": "Environment slug (default: production)"},
+            },
+            required=["project"],
+        ),
+        "write": False,
+        "handler": lambda c, a: c.project_map(a["project"], a.get("environment") or "production"),
+    },
+    {
         "name": "project_security",
         "description": (
             "What to put right in a project so that nobody gets in who shouldn't, the worst first: "
