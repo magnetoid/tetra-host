@@ -32,6 +32,12 @@ it("sets the cookie and never returns the token", async () => {
   expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual(CREDENTIALS)
 })
 
+it("says where the person is, or the backend's limits would count everybody as one", async () => {
+  const fetch = backend({ token: "secret-token" })
+  await signIn(CREDENTIALS, { "X-Forwarded-For": "203.0.113.7" })
+  expect(fetch.mock.calls[0][1].headers).toMatchObject({ "X-Forwarded-For": "203.0.113.7" })
+})
+
 it("asks for the code", async () => {
   const fetch = backend({ detail: "2fa_required" }, 401)
   const answer = await signIn(CREDENTIALS)

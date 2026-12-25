@@ -1,7 +1,7 @@
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
 
-import { fetchBackend } from "@/lib/api"
+import { ApiError, fetchBackend } from "@/lib/api"
 import { SESSION_COOKIE_NAME } from "@/lib/env"
 import type { LoginResponse } from "@/lib/types"
 import { ADMIN_PROFILE_COOKIE, sessionCookieOptions } from "@/lib/session"
@@ -21,6 +21,7 @@ export async function POST(request: Request) {
   try {
     const login = await fetchBackend<LoginResponse>("/auth/login", {
       method: "POST",
+      forwardedFor: request.headers.get("X-Forwarded-For"),
       body: {
         email: payload.email,
         password: payload.password,
@@ -41,6 +42,6 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid credentials."
-    return NextResponse.json({ error: message }, { status: 401 })
+    return NextResponse.json({ error: message }, { status: error instanceof ApiError && error.status === 429 ? 429 : 401 })
   }
 }

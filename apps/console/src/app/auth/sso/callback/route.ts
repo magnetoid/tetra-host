@@ -20,7 +20,7 @@ export async function GET(request: Request): Promise<Response> {
     const answer = await askWithoutSession("/auth/sso/callback", {
       method: "POST",
       body: { code, state, redirect_uri: callbackAddress(publicOrigin(request.headers)) },
-    })
+    }, request.headers.get("X-Forwarded-For"))
     const token = textIn(answer.body, "token")
     if (answer.status >= 400 || !token) return backToSignIn(PROBLEM[answer.status] ?? "failed")
     await startSession(token)

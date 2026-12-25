@@ -6,7 +6,7 @@ import { resolveItems } from "@/sample/resolve"
 
 import { findItem, getCapabilities } from "./capabilities"
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }) }))
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }), headers: async () => new Headers() }))
 
 const capabilities = { items: resolveItems(MANIFESTS, new Set(["analytics"]), "owner") } as Capabilities
 

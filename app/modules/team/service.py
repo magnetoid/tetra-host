@@ -27,6 +27,7 @@ from app.models.team import (
 )
 from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService
+from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,10 @@ class TeamError(Exception):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+
+
+class InviteNotFound(TeamError, WrongSecret):
+    """No such invite, or not any more. Counts as a guess."""
 
 
 def _hash_token(raw: str) -> str:
@@ -182,7 +187,7 @@ class TeamService:
         )
         invite = result.scalar_one_or_none()
         if invite is None or not invite.is_redeemable():
-            raise TeamError("This invite link is invalid or has expired.", status_code=404)
+            raise InviteNotFound("This invite link is invalid or has expired.", status_code=404)
 
         # Reject if a login already exists for the email (unique constraint).
         if (

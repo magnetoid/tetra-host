@@ -5,6 +5,7 @@ import { resetSampleStore } from "@/lib/api-server"
 import { GET } from "./route"
 
 const token = vi.hoisted(() => ({ value: undefined as string | undefined }))
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "X-Forwarded-For": "203.0.113.7" }) }))
 vi.mock("@/lib/session", () => ({ readToken: async () => token.value }))
 
 beforeEach(() => {
@@ -45,6 +46,7 @@ it("passes only the filter on to the backend, as the person signed in", async ()
   expect(String(url)).toBe("http://backend.test/api/v1/audit/export.csv?action=tenant.approve")
   expect(new Headers(init!.headers).get("Authorization")).toBe("Bearer a-token")
   expect(new Headers(init!.headers).get("Accept")).toBe("text/csv")
+  expect(new Headers(init!.headers).get("X-Forwarded-For")).toBe("203.0.113.7")
 })
 
 it("keeps a refusal, and says so when nobody is signed in or the backend is silent", async () => {

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, false
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -46,5 +46,7 @@ class AdminUser(Base):
         Boolean, default=False, server_default=false(), nullable=False
     )
     totp_backup_codes: Mapped[str | None] = mapped_column(Text)
+    # The time step of the last code that was accepted. That one and older ones don't work again.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
 
     tenant = relationship("Tenant", back_populates="admins")

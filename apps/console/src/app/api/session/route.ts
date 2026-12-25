@@ -15,7 +15,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!email || !password) return refuse(400, "Enter your email and password.")
   try {
     const body = { email, password, ...(code && { code }) }
-    const answer = await callBackend("/auth/login", { method: "POST", body })
+    const answer = await callBackend("/auth/login", { method: "POST", body }, undefined, request.headers.get("X-Forwarded-For"))
     const { token, detail } = (answer.body ?? {}) as { token?: unknown; detail?: unknown }
     if (answer.status === 200 && typeof token === "string" && token) {
       await startSession(token)

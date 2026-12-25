@@ -33,9 +33,11 @@ function fromSample(path: string, init: ApiInit) {
   return { status: answer.status, body: structuredClone(answer.body) }
 }
 
+const whereFrom = async () => (await headers()).get("X-Forwarded-For")
+
 async function fromBackend(path: string, init: ApiInit) {
   const token = await readToken()
-  return token ? callBackend(path, init, token) : { status: 401, body: { detail: "Sign in to continue." } }
+  return token ? callBackend(path, init, token, await whereFrom()) : { status: 401, body: { detail: "Sign in to continue." } }
 }
 
 /** Call the backend as the person signed in. For route handlers: every refusal is an ApiError. */
@@ -56,7 +58,7 @@ export async function askWithoutSession(
 export async function sendText(path: string): Promise<string> {
   const token = usesSampleData() ? "" : await readToken()
   if (token === undefined) throw new ApiError(401, { detail: "Sign in to continue." })
-  const { status, body } = usesSampleData() ? fromSample(path, {}) : await callBackendText(path, token)
+  const { status, body } = usesSampleData() ? fromSample(path, {}) : await callBackendText(path, token, await whereFrom())
   if (status >= 400) throw new ApiError(status, body)
   return body as string
 }
