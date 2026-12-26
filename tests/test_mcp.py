@@ -97,6 +97,17 @@ def test_call_list_apps_returns_inventory():
     assert "blog" in result["content"][0]["text"]
 
 
+def test_list_deployments_leaves_the_build_logs_out():
+    """Twenty of them can be a megabyte, more than an AI app takes in."""
+    row = {"id": "dep-1", "project": "blog", "status": "error", "error": "npm failed", "ref": "main",
+           "log": "Step 4: RUN npm run build", "steps": [{"name": "Build", "seconds": 4.2}]}
+    server = MCPServer(make_client(lambda request: httpx.Response(200, json=[row])))
+    response = server.handle_message(_rpc("tools/call", {"name": "list_deployments", "arguments": {}}))
+    assert json.loads(response["result"]["content"][0]["text"]) == [
+        {"id": "dep-1", "project": "blog", "status": "error", "error": "npm failed", "ref": "main"}
+    ]
+
+
 def test_two_factor_status_is_read_only_and_enable_disable_absent():
     server = MCPServer(_noop_client(), allow_writes=True)
     names = {t["name"] for t in server.handle_message(_rpc("tools/list"))["result"]["tools"]}

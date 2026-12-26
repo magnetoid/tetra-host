@@ -55,6 +55,11 @@ def _without_addresses(channels: list[dict]) -> list[dict]:
     ]
 
 
+def _without_logs(deployments: list[dict]) -> list[dict]:
+    """Build logs are long. ``get_deployment`` has the one that is asked for."""
+    return [{k: v for k, v in row.items() if k not in {"log", "steps"}} for row in deployments]
+
+
 def _set_env_var(client: TetraClient, a: dict) -> dict:
     # The panel answers with all of the app's variables, also those nobody marked as secret.
     client.deploy_env_set(
@@ -74,10 +79,11 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_deployments",
-        "description": "Recent native deployments (builds) with status, ref, image and domain.",
+        "description": "Recent native deployments (builds) with status, ref, image and domain. "
+                       "get_deployment has the build log of one.",
         "inputSchema": _schema(),
         "write": False,
-        "handler": lambda c, a: c.native_deploys(),
+        "handler": lambda c, a: _without_logs(c.native_deploys()),
     },
     {
         "name": "get_deployment",
