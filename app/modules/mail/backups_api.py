@@ -275,6 +275,8 @@ async def _make_again(
             "The mail server didn't make this mailbox again. Ask the platform's admin."
         ) from exc
     await session.commit()
-    if size == wished:
+    if not held.quota_bytes:
+        return f"It had no limit. Its size is {_amount(size)} now."
+    if _amount(size) == _amount(wished):
         return ""
     return f"Its size is {_amount(size)} now instead of {_amount(wished)}, as {plan} has no more left."

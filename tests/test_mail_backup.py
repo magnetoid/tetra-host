@@ -534,6 +534,20 @@ def test_a_pass_that_could_not_be_forgotten_goes_later(world):
     assert run(work) == (True, [])
 
 
+def test_a_backup_is_off_the_server_before_the_stores_are_tidied(world):
+    """The panel may be stopped at any moment, and nothing would copy it later."""
+    async def work():
+        await ready()
+        world.broken = {"look here": RuntimeError("the panel was stopped")}
+        await world.runner.enqueue_mail("manual")
+        with pytest.raises(RuntimeError):
+            await work_all(world)
+        made = await one(kind="mail")
+        return made.status, made.away_status, made.away_id == f"far-{made.here_id}"
+
+    assert run(work) == ("ok", "ok", True)
+
+
 def test_deleting_a_backup_takes_all_that_the_stores_have_of_it(world):
     """Somebody's mail is to be erased, and the storage didn't answer when its copy was made."""
     async def work():

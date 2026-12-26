@@ -151,6 +151,8 @@ class Mailboxes:
     ) -> MailboxRestore:
         async with session_scope() as session:
             held = await self._in_backup(session, tenant_id, backup_id, address, everybody=everybody)
+            if (await owners(session)).changed(held):
+                raise BackupsNotReady("The team that has the domain can bring this mailbox back.")
             if await session.scalar(
                 select(MailboxRestore.id).where(
                     MailboxRestore.address == address, MailboxRestore.status.in_([WAITING, RUNNING])

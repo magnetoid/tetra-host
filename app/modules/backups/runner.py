@@ -378,10 +378,10 @@ class BackupRunner:
             **({"here_id": made.id} if in_store is stores.here
                else {"away_id": made.id, "away_status": OK}),
         )
+        if copy and in_store is stores.here and stores.away is not None:
+            saved = await self.copy_away(saved)
         if backup.kind == MAIL:
             await self.forget_strays()
-        if copy and in_store is stores.here and stores.away is not None:
-            return await self.copy_away(saved)
         return saved
 
     async def _make(self, backup: Backup, stores: Stores) -> tuple[Snapshot, Repo, str]:

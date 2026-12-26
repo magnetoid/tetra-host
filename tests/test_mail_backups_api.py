@@ -176,8 +176,10 @@ def made(mailcow):  # noqa: F811
 
 def test_a_mailbox_made_again_is_large_enough_for_its_mail(client, people, mailcow):  # noqa: F811
     del mailcow.mailboxes[ANA]
-    held(quota_bytes=0, bytes=20 * MB)  # It had no limit.
-    assert restore(client, people.owner, GONE, "old").status_code == 202
+    held(quota_bytes=0, bytes=20 * MB)
+    answer = restore(client, people.owner, GONE, "old")
+    assert answer.status_code == 202
+    assert answer.json()["note"] == "It had no limit. Its size is 1 GB now."
     assert made(mailcow) == [1024], "all that the plan has"
 
 

@@ -248,6 +248,19 @@ def test_mail_that_changed_hands_during_the_backup_is_given_to_nobody(world):
     assert not world.asked
 
 
+def test_a_team_with_one_mailbox_in_anothers_domain_hears_at_once_that_it_cannot(world):
+    async def its_mailbox(world, backup):
+        await now_of("later")(world, backup)
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id="acme", provider="mailcow", resource_type="mailbox", external_id=ANA,
+            ))
+
+    with pytest.raises(BackupsNotReady, match="The team that has the domain can bring this mailbox back"):
+        restored(world, before=its_mailbox)
+    assert not world.asked
+
+
 def test_the_platforms_own_mail_can_follow_a_domain_that_it_gave_away(world):
     async def work():
         backup = await a_backup(world, "acme")

@@ -237,6 +237,7 @@ own backup, also while the plugin is off: one store for the whole mail server, 3
 - When a backup of mail or of the panel fails, or its copy off the server is a day late, the webhooks of the
   platform's own team hear of it (`backup.failed`, `backup.copy_late`, with `kind` `mail` or `panel`). So do they when
   Mailcow is still gone an hour after a backup was due. That isn't a watch on the mail server: it may be hours later.
+- When one team has a domain and another has a mailbox in it, that mailbox's backups are those of the domain's team.
 - A mailbox that went from one team to another while it was copied can't be brought back from that backup by anybody.
 - AI apps see when mail was backed up, and can't bring any back.
 - **Bringing a mailbox back needs Docker 26 or newer**, both the command and the engine. An older one can't open one
