@@ -133,7 +133,8 @@ systemctl restart tetra-host
   `backup_keep` scheduled ones. Manual backups stay until deleted.
 - A template or database that is being installed is recorded before Docker is done (`unfinished_installs`,
   migration `0026_unfinished_installs`). When the panel is killed meanwhile, the next start takes it back with its
-  volumes; when Docker doesn't answer then, the start after that.
+  volumes, and tries every minute until Docker answers. Nobody can use it until then. One that was cut off more than
+  a day before that start is kept, and shows in its project like any other.
 - Errors: since 26 December 2026 each app has a GlitchTip project of its own, named after the app and its team.
   An app that sent crashes before needs the new address from its Errors card. Older projects stay in GlitchTip.
 - A restore first makes a backup of what is there (`before_restore`, kept until deleted) and changes nothing

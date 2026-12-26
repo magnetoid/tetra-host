@@ -13,11 +13,15 @@ These tests lock in the invariants that keep that model safe.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import threading
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
+from sqlalchemy.engine import make_url
 
+from app.config import get_settings
 from app.db.session import _REPO_ROOT, ALEMBIC_INI, close_db, get_engine, init_db
 
 
@@ -141,3 +145,25 @@ def test_upgrade_from_0003_sets_aside_the_early_projects_table(tmp_path) -> None
         head = ScriptDirectory.from_config(config).get_current_head()
         assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == head
     engine.dispose()
+
+
+def test_a_migration_waits_for_the_panel_that_still_runs() -> None:
+    """It writes for longer than the five seconds SQLite waits by itself."""
+    from alembic import command
+
+    config = _alembic_config()
+    asyncio.run(init_db())
+    asyncio.run(close_db())
+    command.downgrade(config, "0025_usage")
+    panel = sqlite3.connect(
+        make_url(get_settings().database_url).database, check_same_thread=False, isolation_level=None
+    )
+    panel.execute("BEGIN IMMEDIATE")
+    done = threading.Timer(6, panel.rollback)
+    done.start()
+    try:
+        command.upgrade(config, "head")
+    finally:
+        done.join()
+    assert panel.execute("SELECT count(*) FROM unfinished_installs").fetchone() == (0,)
+    panel.close()

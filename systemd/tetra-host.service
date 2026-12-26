@@ -1,6 +1,7 @@
 [Unit]
 Description=Cloud Industry Tetra Host Panel
-After=network.target
+After=network.target docker.service
+Wants=docker.service
 
 [Service]
 Type=simple

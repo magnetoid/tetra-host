@@ -70,8 +70,11 @@ def _do_run_migrations(connection: Connection) -> None:
 async def _run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section) or {}
     configuration["sqlalchemy.url"] = _database_url()
+    # The panel still runs while a deploy migrates. SQLite lets one write at a time, and gives up
+    # after five seconds by itself.
+    patience = {"timeout": 120} if configuration["sqlalchemy.url"].startswith("sqlite") else {}
     connectable = async_engine_from_config(
-        configuration, prefix="sqlalchemy.", poolclass=pool.NullPool
+        configuration, prefix="sqlalchemy.", poolclass=pool.NullPool, connect_args=patience
     )
     async with connectable.connect() as connection:
         await connection.run_sync(_do_run_migrations)

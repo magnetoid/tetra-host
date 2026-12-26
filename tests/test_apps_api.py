@@ -1,9 +1,10 @@
 import asyncio
 import base64
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.db import session_scope
@@ -14,6 +15,7 @@ from app.models import (
     Plan,
     Tenant,
     TenantResource,
+    UnfinishedInstall,
     WorkspaceApp,
     WorkspaceProject,
 )
@@ -24,6 +26,7 @@ from app.modules.apps.upkeep import keep_installed_templates_up
 from app.modules.auth.service import AuthService
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_catalog import AppTemplate
+from app.services.app_turns import is_being_installed
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from tests.other_writer import somebody_else_saves
 
@@ -574,19 +577,45 @@ def test_an_app_somebody_removed_and_added_again_is_left_alone(client, notes, mo
     assert notes.down == []
 
 
-def test_an_install_stays_known_until_docker_could_clear_it(client, notes, monkeypatch):
+def test_nobody_can_use_what_docker_couldnt_clear_yet(client, notes, monkeypatch):
+    """Otherwise it would go, with what people put into it, at the next restart."""
     _cut_off(notes, monkeypatch)
-    clear = DockerEngine.remove_stack
+    clear, tries = DockerEngine.remove_stack, []
 
     async def no_docker(self, project, *, volumes=False):
+        tries.append(project)
         raise DockerEngineError("Docker is not available", 503)
 
+    async def go():
+        work = asyncio.create_task(_restarted(client.app))
+        while len(tries) < 3:
+            await asyncio.sleep(0.01)
+        assert is_being_installed("notes") and (await notes.rows())["reserved"] == 1
+        monkeypatch.setattr(DockerEngine, "remove_stack", clear)
+        await asyncio.wait_for(work, 5)
+        assert not is_being_installed("notes")
+        return await notes.rows()
+
     monkeypatch.setattr(DockerEngine, "remove_stack", no_docker)
-    asyncio.run(_restarted(client.app))
-    assert asyncio.run(notes.rows())["reserved"] == 1
-    monkeypatch.setattr(DockerEngine, "remove_stack", clear)
-    asyncio.run(_restarted(client.app))
-    assert asyncio.run(notes.rows())["reserved"] == 0
+    monkeypatch.setattr("app.modules.apps.unfinished.AGAIN_SECONDS", 0.01)
+    assert asyncio.run(go())["reserved"] == 0
+
+
+def test_an_install_cut_off_long_ago_is_kept(client, notes, monkeypatch):
+    """A panel of before ran meanwhile, and doesn't know the mark: somebody may use the app."""
+    _cut_off(notes, monkeypatch)
+    notes.down.clear()
+
+    async def go():
+        async with session_scope() as session:
+            await session.execute(
+                update(UnfinishedInstall).values(created_at=datetime.now(UTC) - timedelta(days=2))
+            )
+        await _restarted(client.app)
+        return await notes.rows(), await unfinished_installs()
+
+    rows, marked = asyncio.run(go())
+    assert rows["reserved"] == 1 and notes.down == [] and marked == set()
 
 
 def test_an_install_that_cant_be_recorded_is_taken_back(notes, monkeypatch):

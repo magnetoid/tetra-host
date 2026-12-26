@@ -150,6 +150,21 @@ def test_what_was_cut_off_is_found_before_the_panel_answers(monkeypatch):
     assert passed == [{"r1"}]
 
 
+def test_an_install_docker_cant_clear_doesnt_hold_up_the_rest(loop, monkeypatch):
+    ticks = []
+
+    async def never(*_):
+        await asyncio.Event().wait()
+
+    async def tick(minute, _client):
+        ticks.append(minute)
+
+    monkeypatch.setattr(unfinished, "take_back_unfinished", never)
+    monkeypatch.setattr(nightly, "tick", tick)
+    loop(_at(3, 0))
+    assert ticks
+
+
 def test_the_panel_starts_when_nothing_can_be_put_right(monkeypatch):
     async def broken(*_):
         raise RuntimeError("no")

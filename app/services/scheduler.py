@@ -153,6 +153,15 @@ async def _uptime_round() -> None:
         logger.exception("uptime check tick failed")
 
 
+async def _take_back(app, cut_off: Collection[str]) -> None:
+    from app.modules.apps.unfinished import take_back_unfinished
+
+    try:
+        await take_back_unfinished(app, cut_off)
+    except Exception:  # noqa: BLE001 — nobody waits for it
+        logger.exception("could not take back interrupted installs")
+
+
 async def scheduler_loop(app, cut_off: Collection[str] = ()) -> None:
     beside: set[asyncio.Task] = set()
 
@@ -177,12 +186,7 @@ async def _loop(
     last = _this_minute()
     uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
     uptime_round: asyncio.Task | None = None
-    try:
-        from app.modules.apps.unfinished import take_back_unfinished
-
-        await take_back_unfinished(app, cut_off)
-    except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
-        logger.exception("could not take back interrupted installs")
+    start(_take_back(app, cut_off))
     try:
         from app.modules.apps.upkeep import keep_installed_templates_up
 

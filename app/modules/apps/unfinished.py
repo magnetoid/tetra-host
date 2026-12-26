@@ -1,9 +1,10 @@
 """Installs that were cut off because the panel was killed. One that is only stopped takes back itself
 what it began (`app/services/undo.py`)."""
 
+import asyncio
 import logging
 from collections.abc import Collection
-from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -16,9 +17,12 @@ from app.models.workspace import KIND_DATABASE
 from app.modules.apps.service import AppsService
 from app.modules.databases.service import DatabasesService
 from app.services.app_turns import being_installed
-from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.docker_engine import DockerEngine
 
 logger = logging.getLogger(__name__)
+
+AGAIN_SECONDS = 60
+LONG_AGO = timedelta(days=1)
 
 
 async def unfinished_installs() -> set[str]:
@@ -29,9 +33,11 @@ async def unfinished_installs() -> set[str]:
 
 async def take_back_unfinished(app: FastAPI, cut_off: Collection[str]) -> None:
     """Nobody was told that they run, or how to sign in to them. ``cut_off`` is what
-    ``unfinished_installs`` found at the start: what began since is being installed now."""
-    settings = get_settings()
-    if not cut_off or not settings.enable_provider_actions:
+    ``unfinished_installs`` found at the start: what began since is being installed now.
+
+    It ends when all of them are gone, however long Docker doesn't answer. Nobody can use them until
+    then: what people put into one would go with it."""
+    if not cut_off or not get_settings().enable_provider_actions:
         return
     found: list[tuple[str, str, str, str]] = []  # the record's id, kind, team and stack
     async with session_scope() as session:
@@ -43,19 +49,24 @@ async def take_back_unfinished(app: FastAPI, cut_off: Collection[str]) -> None:
             else:
                 resource = await session.get(TenantResource, row.record_id)
                 record = resource and (resource.tenant_id, resource.external_id)
-            if record:
-                found.append((row.record_id, row.kind, *record))
-            else:  # Somebody removed it by hand.
+            if not record:  # Somebody removed it by hand.
                 await session.delete(row)
-    engine = DockerEngine(docker_bin=settings.docker_bin)
-    with ExitStack() as turns:
-        for *_, stack in found:
-            turns.enter_context(being_installed(stack))
-        for record_id, kind, team, stack in found:
-            logger.warning("'%s' was cut off while it was installed; taking it back", stack)
+            elif row.created_at.replace(tzinfo=UTC) < datetime.now(UTC) - LONG_AGO:
+                # A panel from before these marks may have run since, and let people use it.
+                logger.warning("'%s' was cut off while it was installed, but long ago; it is kept", record[1])
+                await session.delete(row)
+            else:
+                found.append((row.record_id, row.kind, *record))
+    await asyncio.gather(*(_take_back(app, *one) for one in found))
+
+
+async def _take_back(app: FastAPI, record_id: str, kind: str, team: str, stack: str) -> None:
+    logger.warning("'%s' was cut off while it was installed; taking it back", stack)
+    with being_installed(stack):
+        while True:
             try:
                 # The name stays taken for as long as something may be left under it.
-                await engine.remove_stack(stack, volumes=True)
+                await DockerEngine(docker_bin=get_settings().docker_bin).remove_stack(stack, volumes=True)
                 if kind == KIND_DATABASE:
                     await DatabasesService().take_back(team, record_id, stack)
                 else:
@@ -64,5 +75,7 @@ async def take_back_unfinished(app: FastAPI, cut_off: Collection[str]) -> None:
                     await session.execute(
                         delete(UnfinishedInstall).where(UnfinishedInstall.record_id == record_id)
                     )
-            except DockerEngineError as exc:
-                logger.warning("'%s' couldn't be taken back, the next start tries again: %s", stack, exc)
+                return
+            except Exception as exc:  # noqa: BLE001 — whatever it is, it isn't gone yet
+                logger.warning("'%s' couldn't be taken back, it is tried again: %s", stack, exc)
+            await asyncio.sleep(AGAIN_SECONDS)
