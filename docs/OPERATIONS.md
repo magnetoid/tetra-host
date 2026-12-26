@@ -239,6 +239,9 @@ own backup, also while the plugin is off: one store for the whole mail server, 3
   Mailcow is still gone an hour after a backup was due. That isn't a watch on the mail server: it may be hours later.
 - When one team has a domain and another has a mailbox in it, that mailbox's backups are those of the domain's team.
 - A mailbox that went from one team to another while it was copied can't be brought back from that backup by anybody.
+- **A Mailcow on another server**, such as one made with `scripts/install-mailcow.sh`, isn't backed up by the panel.
+  Platform admin, Backups and `tetra backup mail` say so. Use Mailcow's own
+  `helper-scripts/backup_and_restore.sh` there, and keep its copies off that server.
 - AI apps see when mail was backed up, and can't bring any back.
 - **Bringing a mailbox back needs Docker 26 or newer**, both the command and the engine. An older one can't open one
   folder of the mail alone, and opens all of it without a word, so the panel refuses. Backups work with an older one.
