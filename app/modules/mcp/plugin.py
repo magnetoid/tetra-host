@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.modules.mcp.address import router as address
 from app.modules.mcp.api import router as api
+from app.modules.mcp.oauth import router as sign_in
 from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
 
 
@@ -25,3 +26,4 @@ class McpPlugin:
     def register(self, app: FastAPI) -> None:
         app.include_router(api)
         app.include_router(address)
+        app.include_router(sign_in)

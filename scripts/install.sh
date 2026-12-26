@@ -135,6 +135,7 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
     set_env SESSION_HTTPS_ONLY true
     set_env FORCE_HTTPS_REDIRECT true
   fi
+  [[ -n "$CONSOLE_DOMAIN" ]] && set_env CONSOLE_URL "https://${CONSOLE_DOMAIN}"
   if [[ $WITH_DOCKER -eq 1 ]]; then
     set_env ENABLE_PROVIDER_ACTIONS true
     [[ -n "$APPS_DOMAIN" ]] && set_env APPS_BASE_DOMAIN "$APPS_DOMAIN"

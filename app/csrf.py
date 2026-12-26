@@ -37,6 +37,8 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 # Authorization-header check below; these prefixes cover cookie-less POSTs that
 # authenticate by other means (HMAC webhook signature, OIDC client secret).
 EXEMPT_PREFIXES = ("/api/", "/graphql", "/oidc/token")
+# The same for AI apps: they come with a code or token of their own, from another website.
+EXEMPT_PATHS = frozenset({"/oauth/token", "/oauth/revoke"})
 # Sec-Fetch-Site values that are NOT a cross-site request.
 SAFE_FETCH_SITES = frozenset({"same-origin", "same-site", "none"})
 
@@ -59,7 +61,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         if request.headers.get("authorization"):
             return True
         path = request.url.path
-        return any(path.startswith(prefix) for prefix in EXEMPT_PREFIXES)
+        return path in EXEMPT_PATHS or any(path.startswith(prefix) for prefix in EXEMPT_PREFIXES)
 
     def _is_same_origin(self, request: Request) -> bool:
         fetch_site = request.headers.get("sec-fetch-site")
