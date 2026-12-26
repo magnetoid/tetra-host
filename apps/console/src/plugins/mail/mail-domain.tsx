@@ -3,14 +3,18 @@
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
-import type { HeldMessage, MailDomainDetail } from "@/contract/mail"
+import type { Role } from "@/contract/plugins"
 import { api, reasonOf } from "@/lib/api-client"
 
 import { Aliases } from "./aliases"
+import { DeletedMailboxes } from "./deleted-mailboxes"
 import { ForPeople } from "./for-people"
 import { Held } from "./held"
+import { LastBackup } from "./last-backup"
 import { Mailboxes } from "./mailboxes"
 import { MailRecords } from "./mail-records"
+import { readMailOf, type MailOfDomain } from "./read-mail"
+import { canManage } from "./rules"
 import { StopMail } from "./stop-mail"
 import { UsageLine } from "./usage-line"
 
@@ -20,26 +24,19 @@ export type Send = <T = { message: string }>(method: Method, path: string, body?
 
 /** Everything about one domain's mail. `keptHere` when its DNS is in the team's Cloudflare. */
 export function MailDomain({
-  initial, held: firstHeld, keptHere, canChange,
+  initial, keptHere, role,
 }: {
-  initial: MailDomainDetail
-  held: HeldMessage[]
+  initial: MailOfDomain
   keptHere: boolean
-  canChange: boolean
+  role: Role
 }) {
-  const [detail, setDetail] = useState(initial)
-  const [held, setHeld] = useState(firstHeld)
+  const [{ detail, held, backups }, setMail] = useState(initial)
+  const canChange = canManage(role)
   const sending = useRef(false)
-  const name = encodeURIComponent(detail.domain)
 
   async function readAgain() {
     try {
-      const [fresh, freshHeld] = await Promise.all([
-        api<MailDomainDetail>(`/mail/domains/${name}`),
-        api<HeldMessage[]>(`/mail/quarantine?${new URLSearchParams({ domain: detail.domain })}`),
-      ])
-      setDetail(fresh)
-      setHeld(freshHeld)
+      setMail(await readMailOf(detail.domain, api))
     } catch {
       toast.error("It's saved, but the mail of this domain couldn't be read again. Reload the page.")
     }
@@ -65,8 +62,10 @@ export function MailDomain({
       <section aria-labelledby="mail-usage">
         <h2 id="mail-usage" className="sr-only">What your plan allows</h2>
         <UsageLine usage={detail.usage} />
+        <p className="mt-2 text-[13px] text-muted-foreground"><LastBackup backups={backups} role={role} /></p>
       </section>
       <Mailboxes detail={detail} canChange={canChange} send={send} />
+      {canChange && <DeletedMailboxes deleted={backups.deleted} send={send} />}
       <Aliases detail={detail} canChange={canChange} send={send} />
       <MailRecords detail={detail} keptHere={keptHere} canChange={canChange} send={send} />
       <Held held={held} canChange={canChange} send={send} />

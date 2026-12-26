@@ -26,7 +26,7 @@ export async function BackupsSection({ project }: ProjectScreenProps) {
       <p className="mb-5 max-w-[640px] text-muted-foreground">
         {`The files and databases of this environment's apps, copied every day${seen.has_storage
           ? " on this server and off it."
-          : ". No storage off the server is connected yet, so the copies are only on this server."}`}
+          : ". No storage off the server is connected yet, so the copies are only on this server and are lost together with it."}`}
       </p>
       {canChange ? (
         <PlanForm environment={project.environment.id} plan={seen.plan} apps={seen.apps} hasStorage={seen.has_storage} />

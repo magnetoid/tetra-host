@@ -1,0 +1,45 @@
+"use client"
+
+import { useState } from "react"
+
+import { Button } from "@/components/ui/button"
+import type { DeletedMailbox } from "@/contract/mail"
+import { formatDayTime } from "@/lib/format"
+
+import type { Send } from "./mail-domain"
+import { MailboxBackups } from "./mailbox-backups"
+import { ShownOnce } from "./shown-once"
+
+type Open = { address: string; password: string } | null
+
+/** Mailboxes that aren't there any more and are still in a backup. */
+export function DeletedMailboxes({ deleted, send }: { deleted: DeletedMailbox[]; send: Send }) {
+  const [open, setOpen] = useState<Open>(null)
+  const close = () => setOpen(null)
+  // It is in the list no more once it is made again, and its password is still to be shown.
+  if (deleted.length === 0 && !open) return null
+  return (
+    <section aria-labelledby="deleted-mailboxes">
+      <h2 id="deleted-mailboxes" className="text-base font-semibold">Deleted mailboxes</h2>
+      <p className="mt-1.5 mb-3 text-muted-foreground">These can be brought back for as long as their backups are kept.</p>
+      <ul aria-labelledby="deleted-mailboxes" className="border-t border-border">
+        {deleted.map(({ address, last_at }) => (
+          <li key={address} aria-label={address} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border py-3">
+            <div className="min-w-0 flex-[1_1_240px]">
+              <div className="font-medium wrap-anywhere">{address}</div>
+              <div className="text-[13px] text-muted-foreground">{`Last backup ${formatDayTime(last_at)}`}</div>
+            </div>
+            <Button onClick={() => setOpen({ address, password: "" })}>Bring back{" "}<span className="sr-only">{address}</span></Button>
+          </li>
+        ))}
+      </ul>
+      {open && !open.password && (
+        <MailboxBackups
+          address={open.address} deleted send={send} onClose={close}
+          onMade={(password) => setOpen({ address: open.address, password })}
+        />
+      )}
+      {open?.password && <ShownOnce title={`The new password of ${open.address}`} password={open.password} onClose={close} />}
+    </section>
+  )
+}

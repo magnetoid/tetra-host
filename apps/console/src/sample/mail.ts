@@ -2,6 +2,7 @@ import type { DomainMail } from "@/contract/domains"
 import type { AppPassword, HeldMessage, MailAlias, Mailbox, MailRecordCheck, MailUsage, ProjectMail, ProjectMailDomain } from "@/contract/mail"
 
 import { ok, refuse, type Answer } from "./answer"
+import { mailBackups } from "./mail-backups"
 import type { Store, StoredProject } from "./store"
 
 /** The sample platform's mail server and the records its domains need, as the backend's settings would say. */
@@ -105,8 +106,14 @@ function records(store: Store, domain: string): MailRecordCheck[] {
 const isTeams = (store: Store, domain: string) =>
   !!zoneOf(store, domain) || store.addresses.some((a) => a.hostname === domain && a.step !== "waiting")
 
-export function mail(store: Store, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>): Answer {
+export function mail(store: Store, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>, now: Date): Answer {
   const m = store.mail
+  const makePassword = () => `smpl-${(++store.counter).toString().padStart(4, "0")}-made-once`
+  const backedUp = mailBackups(store, method, parts, data, now, ({ address, quota_bytes }) => {
+    m.mailboxes.push(mailbox(address, "", quota_bytes / MB, 0, 0))
+    return makePassword()
+  })
+  if (backedUp) return backedUp
   const at = (pattern: string) => {
     const want = `${method} ${parts.join("/")}`.split("/")
     const given = pattern.split("/")
@@ -146,6 +153,7 @@ export function mail(store: Store, method: string, parts: string[], query: (name
       aliases: m.aliases.filter((a) => a.domain === name),
       records: records(store, name), usage: usage(m), webmail_url: "https://webmail.example",
       client_settings: { imap_host: HOST, imap_port: 993, smtp_host: HOST, smtp_ports: [465, 587] },
+      last_backup_at: store.backups.mail.made.find((b) => b.held.some((h) => h.address.endsWith(`@${name}`)))?.created_at ?? null,
     })
   }
   if (at("DELETE mail/domains/*")) {
@@ -174,7 +182,7 @@ export function mail(store: Store, method: string, parts: string[], query: (name
     const over = overPlan(m, 1, quota)
     if (over) return over
     m.mailboxes.push(mailbox(username, String(data.name ?? ""), quota, 0, 0))
-    const password = data.password ? "" : `smpl-${(++store.counter).toString().padStart(4, "0")}-made-once`
+    const password = data.password ? "" : makePassword()
     return ok({ message: `Mailbox ${username} created.`, username, password })
   }
   if (at("PATCH mail/mailboxes/*")) {
@@ -189,7 +197,7 @@ export function mail(store: Store, method: string, parts: string[], query: (name
     }
     if (data.name !== undefined) found.name = data.name
     if (data.active !== undefined) found.active = data.active
-    const password = data.password === "" ? `smpl-${(++store.counter).toString().padStart(4, "0")}-made-once` : ""
+    const password = data.password === "" ? makePassword() : ""
     return ok({ message: `Mailbox ${found.username} updated.`, username: found.username, password })
   }
   if (at("DELETE mail/mailboxes/*")) {

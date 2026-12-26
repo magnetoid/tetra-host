@@ -47,6 +47,8 @@ export type MailDomainDetail = {
   webmail_url: string
   /** Null when the platform has no mail host set. */
   client_settings: MailClientSettings | null
+  /** Null when none of its mailboxes was ever backed up. */
+  last_backup_at: string | null
 }
 
 /** Answer of `GET /mail/domains/{domain}/setup`. `reason` never says who has a domain. */
@@ -57,6 +59,32 @@ export type HeldMessage = { id: number; subject: string; sender: string; rcpt: s
 
 /** Answer of creating or changing a mailbox. `password` is set only when the panel made it: shown this once. */
 export type MailboxChanged = { message: string; username: string; password: string }
+
+/** A mailbox that isn't there any more, and is still in a backup. */
+export type DeletedMailbox = { address: string; last_at: string }
+
+/** Answer of `GET /mail/domains/{domain}/backups`. `ready` is false until a platform admin has set backups up. */
+export type MailBackups = { ready: boolean; has_storage: boolean; last_at: string | null; deleted: DeletedMailbox[] }
+
+export type MailboxBackup = { id: string; created_at: string; messages: number; bytes: number; here: boolean; away: boolean }
+
+/** Mail that is brought back into `folder`. `messages` is null when it isn't known. */
+export type MailboxRestore = {
+  id: string
+  folder: string
+  status: "waiting" | "running" | "ok" | "error"
+  error: string
+  messages: number | null
+  backup_at: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+/** Answer of `GET /mail/mailboxes/{address}/backups`, each list with the newest first. */
+export type MailboxBackups = Omit<MailBackups, "deleted"> & { backups: MailboxBackup[]; restores: MailboxRestore[] }
+
+/** Answer of bringing mail back. `password` is set only when the mailbox had to be made again: shown this once. */
+export type MailboxRestoreStarted = { restore: MailboxRestore; password: string }
 
 export type AppPassword = { id: number; name: string; active: boolean }
 
