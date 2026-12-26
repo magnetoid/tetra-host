@@ -1384,6 +1384,34 @@ def cmd_backup_schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mail_server(mail: dict) -> str:
+    if mail["found"] is False:
+        return "Mailcow isn't on this server, so the panel doesn't back up its mail"
+    last = mail["backups"][0] if mail["backups"] else None
+    said = [
+        f"{last['status']}, {_utc_minute(last['created_at'])} UTC, off the server: {_off_server(last)}"
+        if last else "not backed up yet",
+        "once a day" if mail["every_hours"] == 24 else f"every {mail['every_hours']} hours",
+        last["error"] if last else "", mail["problem"],
+    ]
+    return ", ".join(part for part in said if part)
+
+
+def cmd_backup_mail(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    if args.every is None and not args.now:
+        print(_mail_server(client.backup_status()["mail"]))
+        return 0
+    if args.every is not None:
+        client.mail_backup_schedule(args.every)
+        how = "once a day" if args.every == 24 else f"every {args.every} hours"
+        print(c("✓", "32") + f" mail is backed up {how}")
+    if args.now:
+        client.back_up_mail()
+        print(c("✓", "32") + " the backup of the mail server has started; see it with: tetra backup mail")
+    return 0
+
+
 def cmd_backup_status(args: argparse.Namespace) -> int:
     s = client_from_config().backup_status()
     storage = s["storage"]
@@ -1398,6 +1426,7 @@ def cmd_backup_status(args: argparse.Namespace) -> int:
         f"{panel['status']}, {_utc_minute(panel['created_at'])} UTC, off the server: {_off_server(panel)}"
         if panel else "not backed up yet"
     ))
+    print("The mail      " + _mail_server(s["mail"]))
     print(f"Free space    {_size(s['free_bytes'])}\n")
     print_table(
         ["TEAM", "LAST GOOD (UTC)", "FAILED", "NO COPY OFF THE SERVER", "HERE", "OFF THE SERVER"],
@@ -2937,6 +2966,58 @@ def cmd_mail_mailbox_edit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mail_backups(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    if args.deleted:
+        gone = client.mail_domain_backups(args.deleted)["deleted"]
+        if not gone:
+            print(f"no deleted mailbox of {args.deleted} is in a backup")
+            return 0
+        print_table(["ADDRESS", "LAST BACKUP (UTC)"], [[g["address"], _utc_minute(g["last_at"])] for g in gone])
+        return 0
+    if not args.address:
+        return die("say which mailbox, or --deleted DOMAIN")
+    seen = client.mailbox_backups(args.address)
+    if not seen["backups"]:
+        print(f"{args.address} isn't backed up yet" if seen["ready"] else "mail isn't backed up yet")
+    else:
+        print_table(
+            ["ID", "MADE (UTC)", "MESSAGES", "SIZE", "HERE", "OFF THE SERVER"],
+            [[b["id"][:8], _utc_minute(b["created_at"]), str(b["messages"]), _size(b["bytes"]),
+              "yes" if b["here"] else "no", "yes" if b["away"] else "no"] for b in seen["backups"]],
+        )
+    if seen["restores"]:
+        print(c("\nBrought back", "1"))
+        print_table(
+            ["FROM (UTC)", "FOLDER", "STATUS", "MESSAGES", "NOTE"],
+            [[_utc_minute(r["backup_at"]), r["folder"], status_color(r["status"]),
+              str(r["messages"]) if r["messages"] is not None else "not known" if r["status"] == "ok" else "",
+              r["error"]] for r in seen["restores"]],
+        )
+    return 0
+
+
+def cmd_mail_restore(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    backups = client.mailbox_backups(args.address)["backups"]
+    backup_id = _only_id(backups, args.backup, "backup")
+    made = next(b["created_at"] for b in backups if b["id"] == backup_id)
+    print(
+        f"This puts the mail of {args.address} from {_utc_minute(made)} UTC into a new folder.\n"
+        "Nothing that is in the mailbox now changes. One that was deleted is made again."
+    )
+    if not args.yes:
+        if not sys.stdin.isatty():
+            return die("add --yes to go on")
+        if input("Go on? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 1
+    answer = client.restore_mailbox(args.address, backup_id)
+    print(c("✓", "32") + f" it goes into \"{answer['restore']['folder']}\"; see it with: "
+          f"tetra mail backups {args.address}")
+    _print_made_password(args.address, answer)
+    return 0
+
+
 def _usage_line(u: dict) -> str:
     if u.get("unlimited"):
         return "No limit on mailboxes or mail storage."
@@ -3310,6 +3391,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp = mail.add_parser("show", help="one domain's mailboxes, aliases, DNS records and webmail")
     sp.add_argument("domain")
     sp.set_defaults(func=cmd_mail_show)
+    sp = mail.add_parser("backups", help="a mailbox's backups, and what was brought back")
+    sp.add_argument("address", nargs="?")
+    sp.add_argument("--deleted", metavar="DOMAIN", help="this domain's deleted mailboxes that can come back")
+    sp.set_defaults(func=cmd_mail_backups)
+    sp = mail.add_parser("restore", help="bring a mailbox's mail back, into a new folder")
+    sp.add_argument("address")
+    sp.add_argument("--from", dest="backup", required=True, metavar="ID",
+                    help="backup id (a prefix is enough)")
+    sp.add_argument("--yes", action="store_true")
+    sp.set_defaults(func=cmd_mail_restore)
     sp = mail.add_parser("records", help="check a domain's mail DNS records")
     sp.add_argument("domain")
     sp.add_argument("--fix", action="store_true", help="add the missing ones where DNS is kept here")
@@ -3460,6 +3551,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--days-away", type=int, help="7 to 90")
     sp.add_argument("--pause", action="append", metavar="APP", help="pause it while its files are copied")
     sp.add_argument("--no-pause", action="append", metavar="APP")
+    sp = backup.add_parser("mail", help="the whole mail server's backup (platform admins)")
+    sp.add_argument("--now", action="store_true", help="back it up now")
+    sp.add_argument("--every", type=int, choices=[6, 24], metavar="HOURS", help="6 or 24")
+    sp.set_defaults(func=cmd_backup_mail)
     backup.add_parser(
         "status", help="all teams, the storage and the panel's own backup (platform admins)"
     ).set_defaults(func=cmd_backup_status)

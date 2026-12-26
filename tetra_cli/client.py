@@ -519,6 +519,13 @@ class TetraClient:
         """Every team's backups and the panel's own, for platform admins."""
         return self._request("GET", "/admin/backups")
 
+    def back_up_mail(self) -> Any:
+        """The whole mail server, for platform admins."""
+        return self._request("POST", "/admin/backups/mail")
+
+    def mail_backup_schedule(self, every_hours: int) -> Any:
+        return self._request("PUT", "/admin/backups/mail", json_body={"every_hours": every_hours})
+
     def db_get(self, database_id: str) -> Any:
         return self._request("GET", f"/databases/{database_id}")
 
@@ -1076,6 +1083,20 @@ class TetraClient:
     def mail_domain(self, domain: str) -> Any:
         """One domain's mail: mailboxes, aliases, its DNS records checked, and the plan's usage."""
         return self._request("GET", f"/mail/domains/{domain}")
+
+    def mail_domain_backups(self, domain: str) -> Any:
+        """When a domain's mail was last backed up, and its deleted mailboxes that can come back."""
+        return self._request("GET", f"/mail/domains/{quote(domain, safe='@')}/backups")
+
+    def mailbox_backups(self, address: str) -> Any:
+        return self._request("GET", f"/mail/mailboxes/{quote(address, safe='@')}/backups")
+
+    def restore_mailbox(self, address: str, backup_id: str) -> Any:
+        """Puts its mail into a new folder. `password` in the answer: the mailbox was made again."""
+        return self._request(
+            "POST", f"/mail/mailboxes/{quote(address, safe='@')}/restore",
+            json_body={"backup_id": backup_id},
+        )
 
     def add_mail_records(self, domain: str) -> Any:
         """Adds the domain's missing mail records where its DNS is kept here."""
