@@ -88,7 +88,7 @@ describe("AI apps", () => {
 
   it("marks a key that ran out, and says when there are none", async () => {
     const { rerender } = await renderServer(<AiAppsManager address="https://a.example/mcp" keys={[
-      { id: "1", name: "Old", changes: true, prefix: "", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, expiresAt: "2026-04-01T00:00:00Z", expired: true },
+      { id: "1", name: "Old", changes: true, prefix: "", host: null, createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, expiresAt: "2026-04-01T00:00:00Z", expired: true },
     ]} />)
     expect(screen.getByRole("listitem")).toHaveTextContent(/^OldExpiredExpired 1 Apr.*, never used/)
     rerender(<AiAppsManager address="https://a.example/mcp" keys={[]} />)

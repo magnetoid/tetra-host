@@ -1,12 +1,32 @@
 import { cookies } from "next/headers"
 
+import { safeNext } from "./safe-next"
+
 /** Holds what the identity provider has to send back, in the browser that started the sign-in. */
 const STATE_COOKIE = "tetra_sso_state"
+const NEXT_COOKIE = "tetra_sso_next"
 const COOKIE = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/auth/sso" } as const
 
-export async function noteState(state: string): Promise<void> {
+/** `next` is where the person was going, if anywhere. */
+export async function noteState(state: string, next?: string): Promise<void> {
+  const jar = await cookies()
   // The backend accepts the way back for 10 minutes.
-  ;(await cookies()).set(STATE_COOKIE, state, { ...COOKIE, maxAge: 600 })
+  jar.set(STATE_COOKIE, state, { ...COOKIE, maxAge: 600 })
+  jar.set(NEXT_COOKIE, next ?? "", { ...COOKIE, maxAge: next ? 600 : 0 })
+}
+
+/** Where the person was going when they started. Works once. */
+export async function takeNext(): Promise<string | undefined> {
+  const jar = await cookies()
+  const noted = jar.get(NEXT_COOKIE)?.value
+  jar.set(NEXT_COOKIE, "", { ...COOKIE, maxAge: 0 })
+  return somewhere(noted)
+}
+
+/** An address in this panel that isn't where everybody lands anyway. */
+export function somewhere(next: unknown): string | undefined {
+  const safe = safeNext(next)
+  return safe === safeNext(null) ? undefined : safe
 }
 
 /** Whether this browser started the sign-in that `state` ends. Works once. */
@@ -38,7 +58,9 @@ export function goTo(address: string): Response {
   return new Response(null, { status: 303, headers: { Location: address, "Cache-Control": "no-store" } })
 }
 
-export const backToSignIn = (problem: SsoProblem) => goTo(`/auth/login?sso=${problem}`)
+/** With `next`, a password still leads to where the person was going. */
+export const backToSignIn = (problem: SsoProblem, next?: string) =>
+  goTo(`/auth/login?sso=${problem}${next ? `&next=${encodeURIComponent(next)}` : ""}`)
 
 /** Where people reach this console, such as https://console.example.com. */
 export function publicOrigin(headers: Headers): string {

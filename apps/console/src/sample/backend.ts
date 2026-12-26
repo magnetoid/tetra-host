@@ -564,7 +564,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   const forStaff = platform(store, method, parts, query, data, now, usageOn, () => store.projects.map((p) => summary(p, now)))
   if (forStaff) return forStaff
   if (parts[0] === "console" && parts[1] === "ai-apps") {
-    return isPluginOn(store, "mcp") ? aiApps(store, method, parts, data, now) : refuse(404, "plugin_disabled")
+    return isPluginOn(store, "mcp") ? aiApps(store, method, parts, query, data, now) : refuse(404, "plugin_disabled")
   }
   if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
   if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")

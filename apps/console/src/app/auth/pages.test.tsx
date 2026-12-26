@@ -93,6 +93,14 @@ it("offers every way to sign in", async () => {
   expect(leaveFor).toHaveBeenCalledWith("/auth/sso/acme/login")
 })
 
+it("remembers through a provider where the person was going", async () => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  await renderServer(await SignInPage({ searchParams: Promise.resolve({ next: "/connect?client_id=x" }) }))
+  await userEvent.click(screen.getByRole("button", { name: "Use single sign-on" }))
+  await userEvent.type(screen.getByLabelText("Team's short name"), "acme{Enter}")
+  expect(leaveFor).toHaveBeenCalledWith("/auth/sso/acme/login?next=%2Fconnect%3Fclient_id%3Dx")
+})
+
 it("shows a team that isn't approved why, instead of the panel", async () => {
   const { team, person } = await api<Capabilities>("/meta/capabilities")
   const { rerender } = await renderServer(<TeamClosed team={{ ...team, status: "pending" }} person={person} />)

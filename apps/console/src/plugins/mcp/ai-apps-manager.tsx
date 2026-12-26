@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { AiAppMayChoice } from "@/components/connect/ai-app-may-choice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -11,14 +12,9 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { ShownOnce } from "@/components/ui/shown-once"
-import { LASTS, type AiApp, type AiAppMade } from "@/contract/ai-apps"
+import { LASTS, type AiApp, type AiAppMade, type AiAppMay } from "@/contract/ai-apps"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
-
-const MAY = [
-  { changes: false, label: "Only look", about: "It sees what you see: projects, logs, domains and databases, but no passwords." },
-  { changes: true, label: "Look and make changes", about: "It can also deploy, restart, change variables, make databases, and add or delete mail domains, mail aliases and previews. It is told to ask you before each change." },
-]
 
 function about(key: AiApp): string {
   const used = key.lastUsedAt ? `last used ${formatDay(key.lastUsedAt)}` : "never used"
@@ -29,7 +25,7 @@ function about(key: AiApp): string {
 export function AiAppsManager({ address, keys }: { address: string; keys: AiApp[] }) {
   const router = useRouter()
   const [name, setName] = useState("")
-  const [changes, setChanges] = useState(false)
+  const [may, setMay] = useState<AiAppMay>("look")
   const [days, setDays] = useState("90")
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<AiAppMade | null>(null)
@@ -40,10 +36,10 @@ export function AiAppsManager({ address, keys }: { address: string; keys: AiApp[
     if (!name.trim() || busy) return
     setBusy(true)
     try {
-      const body = { name: name.trim(), changes, days: Number(days) }
+      const body = { name: name.trim(), changes: may === "change", days: Number(days) }
       setMade(await api<AiAppMade>("/console/ai-apps", { method: "POST", body }))
       setName("")
-      setChanges(false)
+      setMay("look")
     } catch (error) {
       toast.error(reasonOf(error))
     } finally {
@@ -92,21 +88,7 @@ export function AiAppsManager({ address, keys }: { address: string; keys: AiApp[
               </Select>
             </label>
           </div>
-          <fieldset className="grid gap-2.5">
-            <legend className="mb-1.5">It may</legend>
-            {MAY.map((may) => (
-              <label key={may.label} className="flex items-start gap-2.5">
-                <input
-                  type="radio" name="changes" checked={changes === may.changes}
-                  onChange={() => setChanges(may.changes)} className="mt-0.5 size-4 shrink-0 accent-primary"
-                />
-                <span className="min-w-0">
-                  {may.label}
-                  <span className="block text-[13px] text-muted-foreground">{may.about}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <AiAppMayChoice value={may} onChange={setMay} />
           <div>
             <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Make a key</Button>
           </div>
