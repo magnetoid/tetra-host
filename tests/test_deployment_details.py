@@ -1,6 +1,8 @@
 """What is kept about a deployment, and how one ends."""
 
 import asyncio
+import json
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -13,9 +15,12 @@ from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import DeploysService, health_copy_name, leave_deployments
 from app.modules.deploys.steps import StepLog
+from app.services.builder import Builder
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
+
+BUILD_FROM_GIT = Builder.build_from_git  # before ``host`` puts its own in place
 
 
 def steps_of(row) -> list[tuple[str, str]]:
@@ -96,6 +101,42 @@ def test_a_rollback_is_checked_and_says_what_it_is(client, host):  # noqa: F811
         assert steps_of(row) == [("health", "done"), ("live", "done")]
         assert ("up", health_copy_name("blog", back)) in host.did
         assert FIRST[:12] in host.images["blog"]
+
+    run(client, scenario)
+
+
+@pytest.fixture
+def real_builder(monkeypatch, host):  # noqa: F811
+    """The panel's own builder, whose commands do nothing. ``exposed`` are the ports of its images."""
+    state = SimpleNamespace(exposed=["3000/tcp"])
+
+    async def run_command(argv, cwd, env=None):
+        if "rev-parse" in argv:
+            return 0, f"{host.next}\n", ""
+        if "inspect" in argv:
+            return 0, json.dumps({port: {} for port in state.exposed}), ""
+        return 0, "", ""
+
+    async def stream(argv, cwd, sink):
+        return 0, ""
+
+    monkeypatch.setattr(Builder, "build_from_git", BUILD_FROM_GIT)
+    monkeypatch.setattr("app.services.builder._default_runner", run_command)
+    monkeypatch.setattr("app.services.builder._default_stream_runner", stream)
+    return state
+
+
+def test_an_app_stays_on_its_port(client, host, real_builder):  # noqa: F811
+    """A push only knows the port its hook was made with."""
+
+    async def scenario(team):
+        real_builder.exposed = ["80/tcp", "8080/tcp", "9000/tcp"]
+        service = DeploysService(None)
+        first = await service.start_deploy_for_tenant(team, git_url=GIT, ref="main", name="blog", port=9000)
+        await settled()
+        pushed = await service.redeploy_for_tenant(team, git_url=GIT, ref="main", project="blog", port=8080)
+        await settled()
+        assert [(await deployment(i)).port for i in (first, pushed)] == [9000, 9000]
 
     run(client, scenario)
 
@@ -469,6 +510,4 @@ def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
 
 
 def _request():
-    from types import SimpleNamespace
-
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))

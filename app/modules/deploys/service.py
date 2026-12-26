@@ -424,7 +424,10 @@ class DeploysService:
                 # reference fails the deploy before a build is spent on it.
                 env = await self.env_map_for_deploy(tenant_id, env_project or project)
                 async with session_scope() as session:
-                    config = await AppSettingsService(session).get(tenant_id, env_project or project)
+                    settings = AppSettingsService(session)
+                    config = await settings.get(tenant_id, env_project or project)
+                    # A push only knows the port its hook was made with, so the app's own is first.
+                    live_port = await settings.live_port(tenant_id, env_project or project)
                     # Whose app it is counts, not who started it: its team reads what is built.
                     owner = await session.get(Tenant, tenant_id) if tenant_id else None
                     platform = owner is not None and owner.is_platform_scope
@@ -453,6 +456,7 @@ class DeploysService:
                 build = await self.builder.build_from_git(
                     git_url, ref, project=project, commit=commit, options=config.build,
                     on_line=_on_build_line, on_source=on_source, panel_access=platform,
+                    wanted_ports=[p for p in (live_port, port) if p],
                 )
                 # Point of no return: from here the new version is pushed and started, so a
                 # cancel now could leave a half-started stack. Stop accepting cancels.

@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from app.services.child_env import child_env
@@ -34,6 +34,8 @@ _WHOLE_SHA = re.compile(r"^[0-9a-f]{40}$")
 # The log is kept in the database and saved again every second.
 MOST_OF_A_LINE = 4000
 
+_WEB_PORTS = (80, 8080, 3000)
+
 
 @dataclass(slots=True)
 class BuildError(Exception):
@@ -49,7 +51,7 @@ class BuildResult:
     image: str
     builder: str  # "dockerfile" | "nixpacks"
     commit: str = ""
-    port: int = 0  # detected from the image's EXPOSE, 0 if none
+    port: int = 0  # chosen from the image's EXPOSE, 0 if none
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,8 +315,10 @@ class Builder:
                         code=422,
                     )
 
-    async def detect_port(self, image: str) -> int:
-        """Read the first EXPOSE port from a built image (0 if none declared)."""
+    async def detect_port(self, image: str, wanted: Sequence[int] = ()) -> int:
+        """The EXPOSE port of a built image that gets the visitors (0 if none declared): the first
+        of ``wanted`` that it has, else a usual one for web servers. Docker lists them sorted as
+        text, so the first says nothing. 443 is the last choice: the router speaks plain HTTP."""
         out = await self._exec([self.docker, "inspect", "--format", "{{json .Config.ExposedPorts}}", image])
         try:
             ports = json.loads(out.strip() or "null")
@@ -322,15 +326,19 @@ class Builder:
             return 0
         if not isinstance(ports, dict):
             return 0
+        exposed: list[int] = []
         for key in ports:
-            number = str(key).split("/")[0]
-            if number.isdigit():
-                return int(number)
-        return 0
+            number, _, protocol = str(key).partition("/")
+            if number.isdigit() and protocol in ("", "tcp"):
+                exposed.append(int(number))
+        for port in (*wanted, *_WEB_PORTS):
+            if port in exposed:
+                return port
+        return next((port for port in exposed if port != 443), exposed[0] if exposed else 0)
 
     async def build(
         self, src_dir: str, image: str, *, on_line: LineSink | None = None,
-        options: BuildOptions | None = None,
+        options: BuildOptions | None = None, wanted_ports: Sequence[int] = (),
     ) -> BuildResult:
         """Build ``src_dir`` into ``image`` — Dockerfile if present, else Nixpacks.
 
@@ -354,12 +362,13 @@ class Builder:
                 argv.append(f"--start-cmd={options.start_command}")
             await self._exec(argv, on_line=on_line)
             builder = "nixpacks"
-        return BuildResult(image=image, builder=builder, port=await self.detect_port(image))
+        return BuildResult(image=image, builder=builder, port=await self.detect_port(image, wanted_ports))
 
     async def build_from_git(
         self, git_url: str, ref: str, *, project: str, commit: str = "",
         options: BuildOptions | None = None, on_line: LineSink | None = None,
         on_source: SourceSink | None = None, panel_access: bool = False,
+        wanted_ports: Sequence[int] = (),
     ) -> BuildResult:
         """Clone + build a git repo into an immutable ``tetra-<project>:<sha>`` image."""
         logger.info("building project '%s' from %s@%s", project, git_url, ref)
@@ -375,7 +384,9 @@ class Builder:
             await on_source(await self._describe(dest, sha))
         tag = sha[:12] if sha else "latest"
         image = f"tetra-{project}:{tag}"
-        result = await self.build(src_dir, image, on_line=on_line, options=options)
+        result = await self.build(
+            src_dir, image, on_line=on_line, options=options, wanted_ports=wanted_ports
+        )
         result.commit = sha
         logger.info("built image %s via %s (commit %s)", result.image, result.builder, sha or "?")
         return result

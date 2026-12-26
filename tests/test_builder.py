@@ -466,6 +466,29 @@ def test_build_output_never_shows_the_token():
 # ── The port ───────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize(
+    ("exposed", "wanted", "port"),
+    [
+        # Docker lists them sorted as text, as in the image of Caddy.
+        (["2019/tcp", "443/tcp", "443/udp", "80/tcp"], [], 80),
+        (["443/tcp", "8080/tcp"], [], 8080),
+        (["443/tcp", "9000/tcp"], [], 9000),
+        (["53/udp", "5000/tcp"], [], 5000),
+        (["443/tcp"], [], 443),
+        (["5000/tcp"], [3000], 5000),
+        (["80/tcp", "8080/tcp", "9000/tcp"], [9000, 8080], 9000),
+        (["80/tcp", "8080/tcp", "9000/tcp"], [3000, 8080], 8080),
+        ([], [3000], 0),
+    ],
+)
+def test_which_of_several_ports(exposed, wanted, port):
+    async def runner(argv, cwd):
+        return (0, json.dumps({key: {} for key in exposed} or None), "")
+
+    more = {"wanted": wanted} if wanted else {}
+    assert asyncio.run(Builder(runner=runner).detect_port("img:1", **more)) == port
+
+
 # ── Output ─────────────────────────────────────────────────────────────────
 
 
