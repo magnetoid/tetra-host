@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Deployment, TenantResource
+from app.models import AppEnvVar, Deployment, TenantResource
 from app.modules.apps.service import AppsService
 from app.modules.deploys import service as deploys
 from app.modules.deploys.app_settings import AppSettingsService
@@ -17,6 +17,7 @@ from app.modules.deploys.service import DeploysService, health_copy_name, leave_
 from app.modules.deploys.steps import StepLog
 from app.services.builder import Builder
 from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.secrets import encrypt
 from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 
@@ -156,6 +157,40 @@ def test_an_app_stays_on_its_port(client, host, real_builder):  # noqa: F811
         pushed = await service.redeploy_for_tenant(team, git_url=GIT, ref="main", project="blog", port=8080)
         await settled()
         assert [(await deployment(i)).port for i in (first, pushed)] == [9000, 9000]
+
+    run(client, scenario)
+
+
+def test_the_build_gets_only_what_is_marked_for_it(client, host):  # noqa: F811
+    async def scenario(team):
+        service = DeploysService(None)
+        async with session_scope() as session:
+            for key, value, more in (
+                ("NEXT_PUBLIC_API_URL", "https://api.example", {"is_build_time": True}),
+                ("LOG_LEVEL", "a-runtime-value", {}),
+                ("NPM_TOKEN", "a-secret-value", {"is_build_time": True, "is_secret": True}),
+                ("NIXPACKS_CONFIG_FILE", "/opt/tetra-host/.env", {"is_build_time": True}),
+            ):
+                await service.set_env_for_tenant(session, team, "blog", key=key, value=value, **more)
+        row = await deployment(await first_deploy(team))
+        await service.deploy_preview_for_tenant(team, git_url=GIT, branch="menu", project="blog", port=3000)
+        await settled()
+        assert [b.options.variables for b in host.built] == [{"NEXT_PUBLIC_API_URL": "https://api.example"}] * 2
+        assert "the build gets NEXT_PUBLIC_API_URL" in row.log
+        assert "the build doesn't get NIXPACKS_CONFIG_FILE, NPM_TOKEN" in row.log
+        assert not [v for v in ("api.example", "a-runtime-value", "a-secret-value", "/opt") if v in row.log]
+        # The app itself has all of them, as before.
+        assert "a-secret-value" in host.images["blog"]
+
+        async with session_scope() as session:
+            session.add(
+                AppEnvVar(
+                    tenant_id=team, project="shop", key="DATABASE_URL",
+                    value=encrypt("${{shop-db.url}}"), is_build_time=True,
+                )
+            )
+        filled_in = {"DATABASE_URL": "postgres://shop:a-password@shop-db/shop"}
+        assert await service.build_variables(team, "shop", filled_in) == ({}, ["DATABASE_URL"])
 
     run(client, scenario)
 

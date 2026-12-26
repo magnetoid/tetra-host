@@ -15,8 +15,9 @@ class AppEnvVar(Base):
     """A tenant-scoped environment variable for a native (Tetra Engine) app.
 
     ``value`` holds a Fernet ciphertext (see app.services.secrets); the plaintext is
-    never persisted. Unique per (tenant, project, key). ``is_build_time`` is recorded
-    for future build-arg support; today all vars are injected at runtime.
+    never persisted. Unique per (tenant, project, key). All of them are
+    given to the running app. Those with ``is_build_time`` are given to the build too, unless they
+    are secret: what a build gets can be read in the image.
     """
 
     __tablename__ = "app_env_vars"

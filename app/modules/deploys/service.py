@@ -11,8 +11,10 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from secrets import token_hex
 from typing import TYPE_CHECKING
@@ -65,6 +67,10 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+_VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Nixpacks runs on the server, would read the file this names and show it in its errors.
+_NOT_FOR_BUILDS = {"NIXPACKS_CONFIG_FILE"}
 
 _TERMINAL_STATES = {STATUS_READY, STATUS_ERROR, STATUS_CANCELLED}
 
@@ -438,6 +444,14 @@ class DeploysService:
                     # Whose app it is counts, not who started it: its team reads what is built.
                     owner = await session.get(Tenant, tenant_id) if tenant_id else None
                     platform = owner is not None and owner.is_platform_scope
+                variables, left_out = await self.build_variables(tenant_id, env_project or project, env)
+                if variables:
+                    log.append(f"→ the build gets {', '.join(variables)} (can be read in the image)")
+                if left_out:
+                    log.append(
+                        f"! the build doesn't get {', '.join(left_out)}: secret variables and database "
+                        "details would stay readable in the image, and some names aren't allowed"
+                    )
                 await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
                 async def on_source(source: Source) -> None:
@@ -461,7 +475,8 @@ class DeploysService:
                         await save()
 
                 build = await self.builder.build_from_git(
-                    git_url, ref, project=project, commit=commit, options=config.build,
+                    git_url, ref, project=project, commit=commit,
+                    options=replace(config.build, variables=variables),
                     on_line=_on_build_line, on_source=on_source, panel_access=platform,
                     wanted_ports=[p for p in (live_port, port) if p], build_id=deployment_id[:8],
                 )
@@ -958,6 +973,25 @@ class DeploysService:
                 return await ServiceReferences(session).resolve(tenant_id, project, env)
             except ServiceReferenceError as exc:
                 raise DockerEngineError(message=exc.message, code=422) from exc
+
+    async def build_variables(
+        self, tenant_id: str | None, project: str, env: dict[str, str]
+    ) -> tuple[dict[str, str], list[str]]:
+        """Those of ``env`` that are marked for the build, and the names of the marked ones that it
+        doesn't get: what a build is given can be read in the image afterwards."""
+        from app.modules.workspaces.references import find_references
+
+        async with session_scope() as session:
+            marked = [
+                row for row in await self.list_env_for_tenant(session, tenant_id, project)
+                if row.is_build_time and row.key in env
+            ]
+        left_out = [
+            row.key for row in marked
+            if row.is_secret or find_references(decrypt(row.value))
+            or row.key in _NOT_FOR_BUILDS or not _VARIABLE_NAME.fullmatch(row.key)
+        ]
+        return {row.key: env[row.key] for row in marked if row.key not in left_out}, left_out
 
     async def redeploy_for_tenant(
         self, tenant_id: str | None, *, git_url: str, ref: str, project: str, port: int,

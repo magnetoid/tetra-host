@@ -520,3 +520,26 @@ def test_a_build_whose_output_cant_be_kept_is_stopped(tmp_path):
 
 
 # ── Build-time variables ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("dockerfile", [True, False])
+def test_the_build_gets_its_variables(dockerfile):
+    commands: list[list[str]] = []
+    lines: list[str] = []
+
+    async def stream(argv, cwd, sink):
+        commands.append(argv)
+        return 0, ""
+
+    async def on_line(line):
+        lines.append(line)
+
+    builder = Builder(runner=make_runner([], has_dockerfile=dockerfile), stream_runner=stream)
+    options = BuildOptions(variables={"NEXT_PUBLIC_API_URL": "https://api.example", "--config": "x"})
+    asyncio.run(builder.build("/src", "img:1", on_line=on_line, options=options))
+    (command,) = commands
+    option = "--build-arg" if dockerfile else "--env"
+    # One word, so that a name can't become an option of the command.
+    assert f"{option}=NEXT_PUBLIC_API_URL=https://api.example" in command
+    assert f"{option}=--config=x" in command and "--config" not in command
+    assert not [line for line in lines if "api.example" in line]

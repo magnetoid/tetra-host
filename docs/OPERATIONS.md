@@ -236,6 +236,10 @@ Migration `0021_backups` adds the tables.
   deployment fails with the reason in its log.
 - An app that listens on no port, such as a pure worker, fails this check. Deploy such an app as
   part of one that answers, or don't move it to this version yet.
+- Variables reach the running app only. Those marked for the build (`tetra deploys env set APP KEY VALUE
+  --build-time`) are given to the build too: `--build-arg` for a Dockerfile, which has to name them with
+  `ARG`, `--env` for Nixpacks. They stay readable in the image, so secret variables and those with a
+  `${{service.field}}` reference are left out, which the deployment's log says.
 - For a moment both versions run, so a server needs memory for one more app than it hosts.
 - Changes of the database schema must work with the version before, which keeps running meanwhile.
 - Stopping the panel doesn't wait for a deployment. At the next start, one that was already replacing

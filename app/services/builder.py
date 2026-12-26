@@ -14,8 +14,8 @@ import json
 import logging
 import os
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 
 from app.services.child_env import child_env
 
@@ -61,6 +61,8 @@ class BuildOptions:
     folder: str = ""
     build_command: str = ""
     start_command: str = ""
+    # What the build may know. It stays readable in the image.
+    variables: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,16 +348,21 @@ class Builder:
         can stream real build logs instead of freezing until the build finishes.
         """
         options = options or BuildOptions()
+        # One word each, so that no name is taken for an option of the command.
+        variables = [f"{name}={value}" for name, value in options.variables.items()]
         if await self._has_dockerfile(src_dir):
             if on_line is not None and (options.build_command or options.start_command):
                 await on_line(
                     "This app has a Dockerfile, so the build command and start command in "
                     "Settings aren't used."
                 )
-            await self._exec([self.docker, "build", "-t", image, src_dir], on_line=on_line)
+            await self._exec(
+                [self.docker, "build", "-t", image, *(f"--build-arg={v}" for v in variables), src_dir],
+                on_line=on_line,
+            )
             builder = "dockerfile"
         else:
-            argv = [self.nixpacks, "build", src_dir, "--name", image]
+            argv = [self.nixpacks, "build", src_dir, "--name", image, *(f"--env={v}" for v in variables)]
             if options.build_command:
                 argv.append(f"--build-cmd={options.build_command}")
             if options.start_command:
