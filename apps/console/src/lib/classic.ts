@@ -49,6 +49,8 @@ export function classicRedirects(url: string | undefined): (Rule & { permanent: 
   const moved = Object.entries(MOVED)
   // Its sign-in page starts single sign-on here, because that ends here and only accepts what it started.
   if (url) moved.push([`${PATH}/auth/sso/:slug/login`, "/auth/sso/:slug/login"])
+  // The page itself can't ask for the code of two-step sign-in.
+  if (url) moved.push([`${PATH}/auth/login`, "/auth/login"])
   return moved.map(([source, destination]) => ({ source, destination, permanent: false }))
 }
 
