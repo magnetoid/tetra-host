@@ -29,7 +29,7 @@ export function sampleReseller(): SampleReseller {
 
 /** As the backend names them: R2 names are the platform's, so the team's prefix comes first. */
 const bucketName = (label: string) =>
-  `${PREFIX}-${label.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "bucket"}`
+  `${PREFIX}-${label.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || `bucket-${Math.random().toString(16).slice(2, 8)}`}`
 
 const viewBucket = ({ project: _project, ...bucket }: SampleBucket): Bucket => bucket
 const viewKey = ({ project: _project, ...key }: SampleKey): AiKey => key

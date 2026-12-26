@@ -8,6 +8,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models import TenantResource
 from app.models.audit import AuditEvent
+from app.modules.reseller.storage_service import _sanitize_bucket_name
 from app.services.http import ProviderAPIError
 from app.services.r2 import R2Client
 from tests.deploy_fakes import host  # noqa: F401
@@ -149,3 +150,16 @@ def test_a_bucket_whose_credentials_fail_is_not_left_behind(shop, providers, mon
     refused = shop.call("POST", "/storage", {"name": "Assets"})
     assert refused.status_code == 403 and refused.json()["detail"] == "No token for you."
     assert providers.buckets == {} and shop.call("GET", "/storage").json()["buckets"] == []
+
+
+def test_names_in_another_script_make_different_buckets(shop, providers):  # noqa: F811
+    made = [shop.call("POST", "/storage", {"name": n}) for n in ("Слике", "Документи")]
+    assert [m.status_code for m in made] == [201, 201]
+    assert [m.json()["bucket"]["label"] for m in made] == ["Слике", "Документи"]
+    assert len(providers.buckets) == 2
+
+
+def test_a_long_name_doesnt_end_in_a_hyphen():
+    name = _sanitize_bucket_name("12345678-aa", "a" * 39 + " and more")
+    assert name == "12345678-" + "a" * 39
+    assert _sanitize_bucket_name("12345678-aa", "Menu photos") == "12345678-menu-photos"

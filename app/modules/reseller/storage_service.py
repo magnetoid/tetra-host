@@ -7,6 +7,7 @@ returned ONCE. Writes gated by ``ENABLE_PROVIDER_ACTIONS``.
 """
 
 import re
+import secrets
 
 from fastapi import Request
 from sqlalchemy import select
@@ -36,9 +37,11 @@ SECONDS_FOR_FILES = 25
 
 
 def _sanitize_bucket_name(tenant_id: str, name: str) -> str:
-    """R2 bucket names are account-global, lowercase, 3–63 chars. Namespace by tenant."""
+    """R2 bucket names are account-global, lowercase, 3–63 chars, and end in a letter or a
+    digit. Namespace by tenant. A name with neither (Слике) gets one made up."""
     prefix = re.sub(r"[^a-z0-9]+", "", (tenant_id or "t").lower())[:8] or "t"
-    slug = re.sub(r"[^a-z0-9-]+", "-", name.strip().lower()).strip("-")[:40] or "bucket"
+    slug = re.sub(r"[^a-z0-9-]+", "-", name.strip().lower()).strip("-")[:40].rstrip("-")
+    slug = slug or f"bucket-{secrets.token_hex(3)}"
     return f"{prefix}-{slug}"[:63]
 
 
