@@ -7,6 +7,7 @@ import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
@@ -633,3 +634,41 @@ class TestPlanAllocation:
         assert alloc.cpu_millicores == cfg.default_app_cpu_millicores
         assert alloc.mem_mb == cfg.default_app_mem_mb
         assert alloc.disk_mb == cfg.default_app_disk_mb
+
+
+def _slowly(monkeypatch, name: str) -> None:
+    """Whoever asked ``name`` waits a moment before going on, so that two at once both have asked."""
+    ask = getattr(QuotaService, name)
+
+    async def asked(self, *args):
+        answer = await ask(self, *args)
+        await asyncio.sleep(0.05)
+        return answer
+
+    monkeypatch.setattr(QuotaService, name, asked)
+
+
+async def _reserve(tenant_id: str, project: str) -> None:
+    async with session_scope() as session:
+        allocation = Allocation(cpu_millicores=500, mem_mb=512, disk_mb=1024)
+        await QuotaService(session, tenant_id).check_and_reserve(project, allocation, project)
+
+
+async def _reserved() -> list[str]:
+    async with session_scope() as session:
+        return list(await session.scalars(select(TenantResource.external_id)))
+
+
+def test_apps_added_at_the_same_moment_count_each_other(monkeypatch):
+    tenant_id, _ = asyncio.run(_seed())
+    _slowly(monkeypatch, "_count_apps")
+
+    async def go():
+        return await asyncio.gather(
+            *(_reserve(tenant_id, name) for name in ("one", "two", "three")), return_exceptions=True
+        )
+
+    assert sorted(type(answer).__name__ for answer in asyncio.run(go())) == [
+        "NoneType", "QuotaExceeded", "QuotaExceeded",
+    ]
+    assert len(asyncio.run(_reserved())) == 1

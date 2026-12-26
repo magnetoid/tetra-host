@@ -3,24 +3,24 @@
 Atomicity design
 ----------------
 The ``check_and_reserve`` method must be race-free: two concurrent installs for
-the same tenant must not both pass the ``max_apps`` check.
+the same tenant must not both pass the ``max_apps`` check. Whoever counts the apps
+therefore waits first for the one before to commit (``wait_turn``).
 
-On **PostgreSQL** we issue a *transaction-scoped advisory lock* keyed on the
-tenant_id *before* reading the current count.  ``pg_advisory_xact_lock`` blocks
-until the previous holder commits or rolls back, and the lock is automatically
-released at end-of-transaction — no manual unlock required.
+On **PostgreSQL** that is a *transaction-scoped advisory lock* keyed on the
+tenant_id.  ``pg_advisory_xact_lock`` blocks until the previous holder commits or
+rolls back, and the lock is automatically released at end-of-transaction — no
+manual unlock required.
 
-On **SQLite** (tests) there is no advisory-lock primitive.  We skip the call;
-SQLite's per-connection write-locking provides best-effort serialisation for the
-common single-process case.  The unit tests exercise the quota logic (not
-concurrent contention) so this is sufficient.
+**SQLite** has only the write lock of the whole database, and takes it at the first
+write, not when something is read.  So the turn starts with a write that changes
+nothing.  Everybody else's writes wait until the caller commits: commit soon.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -215,24 +215,25 @@ class QuotaService:
             disk_mb=max(defaults.disk_mb, plan.disk_mb // share),
         )
 
-    async def _acquire_tenant_lock(self) -> None:
-        """Acquire a per-tenant advisory lock (Postgres only; no-op on SQLite).
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
 
-        Must be called INSIDE the active transaction so the lock is released
-        automatically on commit/rollback.
-        """
-        bind = self._session.get_bind()
-        dialect_name: str = bind.dialect.name  # type: ignore[union-attr]
-        if dialect_name == "postgresql":
+    async def wait_turn(self) -> None:
+        """Wait until nobody else is adding or taking back an app of this tenant. Holds until
+        the caller's transaction ends, so what is read after it stays true until then."""
+        if self._session.get_bind().dialect.name == "postgresql":
             await self._session.execute(
                 text("SELECT pg_advisory_xact_lock(hashtext(:t))"),
                 {"t": self._tenant_id},
             )
-        # SQLite: the connection write-lock provides best-effort serialisation.
-
-    # ------------------------------------------------------------------
-    # Public API
-    # ------------------------------------------------------------------
+            return
+        await self._session.execute(
+            update(Tenant)
+            .where(Tenant.id == self._tenant_id)
+            .values(name=Tenant.name, updated_at=Tenant.updated_at)
+            .execution_options(synchronize_session=False)
+        )
 
     async def usage(self) -> dict[str, int]:
         """Return current resource usage for this tenant.
@@ -283,8 +284,8 @@ class QuotaService:
         """Atomically check the app-count quota and, if OK, reserve a slot.
 
         Steps (all within the caller's session/transaction):
-        1. Acquire per-tenant lock (Postgres advisory; no-op on SQLite).
-        2. Re-read current app count under the lock.
+        1. Wait for the turn (``wait_turn``).
+        2. Read the current app count under the lock.
         3. Resolve the tenant's plan max_apps.
         4. If ``current + 1 > max_apps`` → raise ``QuotaExceeded``.
         5. Else insert a TenantResource reservation row and flush it.
@@ -298,7 +299,7 @@ class QuotaService:
             When adding one more app would exceed the plan's ``max_apps``.
         """
         # Step 1: acquire lock first, before reading.
-        await self._acquire_tenant_lock()
+        await self.wait_turn()
 
         # Step 2: re-read count under the lock.
         current_apps = await self._count_apps()
