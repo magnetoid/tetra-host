@@ -210,6 +210,8 @@ def server() -> None:
     ana.put("Work/2026", [letter(n) for n in range(300, 340)], r"(\Seen \Answered)")
     ana.put(ACCENTED, [letter(n) for n in range(400, 405)])
     dora.put("INBOX", [letter(n) for n in range(600, 610)])
+    # A mailbox has no folder on the disk before its first message or sign-in.
+    bob.put("INBOX", [letter(650)])
     carl.put("INBOX", [letter(700, size=300_000)])
     # As from before Mailcow encrypted anything: files that somebody could read.
     where = f"/var/vmail/{DOMAIN}/ana/Maildir/cur"
