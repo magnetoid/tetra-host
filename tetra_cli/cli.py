@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any, TextIO
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -556,12 +557,13 @@ def cmd_team_list(args: argparse.Namespace) -> int:
 
 
 def cmd_team_invite(args: argparse.Namespace) -> int:
-    r = client_from_config().team_invite(args.email, role=args.role)
+    client = client_from_config()
+    r = client.team_invite(args.email, role=args.role)
     if not isinstance(r, dict) or not r.get("token"):
         return die("could not create invite")
     print(c("✓ invite created", "1;32") + f"  {args.email} ({args.role})")
     print("  share this link (redeemed in the console):")
-    print("  " + c(r.get("accept_url", ""), "36"))
+    _print_link(client, r.get("accept_url", ""))
     return 0
 
 
@@ -1546,10 +1548,18 @@ def _owner_names(account: dict) -> str:
     return ", ".join(o["email"] for o in account["owners"]) or "no owner yet"
 
 
-def _print_owner_link(link: dict) -> None:
+def _print_link(client: TetraClient, path: str) -> None:
+    """The panel gives only the path. Its own address is the console's too, unless this is the
+    computer it runs on."""
+    here = urlsplit(client.base).hostname in {"127.0.0.1", "localhost", "::1"}
+    print("  " + c(path if here else client.base + path, "36"))
+    print("  It works once, for 14 days, and isn't shown again."
+          + (" Put your console's address in front of it." if here else ""))
+
+
+def _print_owner_link(client: TetraClient, link: dict) -> None:
     print(f"  Send this link to {link['email']}:")
-    print("  " + c(link["accept_url"], "36"))
-    print("  It works once, for 14 days, and isn't shown again. Put your console's address in front of it.")
+    _print_link(client, link["accept_url"])
 
 
 def cmd_accounts_list(args: argparse.Namespace) -> int:
@@ -1595,14 +1605,16 @@ def cmd_accounts_show(args: argparse.Namespace) -> int:
 
 
 def cmd_accounts_new(args: argparse.Namespace) -> int:
-    made = client_from_config().create_account(args.name, args.owner, args.plan)
+    client = client_from_config()
+    made = client.create_account(args.name, args.owner, args.plan)
     print(c("✓", "32") + f" account {made['account']['slug']} made")
-    _print_owner_link(made["link"])
+    _print_owner_link(client, made["link"])
     return 0
 
 
 def cmd_accounts_owner_link(args: argparse.Namespace) -> int:
-    _print_owner_link(client_from_config().account_owner_link(args.slug, args.email))
+    client = client_from_config()
+    _print_owner_link(client, client.account_owner_link(args.slug, args.email))
     return 0
 
 

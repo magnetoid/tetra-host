@@ -1199,18 +1199,37 @@ def test_a_new_account_and_a_new_owner_link(monkeypatch, capsys):
     asked = []
     _accounts_answer(monkeypatch, {"account": ACCOUNT, "link": OWNER_LINK}, asked)
     assert main(["accounts", "new", "Harbor Cafe", "--owner", "ana@harbor.example", "--plan", "small"]) == 0
-    once = "It works once, for 14 days, and isn't shown again. Put your console's address in front of it."
+    once = "It works once, for 14 days, and isn't shown again."
     out = capsys.readouterr().out
-    assert "/auth/accept-invite?token=raw" in out and once in out
+    assert "http://panel.test/auth/accept-invite?token=raw" in out and once in out
     _accounts_answer(monkeypatch, OWNER_LINK, asked)
     assert main(["accounts", "owner-link", "harbor", "ana@harbor.example"]) == 0
     out = capsys.readouterr().out
-    assert "/auth/accept-invite?token=raw" in out and once in out
+    assert "http://panel.test/auth/accept-invite?token=raw" in out and once in out
     assert asked == [
         ("POST", "/api/v1/admin/accounts",
          {"name": "Harbor Cafe", "owner_email": "ana@harbor.example", "plan_key": "small"}),
         ("POST", "/api/v1/admin/accounts/harbor/owner-link", {"email": "ana@harbor.example"}),
     ]
+
+
+@pytest.mark.parametrize("command", [
+    ["team", "invite", "mate@x.test"], ["accounts", "owner-link", "harbor", "ana@harbor.example"],
+])
+@pytest.mark.parametrize(("panel", "link", "hint"), [
+    ("https://panel.example", "https://panel.example/auth/accept-invite?token=raw", False),
+    # The console answers somewhere else than the panel does on its own computer.
+    ("http://127.0.0.1:8088", "  /auth/accept-invite?token=raw", True),
+])
+def test_an_invitation_is_a_link_that_can_be_sent(monkeypatch, capsys, command, panel, link, hint):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"token": "raw", **OWNER_LINK}))
+    monkeypatch.setattr(
+        "tetra_cli.cli.client_from_config", lambda require_auth=True: TetraClient(panel, "tok", transport=transport)
+    )
+    assert main(command) == 0
+    out = capsys.readouterr().out
+    assert link in out
+    assert ("Put your console's address in front of it." in out) is hint
 
 
 def test_a_link_to_a_wrong_address_is_cancelled(monkeypatch, capsys):
