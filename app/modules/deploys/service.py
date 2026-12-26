@@ -8,6 +8,7 @@ ENABLE_PROVIDER_ACTIONS.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -56,6 +57,7 @@ from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
 from app.services.registry import ImageRegistry, is_registry_qualified
 from app.services.secrets import decrypt, encrypt
+from app.services.stack_names import LONGEST_NAME
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
 
 if TYPE_CHECKING:
@@ -251,8 +253,13 @@ async def stream_deploy_log_events(
 
 
 def preview_project_name(project: str, branch: str) -> str:
-    """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``."""
-    return sanitize_project_name(f"{project}-git-{branch}")
+    """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``.
+    One too long for an address is cut, and a hash keeps two such branches apart."""
+    name = sanitize_project_name(f"{project}-git-{branch}")
+    if len(name) <= LONGEST_NAME:
+        return name
+    end = hashlib.sha256(f"{project}\0{branch}".encode()).hexdigest()[:8]
+    return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}"
 
 
 def compose_for_image(image: str, port: int, env: dict[str, str] | None = None) -> str:
@@ -1255,8 +1262,6 @@ class DeploysService:
         resource limits. Returns ``(deployment_id, preview_domain)``.
         """
         self._require_actions()
-        stack = preview_project_name(project, branch)
-        domain = f"{stack}.{self.base_domain}" if self.base_domain else ""
         settings = get_settings()
         async with session_scope() as session:
             await refuse_other_origins(session, tenant_id, project)
@@ -1269,6 +1274,9 @@ class DeploysService:
                     PreviewEnv.branch == branch,
                 )
             )
+            # One that is there already keeps its name, also if it would get another one today.
+            stack = preview.preview_project if preview else preview_project_name(project, branch)
+            domain = f"{stack}.{self.base_domain}" if self.base_domain else ""
             if preview is None:
                 count = await session.scalar(
                     select(func.count())

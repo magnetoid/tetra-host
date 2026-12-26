@@ -68,6 +68,47 @@ def test_preview_project_name_slugs_branch():
     assert preview_project_name("blog", "Feature/UP case") == "blog-git-feature-up-case"
 
 
+DEPENDABOT = "dependabot/npm_and_yarn/typescript-eslint/eslint-plugin-8.18.1"
+
+
+def test_a_long_branch_gets_an_address_that_can_exist():
+    name = preview_project_name("shop-frontend", DEPENDABOT)
+    assert len(name) <= 63 and name.startswith("shop-frontend-git-dependabot-npm")
+    assert name == preview_project_name("shop-frontend", DEPENDABOT)
+    assert name != preview_project_name("shop-frontend", DEPENDABOT + "0")
+    # The longest name that fits stays as it is.
+    assert preview_project_name("blog", "b" * 54) == "blog-git-" + "b" * 54
+
+
+def test_a_preview_keeps_the_name_it_has(client, monkeypatch):
+    """One from before long names were cut would be left running under its old one."""
+    runs: list[str] = []
+
+    async def fake_run(self, deployment_id, tenant_id, **kwargs):
+        runs.append(kwargs["project"])
+
+    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+
+    async def go():
+        tenant_id = await _seed(slug="pn", email="o@pn.test")
+        old = "blog-git-" + "x" * 70
+        async with session_scope() as session:
+            session.add(
+                PreviewEnv(
+                    tenant_id=tenant_id, project="blog", branch="x" * 70, preview_project=old,
+                    domain=f"{old}.apps.test",
+                )
+            )
+        _, domain = await _service().deploy_preview_for_tenant(
+            tenant_id, git_url="g", branch="x" * 70, project="blog", port=3000
+        )
+        await asyncio.sleep(0)
+        assert (runs, domain) == ([old], f"{old}.apps.test")
+        assert len(await _preview_rows()) == 1
+
+    asyncio.run(go())
+
+
 # ── Service ────────────────────────────────────────────────────────────────
 
 

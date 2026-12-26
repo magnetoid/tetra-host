@@ -233,6 +233,17 @@ def test_a_failed_first_deployment_can_be_tried_again(client, host):  # noqa: F8
     run(client, scenario)
 
 
+def test_a_name_too_long_for_an_address_is_refused(client, host):  # noqa: F811
+    async def scenario(team):
+        with pytest.raises(DockerEngineError, match="at most 63 characters") as refused:
+            await first_deploy(team, "a" * 64)
+        assert refused.value.code == 422 and await apps_on_record() == []
+        await first_deploy(team, "a" * 63)
+        assert await apps_on_record() == ["a" * 63]
+
+    run(client, scenario)
+
+
 async def apps_on_record() -> list[str]:
     async with session_scope() as session:
         return list(await session.scalars(select(TenantResource.external_id)))

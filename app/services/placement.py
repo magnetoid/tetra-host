@@ -13,7 +13,7 @@ from app.models import Environment
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services import kept_data
 from app.services.docker_engine import DockerEngineError
-from app.services.stack_names import is_reserved, name_holder, stack_owner, taken
+from app.services.stack_names import LONGEST_NAME, is_reserved, name_holder, stack_owner, taken
 
 
 async def placement_environment(
@@ -32,6 +32,10 @@ async def ensure_stack_name_free(
 ) -> None:
     if is_reserved(project):
         raise DockerEngineError(message="A name can't end in _domains. Choose another name.", code=422)
+    if len(project) > LONGEST_NAME:
+        raise DockerEngineError(
+            message=f"A name can have at most {LONGEST_NAME} characters. Choose a shorter one.", code=422
+        )
     if await stack_owner(session, project) == (tenant_id or ""):
         raise DockerEngineError(message=f"App '{project}' is already {verb}.", code=409)
     if reason := await why_taken(session, tenant_id, project):
