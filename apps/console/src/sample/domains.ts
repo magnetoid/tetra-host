@@ -9,7 +9,7 @@ import type { Store, StoredAddress, StoredProject, StoredZone } from "./store"
 const TARGET = "edge.tetra.example"
 const PREVIEW = "A preview only has its automatic address."
 const IMPORTED = "This app was imported. Its addresses are still set up on the server."
-const HOSTNAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/
+const HOSTNAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,}|xn--[a-z0-9-]*[a-z0-9])$/
 
 const record = (id: number, type: string, name: string, content: string, more: Partial<DnsRecord> = {}): DnsRecord => ({
   id: `r${id}`, type, name, content, ttl: 1, proxied: ["A", "AAAA", "CNAME"].includes(type) ? false : null, priority: null, ...more,
@@ -80,7 +80,9 @@ function claim(store: Store, project: StoredProject, env: string, body: { app?: 
   if (!app) return refuse(404, "App not found.")
   const note = whyNot(project, env, app.name)
   if (note) return refuse(409, note)
-  const hostname = (body.hostname ?? "").trim().toLowerCase().replace(/\.$/, "")
+  const typed = (body.hostname ?? "").trim().toLowerCase().replace(/\.$/, "")
+  // кафић.срб is kept in the form DNS uses, xn--….xn--90a3ac.
+  const hostname = [...typed].some((c) => c > "\x7f") && URL.canParse(`http://${typed}`) ? new URL(`http://${typed}`).hostname : typed
   if (!HOSTNAME.test(hostname)) return refuse(422, "Enter a valid domain name, e.g. www.example.com.")
   if (store.addresses.some((a) => a.hostname === hostname)) return refuse(409, "This domain is already claimed.")
   const address: StoredAddress = {

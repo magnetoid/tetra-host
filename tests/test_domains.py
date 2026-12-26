@@ -2,6 +2,8 @@
 
 import asyncio
 
+import pytest
+
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant, TenantResource
@@ -67,6 +69,16 @@ def test_hostname_normalization_and_rejection(monkeypatch):
 
 
 # ── Claim / verify / ask (API) ─────────────────────────────────────────────
+
+
+def test_names_in_their_own_script_get_the_form_dns_uses():
+    kafic = "xn--80aqe5b6g.xn--90a3ac"
+    assert DomainsService.normalize_hostname("Кафић.срб") == kafic
+    assert DomainsService.normalize_hostname(kafic) == kafic
+    assert DomainsService.normalize_hostname("www.müller.de") == "www.xn--mller-kva.de"
+    for bad in ("foo.123", "foo.xn--", "foo.xn--a-", "a..срб", "_x.срб", "срб"):
+        with pytest.raises(ValueError, match="valid domain name"):
+            DomainsService.normalize_hostname(bad)
 
 
 def test_claim_verify_and_edge_ask_flow(client, monkeypatch):
