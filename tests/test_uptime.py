@@ -136,6 +136,46 @@ def test_others_can_save_while_sites_are_asked():
     assert asyncio.run(go()) == [UPTIME_DOWN, UPTIME_DOWN]
 
 
+def test_one_mistyped_address_doesnt_stop_the_other_checks():
+    async def go():
+        await init_db()
+        async with session_scope() as s:
+            for name, url in (("typo", "https://shop.example:abc"), ("odd", "https://xn--/"), ("good", "https://good.example")):
+                await UptimeService(s).create("t1", name=name, url=url)
+        async with session_scope() as s:
+            assert await UptimeService(s, transport=_transport(200)).run_all_due(notify=lambda *a: _noop()) == 3
+        async with session_scope() as s:
+            return {m.name: (m.status, m.last_detail) for m in await UptimeService(s).list_for_tenant("t1")}
+
+    found = asyncio.run(go())
+    assert found["good"] == (UPTIME_UP, "HTTP 200")
+    assert found["typo"] == (UPTIME_DOWN, "Invalid port: 'abc'")
+    assert found["odd"][0] == UPTIME_DOWN
+
+
+def test_a_check_that_cant_be_saved_doesnt_stop_the_others(monkeypatch):
+    real = UptimeService._apply
+
+    async def breaks(self, monitor, answer):
+        if monitor.name == "broken":
+            raise RuntimeError("no")
+        return await real(self, monitor, answer)
+
+    monkeypatch.setattr(UptimeService, "_apply", breaks)
+
+    async def go():
+        await init_db()
+        async with session_scope() as s:
+            for name in ("broken", "good"):
+                await UptimeService(s).create("t1", name=name, url=f"https://{name}.example")
+        async with session_scope() as s:
+            await UptimeService(s, transport=_transport(200)).run_all_due()
+        async with session_scope() as s:
+            return {m.name: m.status for m in await UptimeService(s).list_for_tenant("t1")}
+
+    assert asyncio.run(go()) == {"broken": UPTIME_UNKNOWN, "good": UPTIME_UP}
+
+
 def test_a_check_changed_while_its_site_is_asked_stays_as_changed():
     async def meanwhile(request: httpx.Request) -> httpx.Response:
         async with session_scope() as s:

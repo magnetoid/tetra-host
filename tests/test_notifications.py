@@ -148,6 +148,19 @@ def test_others_can_save_while_webhooks_are_called():
     assert asyncio.run(go()) == ["ok", "ok"]
 
 
+def test_one_mistyped_webhook_doesnt_stop_the_others():
+    async def go():
+        await init_db()
+        async with session_scope() as s:
+            svc = NotificationService(s, transport=_mock_transport([]))
+            for name, url in (("good", "https://a.example/hook"), ("typo", "https://b.example:abc/hook")):
+                await svc.create("t1", name=name, url=url)
+            assert await svc.dispatch("t1", DEPLOY_FAILED, {}) == 2
+            return {c.name: c.last_status for c in await svc.list_for_tenant("t1")}
+
+    assert asyncio.run(go()) == {"good": "ok", "typo": "unreachable"}
+
+
 def test_deploys_service_notify_helper_dispatches_best_effort():
     """The deploy path's _notify_deploy attempts delivery and never raises, even
     when the endpoint is unreachable."""

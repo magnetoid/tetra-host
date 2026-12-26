@@ -246,6 +246,7 @@ from app.services.quota import QuotaService
 from app.services.secrets import decrypt
 from app.services.sign_in_limits import SignInLimits, WrongSecret
 from app.services.uptime import UptimeService
+from app.services.web_address import is_web_address
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -936,9 +937,9 @@ async def api_create_notification(
 ) -> NotificationChannelCreated:
     """Register an outbound webhook. The signing ``secret`` is returned once."""
     url = body.url.strip()
-    if not url.startswith(("http://", "https://")):
+    if not is_web_address(url):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="URL must start with http:// or https://."
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a full address that starts with http:// or https://."
         )
     channel = await NotificationService(session).create(
         current_admin.tenant_id, name=body.name, url=url, events=body.events
@@ -1022,9 +1023,9 @@ async def api_create_monitor(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UptimeMonitorSummary:
     url = body.url.strip()
-    if not url.startswith(("http://", "https://")):
+    if not is_web_address(url):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="URL must start with http:// or https://."
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a full address that starts with http:// or https://."
         )
     project_id = await _project_of(session, current_admin, body.project)
     monitor = await UptimeService(session).create(

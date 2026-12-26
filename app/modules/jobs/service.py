@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import JobRun, ScheduledJob
 from app.services.cron import is_valid_cron
+from app.services.web_address import is_web_address
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +52,8 @@ class JobsService:
             raise JobError("Name is required.", status_code=422)
         if not is_valid_cron(cron):
             raise JobError("Invalid cron expression (expected 5 fields).", status_code=422)
-        if not (url.startswith("https://") or url.startswith("http://")):
-            raise JobError("URL must be http(s).", status_code=422)
+        if not is_web_address(url):
+            raise JobError("URL must be a full http(s) address.", status_code=422)
         method = method.upper()
         if method not in ALLOWED_METHODS:
             raise JobError(f"Method must be one of {sorted(ALLOWED_METHODS)}.", status_code=422)
@@ -78,8 +79,8 @@ class JobsService:
                 raise JobError("Invalid cron expression.", status_code=422)
             job.cron = cron.strip()
         if url is not None:
-            if not (url.startswith("https://") or url.startswith("http://")):
-                raise JobError("URL must be http(s).", status_code=422)
+            if not is_web_address(url):
+                raise JobError("URL must be a full http(s) address.", status_code=422)
             job.url = url.strip()
         if method is not None:
             m = method.upper()

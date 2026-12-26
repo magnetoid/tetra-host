@@ -35,7 +35,7 @@ async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob, patience: 
         if resp.status_code < 400:
             return JOB_STATUS_OK, str(resp.status_code), duration
         return JOB_STATUS_ERROR, f"HTTP {resp.status_code}"[:500], duration
-    except httpx.HTTPError as exc:
+    except Exception as exc:  # noqa: BLE001 — a mistyped address raises many things
         return JOB_STATUS_ERROR, str(exc)[:500], int((time.monotonic() - start) * 1000)
 
 
@@ -57,7 +57,10 @@ async def run_due_jobs(http_client: httpx.AsyncClient, now: datetime) -> int:
 
     async def run(job: ScheduledJob, patience: float) -> None:
         async with turns:
-            await _record_run(job.id, now, await _execute(http_client, job, patience))
+            try:
+                await _record_run(job.id, now, await _execute(http_client, job, patience))
+            except Exception:  # noqa: BLE001 — one team's job must never stop another's
+                logger.exception("scheduled job %s wasn't recorded", job.id)
 
     await asyncio.gather(*(run(*one) for one in due))
     return len(due)

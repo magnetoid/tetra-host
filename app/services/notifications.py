@@ -127,7 +127,7 @@ class NotificationService:
                 resp = await client.post(channel.url, content=body, headers=headers)
             ok = 200 <= resp.status_code < 300
             status_label = "ok" if ok else f"http {resp.status_code}"
-        except (httpx.HTTPError, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 — a mistyped address raises many things
             logger.warning("notification delivery to channel %s failed: %s", channel.id, exc)
         return ok, status_label
 

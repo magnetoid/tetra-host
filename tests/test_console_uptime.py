@@ -162,7 +162,7 @@ def test_a_member_can_look_but_not_change(shop):  # noqa: F811
 
 
 def test_only_web_addresses_are_checked(shop):  # noqa: F811
-    for url in ["ftp://shop.example", "shop.example", ""]:
+    for url in ["ftp://shop.example", "shop.example", "", "https://shop.example:abc", "https:///shop"]:
         answer = shop.call("POST", "/uptime", {"name": "Shop", "url": url})
         assert answer.status_code == 422, url
     assert shop.call("POST", "/uptime", {"name": " ", "url": "https://shop.example"}).json()["name"] == "shop.example"

@@ -107,7 +107,7 @@ class UptimeService:
             if resp.status_code < 400:
                 return UPTIME_UP, latency, f"HTTP {resp.status_code}"
             return UPTIME_DOWN, latency, f"HTTP {resp.status_code}"
-        except (httpx.HTTPError, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 — a mistyped address raises many things, none an answer
             latency = int((time.monotonic() - start) * 1000)
             return UPTIME_DOWN, latency, str(exc)[:255] or "unreachable"
 
@@ -202,12 +202,15 @@ class UptimeService:
 
         async def check(monitor_id: str, url: str) -> None:
             async with turns:
-                answer = await self.probe(url)
-                async with session_scope() as session:
-                    monitor = await session.get(UptimeMonitor, monitor_id)
-                    # Somebody may have removed or paused it while its site was asked.
-                    if monitor is not None and monitor.enabled:
-                        await UptimeService(session)._record(monitor, answer, notify)
+                try:
+                    answer = await self.probe(url)
+                    async with session_scope() as session:
+                        monitor = await session.get(UptimeMonitor, monitor_id)
+                        # Somebody may have removed or paused it while its site was asked.
+                        if monitor is not None and monitor.enabled:
+                            await UptimeService(session)._record(monitor, answer, notify)
+                except Exception:  # noqa: BLE001 — one team's check must never stop another's
+                    logger.exception("uptime check %s failed", monitor_id)
 
         await asyncio.gather(*(check(*one) for one in due))
         return len(due)

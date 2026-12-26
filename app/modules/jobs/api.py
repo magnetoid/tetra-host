@@ -17,6 +17,7 @@ from app.modules.jobs.service import ALLOWED_METHODS, JobError, JobsService
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
 from app.services.cron import is_valid_cron
+from app.services.web_address import is_web_address
 
 router = APIRouter(
     prefix="/api/v1/console/projects", tags=["api"], dependencies=[Depends(require_plugin("cron"))]
@@ -26,6 +27,7 @@ SHOWN_RUNS = 10
 NO_NAME = "Give the job a name."
 BAD_SCHEDULE = "Write the schedule as five parts: minute, hour, day, month and weekday."
 BAD_ADDRESS = "The address must start with https:// or http://."
+UNREADABLE_ADDRESS = "This address can't be read. Check how it is written."
 BAD_METHOD = "Send it as GET, POST or HEAD."
 
 
@@ -85,6 +87,8 @@ def _check(schedule: str | None, url: str | None, method: str | None) -> None:
         raise HTTPException(status_code=422, detail=BAD_SCHEDULE)
     if url is not None and not url.strip().startswith(("https://", "http://")):
         raise HTTPException(status_code=422, detail=BAD_ADDRESS)
+    if url is not None and not is_web_address(url):
+        raise HTTPException(status_code=422, detail=UNREADABLE_ADDRESS)
     if method is not None and method.upper() not in ALLOWED_METHODS:
         raise HTTPException(status_code=422, detail=BAD_METHOD)
 

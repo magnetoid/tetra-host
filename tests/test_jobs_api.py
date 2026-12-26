@@ -142,3 +142,26 @@ def test_others_can_save_while_jobs_wait_for_an_answer(client):
         return await _outcomes()
 
     assert asyncio.run(go()) == {"https://one.test/": ("ok", "200"), "https://two.test/": ("ok", "200")}
+
+
+def test_one_mistyped_address_doesnt_stop_the_other_jobs(client):
+    async def go():
+        await _add_jobs("https://one.test/", "https://typo.test:abc/", "https://two.test/")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as http:
+            assert await run_due_jobs(http, datetime(2026, 7, 10, 3, 4, tzinfo=UTC)) == 3
+        return await _outcomes()
+
+    assert asyncio.run(go()) == {
+        "https://one.test/": ("ok", "200"), "https://typo.test:abc/": ("error", "Invalid port: 'abc'"),
+        "https://two.test/": ("ok", "200"),
+    }
+
+
+def test_an_address_that_cant_be_read_is_refused(client):
+    asyncio.run(_seed())
+    headers = _login(client)
+    job = {"name": "tick", "cron": "* * * * *", "url": "https://shop.example:abc/"}
+    refused = client.post("/api/v1/jobs", headers=headers, json=job)
+    assert (refused.status_code, refused.json()["detail"]) == (422, "URL must be a full http(s) address.")
+    made = client.post("/api/v1/jobs", headers=headers, json={**job, "url": "https://shop.example/"}).json()
+    assert client.patch(f"/api/v1/jobs/{made['id']}", headers=headers, json={"url": "https://"}).status_code == 422
