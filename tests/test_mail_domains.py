@@ -3,6 +3,11 @@ team must not be able to take a name another team needs, or learn who has it."""
 
 import asyncio
 
+import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.config import get_settings
 from app.db import session_scope
 from app.models import Domain, Tenant, TenantResource
@@ -13,6 +18,7 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_DNS_ZONE,
     RESOURCE_TYPE_MAIL_DOMAIN,
 )
+from app.services.mailcow import MailcowClient
 from tests.mail_fakes import cloudflare, mailcow  # noqa: F401 (fixtures)
 from tests.plugin_people import seed_people, team_id
 
@@ -120,6 +126,45 @@ def test_an_unreadable_zone_gets_no_records_and_the_domain_is_still_set_up(clien
     report = _set_up(client, people, cloudflare, monkeypatch)
     assert set(report.values()) == {"skipped"} and cloudflare.records["z1"] == []
     assert "acme.example" in mailcow.domains
+
+
+async def _mail_rows(domain: str) -> list[str]:
+    async with session_scope() as session:
+        return list(await session.scalars(
+            select(TenantResource.tenant_id).where(
+                TenantResource.resource_type == RESOURCE_TYPE_MAIL_DOMAIN, TenantResource.external_id == domain
+            )
+        ))
+
+
+def test_the_domain_is_saved_before_the_slow_steps(client, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    """What follows asks Mailcow and Cloudflare for seconds, in which nobody else could write."""
+    people = seed_people(client)
+    asyncio.run(_give("acme", address="acme.example"))
+    seen = []
+
+    async def generate_dkim(self, domain):
+        seen.extend(await _mail_rows(domain))
+
+    monkeypatch.setattr(MailcowClient, "generate_dkim", generate_dkim)
+    assert client.post(URL, headers=people.owner, json={"domain": "acme.example"}).status_code == 200
+    assert seen == [asyncio.run(team_id("acme"))]
+
+
+def test_a_domain_that_cant_be_saved_is_not_left_in_mailcow(client, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    people = seed_people(client)
+    asyncio.run(_give("acme", address="acme.example"))
+    commit = AsyncSession.commit
+
+    async def failing(self):
+        if any(isinstance(new, TenantResource) for new in self.new):
+            raise OperationalError("INSERT", {}, Exception("database is locked"))
+        await commit(self)
+
+    monkeypatch.setattr(AsyncSession, "commit", failing)
+    with pytest.raises(OperationalError):
+        client.post(URL, headers=people.owner, json={"domain": "acme.example"})
+    assert mailcow.domains == {}
 
 
 def test_platform_team_needs_nothing(client, mailcow, cloudflare):  # noqa: F811

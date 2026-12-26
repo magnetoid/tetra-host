@@ -256,12 +256,20 @@ class MailService:
                     display_name=domain, project_id=project_id,
                 )
             )
-            await session.flush()
+            # Saved now: the rest takes seconds, in which nobody else could write.
+            try:
+                await session.commit()
+            except Exception:
+                # Nobody's in the panel, the domain would be stuck there. It is new and empty.
+                try:
+                    await self.client.delete_domain(domain)
+                except ProviderAPIError:
+                    logger.error("mail domain %s is in mailcow but belongs to no team", domain)
+                raise
 
         # Everything past the provider create is best-effort BY CONTRACT: the domain
         # exists and ownership is registered — no enrichment failure (of ANY kind,
-        # not just ProviderAPIError) may fail the request, or the ownership row
-        # would roll back and orphan the mailcow domain.
+        # not just ProviderAPIError) may fail the request.
         # DKIM: generate (may already exist — fine), then read the published key.
         dkim_name = dkim_txt = ""
         try:
