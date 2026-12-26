@@ -41,6 +41,14 @@ BACK = "Restored 20 Dec"
 VOLUMES = ("vmail", "crypt", "redis", "rspamd", "postfix")
 STAGING = "_restored/trial"
 MB = 1024**2
+BUSY = f"/var/vmail/{DOMAIN}/bob/Maildir/.Busy"
+MOVING = 15000
+# Marks every message as read, and as not read, and so on.
+MOVER = (
+    "chdir shift; my $all = shift; my $read = 0; until (-e \"/tmp/stop\") {"
+    " for my $n (1..$all) { my $name = \"1766.M$n.busy:2,\";"
+    " $read ? rename(\"${name}S\", $name) : rename($name, \"${name}S\") } $read = !$read }"
+)
 # "Računi", as IMAP writes it.
 ACCENTED = "Ra&AQ0-uni"
 
@@ -241,6 +249,16 @@ class Copied:
         )
 
 
+def messages_in(paths: str) -> set[tuple[str, str]]:
+    """The messages among these files: whose, and the part of the name that never changes."""
+    messages = set()
+    for path in paths.splitlines():
+        parts = path.split("/")  # "", source, vmail, domain, person, Maildir, …, cur, name
+        if len(parts) > 7 and parts[-2] in ("cur", "new"):
+            messages.add((f"{parts[4]}@{parts[3]}", parts[-1].split(":2,")[0]))
+    return messages
+
+
 def errors_in(said: bytes) -> list[dict]:
     lines = []
     for line in said.decode(errors="replace").splitlines():
@@ -263,56 +281,54 @@ def copied(server, tmp_path_factory) -> Iterator[Copied]:
     (work / "dump.sql").write_bytes(inside("mysql-mailcow", dump.dump_script).stdout)
     for name in VOLUMES:
         (work / name).mkdir()
-    # Thousands of files whose names change all the time, as when somebody reads and sorts mail.
-    where = f"/var/vmail/{DOMAIN}/bob/Maildir"
     dovecot(
-        f"cd {where} && mkdir -p .Busy/cur .Busy/new .Busy/tmp && cd .Busy/cur && "
-        "for n in $(seq 1 15000); do echo \"Subject: $n\" > 1766.M$n.busy:2, ; done; "
+        f"mkdir -p {BUSY}/cur {BUSY}/new {BUSY}/tmp && cd {BUSY}/cur && "
+        f"for n in $(seq 1 {MOVING}); do echo \"Subject: $n\" > 1766.M$n.busy:2, ; done; "
         f"chown -R vmail:vmail /var/vmail/{DOMAIN}/bob"
     )
-    moving = threading.Event()
-    moves = 0
+    mounts = (
+        f"type=bind,source={work},target=/source,readonly",
+        *(f"type=volume,source={volume(v)},target=/source/{v},readonly" for v in VOLUMES),
+    )
 
-    def keep_moving() -> None:
-        nonlocal moves
-        while not moving.is_set():
-            dovecot(
-                f"cd {where}/.Busy/cur && for n in $(seq 1 7 15000); do "
-                "mv 1766.M$n.busy:2, 1766.M$n.busy:2,S 2>/dev/null || "
-                "mv 1766.M$n.busy:2,S 1766.M$n.busy:2, 2>/dev/null; done; true", code=None,
-            )
-            moves += 1
-
-    busy = threading.Thread(target=keep_moving)
-    busy.start()
-    try:
-        time.sleep(2)
-        mounts = (
-            f"type=bind,source={work},target=/source,readonly",
-            *(f"type=volume,source={volume(v)},target=/source/{v},readonly" for v in VOLUMES),
+    def one_pass() -> tuple[str, int, int]:
+        """The snapshot, how it ended, and how many messages are on the disk but not in it."""
+        done = copy.restic("backup", "--json", "--host", "mail", "/source", mounts=mounts, code=None)
+        made = next(
+            json.loads(line) for line in reversed(done.stdout.decode().splitlines())
+            if '"summary"' in line
         )
-        codes, missed, summaries = [], [], []
-        for _ in range(3):
-            done = copy.restic(
-                "backup", "--json", "--host", "mail", "/source", mounts=mounts, code=None
-            )
-            last = json.loads(done.stdout.decode().splitlines()[-1])
-            codes.append(done.returncode)
-            missed.append(errors_in(done.stderr))
-            summaries.append(last)
-            if not missed[-1]:
-                found("stderr without error lines", done.stderr.decode()[-500:])
+        errors = errors_in(done.stderr)
+        by_phase = Counter(line["during"] for line in errors)
+        archival = [line for line in errors if line["during"] == "archival"]
+        on_disk = messages_in(docker(
+            "run", "--rm", "--mount", mounts[1], "--entrypoint", "find", IMAGE,
+            "/source/vmail", "-type", "f",
+        ).stdout.decode())
+        inside_it = messages_in(
+            copy.restic("ls", "--recursive", made["snapshot_id"], "/source/vmail").stdout.decode()
+        )
+        absent = len(on_disk - inside_it)
+        found("one pass", (done.returncode, dict(by_phase), json.dumps(archival[:2]), absent))
+        assert done.returncode in (0, 3)
+        assert (done.returncode == 3) == bool(archival)
+        return made["snapshot_id"], done.returncode, absent
+
+    # Names change all the time, as when somebody reads and sorts mail, only much faster.
+    mover = threading.Thread(target=lambda: dovecot(
+        f"rm -f /tmp/stop; perl -e '{MOVER}' {BUSY}/cur {MOVING}"
+    ))
+    mover.start()
+    try:
+        time.sleep(1)
+        moved = [one_pass() for _ in range(4)]
     finally:
-        moving.set()
-        busy.join()
-    found("exit codes while mail moved", codes)
-    found("rounds of moving meanwhile", moves)
-    found("files missed", [len(m) for m in missed])
-    found("error lines", json.dumps([m[:2] for m in missed]))
-    found("summary", json.dumps(summaries[-1]))
-    assert set(codes) <= {0, 3}, codes
-    assert all(s.get("snapshot_id") for s in summaries), summaries
-    yield Copied(summaries[-1]["snapshot_id"], store, copy.ana, copy.dora)
+        dovecot("touch /tmp/stop")
+        mover.join()
+    found("messages that restic left out without an error", [absent for _, code, absent in moved if not code])
+    snapshot, _, absent = one_pass()
+    assert absent == 0, "a pass over mail that stands still has all of it"
+    yield Copied(snapshot, store, copy.ana, copy.dora)
 
 
 def staged(copied: Copied, person: Person, name: str = STAGING) -> str:
@@ -491,6 +507,17 @@ def test_a_folder_that_is_not_in_the_backup(copied):
     )
     found("a folder that isn't in the backup", (done.returncode, done.stderr[-500:]))
     assert done.returncode != 0
+
+
+def test_a_folder_that_nobody_made():
+    done = docker(
+        "run", "--rm", "--mount",
+        f"type=volume,source={volume('vmail')},target=/target,volume-subpath=_restored/not-made",
+        IMAGE, "version", code=None,
+    )
+    found("a folder that nobody made", (done.returncode, done.stderr[-500:]))
+    assert done.returncode != 0
+    assert "not-made" not in dovecot("ls /var/vmail/_restored")
 
 
 def test_nothing_else_of_the_mail_is_seen_or_left(copied):
