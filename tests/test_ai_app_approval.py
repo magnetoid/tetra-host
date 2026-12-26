@@ -82,11 +82,14 @@ def count() -> int:
 @pytest.mark.parametrize(("app", "changes", "host", "goes_to", "local"), [
     (CLAUDE, {}, "claude.ai", None, False),
     (CLAUDE, {"resource": None}, "claude.ai", None, False),
+    (CLAUDE, {"resource": "", "response_mode": ""}, "claude.ai", None, False),
+    (CLAUDE, {"resource": "HTTP://TESTSERVER/mcp"}, "claude.ai", None, False),
     (CLAUDE_CODE, {"redirect_uri": "http://localhost:4312/callback"}, "claude.ai", "localhost", True),
     (CHATGPT, {}, "chatgpt.com", None, False),
     (ELSEWHERE, {}, "tools.example", "answers.example", False),
 ])
-def test_what_the_screen_needs(client, people, app, changes, host, goes_to, local):
+def test_what_the_screen_needs(client, people, monkeypatch, app, changes, host, goes_to, local):
+    monkeypatch.setattr(get_settings(), "base_url", "http://testserver")
     answer = look(client, people.owner, query(app, **changes))
     assert answer.status_code == 200, answer.text
     shown = answer.json()

@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.models import AdminUser
 from app.modules.mcp.clients import AiAppClient, NotVerified, describe, is_local, redirect_allowed
 from app.modules.mcp.connections import Connections
-from app.modules.mcp.oauth import resource
+from app.modules.mcp.oauth import is_ours
 from app.modules.mcp.service import AiAppError, AiAppService, allowed
 from app.rate_limit import InMemoryRateLimiter
 from app.services.audit import record
@@ -126,10 +126,10 @@ def _mistake(fields: dict[str, str], times: Counter[str]) -> tuple[str, str | No
     if kind != "code":
         said = "The app asks for a way of connecting that Tetra doesn't have."
         return "unsupported_response_type" if kind else "invalid_request", said
-    if fields.get("response_mode", "query") != "query":
+    if fields.get("response_mode") not in (None, "", "query"):
         return "invalid_request", "The app wants its answer in a way that Tetra doesn't have."
     if fields.get("code_challenge_method") != "S256" or not _CHALLENGE.fullmatch(fields.get("code_challenge", "")):
         return "invalid_request", "The app didn't send the proof that keeps this connection safe."
-    if fields.get("resource", resource()) != resource():
+    if not is_ours(fields.get("resource")):
         return "invalid_target", "The app wants to connect to another address than this one."
     return "", None

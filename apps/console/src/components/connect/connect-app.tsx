@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 
 import { AuthPage } from "@/components/auth/auth-page"
 import { AiAppMayChoice } from "@/components/connect/ai-app-may-choice"
@@ -15,15 +15,45 @@ import { signOut } from "@/lib/sign-out"
 
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[52px_minmax(0,1fr)] gap-3">
+    <div className="grid grid-cols-[60px_minmax(0,1fr)] gap-3">
       <dt className="text-muted-foreground">{name}</dt>
       <dd className="min-w-0 wrap-anywhere">{children}</dd>
     </div>
   )
 }
 
+const LOOK_MS = 1000
+
+/**
+ * True once the page has been in front for a moment. Another site can lay a window over this one, ask for a double
+ * click and close it after the first half: the second would land on "Connect" before anybody has read a word.
+ */
+function useSeen(): boolean {
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function startAgain() {
+      clearTimeout(timer)
+      setSeen(false)
+      if (document.visibilityState === "visible" && document.hasFocus()) timer = setTimeout(() => setSeen(true), LOOK_MS)
+    }
+    startAgain()
+    window.addEventListener("focus", startAgain)
+    window.addEventListener("blur", startAgain)
+    document.addEventListener("visibilitychange", startAgain)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("focus", startAgain)
+      window.removeEventListener("blur", startAgain)
+      document.removeEventListener("visibilitychange", startAgain)
+    }
+  }, [])
+  return seen
+}
+
 /** Asks the signed-in person whether an AI app may connect. Nobody is sent anywhere before a click. */
 export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: string }) {
+  const seen = useSeen()
   const sending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(asked.name)
@@ -42,7 +72,7 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
 
   async function connect(event: FormEvent) {
     event.preventDefault()
-    if (sending.current || !name.trim()) return
+    if (!seen || sending.current || !name.trim()) return
     sending.current = true
     setBusy(true)
     setProblem(null)
@@ -61,7 +91,7 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
   if (asked.problem) {
     return (
       <AuthPage title={`${asked.app} can't connect`}>
-        <p className="mb-1.5 text-muted-foreground wrap-anywhere">{asked.host}</p>
+        <dl className="mb-4"><Fact name="Website">{asked.host}</Fact></dl>
         <p className="mb-6">{asked.problem}</p>
         {problem && <p role="alert" className="mb-4 text-status-err">{problem}</p>}
         <Button onClick={() => leave(asked.cancel)}>Go back</Button>
@@ -71,8 +101,9 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
   return (
     <AuthPage title={`Connect ${asked.app} to Tetra?`}>
       <dl className="grid gap-2.5">
-        <Fact name="App">
-          {asked.app} <span className="text-muted-foreground">{asked.host}</span>
+        <Fact name="App">{asked.app}</Fact>
+        <Fact name="Website">
+          {asked.host}
           {asked.goesTo && <span className="mt-1 block font-medium">{`Goes to ${asked.goesTo}`}</span>}
           {asked.local && (
             <span className="block">This goes to a program on this computer. Go on only if you just started it there.</span>
@@ -101,11 +132,11 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
         </div>
         <div className="grid gap-1 text-[13px] text-muted-foreground">
           <p>What it reads, such as names, addresses and logs, goes to the company that runs it.</p>
-          <p>{"It ends when you disconnect it, or when it isn't used for 90 days."}</p>
+          <p>{"It ends when you disconnect it, when it isn't used for 90 days, or after a year."}</p>
         </div>
         {problem && <p role="alert" className="text-status-err">{problem}</p>}
         <div className="flex gap-2">
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Connect</Button>
+          <Button type="submit" variant="primary" disabled={!seen || busy || !name.trim()}>Connect</Button>
           <Button disabled={busy} onClick={() => leave(asked.cancel)}>Cancel</Button>
         </div>
       </form>

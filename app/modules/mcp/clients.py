@@ -40,6 +40,10 @@ class NotVerified(Exception):
         self.message = message
 
 
+# Letters that look like nothing.
+_BLANK = "\u115f\u1160\u2800\u3164\uffa0"
+_LIKE_A_WEBSITE = re.compile(r"\w[\w.-]*\.[^\W\d_][\w-]+")
+
 # What apps said about themselves, and until when it is believed. Oldest first.
 _kept: dict[str, tuple[float, AiAppClient]] = {}
 
@@ -76,7 +80,7 @@ def _read(client_id: str, document: dict) -> AiAppClient:
             "Connect it with a key from the AI apps page."
         )
     host = urlsplit(client_id).hostname or ""
-    return AiAppClient(client_id, _plain(name) or host, host, addresses)
+    return AiAppClient(client_id, _name(name, host), host, addresses)
 
 
 def _comes_without_a_key(document: dict) -> bool:
@@ -87,9 +91,18 @@ def _comes_without_a_key(document: dict) -> bool:
     return document.get("token_endpoint_auth_method") in (None, "none")
 
 
+def _name(said: str, host: str) -> str:
+    """What the app calls itself, or its website when that says nothing or names another website:
+    only the website is checked, and a name must not pass for it."""
+    name = _plain(said)
+    others = {found.casefold() for found in _LIKE_A_WEBSITE.findall(name)} - {host.casefold()}
+    return host if others or not any(c.isalnum() for c in name) else name
+
+
 def _plain(name: str) -> str:
     """Without what can't be seen, or could turn the text around."""
-    shown = "".join(" " if c.isspace() else c for c in name)
+    shown = unicodedata.normalize("NFKC", name).replace("\u3002", ".")
+    shown = "".join(" " if c.isspace() or c in _BLANK else c for c in shown)
     shown = "".join(c for c in shown if unicodedata.category(c)[0] != "C")
     return " ".join(shown.split())[:LONGEST_NAME].strip()
 

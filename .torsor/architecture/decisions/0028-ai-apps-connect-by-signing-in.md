@@ -33,6 +33,10 @@ shows that address beside the name the app gives itself. The answer goes only to
 app can't be verified, the person sees why and is sent nowhere. If something else is wrong, "Go back" takes the reason to
 the app. Nobody is sent on without a click, because anybody can describe an app and link to us.
 
+Two ways of leading somebody to that click are closed. A name that contains another website, or nothing visible, is
+replaced by the app's own. And "Connect" works only after the page has been in front for a second, because a window laid
+over it and closed in the middle of a double click would bring the second click there; `frame-ancestors` doesn't stop it.
+
 Only a session that began with a sign-in can say yes, never an API key or an AI app.
 
 A connection is a row of `api_tokens` with `kind = mcp`, like a key, plus `client_id`. So the list, Disconnect, an

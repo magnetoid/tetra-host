@@ -35,6 +35,7 @@ from app.services.api_tokens import (
     has_expired,
     hash_token,
 )
+from app.services.audit import record
 from app.services.plugin_state import PluginStateService
 
 LOOKS, CHANGES = "tetra:read", "tetra:write"
@@ -186,6 +187,7 @@ class Connections:
         key = await self._keys.valid(row.connection_id) if row else None
         if key is not None and key.client_id == client_id:
             key.revoked = True
+            await self._note(key, "mcp.disconnect", "by the app")
             await self._session.flush()
 
     # ── Parts ────────────────────────────────────────────────────────────
@@ -238,12 +240,21 @@ class Connections:
 
     async def _ended(self, connection_id: str) -> InvalidGrant:
         """Somebody else has what only the app should have, so the connection ends for both."""
-        await self._session.execute(
-            update(ApiToken).where(ApiToken.id == connection_id).values(revoked=True)
-            .execution_options(synchronize_session=False)
+        ended = await self._session.execute(
+            update(ApiToken).where(ApiToken.id == connection_id, ApiToken.revoked.is_(False))
+            .values(revoked=True).execution_options(synchronize_session=False)
         )
+        if ended.rowcount == 1:
+            key = await self._session.get(ApiToken, connection_id)
+            await self._note(key, "mcp.ended", "An old code or token was used again")
         await self._session.commit()
         return InvalidGrant()
+
+    async def _note(self, key: ApiToken | None, action: str, details: str) -> None:
+        """In Activity, because the connection is gone from the list."""
+        person = await ai_app_person(self._session, key)
+        if key is not None and person is not None:
+            record(self._session, person, action, key.name, details)
 
 
 def _proves(verifier: str, challenge: str) -> bool:

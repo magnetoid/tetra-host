@@ -4,7 +4,7 @@ tokens for access tokens. Asking the person is the console's part, at ``/connect
 All of it answers 404 until ``CONSOLE_URL`` is set, because there is nowhere to ask.
 """
 
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -20,6 +20,18 @@ _ABOUT_THE_ADDRESS = "/.well-known/oauth-protected-resource"
 def resource() -> str:
     """The address of AI apps. A token is for it alone."""
     return f"{get_settings().base_url}/mcp"
+
+
+def is_ours(address: str | None) -> bool:
+    """Whether an app means this address. It needn't say, because there is only one."""
+    if not address:
+        return True
+    try:
+        sent, ours = urlsplit(address), urlsplit(resource())
+    except ValueError:
+        return False
+    # Capitals make no difference in the scheme, which `urlsplit` knows, and in the host.
+    return sent._replace(netloc=sent.netloc.lower()) == ours._replace(netloc=ours.netloc.lower())
 
 
 def sign_in_works() -> bool:
@@ -89,7 +101,7 @@ async def token(request: Request) -> JSONResponse:
         if kind not in ("authorization_code", "refresh_token"):
             raise _Refused("unsupported_grant_type", "Use authorization_code or refresh_token.")
         client_id = _needed(fields, "client_id")
-        if fields.get("resource", resource()) != resource():
+        if not is_ours(fields.get("resource")):
             raise _Refused("invalid_target", f"Tokens are only for {resource()}.")
         async with session_scope() as session:
             connections = Connections(session)

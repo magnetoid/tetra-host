@@ -2,12 +2,13 @@
 
 import pytest
 from plugin_people import seed_people, set_plugin
+from sqlalchemy import select
 from test_ai_app_connections import APP, BACK, VERIFIER, change, connection, db, start
 from test_ai_apps import app_of_acme, ask, call, restarts
 from test_ai_apps import connect as make_key
 
 from app.config import get_settings
-from app.models import ApiToken, PluginSwitch
+from app.models import ApiToken, AuditEvent, PluginSwitch
 from app.models.api_token import KIND_MCP
 
 CONSOLE = "https://console.example"
@@ -113,6 +114,18 @@ def test_token_answers(client, people, left_out):
     assert next_pair.status_code == 200 and next_pair.json()["access_token"] != given["access_token"]
 
 
+@pytest.mark.parametrize("capitals", ["server", "app"])
+def test_the_host_may_be_written_in_capitals(client, people, monkeypatch, capitals):
+    monkeypatch.setattr(get_settings(), "base_url", "https://Panel.example" if capitals == "server" else "https://panel.example")
+    sent = "https://panel.example/mcp" if capitals == "server" else "HTTPS://PANEL.example/mcp"
+    assert fetch(client, start(), resource=sent).status_code == 200
+    wrong(fetch(client, start("Two"), resource="https://panel.example/other"), "invalid_target")
+
+
+def _events(action) -> list[AuditEvent]:
+    return db(lambda s: s.scalars(select(AuditEvent).where(AuditEvent.action == action))).all()
+
+
 def test_what_the_token_address_refuses(client, people):
     code = start()
     for missing in ("grant_type", "code", "code_verifier", "client_id"):
@@ -163,8 +176,14 @@ def test_a_reused_secret_ends_the_connection_over_http(client, people, what):
         assert ask(client, latest["access_token"]).status_code == 200
         given, again = latest, renew(client, given["refresh_token"])
     wrong(again, "invalid_grant")
-    assert ask(client, given["access_token"]).status_code == 401
+    refused = ask(client, given["access_token"])
+    assert refused.status_code == 401 and "Connect the app again" in refused.text
     wrong(renew(client, given["refresh_token"]), "invalid_grant")
+    wrong(fetch(client, code), "invalid_grant")
+    # Written once, so that a thief can't fill the record.
+    (event,) = _events("mcp.ended")
+    assert (event.target, event.actor_email) == ("Claude", "owner@acme.example")
+    assert event.details == "An old code or token was used again"
 
 
 RESTART = {"project": "acme-web", "confirm": True}
@@ -201,6 +220,8 @@ def test_revoke_always_answers_200(client, people):
     assert ask(client, given["access_token"]).status_code == 200
     assert client.post("/oauth/revoke", data={"token": given["refresh_token"], "client_id": APP}).status_code == 200
     assert ask(client, given["access_token"]).status_code == 401
+    (event,) = _events("mcp.disconnect")
+    assert (event.target, event.details) == ("Claude", "by the app")
 
 
 @pytest.mark.parametrize("scope", ["read", "full", "ask"])

@@ -202,6 +202,10 @@ def test_required_fields(says, change):
 
 @pytest.mark.parametrize(("name", "shown"), [
     ("Cl\u202eaude\n", "Claude"), ("  My \t app ", "My app"), ("x" * 90, "x" * 60), ("\u200b\u202e", "claude.ai"),
+    # Letters that look like nothing, and names that could pass for the address beside them.
+    ("\u3164", "claude.ai"), ("\u2800 \u115f", "claude.ai"), ("--", "claude.ai"), ("ChatGPT chatgpt.com", "claude.ai"),
+    ("chatgpt\uff0ecom", "claude.ai"), ("chatgpt\u3002com", "claude.ai"), ("by claude.ai", "by claude.ai"),
+    ("Claude 4.5", "Claude 4.5"), ("Приложение", "Приложение"),
 ])
 def test_control_characters_leave_the_name(says, name, shown):
     says(CLAUDE | {"client_name": name})

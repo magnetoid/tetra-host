@@ -1302,7 +1302,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
-    "pauses": "Every connected AI app stops at once. The keys work again when you switch it on.",
+    "pauses": "Every connected AI app stops at once. They work again when you switch it on.",
     "contributes": {
       "menu": [],
       "project_tabs": [],

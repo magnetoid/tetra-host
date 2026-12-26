@@ -39,6 +39,8 @@ router = APIRouter()
 _tools = ThreadPoolExecutor(max_workers=16, thread_name_prefix="mcp")
 # How many of those one person may have at a time. The rest of their questions wait.
 _AT_ONCE = 4
+_WRONG_KEY = "This key doesn't work. Make a new one on the AI apps page of your account."
+_NOT_ANY_MORE = "This connection doesn't work any more. Connect the app again."
 _places: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 # AI apps give up at about a minute. The work itself goes on.
 _LONGEST_WAIT = 120
@@ -171,7 +173,7 @@ async def _who(request: Request) -> _AiApp:
         if key is None or person is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="This key doesn't work. Make a new one on the AI apps page of your account.",
+                detail=_NOT_ANY_MORE if secret.startswith(ACCESS_TOKEN) else _WRONG_KEY,
                 headers={"WWW-Authenticate": _sign_in_first(wrong=bool(secret))},
             )
         await PluginStateService(session, get_settings()).ensure_on("mcp", person.tenant_id)
