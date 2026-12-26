@@ -46,7 +46,8 @@ export function SetUpMail({
         <>
           <p className="mt-1.5 text-muted-foreground">
             Setting it up adds the MX, SPF, DKIM and DMARC records, so that mail to and from {domain} arrives and isn't taken
-            for spam. Then you can add mailboxes and aliases.
+            for spam. Then you can add mailboxes and aliases. If the domain already gets its mail somewhere else, that goes on:
+            you change its MX and SPF records yourself when you want the mail to come here.
           </p>
           {canChange ? (
             <div className="mt-4">

@@ -30,7 +30,7 @@ from app.models.tenant_resource import (
 from app.modules.dns.service import DnsService
 from app.modules.domains import dns_lookup
 from app.modules.mail.records import compare
-from app.services.cloudflare import CloudflareZone
+from app.services.cloudflare import CloudflareDNSRecord, CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
     MailcowAlias,
@@ -67,9 +67,31 @@ UNREADABLE = (
     "The DNS records of this domain couldn't be read, so nothing was added. "
     "Try again in a few minutes."
 )
+DIFFERENT = "A different record is there. Change it where you keep this domain's DNS."
+MAIL_ELSEWHERE = "This domain's mail goes to another server, so this wasn't added."
 NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
+
+def _at(in_zone: list[CloudflareDNSRecord], rtype: str, name: str) -> list[str]:
+    """What the zone has at this name, of this type."""
+    return [
+        r.content for r in in_zone if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
+    ]
+
+
+def _to_leave(checks: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """The records not to add, by (type, name), and why. A second SPF or DMARC would break
+    both. While mail goes to another server, our SPF and DMARC would have the mail that is
+    sent from there taken for spam; DKIM only adds a key."""
+    elsewhere = any(c["type"] == "MX" and c["state"] == "different" for c in checks)
+    leave = {}
+    for c in checks:
+        if c["state"] != "missing":
+            leave[c["type"], c["name"]] = "Already there." if c["state"] == "ok" else DIFFERENT
+        elif elsewhere and not c["wanted"].lower().startswith("v=dkim1"):
+            leave[c["type"], c["name"]] = MAIL_ELSEWHERE
+    return leave
 
 
 # One mail write at a time per team, so two at once can't both pass the plan's check.
@@ -633,11 +655,13 @@ class MailService:
         read, or it raises 409 UNREADABLE: public DNS can't say what is in the zone."""
         dkim_name, dkim_txt = await self._dkim(domain)
         planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
-        in_zone: list[Any] | None = None
+        in_zone: list[CloudflareDNSRecord] | None = None
         try:
             zone = await self.teams_zone(session, tenant_id, domain)
             if zone is not None:
-                in_zone = await DnsService(self.request).client.list_dns_records(zone.id)
+                in_zone = await DnsService(self.request).client.list_dns_records(
+                    zone.id, refresh=zone_only
+                )
         except ProviderAPIError:
             zone, in_zone = None, None
         if zone_only and in_zone is None:
@@ -646,10 +670,7 @@ class MailService:
         for rtype, name, wanted, _priority in planned:
             answers: list[str] | None
             if in_zone is not None:
-                answers = [
-                    r.content for r in in_zone
-                    if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
-                ]
+                answers = _at(in_zone, rtype, name)
             else:
                 try:
                     answers = await dns_lookup.look_up(rtype, name)
@@ -689,23 +710,17 @@ class MailService:
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> tuple[str, list[dict[str, str]]]:
         """Add the records the domain is missing to the team's own zone. A different record
-        already there is left as it is: a second SPF or DMARC would break both."""
+        already there is left as it is (see ``_to_leave``)."""
         domain = domain.strip().lower()
         await self._ensure_domain_access(session, tenant_id, domain)
         self._require_actions()
         if await self.teams_zone(session, tenant_id, domain) is None:
             raise ProviderAPIError(service="Cloudflare", message=NOT_KEPT_HERE, status_code=409)
         checks = await self.record_checks(session, tenant_id, domain, zone_only=True)
-        leave = {
-            (c["type"], c["name"]): (
-                "Already there." if c["state"] == "ok"
-                else "A different record is there. Change it where you keep this domain's DNS."
-            )
-            for c in checks if c["state"] != "missing"
-        }
         dkim_name, dkim_txt = await self._dkim(domain)
         return await self._provision_mail_dns(
-            session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt, leave=leave
+            session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt,
+            leave=_to_leave(checks),
         )
 
     async def teams_zone(
@@ -759,6 +774,7 @@ class MailService:
         """Create MX/SPF/DKIM/DMARC in the tenant's matching Cloudflare zone.
 
         ``leave`` names records not to create, by (type, name), with the reason reported.
+        Without it the zone is read first; if it can't be, nothing is created.
 
         Entirely best-effort: every outcome is reported per record ("created" /
         "failed" / "skipped") and never fails the domain creation itself.
@@ -780,10 +796,19 @@ class MailService:
             return skipped(f"Could not list zones: {exc}")
         if zone is None:
             return skipped("No matching Cloudflare zone.")
+        if leave is None:
+            try:
+                in_zone = await dns.client.list_dns_records(zone.id, refresh=True)
+            except ProviderAPIError:
+                return skipped(UNREADABLE)
+            leave = _to_leave([
+                compare(rtype, name, content, _at(in_zone, rtype, name))
+                for rtype, name, content, _prio in planned
+            ])
 
         report: list[dict[str, str]] = []
         for rtype, name, content, priority in planned:
-            if leave and (rtype, name) in leave:
+            if (rtype, name) in leave:
                 report.append(
                     {"name": name, "record_type": rtype, "status": "skipped",
                      "detail": leave[(rtype, name)]}

@@ -275,9 +275,14 @@ function addMissing(store: Store, domain: string) {
   if (!zone) {
     return { dns_zone: "", dns_records: wanted(domain).map(([type, name]) => ({ name, record_type: type, status: "skipped", detail: "No matching Cloudflare zone." })) }
   }
-  const report = records(store, domain).map((check) => {
+  const checks = records(store, domain)
+  const elsewhere = checks.some((c) => c.type === "MX" && c.state === "different")
+  const report = checks.map((check) => {
     if (check.state !== "missing") {
       return { name: check.name, record_type: check.type, status: "skipped", detail: check.state === "ok" ? "Already there." : "A different record is there. Change it where you keep this domain's DNS." }
+    }
+    if (elsewhere && !check.wanted.startsWith("v=DKIM1")) {
+      return { name: check.name, record_type: check.type, status: "skipped", detail: "This domain's mail goes to another server, so this wasn't added." }
     }
     zone.records.push({
       id: `r${++store.counter + 100}`, type: check.type, name: check.name, content: check.wanted, ttl: 1, proxied: null,
