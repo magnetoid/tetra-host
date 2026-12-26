@@ -103,8 +103,8 @@ class MailcowQuarantineItem(BaseModel):
 def normalize_domain(raw: dict[str, Any]) -> MailcowDomain:
     return MailcowDomain(
         domain_name=str(raw.get("domain_name") or raw.get("domain") or "unknown"),
-        mailboxes=int(raw.get("max_num_mboxes_for_domain") or raw.get("mboxes_in_domain") or 0),
-        aliases=int(raw.get("max_num_aliases_for_domain") or raw.get("aliases_in_domain") or 0),
+        mailboxes=int(raw.get("mboxes_in_domain") or 0),
+        aliases=int(raw.get("aliases_in_domain") or 0),
         quota_bytes=int(raw.get("maxquota") or raw.get("defquota") or 0),
         active=str(raw.get("active", "1")) in {"1", "true", "True"},
     )
