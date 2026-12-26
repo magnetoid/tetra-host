@@ -125,10 +125,10 @@ class OpenRouterClient:
         if limit is not None:
             body["limit"] = limit
         if limit_reset:
-            body["limitReset"] = limit_reset
+            body["limit_reset"] = limit_reset
         payload = await request_json(
             self.http_client, service="OpenRouter", method="POST",
-            url=f"{OPENROUTER_API}/keys", headers=self.headers(), json_body=body,
+            url=f"{OPENROUTER_API}/keys", headers=self.headers(), json_body=body, once=True,
         )
         return payload if isinstance(payload, dict) else {}
 
@@ -148,12 +148,15 @@ class OpenRouterClient:
         return payload.get("data", {}) if isinstance(payload, dict) else {}
 
     async def update_key(
-        self, key_hash: str, *, limit: float | None = None, disabled: bool | None = None
+        self, key_hash: str, *, limit: float | None = None, limit_reset: str | None = None,
+        disabled: bool | None = None,
     ) -> dict[str, Any]:
         logger.info("updating OpenRouter key %s (limit=%s, disabled=%s)", key_hash, limit, disabled)
         body: dict[str, Any] = {}
         if limit is not None:
             body["limit"] = limit
+        if limit_reset:
+            body["limit_reset"] = limit_reset
         if disabled is not None:
             body["disabled"] = disabled
         payload = await request_json(

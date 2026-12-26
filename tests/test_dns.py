@@ -104,6 +104,33 @@ def test_dns_denies_foreign_zone_selection(client, monkeypatch):
     assert all(record["id"] != "rec-2" for record in payload["records"])
 
 
+def test_only_the_teams_own_zone_is_read(client, monkeypatch):
+    """Another team's zone comes first in Cloudflare, and its name ends like the team's."""
+    asyncio.run(_seed_dns_tenant())
+    _mock_cloudflare(monkeypatch)
+    rival = CloudflareZone(id="zone-r", name="aa.test", status="active")
+    records = {"zone-a": RECORDS["zone-a"], "zone-r": [
+        CloudflareDNSRecord(id="rec-r", type="TXT", name="private.aa.test", content="their-secret", ttl=1)
+    ]}
+    asked = []
+
+    async def list_zones(self, refresh=False):
+        return [rival, *ZONES]
+
+    async def list_dns_records(self, zone_id, refresh=False):
+        asked.append(zone_id)
+        return records.get(zone_id, [])
+
+    monkeypatch.setattr("app.services.cloudflare.CloudflareClient.list_zones", list_zones)
+    monkeypatch.setattr("app.services.cloudflare.CloudflareClient.list_dns_records", list_dns_records)
+    headers = _login(client)
+    for query in ({}, {"zone": "zone-r"}, {"zone": "zone-a"}):
+        answer = client.get("/api/v1/dns", params=query, headers=headers).json()
+        assert answer["selected_zone"] == "zone-a"
+        assert [r["id"] for r in answer["records"]] == ["rec-1"]
+    assert set(asked) == {"zone-a"}
+
+
 def test_dns_platform_admin_sees_all_zones(client, monkeypatch):
     _mock_cloudflare(monkeypatch)
 

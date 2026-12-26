@@ -37,7 +37,23 @@ def providers(monkeypatch):
 
     async def delete_bucket(self, name):
         refuse()
+        if name not in state.buckets:
+            raise ProviderAPIError(
+                service="Cloudflare R2", status_code=404, code=10006,
+                message="The specified bucket does not exist.",
+            )
+        if state.buckets[name].get("files") or state.buckets[name].get("uploading"):
+            raise ProviderAPIError(
+                service="Cloudflare R2", status_code=409, code=10008,
+                message="The bucket you tried to delete is not empty",
+            )
         state.buckets.pop(name, None)
+
+    async def delete_files(self, name, *, seconds):
+        """``in_one_go``: how many files there is time for."""
+        files = state.buckets[name].get("files", [])
+        del files[:state.buckets[name].get("in_one_go", 1000)]
+        return not files
 
     async def create_bucket_credentials(self, bucket_name, *, label):
         return {"access_key_id": f"AK-{bucket_name}", "secret_access_key": f"SK-{bucket_name}"}
@@ -47,7 +63,7 @@ def providers(monkeypatch):
         state.made += 1
         key_hash = f"h{state.made}"
         data = {"hash": key_hash, "label": name, "name": name, "limit": limit, "usage": 0.0,
-                "usage_monthly": 0.0, "disabled": False}
+                "usage_monthly": 0.0, "disabled": False, "limit_reset": limit_reset}
         state.keys[key_hash] = data
         return {"key": f"sk-or-v1-secret-{state.made}", "data": dict(data)}
 
@@ -55,21 +71,24 @@ def providers(monkeypatch):
         refuse()
         return dict(state.keys[key_hash])
 
-    async def update_key(self, key_hash, *, limit=None, disabled=None, **_):
+    async def update_key(self, key_hash, *, limit=None, limit_reset=None, disabled=None):
         refuse()
         data = state.keys[key_hash]
         if limit is not None:
             data["limit"] = limit
+        if limit_reset is not None:
+            data["limit_reset"] = limit_reset
         if disabled is not None:
             data["disabled"] = disabled
         return dict(data)
 
     async def delete_key(self, key_hash):
         refuse()
-        state.keys.pop(key_hash, None)
+        if state.keys.pop(key_hash, None) is None:
+            raise ProviderAPIError(service="OpenRouter", message="API key not found", status_code=404)
 
     for name, fake in {
-        "create_bucket": create_bucket, "delete_bucket": delete_bucket,
+        "create_bucket": create_bucket, "delete_bucket": delete_bucket, "delete_files": delete_files,
         "create_bucket_credentials": create_bucket_credentials,
     }.items():
         monkeypatch.setattr(R2Client, name, fake)

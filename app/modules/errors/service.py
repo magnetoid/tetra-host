@@ -2,10 +2,11 @@
 
 Config-gated (like the analytics integration): with no ``GLITCHTIP_URL`` the Errors
 tab shows a "connect error tracking" state. Each project maps to a GlitchTip project
-(found or created on demand by a slug derived from the engine app), tenant-isolated by
+(found or created on demand by a slug that is the app's alone), tenant-isolated by
 ``resolve_engine_app``. Returns the project DSN (to wire the SDK) plus recent issues.
 """
 
+import hashlib
 import re
 from typing import Any
 
@@ -13,7 +14,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.build_diagnostics import Diagnosis
-from app.services.engine_apps import resolve_engine_app
+from app.services.engine_apps import EngineAppRef, resolve_engine_app
 from app.services.error_diagnostics import analyze_error, anthropic_error_diagnoser
 from app.services.glitchtip import GlitchtipClient
 
@@ -24,6 +25,14 @@ _UNSET = object()
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", (value or "").lower()).strip("-")
     return slug or "project"
+
+
+def _project_slug(app: EngineAppRef) -> str:
+    """The app's project in GlitchTip, which is one for all teams: whoever gets the same slug
+    reads the same crashes. So it is made from the team and the stack, never from a name that
+    people choose. GlitchTip makes the slug from the project's name and cuts it at 50."""
+    own = hashlib.sha256(f"{app.tenant_id}/{app.project}".encode()).hexdigest()[:16]
+    return f"{_slugify(app.project)[:33].strip('-')}-{own}"
 
 
 def _issue(raw: dict[str, Any]) -> dict[str, Any]:
@@ -63,10 +72,8 @@ class ErrorsService:
         if not self.glitchtip.is_configured():
             return {"configured": False, "ready": False}
 
-        name = app.name
-        slug = _slugify(name)
-
-        project = await self.glitchtip.find_or_create_project(slug=slug, name=name)
+        slug = _project_slug(app)
+        project = await self.glitchtip.find_or_create_project(slug=slug, name=slug)
         if project is None:
             return {
                 "configured": True,

@@ -13,6 +13,7 @@ import re
 from collections.abc import Awaitable, Callable
 from secrets import token_hex
 
+import idna
 from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +35,8 @@ logger = logging.getLogger(__name__)
 TxtResolver = Callable[[str], Awaitable[list[str]]]
 
 _HOSTNAME = re.compile(
-    r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+    r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"([a-z]{2,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$"
 )
 CHALLENGE_PREFIX = "_tetra-challenge"
 IMPORTED = "This app was imported. Its addresses are still set up on the server."
@@ -74,6 +76,12 @@ class DomainsService:
     @staticmethod
     def normalize_hostname(hostname: str) -> str:
         host = (hostname or "").strip().lower().rstrip(".")
+        if not host.isascii():
+            # DNS, the router and Cloudflare know such a name by its xn-- form.
+            try:
+                host = idna.encode(host, uts46=True).decode()
+            except idna.IDNAError:
+                host = ""
         if not _HOSTNAME.match(host):
             raise ValueError("Enter a valid domain name, e.g. www.example.com.")
         base = get_settings().apps_base_domain

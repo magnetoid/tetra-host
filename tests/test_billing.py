@@ -2,10 +2,14 @@
 
 import asyncio
 
+import pytest
+
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.billing import MICRO_USD_PER_USD
 from app.modules.auth.service import AuthService
+from app.modules.billing.credits import CreditService
 from app.modules.billing.service import compute_resale_cents
 
 
@@ -89,3 +93,34 @@ def test_charges_ledger_scoping(client):
     headers = _login(client, "r@br.test")
     # empty ledger, platform-admin path returns a list
     assert client.get("/api/v1/billing/charges", headers=headers).json() == []
+
+
+@pytest.mark.parametrize("before", [0, 1])
+def test_top_ups_at_the_same_moment_all_count(client, before):  # noqa: ARG001
+    """The first ones of a team, which make its wallet, and those that find one."""
+    async def top_up() -> None:
+        async with session_scope() as session:
+            await CreditService(session).topup("t1", 2 * MICRO_USD_PER_USD)
+
+    async def go() -> tuple[int, int]:
+        for _ in range(before):
+            await top_up()
+        await asyncio.gather(*(top_up() for _ in range(5)))
+        async with session_scope() as session:
+            ledger = sum(t.delta_micro_usd for t in await CreditService(session).transactions("t1"))
+            return await CreditService(session).balance("t1"), ledger
+
+    total = 2 * MICRO_USD_PER_USD * (before + 5)
+    assert asyncio.run(go()) == (total, total)
+
+
+def test_the_balance_is_right_after_changes_in_one_request(client):  # noqa: ARG001
+    async def go() -> list[int]:
+        async with session_scope() as session:
+            wallet = CreditService(session)
+            return [
+                await wallet.balance("t1"), await wallet.topup("t1", 500), await wallet.debit("t1", 700),
+                await wallet.adjust("t1", 50), await wallet.balance("t1"),
+            ]
+
+    assert asyncio.run(go()) == [0, 500, -200, -150, -150]

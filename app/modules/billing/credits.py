@@ -5,7 +5,8 @@ the balance gates whether a tenant may start a new call (soft cap: check-before,
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Tenant
@@ -24,30 +25,34 @@ class CreditService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def _wallet(self, tenant_id: str, *, create: bool = False) -> TenantCredit | None:
-        wallet = await self.session.get(TenantCredit, tenant_id)
-        if wallet is None and create:
-            wallet = TenantCredit(tenant_id=tenant_id, balance_micro_usd=0)
-            self.session.add(wallet)
-            await self.session.flush()
-        return wallet
-
     async def balance(self, tenant_id: str) -> int:
         """Current balance in micro-USD (0 when the tenant has no wallet yet)."""
-        wallet = await self._wallet(tenant_id)
-        return wallet.balance_micro_usd if wallet else 0
+        return await self.session.scalar(
+            select(TenantCredit.balance_micro_usd).where(TenantCredit.tenant_id == tenant_id)
+        ) or 0
 
     async def _apply(self, tenant_id: str, delta: int, *, kind: str, reference: str) -> int:
-        wallet = await self._wallet(tenant_id, create=True)
-        assert wallet is not None
-        wallet.balance_micro_usd += delta
+        """The database adds, not the panel: of two changes at once, both count."""
+        dialect = sqlite if self.session.get_bind().dialect.name == "sqlite" else postgresql
+        await self.session.execute(
+            dialect.insert(TenantCredit)
+            .values(tenant_id=tenant_id, balance_micro_usd=0)
+            .on_conflict_do_nothing(index_elements=["tenant_id"])
+        )
+        balance = await self.session.scalar(
+            update(TenantCredit)
+            .where(TenantCredit.tenant_id == tenant_id)
+            .values(balance_micro_usd=TenantCredit.balance_micro_usd + delta)
+            .returning(TenantCredit.balance_micro_usd)
+            .execution_options(synchronize_session=False)
+        )
         self.session.add(
             CreditTransaction(
                 tenant_id=tenant_id, delta_micro_usd=delta, kind=kind, reference=reference
             )
         )
         await self.session.flush()
-        return wallet.balance_micro_usd
+        return balance
 
     async def topup(self, tenant_id: str, amount_micro_usd: int, *, reference: str = "") -> int:
         """Add prepaid credit (amount must be positive). Returns the new balance."""

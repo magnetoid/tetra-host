@@ -48,7 +48,7 @@ def test_zero_mapping_non_platform_tenant_is_denied(client):  # noqa: ARG001
 
     zone = CloudflareZone(id="z1", name="example.com", status="active")
 
-    async def _run() -> tuple[bool, tuple]:
+    async def _run() -> tuple[bool, list]:
         async with session_scope() as session:
             flt = TenantResourceFilter(session, cust_id)
 
@@ -58,18 +58,14 @@ def test_zero_mapping_non_platform_tenant_is_denied(client):  # noqa: ARG001
                 external_id="z1",
             )
 
-            zones_out, records_out, selected_out = await flt.filter_dns(
-                [zone], [], selected_zone=zone.id
-            )
+            zones_out = await flt.filter_zones([zone])
 
-        return accessible, (zones_out, records_out, selected_out)
+        return accessible, zones_out
 
-    accessible, (zones_out, records_out, selected_out) = asyncio.run(_run())
+    accessible, zones_out = asyncio.run(_run())
 
     assert accessible is False, "is_resource_accessible should deny a non-platform tenant with no mappings"
-    assert zones_out == [], "filter_dns should return empty zones for non-platform tenant with no mappings"
-    assert records_out == [], "filter_dns should return empty records for non-platform tenant with no mappings"
-    assert selected_out == "", "filter_dns should return empty selected_zone for non-platform tenant with no mappings"
+    assert zones_out == [], "filter_zones should return no zones for non-platform tenant with no mappings"
 
 
 def test_platform_scope_tenant_sees_all_without_mappings(client):  # noqa: ARG001
@@ -78,7 +74,7 @@ def test_platform_scope_tenant_sees_all_without_mappings(client):  # noqa: ARG00
 
     zone = CloudflareZone(id="z1", name="example.com", status="active")
 
-    async def _run() -> tuple[bool, tuple]:
+    async def _run() -> tuple[bool, list]:
         async with session_scope() as session:
             flt = TenantResourceFilter(session, plat_id)
 
@@ -88,14 +84,11 @@ def test_platform_scope_tenant_sees_all_without_mappings(client):  # noqa: ARG00
                 external_id="z1",
             )
 
-            zones_out, records_out, selected_out = await flt.filter_dns(
-                [zone], [], selected_zone=zone.id
-            )
+            zones_out = await flt.filter_zones([zone])
 
-        return accessible, (zones_out, records_out, selected_out)
+        return accessible, zones_out
 
-    accessible, (zones_out, records_out, selected_out) = asyncio.run(_run())
+    accessible, zones_out = asyncio.run(_run())
 
     assert accessible is True, "is_resource_accessible should allow a platform-scope tenant with no mappings"
-    assert zones_out == [zone], "filter_dns should return all zones for platform-scope tenant"
-    assert selected_out == zone.id, "filter_dns should preserve selected_zone for platform-scope tenant"
+    assert zones_out == [zone], "filter_zones should return all zones for platform-scope tenant"

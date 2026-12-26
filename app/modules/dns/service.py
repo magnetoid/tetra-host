@@ -101,17 +101,6 @@ class DnsService:
                 message="Somebody changed this record meanwhile. The list shows it as it is now.",
             )
 
-    async def load(
-        self,
-        *,
-        zone_id: str | None = None,
-        refresh: bool = False,
-    ) -> tuple[list[CloudflareZone], list[CloudflareDNSRecord]]:
-        zones = await self.client.list_zones(refresh=refresh)
-        selected_zone = zone_id or (zones[0].id if zones else "")
-        records = await self.client.list_dns_records(selected_zone, refresh=refresh) if selected_zone else []
-        return zones, records
-
     async def load_for_tenant(
         self,
         session: AsyncSession,
@@ -120,13 +109,15 @@ class DnsService:
         zone_id: str | None = None,
         refresh: bool = False,
     ) -> tuple[list[CloudflareZone], list[CloudflareDNSRecord], str]:
-        zones, records = await self.load(zone_id=zone_id, refresh=refresh)
-        selected_zone = zone_id or (zones[0].id if zones else "")
-        return await TenantResourceFilter(session, tenant_id).filter_dns(
-            zones,
-            records,
-            selected_zone=selected_zone,
+        """The team's zones, and the records of one of them: ``zone_id`` when it is theirs,
+        else the first. The records of a zone that isn't theirs are never read."""
+        zones = await TenantResourceFilter(session, tenant_id).filter_zones(
+            await self.client.list_zones(refresh=refresh)
         )
+        ids = [zone.id for zone in zones]
+        selected = zone_id if zone_id in ids else next(iter(ids), "")
+        records = await self.client.list_dns_records(selected, refresh=refresh) if selected else []
+        return zones, records, selected
 
     async def create_record(
         self,

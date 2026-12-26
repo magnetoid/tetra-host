@@ -2713,7 +2713,7 @@ def cmd_mail_domain_add(args: argparse.Namespace) -> int:
 
 def cmd_mail_domain_rm(args: argparse.Namespace) -> int:
     if not args.yes:
-        print("Refusing to delete without --yes (removes the domain and its mailboxes).")
+        print("Refusing to delete without --yes (mail to the domain is then refused; delete its mailboxes first).")
         return 1
     result = client_from_config().delete_mail_domain(args.domain)
     print(c("✓", "32") + f" {result.get('message', 'domain deleted')}")
@@ -3708,7 +3708,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("name")
     sp.add_argument("--project", required=True, help="the project, by its address")
     sp.set_defaults(func=cmd_storage_move)
-    sp = storage.add_parser("rm", help="delete a bucket")
+    sp = storage.add_parser("rm", help="delete an empty bucket")
     sp.add_argument("name")
     sp.set_defaults(func=cmd_storage_rm)
 

@@ -4,6 +4,7 @@ later answer, a list, an event or the log. A password someone typed is never sen
 import asyncio
 import logging
 
+from app.services.mailcow import MailcowAppPassword
 from tests.mail_fakes import mailcow  # noqa: F401 (a fixture)
 from tests.plugin_people import seed_people
 from tests.test_mail_roles import _events, _own
@@ -84,3 +85,18 @@ def test_short_typed_password_is_refused_without_echo(client, mailcow):  # noqa:
     assert answer.status_code == 422
     assert answer.json() == {"detail": "Use at least 8 characters."}
     assert "s3cr3t" not in answer.text
+
+
+def test_a_username_that_hides_another_teams_mailbox_is_404(client, mailcow):  # noqa: F811
+    """The part after "@" is the team's own domain, but in an address of Mailcow's API the
+    name would stop at "?" and mean the mailbox of somebody else."""
+    people = _acme(client, mailcow)
+    mailcow.app_passwords[77] = ("victim@rival.example", MailcowAppPassword(id=77, name="Phone"))
+    for name in ("victim%2540rival.example%3Fx@acme.example", "victim%252540rival.example%253Fx@acme.example"):
+        address = f"{API}/mailboxes/{name}/app-passwords"
+        assert client.get(address, headers=people.member).status_code == 404
+        assert client.delete(f"{address}/77", headers=people.owner).status_code == 404
+    assert not [c for c in mailcow.calls if "app_password" in c[0]]
+    assert 77 in mailcow.app_passwords
+    # What an address may really hold still works.
+    assert client.get(f"{API}/mailboxes/a.b+c_d-e@acme.example/app-passwords", headers=people.member).status_code == 200
