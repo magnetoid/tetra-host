@@ -1,0 +1,53 @@
+name: Mail
+
+# A whole Mailcow takes minutes to start, so it runs only when something about it changes. A pull
+# request shows what the last push to its branch said.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/mail.yml
+      - scripts/ci/mailcow.sh
+      - tests/test_real_mail.py
+      - app/modules/backups/**
+      - app/services/app_databases.py
+      - app/services/docker_engine.py
+      - app/services/mailcow.py
+      - app/services/restic.py
+
+concurrency:
+  group: mail-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  real-mailcow:
+    name: Mail with a real Mailcow ${{ matrix.mailcow }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # One that is a few months old, and the newest.
+        mailcow: [2026-05c, 2026-12a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -r requirements.txt -e ".[dev]"
+      - name: A Mailcow to throw away
+        run: scripts/ci/mailcow.sh ${{ matrix.mailcow }}
+      - name: Copy the mail while it runs, and bring a mailbox back
+        run: pytest -q -s tests/test_real_mail.py
+        env:
+          TETRA_REAL_MAILCOW: "1"
+      - name: What Mailcow said
+        if: failure()
+        run: |
+          cd /opt/mailcow-trial
+          docker compose logs --tail 80 dovecot-mailcow php-fpm-mailcow nginx-mailcow

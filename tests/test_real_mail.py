@@ -1,0 +1,502 @@
+"""Mail with a real Mailcow, Dovecot and restic: GitHub's machines run this (`mail.yml`), on a
+Mailcow that `scripts/ci/mailcow.sh` puts up and that is thrown away afterwards.
+
+These say what the panel's backups of mail are built on: that a mail server is copied whole while it
+runs, and that Dovecot's own import opens the encrypted messages of a backup. They ask Docker, restic
+and Dovecot themselves, so that a new Mailcow that breaks something is told from a panel that does.
+"""
+
+import asyncio
+import hashlib
+import imaplib
+import json
+import os
+import re
+import shlex
+import ssl
+import subprocess
+import threading
+import time
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.cache import TTLCache
+from app.services.app_databases import found_database
+from app.services.mailcow import MailcowClient
+from app.services.restic import IMAGE
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("TETRA_REAL_MAILCOW") != "1", reason="needs a Mailcow that it may fill with tests"
+)
+
+STACK = "mailcowtrial"
+DOMAIN = "shop.example"
+PASSWORD = "Only-for-a-trial-2026"
+BACK = "Restored 20 Dec"
+VOLUMES = ("vmail", "crypt", "redis", "rspamd", "postfix")
+STAGING = "_restored/trial"
+MB = 1024**2
+# "Računi", as IMAP writes it.
+ACCENTED = "Ra&AQ0-uni"
+
+
+def found(what: str, value: object) -> None:
+    """For the plan's findings, read from the log of the run."""
+    print(f"FOUND {what}: {value}", flush=True)
+
+
+def docker(*args: str, given: bytes | None = None, code: int | None = 0) -> subprocess.CompletedProcess:
+    done = subprocess.run(["docker", *args], input=given, capture_output=True, check=False)
+    if code is not None:
+        assert done.returncode == code, (args, done.stdout[-2000:], done.stderr[-2000:])
+    return done
+
+
+def inside(service: str, script: str, *, code: int | None = 0) -> subprocess.CompletedProcess:
+    return docker("compose", "-p", STACK, "exec", "-T", service, "sh", "-c", script, code=code)
+
+
+def dovecot(script: str, *, code: int | None = 0) -> str:
+    done = inside("dovecot-mailcow", script, code=code)
+    return done.stdout.decode()
+
+
+def database(statement: str) -> list[list[str]]:
+    script = (
+        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mariadb -uroot -N -B "$MYSQL_DATABASE" -e '
+        + shlex.quote(statement)
+    )
+    return [line.split("\t") for line in inside("mysql-mailcow", script).stdout.decode().splitlines()]
+
+
+def mailcow(ask) -> object:
+    async def with_client():
+        async with httpx.AsyncClient(timeout=60) as http:
+            return await ask(MailcowClient(
+                base_url=os.environ["MAILCOW_URL"], api_key=os.environ["MAILCOW_API_KEY"],
+                http_client=http, cache=TTLCache(),
+            ))
+
+    return asyncio.run(with_client())
+
+
+def volume(name: str) -> str:
+    return f"{STACK}_{name}-vol-1"
+
+
+# ── People, who read their mail over IMAP like anybody ───────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    flags: tuple[str, ...]
+    date: str
+    digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class Person:
+    name: str
+
+    @property
+    def address(self) -> str:
+        return f"{self.name}@{DOMAIN}"
+
+    def sign_in(self) -> imaplib.IMAP4_SSL:
+        insecure = ssl.create_default_context()
+        insecure.check_hostname, insecure.verify_mode = False, ssl.CERT_NONE
+        for attempt in range(12):
+            try:
+                imap = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=insecure, timeout=60)
+                imap.login(self.address, PASSWORD)
+                return imap
+            except (imaplib.IMAP4.error, OSError) as exc:
+                problem = exc
+                time.sleep(5)
+        raise AssertionError(f"{self.address} couldn't sign in: {problem}")
+
+    def put(self, folder: str, letters: list[bytes], flags: str = "") -> None:
+        imap = self.sign_in()
+        imap.create(f'"{folder}"')
+        for n, letter in enumerate(letters):
+            when = imaplib.Time2Internaldate(1_766_000_000 + n * 60)
+            answer, said = imap.append(f'"{folder}"', flags, when, letter)
+            assert answer == "OK", (folder, said)
+        imap.logout()
+
+    def read(self) -> dict[str, dict[int, Message]]:
+        """Everything in the mailbox: by folder and by the number that IMAP gives a message."""
+        imap = self.sign_in()
+        everything = {}
+        _, rows = imap.list()
+        for row in rows:
+            name = re.search(rb'"/" "?(.+?)"?$', row).group(1).decode()
+            if rb"\NoSelect" in row or rb"\Noselect" in row or name.startswith("Shared"):
+                continue
+            imap.select(f'"{name}"', readonly=True)
+            _, parts = imap.uid("FETCH", "1:*", "(FLAGS INTERNALDATE BODY.PEEK[])")
+            messages = {}
+            for part in parts or []:
+                if not isinstance(part, tuple):
+                    continue
+                about = part[0].decode()
+                flags = re.search(r"FLAGS \((.*?)\)", about).group(1).split()
+                messages[int(re.search(r"UID (\d+)", about).group(1))] = Message(
+                    tuple(sorted(f for f in flags if f != "\\Recent")),
+                    re.search(r'INTERNALDATE "(.*?)"', about).group(1),
+                    hashlib.sha256(part[1]).hexdigest(),
+                )
+            everything[name] = messages
+        imap.logout()
+        return everything
+
+    def empty(self) -> None:
+        imap = self.sign_in()
+        for name, messages in self.read().items():
+            if messages:
+                imap.select(f'"{name}"')
+                imap.uid("STORE", "1:*", "+FLAGS", r"(\Deleted)")
+                imap.expunge()
+        imap.logout()
+
+
+def as_bags(mailbox: dict[str, dict[int, Message]], below: str = "") -> dict[str, Counter]:
+    """What is in each folder, without the numbers, which are new in a new folder."""
+    start = f"{below}/" if below else ""
+    return {
+        name.removeprefix(start): Counter(messages.values())
+        for name, messages in mailbox.items() if messages and name.startswith(start)
+    }
+
+
+def letter(n: int, *, size: int = 0) -> bytes:
+    head = (
+        f"From: shop@{DOMAIN}\r\nTo: someone@{DOMAIN}\r\nSubject: Order {n}\r\n"
+        f"Message-ID: <{n}.{size}@{DOMAIN}>\r\nDate: Sat, 20 Dec 2026 12:00:00 +0000\r\n"
+        "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+    )
+    body = f"The secret word of letter {n} is crocodile. Dobar dan, čaršijo.\r\n"
+    lines = hashlib.sha256(str(n).encode()).hexdigest() + "\r\n"
+    filler = "".join(
+        hashlib.sha256(f"{n}.{i}".encode()).hexdigest() + "\r\n" for i in range(size // 66)
+    )
+    return (head + body + lines + filler).encode()
+
+
+ana, bob, carl, dora = Person("ana"), Person("bob"), Person("carl"), Person("dora")
+
+
+# ── The mail server, and one backup of it made while mail moves ─────────────
+
+
+@pytest.fixture(scope="session")
+def server() -> None:
+    async def make(client: MailcowClient) -> None:
+        await client.create_domain(DOMAIN, quota_mb=10240, max_quota_mb=2048, def_quota_mb=1024)
+        for person, quota_mb in ((ana, 1024), (bob, 1024), (carl, 1), (dora, 100)):
+            await client.create_mailbox(person.name, DOMAIN, password=PASSWORD, quota_mb=quota_mb)
+        if not await client.get_dkim(DOMAIN):
+            await client.generate_dkim(DOMAIN)
+
+    mailcow(make)
+    ana.put("INBOX", [letter(n) for n in range(120)])
+    ana.put("INBOX", [letter(500, size=5 * MB)], r"(\Seen \Flagged)")
+    ana.put("Sent", [letter(n) for n in range(200, 240)], r"(\Seen)")
+    ana.put("Work/2026", [letter(n) for n in range(300, 340)], r"(\Seen \Answered)")
+    ana.put(ACCENTED, [letter(n) for n in range(400, 405)])
+    dora.put("INBOX", [letter(n) for n in range(600, 610)])
+    carl.put("INBOX", [letter(700, size=300_000)])
+    # As from before Mailcow encrypted anything: files that somebody could read.
+    where = f"/var/vmail/{DOMAIN}/ana/Maildir/cur"
+    for n in range(800, 805):
+        raw = letter(n).replace(b"\r\n", b"\n")
+        name = f"17660{n}00.M{n}P1.old,S={len(raw)},W={len(letter(n))}:2,S"
+        docker(
+            "compose", "-p", STACK, "exec", "-T", "-u", "vmail", "dovecot-mailcow", "sh", "-c",
+            f"cat > {shlex.quote(f'{where}/{name}')}", given=raw,
+        )
+    found("the mail of ana", dovecot(f"doveadm user -f mail {ana.address}").strip())
+    found("dovecot", dovecot("dovecot --version").strip())
+
+
+@dataclass(frozen=True, slots=True)
+class Copied:
+    snapshot: str
+    store: Path
+    ana: dict[str, dict[int, Message]]
+    dora: dict[str, dict[int, Message]]
+
+    def restic(self, *args: str, mounts: tuple[str, ...] = (), code: int | None = 0):
+        options = [part for mount in mounts for part in ("--mount", mount)]
+        return docker(
+            "run", "--rm", "--network", "none", "-e", "RESTIC_PASSWORD=trial", "-e",
+            "RESTIC_REPOSITORY=/repo", "-v", f"{self.store}:/repo", *options, IMAGE, *args, code=code,
+        )
+
+
+def errors_in(said: bytes) -> list[dict]:
+    lines = []
+    for line in said.decode(errors="replace").splitlines():
+        try:
+            told = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(told, dict) and told.get("message_type") == "error":
+            lines.append(told)
+    return lines
+
+
+@pytest.fixture(scope="session")
+def copied(server, tmp_path_factory) -> Iterator[Copied]:
+    store, work = tmp_path_factory.mktemp("store"), tmp_path_factory.mktemp("work")
+    copy = Copied("", store, ana.read(), dora.read())
+    copy.restic("init")
+    inside("redis-mailcow", 'redis-cli -a "$REDISPASS" --no-auth-warning SAVE')
+    dump = found_database("mariadb:10.11", {}, [])
+    (work / "dump.sql").write_bytes(inside("mysql-mailcow", dump.dump_script).stdout)
+    for name in VOLUMES:
+        (work / name).mkdir()
+    # Thousands of files whose names change all the time, as when somebody reads and sorts mail.
+    where = f"/var/vmail/{DOMAIN}/bob/Maildir"
+    dovecot(
+        f"cd {where} && mkdir -p .Busy/cur .Busy/new .Busy/tmp && cd .Busy/cur && "
+        "for n in $(seq 1 15000); do echo \"Subject: $n\" > 1766.M$n.busy:2, ; done; "
+        f"chown -R vmail:vmail /var/vmail/{DOMAIN}/bob"
+    )
+    moving = threading.Event()
+    moves = 0
+
+    def keep_moving() -> None:
+        nonlocal moves
+        while not moving.is_set():
+            dovecot(
+                f"cd {where}/.Busy/cur && for n in $(seq 1 7 15000); do "
+                "mv 1766.M$n.busy:2, 1766.M$n.busy:2,S 2>/dev/null || "
+                "mv 1766.M$n.busy:2,S 1766.M$n.busy:2, 2>/dev/null; done; true", code=None,
+            )
+            moves += 1
+
+    busy = threading.Thread(target=keep_moving)
+    busy.start()
+    try:
+        time.sleep(2)
+        mounts = (
+            f"type=bind,source={work},target=/source,readonly",
+            *(f"type=volume,source={volume(v)},target=/source/{v},readonly" for v in VOLUMES),
+        )
+        codes, missed, summaries = [], [], []
+        for _ in range(3):
+            done = copy.restic(
+                "backup", "--json", "--host", "mail", "/source", mounts=mounts, code=None
+            )
+            last = json.loads(done.stdout.decode().splitlines()[-1])
+            codes.append(done.returncode)
+            missed.append(errors_in(done.stderr))
+            summaries.append(last)
+            if not missed[-1]:
+                found("stderr without error lines", done.stderr.decode()[-500:])
+    finally:
+        moving.set()
+        busy.join()
+    found("exit codes while mail moved", codes)
+    found("rounds of moving meanwhile", moves)
+    found("files missed", [len(m) for m in missed])
+    found("error lines", json.dumps([m[:2] for m in missed]))
+    found("summary", json.dumps(summaries[-1]))
+    assert set(codes) <= {0, 3}, codes
+    assert all(s.get("snapshot_id") for s in summaries), summaries
+    yield Copied(summaries[-1]["snapshot_id"], store, copy.ana, copy.dora)
+
+
+def staged(copied: Copied, person: Person, name: str = STAGING) -> str:
+    """The person's files from the backup, in a folder of their own beside the live mail."""
+    dovecot(f"install -d -o vmail -g vmail -m 700 /var/vmail/_restored /var/vmail/{name}")
+    copied.restic(
+        "restore", f"{copied.snapshot}:/source/vmail/{DOMAIN}/{person.name}/Maildir",
+        "--target", "/target",
+        mounts=(f"type=volume,source={volume('vmail')},target=/target,volume-subpath={name}",),
+    )
+    return f"/var/vmail/{name}"
+
+
+def bring_back(folder: str, person: Person, *, more: str = "") -> subprocess.CompletedProcess:
+    location = f"maildir:{folder}{more}"
+    return inside(
+        "dovecot-mailcow",
+        f"doveadm import -u {shlex.quote(person.address)} -s {shlex.quote(location)} "
+        f"{shlex.quote(BACK)} all",
+        code=None,
+    )
+
+
+def quota_of(person: Person) -> list[str]:
+    return database(f"SELECT bytes, messages FROM quota2 WHERE username = '{person.address}'")[0]
+
+
+# ── What the panel relies on ─────────────────────────────────────────────────
+
+
+def test_mail_is_encrypted_on_the_disk(server):
+    where = f"/var/vmail/{DOMAIN}/ana/Maildir"
+    readable = dovecot(f"grep -rl crocodile {where} || true").split()
+    every = int(dovecot(f"find {where} -type f -path '*/cur/*' -o -type f -path '*/new/*' | wc -l"))
+    assert every == 211
+    assert len(readable) == 5 and all(".old," in name for name in readable)
+    mailbox = ana.read()
+    assert len(mailbox["INBOX"]) == 126
+    assert hashlib.sha256(letter(500, size=5 * MB)).hexdigest() in {m.digest for m in mailbox["INBOX"].values()}
+
+
+def test_a_running_mail_server_is_copied_whole(copied):
+    listed = copied.restic("ls", copied.snapshot).stdout.decode().splitlines()
+    for wanted in (
+        "/source/dump.sql", "/source/crypt/ecprivkey.pem", "/source/crypt/ecpubkey.pem",
+        "/source/redis/dump.rdb",
+    ):
+        assert wanted in listed, wanted
+    of_ana = [
+        name for name in listed
+        if name.startswith(f"/source/vmail/{DOMAIN}/ana/Maildir/") and re.search(r"/(cur|new)/.", name)
+    ]
+    assert len(of_ana) == 211
+
+
+def test_the_accounts_and_the_signing_keys_come_with_it(copied, tmp_path):
+    keys = copied.restic("dump", copied.snapshot, "/source/redis/dump.rdb").stdout
+    assert b"DKIM_PRIV_KEYS" in keys and DOMAIN.encode() in keys
+    dump = tmp_path / "dump.sql"
+    dump.write_bytes(copied.restic("dump", copied.snapshot, "/source/dump.sql").stdout)
+    docker("run", "-d", "--name", "trial-db", "-e", "MARIADB_ROOT_PASSWORD=x", "mariadb:10.11")
+    try:
+        for _ in range(60):
+            if not docker(
+                "exec", "trial-db", "mariadb-admin", "ping", "-h127.0.0.1", "--protocol=tcp", "--silent",
+                code=None,
+            ).returncode:
+                break
+            time.sleep(1)
+        restore = found_database("mariadb:10.11", {}, []).restore_script
+        docker("exec", "-i", "trial-db", "sh", "-c", restore, given=dump.read_bytes())
+        # The dump brought Mailcow's own password for root.
+        password = dict(
+            line.split("=", 1)
+            for line in Path("/opt/mailcow-trial/mailcow.conf").read_text().splitlines()
+            if "=" in line and not line.startswith("#")
+        )["DBROOT"]
+        names = docker(
+            "exec", "-e", f"MYSQL_PWD={password}", "trial-db", "mariadb", "-uroot", "-N", "-B",
+            "mailcow", "-e", "SELECT username FROM mailbox ORDER BY 1",
+        ).stdout.decode().split()
+    finally:
+        docker("rm", "-f", "trial-db")
+    assert [f"{p.name}@{DOMAIN}" for p in (ana, bob, carl, dora)] == names
+
+
+def test_who_is_in_it_is_known_from_the_database(server):
+    rows = database(
+        "SELECT m.username, COALESCE(q.messages, 0), COALESCE(q.bytes, 0), m.quota, CONCAT('[', m.kind, ']')"
+        " FROM mailbox m LEFT JOIN quota2 q ON q.username = m.username ORDER BY 1"
+    )
+    found("mailboxes in the database", rows)
+    by_name = {row[0]: row[1:] for row in rows}
+    assert set(by_name) == {p.address for p in (ana, bob, carl, dora)}
+    assert by_name[dora.address][0] == "10"
+    assert int(by_name[ana.address][2]) == 1024 * MB
+    assert {row[3] for row in by_name.values()} == {"[]"}
+
+
+def test_the_import_opens_encrypted_messages_and_leaves_the_rest_alone(copied):
+    before = as_bags(copied.ana)
+    assert {name: sum(bag.values()) for name, bag in before.items()} == {
+        "INBOX": 126, "Sent": 40, "Work/2026": 40, ACCENTED: 5,
+    }
+    ana.empty()
+    ana.put("INBOX", [letter(n) for n in range(900, 903)], r"(\Seen)")
+    now, others = ana.read(), bob.read()
+    assert as_bags(now).keys() == {"INBOX"}
+
+    folder = staged(copied, ana)
+    done = bring_back(folder, ana, more=":INDEX=MEMORY")
+    found("import with INDEX=MEMORY", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
+    if done.returncode:
+        done = bring_back(folder, ana)
+        found("import without it", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
+    assert done.returncode == 0
+
+    after = ana.read()
+    found("folders afterwards", sorted(after))
+    back = as_bags(after, below=BACK)
+    assert back.keys() == before.keys()
+    for name, bag in before.items():
+        assert back[name] == bag, name
+    assert {k: v for k, v in after.items() if not k.startswith(BACK)} == now
+    assert bob.read() == others
+
+    listed = dovecot(f"doveadm mailbox list -u {ana.address}").splitlines()
+    assert f"{BACK}/INBOX" in listed, listed
+    count = dovecot(
+        f"doveadm -f tab mailbox status -u {ana.address} -t messages {shlex.quote(BACK)} "
+        f"{shlex.quote(BACK + '/*')}"
+    )
+    found("how many came back", repr(count))
+    assert "211" in count
+
+    # What Mailcow counts must still be what is there, although a second copy was open.
+    counted = quota_of(ana)
+    dovecot(f"doveadm quota recalc -u {ana.address}")
+    found("quota after the import, and counted anew", (counted, quota_of(ana)))
+    assert counted == quota_of(ana)
+
+
+def test_a_second_time_into_the_same_folder(copied):
+    """Whether Dovecot skips what is there already decides whether a folder may be used twice."""
+    done = bring_back(staged(copied, ana, "_restored/again"), ana)
+    bags = as_bags(ana.read(), below=BACK)
+    found("the same folder twice", (done.returncode, {k: sum(v.values()) for k, v in bags.items()}))
+
+
+def test_a_full_mailbox(copied):
+    done = bring_back(staged(copied, ana, "_restored/full"), carl)
+    mailbox = carl.read()
+    found("import into a full mailbox", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
+    found("what is in it", {name: len(messages) for name, messages in mailbox.items()})
+    assert done.returncode != 0
+    assert len(mailbox["INBOX"]) == 1
+
+
+def test_a_deleted_mailbox_comes_back(copied):
+    mailcow(lambda client: client.delete_mailbox(dora.address))
+    left = dovecot(f"ls /var/vmail/{DOMAIN} /var/vmail/_garbage")
+    found("after deleting a mailbox", left.split())
+    mailcow(lambda client: client.create_mailbox(dora.name, DOMAIN, password=PASSWORD, quota_mb=100))
+    done = bring_back(staged(copied, dora, "_restored/dora"), dora)
+    found("import into a new mailbox", (done.returncode, done.stderr[-1500:]))
+    assert done.returncode == 0
+    assert as_bags(dora.read(), below=BACK) == as_bags(copied.dora)
+
+
+def test_a_folder_that_is_not_in_the_backup(copied):
+    dovecot("install -d -o vmail -g vmail -m 700 /var/vmail/_restored/nobody")
+    done = copied.restic(
+        "restore", f"{copied.snapshot}:/source/vmail/{DOMAIN}/nobody/Maildir", "--target", "/target",
+        mounts=(f"type=volume,source={volume('vmail')},target=/target,volume-subpath=_restored/nobody",),
+        code=None,
+    )
+    found("a folder that isn't in the backup", (done.returncode, done.stderr[-500:]))
+    assert done.returncode != 0
+
+
+def test_nothing_else_of_the_mail_is_seen_or_left(copied):
+    seen = docker(
+        "run", "--rm", "--entrypoint", "sh", "--mount",
+        f"type=volume,source={volume('vmail')},target=/target,volume-subpath={STAGING}", IMAGE,
+        "-c", "cd /target/.. && ls -d /target/* && find / -path /proc -prune -o -name ana -print",
+    ).stdout.decode()
+    assert "/ana" not in seen
+    dovecot("rm -rf /var/vmail/_restored")
+    assert "_restored" not in dovecot("ls -A /var/vmail")
