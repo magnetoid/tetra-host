@@ -1,10 +1,17 @@
 import asyncio
+import json
 
+import httpx
+import pytest
+
+from app.cache import TTLCache
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.tenant_resource import PROVIDER_CLOUDFLARE, RESOURCE_TYPE_BUCKET
 from app.modules.auth.service import AuthService
+from app.services.http import ProviderAPIError
+from app.services.r2 import NOT_EMPTY, R2Client
 
 
 async def _seed() -> str:
@@ -87,3 +94,53 @@ def test_status_reports_unconfigured(client, monkeypatch):
     r = client.get("/api/v1/storage/status", headers=headers)
     assert r.status_code == 200
     assert r.json()["configured"] is False
+
+
+def _r2(handler) -> R2Client:
+    return R2Client(
+        api_token="k", account_id="acc", cache=TTLCache(),
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+
+def test_files_are_deleted_in_pages():
+    files = [f"photos/{n} é?.png" for n in range(1500)]
+    pages = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/client/v4/accounts/acc/r2/buckets/b/objects"
+        if request.method == "GET":
+            per_page = int(request.url.params["per_page"])
+            return httpx.Response(200, json={"success": True, "result": [{"key": k} for k in files[:per_page]]})
+        assert request.method == "DELETE"
+        keys = json.loads(request.content)
+        pages.append(len(keys))
+        files[:] = [f for f in files if f not in set(keys)]
+        return httpx.Response(200, json={"success": True, "result": [{"key": k} for k in keys]})
+
+    assert asyncio.run(_r2(handler).delete_files("b", seconds=60)) is True
+    assert pages == [1000, 500] and files == []
+    files.extend(["a", "b"])
+    # No time left after the first page: said, not waited for.
+    assert asyncio.run(_r2(handler).delete_files("b", seconds=0)) is False
+
+
+def test_files_that_couldnt_be_deleted_are_not_passed_over():
+    """R2 says so with status 200, and an answer without a list isn't an empty bucket."""
+    def some_failed(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"success": True, "result": [{"key": "a"}]})
+        return httpx.Response(200, json={"success": False, "result": None, "errors": [{"code": 10001, "message": "no"}]})
+
+    for handler in (some_failed, lambda _: httpx.Response(200, json={"success": True, "result": None})):
+        with pytest.raises(ProviderAPIError):
+            asyncio.run(_r2(handler).delete_files("b", seconds=60))
+
+
+def test_a_bucket_with_files_is_known_by_its_code():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"success": False, "errors": [{"code": 10008, "message": "not empty"}]})
+
+    with pytest.raises(ProviderAPIError) as refused:
+        asyncio.run(_r2(handler).delete_bucket("b"))
+    assert refused.value.code == NOT_EMPTY

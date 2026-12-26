@@ -3708,7 +3708,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("name")
     sp.add_argument("--project", required=True, help="the project, by its address")
     sp.set_defaults(func=cmd_storage_move)
-    sp = storage.add_parser("rm", help="delete a bucket")
+    sp = storage.add_parser("rm", help="delete an empty bucket")
     sp.add_argument("name")
     sp.set_defaults(func=cmd_storage_rm)
 

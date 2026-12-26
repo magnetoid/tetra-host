@@ -8,6 +8,7 @@ go through the shared retrying ``request_json`` helper.
 
 import hashlib
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -19,6 +20,11 @@ from app.services.http import ProviderAPIError, request_json
 logger = logging.getLogger(__name__)
 
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
+
+# R2's code for deleting a bucket that has files or unfinished uploads
+# (https://developers.cloudflare.com/r2/api/error-codes/).
+NOT_EMPTY = 10008
+FILES_AT_ONCE = 1000
 
 
 class R2Client:
@@ -94,6 +100,37 @@ class R2Client:
             url=f"{self._base()}/r2/buckets/{name}", headers=self.headers(),
         )
 
+    async def delete_files(self, name: str, *, seconds: float) -> bool:
+        """Delete the bucket's files, a page at a time. False when there are more and the time
+        is up. Files that can't be deleted raise, or the same page would come back for good."""
+        url = f"{self._base()}/r2/buckets/{name}/objects"
+        until = time.monotonic() + seconds
+        while True:
+            page = await request_json(
+                self.http_client, service="Cloudflare R2", method="GET", url=url,
+                headers=self.headers(), params={"per_page": FILES_AT_ONCE},
+            )
+            files = page.get("result") if isinstance(page, dict) else None
+            if not isinstance(files, list):
+                raise ProviderAPIError(
+                    service="Cloudflare R2", message="The bucket's files couldn't be read.",
+                    status_code=502,
+                )
+            if not files:
+                return True
+            if time.monotonic() >= until:
+                return False
+            logger.info("deleting %d files of R2 bucket %s", len(files), name)
+            answer = await request_json(
+                self.http_client, service="Cloudflare R2", method="DELETE", url=url,
+                headers=self.headers(), json_body=[file["key"] for file in files],
+            )
+            if not (isinstance(answer, dict) and answer.get("success")):
+                raise ProviderAPIError(
+                    service="Cloudflare R2", message="Some of the bucket's files couldn't be deleted.",
+                    status_code=502,
+                )
+
     async def create_bucket_credentials(self, bucket_name: str, *, label: str) -> dict[str, str]:
         """Mint a bucket-scoped S3 credential via the Tokens API. Returns
         {access_key_id, secret_access_key, endpoint} — the secret is derivable ONCE."""
@@ -133,4 +170,4 @@ class R2Client:
         }
 
 
-__all__ = ["CLOUDFLARE_API", "R2Client", "ProviderAPIError"]
+__all__ = ["CLOUDFLARE_API", "NOT_EMPTY", "R2Client", "ProviderAPIError"]

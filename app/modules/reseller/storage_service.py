@@ -18,8 +18,21 @@ from app.models.tenant_resource import (
     TenantResource,
 )
 from app.modules.reseller.service import ResellerError
-from app.services.r2 import R2Client
+from app.services.http import ProviderAPIError
+from app.services.r2 import NOT_EMPTY, R2Client
 from app.services.tenant_resources import TenantResourceFilter
+
+HAS_FILES = (
+    "This bucket has files. Empty it first, or delete it on its project's page, "
+    "which deletes the files too."
+)
+MORE_FILES = "There are more files than can be deleted at once. Delete the bucket again to go on."
+UPLOADING = (
+    "All files are deleted, but something is still being uploaded. Stop the app that uses the "
+    "bucket and try again. An unfinished upload goes away by itself in 7 days."
+)
+# A person waits for the answer, and what stands between may not wait longer than a minute.
+SECONDS_FOR_FILES = 25
 
 
 def _sanitize_bucket_name(tenant_id: str, name: str) -> str:
@@ -131,12 +144,32 @@ class StorageService:
             "credentials_issued": bool(creds.get("secret_access_key")),
         }
 
+    async def _delete_at_r2(self, name: str, *, with_files: bool) -> None:
+        """R2 deletes only an empty bucket."""
+        try:
+            return await self.client.delete_bucket(name)
+        except ProviderAPIError as exc:
+            if exc.code != NOT_EMPTY:
+                raise
+        if not with_files:
+            raise ResellerError(HAS_FILES, status_code=409)
+        if not await self.client.delete_files(name, seconds=SECONDS_FOR_FILES):
+            raise ResellerError(MORE_FILES, status_code=409)
+        try:
+            await self.client.delete_bucket(name)
+        except ProviderAPIError as exc:
+            if exc.code != NOT_EMPTY:
+                raise
+            raise ResellerError(UPLOADING, status_code=409) from exc
+
     async def delete_bucket_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, name: str
+        self, session: AsyncSession, tenant_id: str | None, name: str, *, with_files: bool = False
     ) -> None:
+        """``with_files`` only when the person was told that the files go too. When that
+        doesn't end well, the bucket stays in the panel, to be deleted again."""
         self._require_actions()
         await self._ensure_owned(session, tenant_id, name)
-        await self.client.delete_bucket(name)
+        await self._delete_at_r2(name, with_files=with_files)
         existing = await session.scalar(
             select(TenantResource).where(
                 TenantResource.tenant_id == tenant_id,

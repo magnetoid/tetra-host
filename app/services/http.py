@@ -12,6 +12,8 @@ class ProviderAPIError(Exception):
     status_code: int | None = None
     # The provider doesn't accept the key. ``status_code`` doesn't say so: see below.
     refused: bool = False
+    # The provider's own number for what is wrong, when it gives one in Cloudflare's form.
+    code: int | None = None
 
     def __str__(self) -> str:
         return self.message
@@ -34,6 +36,14 @@ def _reason(response: httpx.Response) -> str:
 
 
 _NOT_REACHED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+def _code(response: httpx.Response) -> int | None:
+    try:
+        code = response.json()["errors"][0]["code"]
+    except (ValueError, KeyError, TypeError, IndexError):
+        return None
+    return code if isinstance(code, int) else None
 
 
 async def _send_with_retries(
@@ -105,6 +115,7 @@ async def _send_with_retries(
                 service=service,
                 message=_reason(response) or f"{service} request failed: {response.text[:300]}",
                 status_code=response.status_code,
+                code=_code(response),
             )
 
         return response
