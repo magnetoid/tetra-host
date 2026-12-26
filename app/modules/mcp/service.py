@@ -39,19 +39,23 @@ class AiAppService:
     async def connected(self) -> list[ApiToken]:
         return await self.keys.list_for_admin(self.admin)
 
-    async def connect(self, name: str, *, changes: bool, days: int) -> CreatedToken:
+    async def unused_name(self, name: str) -> str:
+        """The name tidied up. One that ran out gives its name to the new one."""
         name = " ".join(name.split())
         if not name or len(name) > LONGEST_NAME:
             raise AiAppError(f"Enter a name of at most {LONGEST_NAME} characters.", 422)
-        if changes and await allowed(self.session, "full", self.admin.tenant_id) != "full":
-            raise AiAppError("Your team lets AI apps only look.", 409)
         for key in await self.connected():
             if key.name.casefold() != name.casefold():
                 continue
             if not has_expired(key):
                 raise AiAppError(f"You already have an AI app called {name}. Use another name.", 409)
-            # The new key takes the place of the one that ran out.
             key.revoked = True
+        return name
+
+    async def connect(self, name: str, *, changes: bool, days: int) -> CreatedToken:
+        if changes and await allowed(self.session, "full", self.admin.tenant_id) != "full":
+            raise AiAppError("Your team lets AI apps only look.", 409)
+        name = await self.unused_name(name)
         made = await self.keys.create(
             admin=self.admin, name=name, scope="full" if changes else "read", expires_in_days=days
         )

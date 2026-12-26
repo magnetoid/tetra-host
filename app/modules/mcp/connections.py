@@ -93,10 +93,8 @@ class Connections:
         self, person: AdminUser, *, client_id: str, name: str, scope: Literal["read", "full"],
         redirect_uri: str, challenge: str,
     ) -> str:
-        """The code for a new connection, which ends with the code if the app never fetches it."""
-        for key in await self._keys.list_for_admin(person):
-            if key.name.casefold() == name.casefold() and has_expired(key):
-                key.revoked = True
+        """The code for a new connection, which ends with the code if the app never fetches it.
+        ``name`` comes from ``AiAppService.unused_name``."""
         made = await self._keys.create(admin=person, name=name, scope=scope)
         ends = utc_now() + _CODE_LASTS
         made.row.client_id, made.row.expires_at = client_id, ends

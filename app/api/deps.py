@@ -142,6 +142,15 @@ def _refuse_changes_of_a_stopped_team(request: Request, admin: AdminUser) -> Non
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant is not active.")
 
 
+async def require_sign_in(
+    request: Request, current_admin: AdminUser = Depends(get_current_api_admin)
+) -> AdminUser:
+    """The person themself, not a key of theirs."""
+    if not getattr(request.state, "by_sign_in", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sign in to do this.")
+    return current_admin
+
+
 async def require_platform_admin(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:
     if current_admin.role != ROLE_PLATFORM_ADMIN:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform admin only.")

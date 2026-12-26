@@ -30,7 +30,7 @@ def base() -> str:
     return get_settings().base_url
 
 
-def fetch(client, code, **changes):
+def fetch(client, code, /, **changes):
     """Changes a code for tokens. ``None`` leaves a field out."""
     fields = {
         "grant_type": "authorization_code", "code": code, "code_verifier": VERIFIER, "client_id": APP,
@@ -182,7 +182,7 @@ def test_a_change_asks_for_more_scope(client, people, monkeypatch):
         f'Bearer error="insufficient_scope", scope="{BOTH}", '
         f'resource_metadata="{base()}{RESOURCE}/mcp", error_description="This connection may only look."'
     )
-    assert call(client, given["access_token"], "get_team")[0]
+    assert call(client, given["access_token"], "list_teams")[0]
     # Signing in again wouldn't help here, so the app isn't told to.
     set_plugin("acme", "mcp", changes="no")
     worked, said = call(client, given["access_token"], "restart_app", **RESTART)
@@ -211,7 +211,7 @@ def test_a_connection_works_like_a_key(client, people, monkeypatch, scope):
     secret = given["access_token"]
     change(ApiToken, ApiToken.kind == KIND_MCP, scope=scope)
     tools = {t["name"] for t in ask(client, secret).json()["result"]["tools"]}
-    assert "get_team" in tools and ("restart_app" in tools) == (scope == "full")
+    assert "list_teams" in tools and ("restart_app" in tools) == (scope == "full")
     if scope == "full":
         worked, said = call(client, secret, "restart_app", **RESTART)
         assert worked, said
