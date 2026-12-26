@@ -1786,21 +1786,21 @@ def _environment_id(client: TetraClient, where: str, team: str | None) -> str:
     raise TetraError(f"Project {project} has no environment '{wanted}'.")
 
 
-def _service(client: TetraClient, project: str, env: str, name: str, team: str | None) -> tuple[str, str]:
-    """A service of the environment by the name the console shows: ``(id, name)``."""
+def _service(client: TetraClient, project: str, env: str, name: str, team: str | None) -> tuple[str, str, str]:
+    """A service of the environment by the name the console shows: ``(id, name, kind)``."""
     for row in client.team_apps(_default_team(client, team), project, env):
         if row.get("kind") == "database" and row.get("database_id"):
             db_name = client.db_get(row["database_id"])["name"]
             if name in (db_name, row["database_id"]):
-                return row["id"], db_name
+                return row["id"], db_name, "database"
         elif name in (row.get("external_id"), row.get("name")):
-            return row["id"], row.get("external_id") or row["name"]
+            return row["id"], row.get("external_id") or row["name"], "app"
     raise TetraError(f"No service '{name}' in {project}/{env}.")
 
 
 def cmd_project_move(args: argparse.Namespace) -> int:
     client = client_from_config()
-    service_id, name = _service(client, args.project, args.env, args.service, args.team)
+    service_id, name, _ = _service(client, args.project, args.env, args.service, args.team)
     client.move_service(args.project, service_id, _environment_id(client, args.to, args.team), env=args.env)
     print(c("✓", "32") + f" {name} moved to {args.to}")
     return 0
@@ -1993,12 +1993,19 @@ def cmd_project_security(args: argparse.Namespace) -> int:
 
 
 def cmd_project_rm_service(args: argparse.Namespace) -> int:
-    if not args.yes:
-        what = "it, its data and its backups" if not args.data else "it and its data"
-        print(f"Refusing to remove {args.service} without --yes. This removes {what}.")
-        return 1
     client = client_from_config()
-    service_id, name = _service(client, args.project, args.env, args.service, args.team)
+    service_id, name, kind = _service(client, args.project, args.env, args.service, args.team)
+    if not args.yes:
+        what = "the app, its data and its backups on the server."
+        if kind == "database":
+            what = "the database, its data and its backups."
+        elif not args.data:
+            what = (
+                "the app. Any data it has stays on the server and keeps the name taken, "
+                f"until `tetra project delete-data {args.project} {name}`."
+            )
+        print(f"Refusing to remove {name} without --yes. This removes {what}")
+        return 1
     client.remove_service(args.project, service_id, name, env=args.env, data=args.data)
     print(c("✓", "32") + f" {name} removed")
     return 0

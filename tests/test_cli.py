@@ -1884,8 +1884,16 @@ def test_main_project_rm_service_needs_yes_and_keeps_data_unless_asked(monkeypat
     seen: list = []
     monkeypatch.setattr("tetra_cli.cli.client_from_config",
                         lambda require_auth=True: make_client(_services_handler(seen)))
-    assert main(["project", "rm-service", "shop", "web"]) == 1
-    assert "--yes" in capsys.readouterr().out and seen == []
+    for service, data, said, unsaid in (
+        ("web", [], "Any data it has stays on the server", "backups"),
+        ("web", ["--data"], "removes the app, its data and its backups on the server", "stays"),
+        ("orders", [], "removes the database, its data and its backups", "stays"),
+        ("orders", ["--data"], "removes the database, its data and its backups", "stays"),
+    ):
+        assert main(["project", "rm-service", "shop", service, *data]) == 1
+        out = capsys.readouterr().out
+        assert "--yes" in out and said in out and unsaid not in out
+    assert "DELETE" not in {method for method, *_ in seen}
     assert main(["project", "rm-service", "shop", "web", "--yes"]) == 0
     assert seen[-1][:3] == ("DELETE", "/api/v1/console/projects/shop/services/svc-web",
                             {"confirm": "web", "env": "production"})
