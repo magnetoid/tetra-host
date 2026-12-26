@@ -8,9 +8,9 @@ import { api } from "@/lib/api-server"
 import { projectLink } from "@/lib/project-link"
 
 import type { MenuScreenProps } from "../registry"
-import { PeriodNav, withPeriod } from "./period-nav"
-import { Sparkline } from "./sparkline"
-import { number, Totals } from "./totals"
+import { PeriodNav, withPeriod } from "@/components/ui/period-nav"
+import { Sparkline } from "@/components/ui/sparkline"
+import { number, Totals } from "@/components/ui/totals"
 
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_72px_72px] items-baseline gap-x-4 px-2 sm:grid-cols-[minmax(0,1fr)_96px_96px]"
 

@@ -56,6 +56,21 @@ async def stack_owner(session: AsyncSession, project: str) -> str | None:
     return None
 
 
+async def stack_owners(session: AsyncSession) -> dict[str, str]:
+    """Every stack that belongs to a team, and the team's id."""
+    found: dict[str, str] = {}
+    for query in (
+        select(PreviewEnv.preview_project, PreviewEnv.tenant_id),
+        select(ManagedDatabase.project, ManagedDatabase.tenant_id),
+        select(TenantResource.external_id, TenantResource.tenant_id).where(
+            TenantResource.provider == PROVIDER_DOCKER,
+            TenantResource.resource_type == RESOURCE_TYPE_APP,
+        ),
+    ):
+        found |= {stack: team for stack, team in await session.execute(query) if stack and team}
+    return found
+
+
 async def name_holder(session: AsyncSession, project: str) -> str | None:
     """Whose the name is: who runs a stack under it, else who has data under it. ``None`` when
     a new stack may have it."""

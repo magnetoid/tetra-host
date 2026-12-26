@@ -437,10 +437,20 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "usage",
-        "description": "The tenant's plan usage/quota summary (apps, cpu, memory, disk).",
+        "description": "What the plan allows, and how much of it is given to apps. For real use, see measured_usage.",
         "inputSchema": _schema(),
         "write": False,
         "handler": lambda c, a: c.usage(),
+    },
+    {
+        "name": "measured_usage",
+        "description": "What the apps and databases really used, by project: memory and disk in bytes, processor in "
+                       "thousandths of one, traffic in bytes, AI in millionths of a dollar. null is unknown, not 0.",
+        "inputSchema": _schema({
+            "period": {"type": "string", "enum": ["24h", "7d", "30d"], "description": "7d when left out"},
+        }),
+        "write": False,
+        "handler": lambda c, a: c.measured_usage(period=a.get("period") or "7d"),
     },
     # ── Writes (need --allow-writes AND confirm=true) ──────────────────────
     {

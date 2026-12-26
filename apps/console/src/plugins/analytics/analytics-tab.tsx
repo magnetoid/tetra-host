@@ -8,8 +8,8 @@ import { projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
 import { CloudflareNumbers } from "./cloudflare-numbers"
-import { PeriodNav, withPeriod } from "./period-nav"
-import { number, Totals } from "./totals"
+import { PeriodNav, withPeriod } from "@/components/ui/period-nav"
+import { number, Totals } from "@/components/ui/totals"
 
 /** "14 Dec", or "14:00" for the hours of the last day. */
 function pointName(date: string, period: AnalyticsPeriod): string {

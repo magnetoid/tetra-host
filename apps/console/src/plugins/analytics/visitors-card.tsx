@@ -2,8 +2,8 @@ import { Card } from "@/components/project/card"
 import type { VisitorsCard as Visitors } from "@/contract/projects"
 
 import type { ProjectScreenProps } from "../registry"
-import { Sparkline } from "./sparkline"
-import { number } from "./totals"
+import { Sparkline } from "@/components/ui/sparkline"
+import { number } from "@/components/ui/totals"
 
 export async function VisitorsCard({ project }: ProjectScreenProps) {
   return (

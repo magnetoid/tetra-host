@@ -3826,12 +3826,12 @@ async def api_usage(
     ) or 0
 
     # --- mail: counted in Mailcow, when Mailcow answers ---
-    mailboxes_used = mail_storage_used = 0
+    mailboxes_used = mail_storage_used = None
     try:
         mail = await MailService(request).usage_for_tenant(session, tenant_id)
         mailboxes_used, mail_storage_used = mail.mailboxes_used, mail.storage_mb_used
     except ProviderAPIError:
-        pass  # Mailcow silent: mail shows as unused rather than failing the page
+        pass  # Unknown, which isn't 0.
 
     return UsageResponse(
         plan_key=plan_key,

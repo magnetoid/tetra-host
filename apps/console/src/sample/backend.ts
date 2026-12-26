@@ -29,6 +29,7 @@ import { logs, logsCard } from "./logs"
 import { forgetPlaces, projectMap, savePlaces } from "./map"
 import { newcomers, team } from "./team"
 import { templates } from "./templates"
+import { teamsUse } from "./usage"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const WINDOW_DAYS = 30
@@ -618,6 +619,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "databases") {
     if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
     return databases(store, method, parts, query, data, now)
+  }
+  if (at("GET console/usage")) {
+    if (!isPluginOn(store, "usage")) return refuse(404, "plugin_disabled")
+    return ok(teamsUse(store, store.team.slug, query("period"), now))
   }
   if (at("GET console/analytics")) {
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")

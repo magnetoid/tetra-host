@@ -235,6 +235,12 @@ async def _loop(app, start: Callable[[Coroutine[None, None, None]], asyncio.Task
         except Exception:  # noqa: BLE001 — as above
             logger.exception("backup tick failed")
         try:
+            from app.modules.billing.measuring import tick as measure_use
+
+            measure_use(tick)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("what apps use couldn't be measured")
+        try:
             from app.modules.analytics.counting import count_new
 
             await count_new()
@@ -260,5 +266,7 @@ async def stop_scheduler(app) -> None:
         except asyncio.CancelledError:
             pass
     from app.modules.backups.nightly import stop_work
+    from app.modules.billing.measuring import stop as stop_measuring
 
+    await stop_measuring()
     await stop_work()

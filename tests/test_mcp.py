@@ -481,6 +481,17 @@ def test_domains_overview_is_a_read_tool():
     assert response["result"].get("isError") is not True
 
 
+def test_measured_usage_is_a_read_tool():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET" and request.url.path == "/api/v1/console/usage"
+        return httpx.Response(200, json={"period": request.url.params["period"]})
+
+    server = MCPServer(make_client(handler))
+    for arguments, period in (({}, "7d"), ({"period": "30d"}, "30d")):
+        response = server.handle_message(_rpc("tools/call", {"name": "measured_usage", "arguments": arguments}))
+        assert period in response["result"]["content"][0]["text"]
+
+
 def test_list_env_references_is_a_read_tool():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET" and request.url.path == "/api/v1/deploys/blog/references"

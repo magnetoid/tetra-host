@@ -2173,8 +2173,54 @@ def cmd_admin_overview(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_measured(use: dict) -> None:
+    def size(n: int | None, none: str = "-") -> str:
+        return none if n is None else _size(n)
+
+    def cpu(n: int | None, none: str = "-") -> str:
+        return none if n is None else f"{n / 1000:.2f}"
+
+    memory, disk, ai = use["memory"], use["disk"], use["ai"]["total"]
+    most = f" ({_size(memory['most'])} at most)" if memory["most"] is not None else ""
+    missing = f" ({disk['missing']} not measured yet)" if disk["missing"] else ""
+    print(
+        c(f"Used ({use['period']})", "1")
+        + f"  memory {size(memory['average'], 'unknown')}{most}"
+        f"  processor {cpu(use['cpu']['average'], 'unknown')} CPU  disk {size(disk['now'], 'unknown')}{missing}"
+        f"  traffic {size(use['traffic']['total'], 'unknown')}" + (f"  AI ${ai / 1e6:.2f}" if ai is not None else "")
+    )
+    rows = [
+        [project["name"], s["name"] + ("" if s["environment"] == "Production" else f" ({s['environment']})"),
+         size(s["memory"]), cpu(s["cpu"]), size(s["disk"]), size(s["traffic"])]
+        for project in use["projects"] for s in project["services"]
+    ]
+    if gone := use["removed"]:
+        rows.append(["(removed since)", "", size(gone["memory"]), cpu(gone["cpu"]), "-", size(gone["traffic"])])
+    if rows:
+        print_table(["PROJECT", "SERVICE", "MEMORY", "CPU", "DISK", "TRAFFIC"], rows)
+    print()
+
+
 def cmd_usage(args: argparse.Namespace) -> int:
-    data = client_from_config().usage()
+    if args.account == "":
+        return die("name the account: tetra usage --account SLUG")
+    client = client_from_config()
+    if args.account:
+        _print_measured(client.measured_usage(period=args.period, account=args.account))
+        return 0
+    try:
+        _print_measured(client.measured_usage(period=args.period))
+    except TetraError as exc:
+        if exc.status != 404:
+            raise
+        print(c("This panel doesn't measure what apps use.", "33"))
+    data = client.usage()
+
+    def used(what: str) -> str:
+        """What the mail server didn't say is unknown, not 0."""
+        n = data.get(f"{what}_used", 0)
+        return f"{'unknown' if n is None else n}/{data.get(f'{what}_limit', 0)}"
+
     plan = data.get("plan_key", "") or "free"
     print(c(f"Plan: {plan}", "1"))
     rows = [
@@ -2183,9 +2229,8 @@ def cmd_usage(args: argparse.Namespace) -> int:
         ["mem", f"{data.get('mem_mb_used', 0)}/{data.get('mem_mb_limit', 0)} MB", "advisory"],
         ["disk", f"{data.get('disk_mb_used', 0)}/{data.get('disk_mb_limit', 0)} MB", "advisory"],
         ["domains", f"{data.get('domains_used', 0)}/{data.get('domains_limit', 0)}", "advisory"],
-        ["mailboxes", f"{data.get('mailboxes_used', 0)}/{data.get('mailboxes_limit', 0)}", "enforced"],
-        ["mail storage",
-         f"{data.get('mail_storage_mb_used', 0)}/{data.get('mail_storage_mb_limit', 0)} MB", "enforced"],
+        ["mailboxes", used("mailboxes"), "enforced"],
+        ["mail storage", f"{used('mail_storage_mb')} MB", "enforced"],
     ]
     print_table(["RESOURCE", "USED/LIMIT", "STATUS"], rows)
     return 0
@@ -3154,7 +3199,10 @@ def build_parser() -> argparse.ArgumentParser:
         func=cmd_account_password
     )
     sub.add_parser("dashboard", help="show platform metrics").set_defaults(func=cmd_dashboard)
-    sub.add_parser("usage", help="show quota usage vs plan limits").set_defaults(func=cmd_usage)
+    sp = sub.add_parser("usage", help="what your apps really use, by project, and what your plan allows")
+    sp.add_argument("--period", default="7d", choices=["24h", "7d", "30d"])
+    sp.add_argument("--account", metavar="SLUG", help="of another account (platform admins)")
+    sp.set_defaults(func=cmd_usage)
     sp = sub.add_parser("analytics", help="requests and visitors of all your apps, or of one with its top pages")
     sp.add_argument("project", nargs="?", default="", help="an app's name; leave out for all of them")
     sp.add_argument("--period", default="7d", choices=["24h", "7d", "30d", "90d"])

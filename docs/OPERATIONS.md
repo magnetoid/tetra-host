@@ -418,6 +418,25 @@ install.
 - Migrations `0018_analytics` and `0019_router_requests` add the tables. The line that sites had before
   (`/static/count.js`) does nothing any more and can be removed from them.
 
+## Usage
+
+What apps and databases really use, measured by the panel (`app/modules/billing/measuring.py`). There is nothing to
+install.
+
+- **Memory and processor**: every five minutes one `docker stats` for all containers, added up by stack. Only stacks
+  that belong to a team are kept, and nothing is kept about a team that has Usage off. When Docker can't measure
+  one of a team's containers, not even when asked again, that round isn't counted for the team, and the log says so.
+- **Disk**: once a day after 04:00 UTC, the volumes of one stack after another, by a container called
+  `tetra-size-<stack>` (`IMPORT_HELPER_IMAGE`) that can only read them, without a network. A stack that takes longer
+  than 15 minutes stays unknown that day. After a restart it goes on with the stacks that have no size yet. Images and folders of the server aren't in it.
+- **Traffic** is what Analytics counted, so with Analytics off it is unknown. **AI** is what the team was charged.
+- **What is kept**: sums per hour for 90 days (`usage_hours`) and per day for a year (`usage_days`), added by
+  migration `0025_usage`. What an app used stays when the app is removed, and is shown as "Removed since".
+- `None` is unknown and never shown as 0. An app that didn't run used 0, and one
+  that was just added is unknown until its first round.
+- Numbers start with the first round after the update; there is none from before. Hours and days are in UTC.
+- CLI: `tetra usage [--period 24h|7d|30d]`, and `--account <slug>` for platform admins.
+
 ## AI apps (MCP)
 
 Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: Your account → AI apps, or
