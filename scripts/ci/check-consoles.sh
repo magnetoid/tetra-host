@@ -6,8 +6,11 @@ fail() { echo "✗ $*" >&2; exit 1; }
 
 page="$(curl -fsS "$site/auth/login")"
 [[ "$page" == *"Use single sign-on"* ]] || fail "$site/auth/login isn't the new console"
-page="$(curl -fsS "$site/classic/auth/login")"
+page="$(curl -fsS "$site/classic/auth/register")"
 [[ "$page" == *"/classic/_next/"* ]] || fail "$site/classic isn't the classic dashboard"
+# People sign in at one page, which can ask for the code of two-step sign-in.
+to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/classic/auth/login")"
+[[ "$to" == "$site/auth/login" ]] || fail "$site/classic/auth/login leads to '$to'"
 # No old address opens the classic dashboard by itself any more.
 to="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$site/monitors")"
 [[ "$to" == */settings/uptime ]] || fail "$site/monitors leads to '$to'"

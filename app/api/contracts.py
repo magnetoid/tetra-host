@@ -60,6 +60,13 @@ class PasswordChangeRequest(BaseModel):
     new_password: str
 
 
+class PasswordChangeResponse(BaseModel):
+    ok: bool = True
+    # A new password ends every sign-in. Whoever changed it signed in goes on with this one. Empty
+    # for an API key, which goes on by itself.
+    token: str = ""
+
+
 class ProviderSummary(BaseModel):
     name: str
     status: str

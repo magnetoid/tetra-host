@@ -18,6 +18,11 @@ class TetraError(Exception):
         self.status = status
 
 
+# How long a build log may be quiet. The panel says something every 15 seconds, an older one only
+# when there is news.
+_LOG_READ_TIMEOUT = 300.0
+
+
 class TetraClient:
     def __init__(
         self,
@@ -49,21 +54,33 @@ class TetraClient:
             )
         if response.status_code == 204:
             return None
+        if response.is_redirect:
+            raise self._moved(response)
         if response.status_code >= 400:
             detail: Any = response.text
             try:
                 answer = response.json()
                 detail = answer.get("detail", detail)
+                if isinstance(detail, list):
+                    detail = "; ".join(f"{wrong['loc'][-1]}: {wrong['msg']}" for wrong in detail)
                 # A refused move names the variables in the way.
                 if isinstance(answer.get("variables"), list) and answer["variables"]:
                     detail = f"{detail} {', '.join(map(str, answer['variables']))}"
-            except (ValueError, AttributeError):
-                pass
+            except (ValueError, AttributeError, LookupError, TypeError):
+                pass  # Not in the form the panel gives its reasons in: said as it came.
             raise TetraError(str(detail), response.status_code)
         try:
             return response.json()
         except ValueError:
             return response.text
+
+    def _moved(self, response: httpx.Response) -> TetraError:
+        """Not followed: it can lead to another host, and the password or key would go along."""
+        to, api, _ = str(response.url.join(response.headers.get("Location", ""))).partition("/api/v1/")
+        text = f"{self.base} isn't the panel's address. Check it."
+        if api and to != self.base:
+            text = f"{self.base} leads to {to} now. Sign in there: tetra login --url {to}"
+        return TetraError(text, response.status_code)
 
     # ── Auth ──────────────────────────────────────────────────────────────
     def login(self, email: str, password: str, code: str | None = None) -> str:
@@ -322,17 +339,18 @@ class TetraClient:
         return self._request("GET", f"/apps/{project}/errors")
 
     # ── DNS ───────────────────────────────────────────────────────────────
-    def dns(self, zone: str | None = None) -> Any:
-        return self._request("GET", "/dns", params={"zone": zone} if zone else None)
+    def dns(self, zone: str | None = None, *, refresh: bool = False) -> Any:
+        params = {**({"zone": zone} if zone else {}), **({"refresh": "1"} if refresh else {})}
+        return self._request("GET", "/dns", params=params or None)
 
     def dns_add(
-        self, zone_id: str, record_type: str, name: str, content: str, ttl: int = 1, proxied: bool = False
+        self, zone_id: str, record_type: str, name: str, content: str, ttl: int = 1, proxied: bool = False,
+        priority: int | None = None,
     ) -> Any:
-        return self._request(
-            "POST",
-            f"/dns/zones/{zone_id}/records",
-            json_body={"type": record_type, "name": name, "content": content, "ttl": ttl, "proxied": proxied},
-        )
+        body = {"type": record_type, "name": name, "content": content, "ttl": ttl, "proxied": proxied}
+        if priority is not None:
+            body["priority"] = priority
+        return self._request("POST", f"/dns/zones/{zone_id}/records", json_body=body)
 
     def dns_update(
         self,
@@ -344,7 +362,9 @@ class TetraClient:
         ttl: int = 1,
         proxied: bool = False,
         priority: int | None = None,
+        was: dict[str, Any] | None = None,
     ) -> Any:
+        """With ``was``, the record as you read it, one that changed meanwhile is refused (409)."""
         body: dict[str, Any] = {
             "type": record_type,
             "name": name,
@@ -354,6 +374,8 @@ class TetraClient:
         }
         if priority is not None:
             body["priority"] = priority
+        if was is not None:
+            body["was"] = was
         return self._request("PUT", f"/dns/zones/{zone_id}/records/{record_id}", json_body=body)
 
     def dns_rm(self, zone_id: str, record_id: str) -> Any:
@@ -662,7 +684,10 @@ class TetraClient:
     def stream_deploy_logs(self, deployment_id: str) -> Iterator[tuple[str, dict]]:
         """Yield (event, data) tuples from a native deploy's SSE build-log stream."""
         url = f"{self.api}/deploys/{deployment_id}/logs/stream"
-        with self._client() as client, client.stream("GET", url, headers=self._headers()) as response:
+        timeout = httpx.Timeout(self._timeout, read=_LOG_READ_TIMEOUT)
+        with self._client() as client, client.stream(
+            "GET", url, headers=self._headers(), timeout=timeout
+        ) as response:
             if response.status_code >= 400:
                 raise TetraError(f"log stream failed ({response.status_code})", response.status_code)
             event = "message"

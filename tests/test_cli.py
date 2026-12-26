@@ -9,6 +9,7 @@ import pytest
 from tetra_cli import cli
 from tetra_cli.cli import build_parser, main
 from tetra_cli.client import TetraClient, TetraError
+from tetra_cli.config import save_config, saved_key
 
 
 def make_client(handler, token: str = "tok") -> TetraClient:
@@ -348,6 +349,63 @@ def test_main_deploys_git_streams_sse_then_reports_domain(monkeypatch, capsys):
     assert "deployed" in out and "demo.apps.test" in out
 
 
+_BUILDING = {"status": "building", "error": "", "domain": ""}
+
+
+def _git_deploy(monkeypatch, streams: list, states: list[dict]) -> int:
+    """`tetra deploys git` with what each look at the log and at the deployment answers."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if path == "/deploys/git":
+            return httpx.Response(200, json={"deployment_id": "dep-42"})
+        if path == "/deploys/dep-42/logs/stream":
+            events = streams.pop(0)
+            if isinstance(events, Exception):
+                raise events
+            return httpx.Response(200, text="".join(
+                f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events
+            ))
+        return httpx.Response(200, json=states.pop(0))
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    return main(["deploys", "git", "https://github.com/x/y", "--name", "demo"])
+
+
+def test_deploys_git_goes_on_when_the_log_ends_before_the_build(monkeypatch, capsys):
+    """The panel ends a log after 15 minutes, and a connection can break. A new log starts over."""
+    code = _git_deploy(monkeypatch, [
+        [("log", "cloning"), ("done", {"status": "building", "timeout": True})],
+        httpx.ReadTimeout("quiet"),
+        [("log", "cloning"), ("log", "built"), ("done", {"status": "ready"})],
+    ], [_BUILDING, {**_BUILDING, "status": "queued"}, {**_BUILDING, "status": "ready", "domain": "demo.test"}])
+    shown = capsys.readouterr()
+    assert code == 0 and shown.err == ""
+    assert shown.out.count("cloning") == 1 and shown.out.count("built") == 1
+    assert "https://demo.test" in shown.out
+
+
+def test_deploys_git_always_says_why_it_failed(monkeypatch, capsys):
+    ended = [("done", {"status": "error"})]
+    assert _git_deploy(monkeypatch, [ended], [{**_BUILDING, "status": "error"}]) == 1
+    assert "build failed" in capsys.readouterr().err
+
+
+def test_a_quiet_build_log_outlasts_the_usual_time_to_answer():
+    waits = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path.rsplit("/")[-1]] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, json={})
+
+    client = make_client(handler)
+    list(client.stream_deploy_logs("dep-42"))
+    client.deploy_status("dep-42")
+    # The panel says something every 15 seconds.
+    assert waits == {"stream": 300, "dep-42": 30}
+
+
 def test_main_requires_login(monkeypatch, tmp_path):
     monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
     monkeypatch.delenv("TETRA_TOKEN", raising=False)
@@ -525,7 +583,8 @@ def test_main_plans_take_mail_limits(monkeypatch, capsys):
 
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     assert main(["plans", "create", "mailer", "Mailer", "--price-cents", "0", "--max-apps", "1",
-                 "--max-domains", "1", "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
+                 "--max-domains", "1", "--cpu-millicores", "500", "--mem-mb", "512", "--disk-mb", "1024",
+                 "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
     assert main(["plans", "edit", "p1", "--max-mailboxes", "7"]) == 0
     assert (sent[0]["max_mailboxes"], sent[0]["mail_storage_mb"]) == (5, 5120)
     assert sent[1] == {"max_mailboxes": 7}
@@ -708,6 +767,21 @@ def test_main_account_update_asks_the_password_only_for_another_email(monkeypatc
     assert main(["account", "update", "--email", "new@x.test"]) == 0
     assert calls.pop()[2] == {"full_name": "Ada", "email": "new@x.test", "current_password": "my-password"}
     assert "my-password" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("saved", "after"), [("tok", "a-new-token"), ("a key of its own", "a key of its own")])
+def test_main_account_password_says_what_ends_and_stays_signed_in(monkeypatch, tmp_path, capsys, saved, after):
+    """A computer without a key holds a sign-in, which a new password ends."""
+    monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
+    save_config("http://panel.test", saved)
+    client = make_client(lambda request: httpx.Response(200, json={"ok": True, "token": "a-new-token"}))
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: client)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "a-long-password")
+    assert main(["account", "password"]) == 0
+    out = capsys.readouterr().out
+    assert "signed out on every other device" in out and "API keys keep working" in out
+    assert "a-new-token" not in out
+    assert saved_key()[1] == after
 
 
 def test_main_account_photo(monkeypatch, tmp_path, capsys):
@@ -1141,18 +1215,37 @@ def test_a_new_account_and_a_new_owner_link(monkeypatch, capsys):
     asked = []
     _accounts_answer(monkeypatch, {"account": ACCOUNT, "link": OWNER_LINK}, asked)
     assert main(["accounts", "new", "Harbor Cafe", "--owner", "ana@harbor.example", "--plan", "small"]) == 0
-    once = "It works once, for 14 days, and isn't shown again. Put your console's address in front of it."
+    once = "It works once, for 14 days, and isn't shown again."
     out = capsys.readouterr().out
-    assert "/auth/accept-invite?token=raw" in out and once in out
+    assert "http://panel.test/auth/accept-invite?token=raw" in out and once in out
     _accounts_answer(monkeypatch, OWNER_LINK, asked)
     assert main(["accounts", "owner-link", "harbor", "ana@harbor.example"]) == 0
     out = capsys.readouterr().out
-    assert "/auth/accept-invite?token=raw" in out and once in out
+    assert "http://panel.test/auth/accept-invite?token=raw" in out and once in out
     assert asked == [
         ("POST", "/api/v1/admin/accounts",
          {"name": "Harbor Cafe", "owner_email": "ana@harbor.example", "plan_key": "small"}),
         ("POST", "/api/v1/admin/accounts/harbor/owner-link", {"email": "ana@harbor.example"}),
     ]
+
+
+@pytest.mark.parametrize("command", [
+    ["team", "invite", "mate@x.test"], ["accounts", "owner-link", "harbor", "ana@harbor.example"],
+])
+@pytest.mark.parametrize(("panel", "link", "hint"), [
+    ("https://panel.example", "https://panel.example/auth/accept-invite?token=raw", False),
+    # The console answers somewhere else than the panel does on its own computer.
+    ("http://127.0.0.1:8088", "  /auth/accept-invite?token=raw", True),
+])
+def test_an_invitation_is_a_link_that_can_be_sent(monkeypatch, capsys, command, panel, link, hint):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"token": "raw", **OWNER_LINK}))
+    monkeypatch.setattr(
+        "tetra_cli.cli.client_from_config", lambda require_auth=True: TetraClient(panel, "tok", transport=transport)
+    )
+    assert main(command) == 0
+    out = capsys.readouterr().out
+    assert link in out
+    assert ("Put your console's address in front of it." in out) is hint
 
 
 def test_a_link_to_a_wrong_address_is_cancelled(monkeypatch, capsys):
@@ -1826,8 +1919,16 @@ def test_main_project_rm_service_needs_yes_and_keeps_data_unless_asked(monkeypat
     seen: list = []
     monkeypatch.setattr("tetra_cli.cli.client_from_config",
                         lambda require_auth=True: make_client(_services_handler(seen)))
-    assert main(["project", "rm-service", "shop", "web"]) == 1
-    assert "--yes" in capsys.readouterr().out and seen == []
+    for service, data, said, unsaid in (
+        ("web", [], "Any data it has stays on the server", "backups"),
+        ("web", ["--data"], "removes the app, its data and its backups on the server", "stays"),
+        ("orders", [], "removes the database, its data and its backups", "stays"),
+        ("orders", ["--data"], "removes the database, its data and its backups", "stays"),
+    ):
+        assert main(["project", "rm-service", "shop", service, *data]) == 1
+        out = capsys.readouterr().out
+        assert "--yes" in out and said in out and unsaid not in out
+    assert "DELETE" not in {method for method, *_ in seen}
     assert main(["project", "rm-service", "shop", "web", "--yes"]) == 0
     assert seen[-1][:3] == ("DELETE", "/api/v1/console/projects/shop/services/svc-web",
                             {"confirm": "web", "env": "production"})
@@ -2713,3 +2814,239 @@ def test_project_map_prints_cards_and_arrows(monkeypatch, capsys):
         "main-db  Postgres 17, running\n"
         "worker  app, keeps crashing\n"
     )
+
+
+# ── ids as the lists show them ────────────────────────────────────────────
+
+_ID = "ca7a7494-0b1e-4c55-9d5e-3f1d6b2a8c01"
+_ROW = {"id": _ID, "name": "nightly", "email": "a@x.test", "project": "shop", "hostname": "a.test"}
+_OTHER = {**_ROW, "id": "0f3c21aa-7d42-4b0a-8f1e-5a9c0e7b6d02"}
+_ID_LISTS = {
+    "/jobs": [_OTHER, _ROW],
+    "/team": {"members": [_OTHER, _ROW], "invites": [_OTHER, _ROW]},
+    "/account/tokens": [_OTHER, _ROW],
+    "/account/notifications": [_OTHER, _ROW],
+    "/account/monitors": [_OTHER, _ROW],
+    "/deploys": [_OTHER, _ROW],
+    "/deploy-hooks": [_OTHER, _ROW],
+    "/previews": [_OTHER, _ROW],
+    "/importers/runs": [_OTHER, _ROW],
+    "/domains": [_OTHER, _ROW],
+    "/dns": {"zones": [], "records": [{**_ROW, "id": _ID.replace("-", ""), "type": "A"}]},
+    "/teams": [{"id": "t1", "slug": "acme", "name": "Acme"}],
+    "/teams/acme/apps": [
+        {**row, "project": {"slug": "shop"}, "environment": {"slug": "production"}} for row in (_OTHER, _ROW)
+    ],
+}
+
+
+def _id_panel(monkeypatch, lists=_ID_LISTS) -> list[tuple[str, str]]:
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if request.method == "GET" and path in lists:
+            return httpx.Response(200, json=lists[path])
+        asked.append((request.method, path))
+        row = _ID_LISTS["/teams/acme/apps"][1] if path.startswith("/teams") else _ROW
+        return httpx.Response(200, json={**row, "ok": True, "deployment_id": "d-1"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return asked
+
+
+@pytest.mark.parametrize(("listing", "command", "call"), [
+    ("jobs list", "jobs rm ID", "DELETE /jobs/ID"),
+    ("jobs list", "jobs move ID --project shop", "POST /console/projects/shop/cron-jobs/ID/move"),
+    ("team list", "team revoke ID", "DELETE /team/invites/ID"),
+    ("team list", "team role ID member", "POST /team/members/ID/role"),
+    ("team list", "team remove ID", "DELETE /team/members/ID"),
+    ("team list", "team disconnect-ai ID", "DELETE /team/members/ID/ai-apps"),
+    ("tokens list", "tokens revoke ID", "DELETE /account/tokens/ID"),
+    ("notifications list", "notifications rm ID", "DELETE /account/notifications/ID"),
+    ("notifications list", "notifications test ID", "POST /account/notifications/ID/test"),
+    ("monitors list", "monitors rm ID", "DELETE /account/monitors/ID"),
+    ("monitors list", "monitors check ID", "POST /account/monitors/ID/check"),
+    ("monitors list", "monitors move ID --project shop", "POST /console/projects/shop/uptime/ID/move"),
+    ("deploys list", "deploys rollback ID", "POST /deploys/ID/rollback"),
+    ("deploys list", "deploys cancel ID", "POST /deploys/ID/cancel"),
+    ("deploys list", "ai explain ID", "GET /deploys/ID/explain"),
+    ("deploys hook list", "deploys hook rm ID", "DELETE /deploy-hooks/ID"),
+    ("previews list", "previews rm ID", "DELETE /previews/ID"),
+    ("import list", "import show ID", "GET /importers/runs/ID"),
+    ("import list", "import stage ID", "POST /importers/runs/ID/stage"),
+    ("import list", "import cutover ID --yes", "POST /importers/runs/ID/cutover"),
+    ("services", "workspace move ID e1", "POST /teams/acme/apps/ID/move"),
+    ("dns records z1", "dns rm z1 ID", "DELETE /dns/zones/z1/records/ID"),
+])
+def test_an_id_works_as_its_list_shows_it(monkeypatch, capsys, listing, command, call):
+    asked = _id_panel(monkeypatch)
+    assert main(listing.split()) == 0
+    shown = next(word for word in capsys.readouterr().out.split() if word.startswith("ca7a7494"))
+    main([shown if word == "ID" else word for word in command.split()])
+    whole = _ID.replace("-", "") if listing == "dns records z1" else _ID
+    assert asked == [tuple(call.replace("ID", whole).split(" "))]
+
+
+def test_the_start_of_two_ids_is_refused(monkeypatch, capsys):
+    rows = [_ROW, {**_ROW, "id": _ID[:-1] + "2"}]
+    asked = _id_panel(monkeypatch, {"/jobs": rows, "/domains": rows})
+    for command in (["jobs", "rm", _ID[:8]], ["domains", "rm", _ID[:8]]):
+        assert main(command) == 1
+        assert "more than one" in capsys.readouterr().err
+    assert asked == []
+    assert main(["jobs", "rm", _ID]) == 0
+    assert asked == [("DELETE", f"/jobs/{_ID}")]
+
+
+def test_the_start_of_two_backup_ids_is_refused(monkeypatch, capsys):
+    rows = [{**_BACKUP, "id": _ID}, {**_BACKUP, "id": _ID[:-1] + "2"}]
+    asked = _id_panel(monkeypatch, {"/databases": [_DB], "/databases/db-1/backups": rows})
+    assert main(["db", "restore", "blog-db", _ID[:8], "--yes"]) == 1
+    assert "more than one" in capsys.readouterr().err
+    assert asked == []
+
+
+def test_the_start_of_no_id_is_refused(monkeypatch, capsys):
+    asked = _id_panel(monkeypatch)
+    assert main(["jobs", "rm", "ffffffff"]) == 1
+    assert "no job ffffffff" in capsys.readouterr().err
+    assert asked == []
+
+
+# ── DNS ───────────────────────────────────────────────────────────────────
+
+
+def _dns_panel(monkeypatch, *, records=(), status="connected", detail="1 DNS zones") -> list:
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method != "GET":
+            asked.append((request.method, request.url.path.removeprefix("/api/v1"), json.loads(request.content)))
+            return httpx.Response(200, json={"message": "saved"})
+        return httpx.Response(200, json={
+            "providers": [{"name": "Cloudflare", "status": status, "detail": detail}],
+            "selected_zone": "z1", "zones": [], "records": list(records),
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return asked
+
+
+@pytest.mark.parametrize("command", [["dns", "zones"], ["dns", "records", "z1"]])
+def test_dns_says_when_cloudflare_cannot_be_asked(monkeypatch, capsys, command):
+    _dns_panel(monkeypatch, status="degraded", detail="Cloudflare: Invalid API token")
+    assert main(command) == 1
+    shown = capsys.readouterr()
+    assert "Invalid API token" in shown.err and "(none)" not in shown.out
+    _dns_panel(monkeypatch, status="not_configured", detail="Token missing")
+    assert main(command) == 0
+    shown = capsys.readouterr()
+    assert "Cloudflare: Token missing" in shown.err and "(none)" not in shown.out
+
+
+_PROXIED = {"id": "r1", "type": "A", "name": "app.acme.test", "content": "192.0.2.1", "ttl": 300,
+            "proxied": True, "priority": None, "use": None}
+_MX = {**_PROXIED, "id": "r2", "type": "MX", "name": "acme.test", "content": "mx1.test", "proxied": None, "priority": 5}
+_SRV = {**_MX, "id": "r3", "type": "SRV", "name": "_sip._tcp.acme.test", "content": "5 5060 sip.test"}
+
+
+def _seen(record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in {"id", "use"}}
+
+
+@pytest.mark.parametrize(("command", "sent"), [
+    ("r1 A app 192.0.2.9", {"ttl": 300, "proxied": True}),
+    ("r1 A app 192.0.2.9 --no-proxied --ttl 60", {"ttl": 60, "proxied": False}),
+    ("r1 TXT app hello", {"ttl": 300, "proxied": False}),
+    ("r1 MX app mx1.test", {"ttl": 300, "proxied": False, "priority": 10}),
+    ("r2 MX acme.test mx2.test", {"ttl": 300, "proxied": False, "priority": 5}),
+    ("r2 MX acme.test mx2.test --priority 20", {"ttl": 300, "proxied": False, "priority": 20}),
+])
+def test_dns_edit_keeps_what_was_not_given(monkeypatch, command, sent):
+    asked = _dns_panel(monkeypatch, records=[_PROXIED, _MX])
+    assert main(["dns", "edit", "z1", *command.split()]) == 0
+    record, kind, name, content = command.split()[:4]
+    was = _seen(_PROXIED if record == "r1" else _MX)
+    assert asked == [("PUT", f"/dns/zones/z1/records/{record}",
+                      {"type": kind, "name": name, "content": content, **sent, "was": was})]
+
+
+def test_dns_edit_takes_the_priority_written_in_an_srv_record(monkeypatch):
+    asked = _dns_panel(monkeypatch, records=[_SRV])
+    assert main(["dns", "edit", "z1", "r3", "SRV", "_sip._tcp", "5 5061 sip.test"]) == 0
+    assert asked.pop()[2]["priority"] == 5
+    assert main(["dns", "edit", "z1", "r3", "SRV", "_sip._tcp", "20 5 5061 sip.test"]) == 0
+    assert "priority" not in asked.pop()[2]
+
+
+def test_dns_edit_refuses_a_record_that_is_not_there(monkeypatch, capsys):
+    asked = _dns_panel(monkeypatch, records=[_MX])
+    assert main(["dns", "edit", "z1", "r1", "A", "app", "192.0.2.9"]) == 1
+    assert "no record r1" in capsys.readouterr().err
+    _dns_panel(monkeypatch, status="degraded", detail="Cloudflare is down")
+    assert main(["dns", "edit", "z1", "r1", "A", "app", "192.0.2.9"]) == 1
+    assert "Cloudflare is down" in capsys.readouterr().err
+    assert asked == []
+
+
+@pytest.mark.parametrize(("command", "priority"), [
+    ("MX acme.test mx1.test --priority 5", 5), ("MX acme.test mx1.test", 10), ("A app 192.0.2.1", None),
+])
+def test_dns_add_sends_a_priority(monkeypatch, command, priority):
+    asked = _dns_panel(monkeypatch)
+    assert main(["dns", "add", "z1", *command.split()]) == 0
+    assert asked[0][2].get("priority") == priority
+
+
+# ── answers that aren't what was asked for ────────────────────────────────
+
+
+def test_login_at_an_address_that_moved_says_the_right_one(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(308, headers={"Location": "https://panel.test/api/v1/auth/login"})
+
+    monkeypatch.setattr(
+        "tetra_cli.cli.TetraClient", lambda url, token="": TetraClient(url, token, transport=httpx.MockTransport(handler))
+    )
+    assert main(["login", "--url", "http://panel.test", "--email", "a@b.c", "--password", "secretpass"]) == 1
+    said = capsys.readouterr().err
+    assert "https://panel.test " in said and "--url" in said and "/api/v1" not in said
+    # Never followed: it could lead to another host, and the password would go along.
+    assert asked == ["http://panel.test/api/v1/auth/login"]
+
+
+@pytest.mark.parametrize("location", ["", "/login"])
+def test_a_redirect_to_nowhere_in_particular_is_refused_too(location):
+    client = make_client(lambda request: httpx.Response(302, headers={"Location": location} if location else {}))
+    with pytest.raises(TetraError, match="(?i)address"):
+        client.me()
+
+
+def test_what_is_wrong_with_a_request_is_said_in_words():
+    wrong = [
+        {"type": "missing", "loc": ["body", "cpu_millicores"], "msg": "Field required", "input": {}},
+        {"type": "less_than_equal", "loc": ["query", "limit"], "msg": "Input should be less than or equal to 1000"},
+    ]
+    client = make_client(lambda request: httpx.Response(422, json={"detail": wrong}))
+    with pytest.raises(TetraError) as caught:
+        client.me()
+    assert str(caught.value) == (
+        "cpu_millicores: Field required; limit: Input should be less than or equal to 1000"
+    )
+
+
+@pytest.mark.parametrize("missing", ["--cpu-millicores", "--mem-mb", "--disk-mb"])
+def test_plans_create_asks_for_all_it_needs(missing, capsys):
+    given = ["plans", "create", "k1", "n", "--price-cents", "0", "--max-apps", "1", "--max-domains", "1"]
+    for option in ("--cpu-millicores", "--mem-mb", "--disk-mb"):
+        if option != missing:
+            given += [option, "1"]
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(given)
+    assert missing in capsys.readouterr().err
+    assert build_parser().parse_args(["plans", "edit", "p1", "--name", "n"]).mem_mb is None

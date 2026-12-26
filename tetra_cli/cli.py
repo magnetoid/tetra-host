@@ -5,10 +5,14 @@ import base64
 import getpass
 import json
 import os
+import re
 import socket
 import sys
+import time
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, TextIO
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -78,6 +82,25 @@ _PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 def die(message: str) -> int:
     print(c("error: ", "1;31") + message, file=sys.stderr)
     return 1
+
+
+# An id is a UUID. Lists show its first 8 characters.
+_START_OF_ID = re.compile(r"[0-9a-f][0-9a-f-]{5,34}")
+
+
+def _only_id(rows: list[dict], start: str, what: str) -> str:
+    """The id of the one row that begins with ``start``."""
+    found = [row["id"] for row in rows if row["id"].startswith(start)]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise TetraError(f"more than one {what} starts with {start}. Type more of the id.")
+    raise TetraError(f"no {what} {start}")
+
+
+def _whole_id(wanted: str, what: str, rows: Callable[[], list[dict]]) -> str:
+    """The panel takes only whole ids. ``rows`` is asked only for the start of one."""
+    return _only_id(rows(), wanted, what) if _START_OF_ID.fullmatch(wanted) else wanted
 
 
 def client_from_config(require_auth: bool = True) -> TetraClient:
@@ -403,7 +426,9 @@ def cmd_jobs_create(args: argparse.Namespace) -> int:
 
 
 def cmd_jobs_move(args: argparse.Namespace) -> int:
-    r = client_from_config().jobs_move(args.job_id, args.project)
+    client = client_from_config()
+    wanted = _whole_id(args.job_id, "job", client.jobs_list)
+    r = client.jobs_move(wanted, args.project)
     name = r.get("name", args.job_id) if isinstance(r, dict) else args.job_id
     print(c("✓", "32") + f" job '{name}' is now in {args.project}")
     return 0
@@ -422,7 +447,9 @@ def _project_note(row: dict) -> str:
 
 
 def cmd_jobs_rm(args: argparse.Namespace) -> int:
-    client_from_config().jobs_delete(args.job_id)
+    client = client_from_config()
+    wanted = _whole_id(args.job_id, "job", client.jobs_list)
+    client.jobs_delete(wanted)
     print(c("✓", "32") + f" job {args.job_id} deleted")
     return 0
 
@@ -530,23 +557,28 @@ def cmd_team_list(args: argparse.Namespace) -> int:
 
 
 def cmd_team_invite(args: argparse.Namespace) -> int:
-    r = client_from_config().team_invite(args.email, role=args.role)
+    client = client_from_config()
+    r = client.team_invite(args.email, role=args.role)
     if not isinstance(r, dict) or not r.get("token"):
         return die("could not create invite")
     print(c("✓ invite created", "1;32") + f"  {args.email} ({args.role})")
     print("  share this link (redeemed in the console):")
-    print("  " + c(r.get("accept_url", ""), "36"))
+    _print_link(client, r.get("accept_url", ""))
     return 0
 
 
 def cmd_team_revoke(args: argparse.Namespace) -> int:
-    client_from_config().team_revoke(args.invite_id)
+    client = client_from_config()
+    wanted = _whole_id(args.invite_id, "invite", lambda: client.team()["invites"])
+    client.team_revoke(wanted)
     print(c("✓", "32") + f" invite {args.invite_id} revoked")
     return 0
 
 
 def cmd_team_role(args: argparse.Namespace) -> int:
-    r = client_from_config().team_role(args.member_id, args.role)
+    client = client_from_config()
+    wanted = _whole_id(args.member_id, "member", lambda: client.team()["members"])
+    r = client.team_role(wanted, args.role)
     if not isinstance(r, dict):
         return die("could not change role")
     print(c("✓", "32") + f" {r.get('email', args.member_id)} is now {c(r.get('role', ''), '36')}")
@@ -554,7 +586,9 @@ def cmd_team_role(args: argparse.Namespace) -> int:
 
 
 def cmd_team_remove(args: argparse.Namespace) -> int:
-    r = client_from_config().team_remove(args.member_id)
+    client = client_from_config()
+    wanted = _whole_id(args.member_id, "member", lambda: client.team()["members"])
+    r = client.team_remove(wanted)
     if not isinstance(r, dict):
         return die("could not remove member")
     print(c("✓", "32") + f" {r.get('email', args.member_id)} removed (deactivated)")
@@ -562,7 +596,9 @@ def cmd_team_remove(args: argparse.Namespace) -> int:
 
 
 def cmd_team_disconnect_ai(args: argparse.Namespace) -> int:
-    count = client_from_config().team_disconnect_ai(args.member_id).get("disconnected", 0)
+    client = client_from_config()
+    wanted = _whole_id(args.member_id, "member", lambda: client.team()["members"])
+    count = client.team_disconnect_ai(wanted).get("disconnected", 0)
     print(c("✓", "32") + f" disconnected {count} AI app{'' if count == 1 else 's'}")
     return 0
 
@@ -774,8 +810,13 @@ def cmd_account_password(args: argparse.Namespace) -> int:
     if new != confirm:
         print(c("passwords do not match", "31"))
         return 1
-    client_from_config().account_password(current, new)
+    client = client_from_config()
+    token = client.account_password(current, new).get("token")
+    # A computer that holds a sign-in and no key: the old one has just ended.
+    if token and saved_key()[1] == client.token:
+        save_config(client.base, token)
     print(c("✓", "32") + " password changed")
+    print("  You're signed out on every other device. API keys keep working until you end them.")
     return 0
 
 
@@ -873,8 +914,19 @@ def cmd_errors(args: argparse.Namespace) -> int:
     return 0
 
 
+def _say_not_connected(data: dict, file: TextIO | None = None) -> list[str]:
+    """Names the providers behind an answer that aren't connected. Returns the states of those."""
+    away = [p for p in data.get("providers", []) if p.get("status") != "connected"]
+    for p in away:
+        reason = p.get("detail", "") or p.get("status", "")
+        print(c(f"! {p.get('name', '')}: {reason}", "33"), file=file)
+    return [p.get("status", "") for p in away]
+
+
 def cmd_dns_zones(args: argparse.Namespace) -> int:
     data = client_from_config().dns()
+    if away := _say_not_connected(data, sys.stderr):
+        return int("degraded" in away)
     rows = [[z["id"], z["name"], status_color(z.get("status", "")), z.get("account_name", "")]
             for z in data.get("zones", [])]
     print_table(["ZONE ID", "NAME", "STATUS", "ACCOUNT"], rows)
@@ -883,28 +935,53 @@ def cmd_dns_zones(args: argparse.Namespace) -> int:
 
 def cmd_dns_records(args: argparse.Namespace) -> int:
     data = client_from_config().dns(zone=args.zone)
-    rows = [[r["id"][:16], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", "")), (r.get("use") or {}).get("label", "")]
+    if away := _say_not_connected(data, sys.stderr):
+        return int("degraded" in away)
+    rows = [[r["id"], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", "")), (r.get("use") or {}).get("label", "")]
             for r in data.get("records", [])]
     print_table(["RECORD", "TYPE", "NAME", "CONTENT", "TTL", "FOR"], rows)
     return 0
 
 
+def _priority(kind: str, priority: int | None) -> int | None:
+    """An MX record has to have one."""
+    return 10 if priority is None and kind.upper() == "MX" else priority
+
+
 def cmd_dns_add(args: argparse.Namespace) -> int:
-    client_from_config().dns_add(args.zone, args.type, args.name, args.content, ttl=args.ttl, proxied=args.proxied)
+    client_from_config().dns_add(
+        args.zone, args.type, args.name, args.content, ttl=args.ttl, proxied=args.proxied,
+        priority=_priority(args.type, args.priority),
+    )
     print(c("✓", "32") + f" {args.type} {args.name} -> {args.content}")
     return 0
 
 
 def cmd_dns_edit(args: argparse.Namespace) -> int:
-    client_from_config().dns_update(
+    """The panel replaces the whole record, so what wasn't given is taken from it as it is now."""
+    client = client_from_config()
+    data = client.dns(zone=args.zone, refresh=True)
+    record = next((r for r in data.get("records", []) if r["id"] == args.record), None)
+    if record is None:
+        _say_not_connected(data, sys.stderr)
+        return die(f"no record {args.record} in this zone. See: tetra dns records {args.zone}")
+    kind = args.type.upper()
+    proxied, priority = args.proxied, args.priority
+    if proxied is None:
+        proxied = bool(record["proxied"]) and kind in {"A", "AAAA", "CNAME"}
+    # The content of an SRV record can begin with a priority: "10 5 5060 sip.example.com".
+    if priority is None and (kind == "MX" or (kind == "SRV" and len(args.content.split()) < 4)):
+        priority = record["priority"]
+    client.dns_update(
         args.zone,
         args.record,
         args.type,
         args.name,
         args.content,
-        ttl=args.ttl,
-        proxied=args.proxied,
-        priority=args.priority,
+        ttl=record["ttl"] if args.ttl is None else args.ttl,
+        proxied=proxied,
+        priority=_priority(kind, priority),
+        was={k: record[k] for k in ("type", "name", "content", "ttl", "proxied", "priority")},
     )
     print(c("✓", "32") + f" updated {args.type} {args.name} -> {args.content}")
     return 0
@@ -1164,10 +1241,7 @@ def cmd_db_backups(args: argparse.Namespace) -> int:
 
 
 def _backup_id(client, database_id: str, ref: str) -> str:
-    for b in client.db_backups(database_id):
-        if b["id"].startswith(ref):
-            return b["id"]
-    raise TetraError(f"no backup {ref}")
+    return _only_id(client.db_backups(database_id), ref, "backup")
 
 
 def cmd_db_backup(args: argparse.Namespace) -> int:
@@ -1379,15 +1453,12 @@ def cmd_plans_create(args: argparse.Namespace) -> int:
         "currency": args.currency,
         "max_apps": args.max_apps,
         "max_domains": args.max_domains,
+        "cpu_millicores": args.cpu_millicores,
+        "mem_mb": args.mem_mb,
+        "disk_mb": args.disk_mb,
     }
     if args.description is not None:
         fields["description"] = args.description
-    if args.cpu_millicores is not None:
-        fields["cpu_millicores"] = args.cpu_millicores
-    if args.mem_mb is not None:
-        fields["mem_mb"] = args.mem_mb
-    if args.disk_mb is not None:
-        fields["disk_mb"] = args.disk_mb
     if args.sort_order is not None:
         fields["sort_order"] = args.sort_order
     for attr in ("max_mailboxes", "mail_storage_mb"):
@@ -1482,10 +1553,18 @@ def _owner_names(account: dict) -> str:
     return ", ".join(o["email"] for o in account["owners"]) or "no owner yet"
 
 
-def _print_owner_link(link: dict) -> None:
+def _print_link(client: TetraClient, path: str) -> None:
+    """The panel gives only the path. Its own address is the console's too, unless this is the
+    computer it runs on."""
+    here = urlsplit(client.base).hostname in {"127.0.0.1", "localhost", "::1"}
+    print("  " + c(path if here else client.base + path, "36"))
+    print("  It works once, for 14 days, and isn't shown again."
+          + (" Put your console's address in front of it." if here else ""))
+
+
+def _print_owner_link(client: TetraClient, link: dict) -> None:
     print(f"  Send this link to {link['email']}:")
-    print("  " + c(link["accept_url"], "36"))
-    print("  It works once, for 14 days, and isn't shown again. Put your console's address in front of it.")
+    _print_link(client, link["accept_url"])
 
 
 def cmd_accounts_list(args: argparse.Namespace) -> int:
@@ -1531,14 +1610,16 @@ def cmd_accounts_show(args: argparse.Namespace) -> int:
 
 
 def cmd_accounts_new(args: argparse.Namespace) -> int:
-    made = client_from_config().create_account(args.name, args.owner, args.plan)
+    client = client_from_config()
+    made = client.create_account(args.name, args.owner, args.plan)
     print(c("✓", "32") + f" account {made['account']['slug']} made")
-    _print_owner_link(made["link"])
+    _print_owner_link(client, made["link"])
     return 0
 
 
 def cmd_accounts_owner_link(args: argparse.Namespace) -> int:
-    _print_owner_link(client_from_config().account_owner_link(args.slug, args.email))
+    client = client_from_config()
+    _print_owner_link(client, client.account_owner_link(args.slug, args.email))
     return 0
 
 
@@ -1579,8 +1660,6 @@ def _print_import_run(run: dict) -> None:
 
 
 def _follow_import(client: TetraClient, run_id: str) -> dict:
-    import time
-
     shown = 0
     while True:
         run = client.import_run(run_id)
@@ -1606,7 +1685,9 @@ def cmd_import_list(args: argparse.Namespace) -> int:
 
 
 def cmd_import_show(args: argparse.Namespace) -> int:
-    run = client_from_config().import_run(args.run_id)
+    client = client_from_config()
+    wanted = _whole_id(args.run_id, "import", client.import_runs)
+    run = client.import_run(wanted)
     _print_import_run(run)
     if args.log and run.get("log"):
         print(c("\nLog", "1"))
@@ -1635,10 +1716,11 @@ def _cmd_import_action(action: str, args: argparse.Namespace) -> int:
         print(f"Refusing to {action} without --yes ({what}).")
         return 1
     client = client_from_config()
-    run = client.import_action(args.run_id, action)
-    print(c("✓", "32") + f" {action} started  id={run.get('id', args.run_id)}")
+    run_id = _whole_id(args.run_id, "import", client.import_runs)
+    run = client.import_action(run_id, action)
+    print(c("✓", "32") + f" {action} started  id={run.get('id', run_id)}")
     if args.follow:
-        run = _follow_import(client, args.run_id)
+        run = _follow_import(client, run_id)
         print()
         _print_import_run(run)
         # A failed finalize returns the run to "live" (not "failed"), so judge it by its goal.
@@ -1721,21 +1803,21 @@ def _environment_id(client: TetraClient, where: str, team: str | None) -> str:
     raise TetraError(f"Project {project} has no environment '{wanted}'.")
 
 
-def _service(client: TetraClient, project: str, env: str, name: str, team: str | None) -> tuple[str, str]:
-    """A service of the environment by the name the console shows: ``(id, name)``."""
+def _service(client: TetraClient, project: str, env: str, name: str, team: str | None) -> tuple[str, str, str]:
+    """A service of the environment by the name the console shows: ``(id, name, kind)``."""
     for row in client.team_apps(_default_team(client, team), project, env):
         if row.get("kind") == "database" and row.get("database_id"):
             db_name = client.db_get(row["database_id"])["name"]
             if name in (db_name, row["database_id"]):
-                return row["id"], db_name
+                return row["id"], db_name, "database"
         elif name in (row.get("external_id"), row.get("name")):
-            return row["id"], row.get("external_id") or row["name"]
+            return row["id"], row.get("external_id") or row["name"], "app"
     raise TetraError(f"No service '{name}' in {project}/{env}.")
 
 
 def cmd_project_move(args: argparse.Namespace) -> int:
     client = client_from_config()
-    service_id, name = _service(client, args.project, args.env, args.service, args.team)
+    service_id, name, _ = _service(client, args.project, args.env, args.service, args.team)
     client.move_service(args.project, service_id, _environment_id(client, args.to, args.team), env=args.env)
     print(c("✓", "32") + f" {name} moved to {args.to}")
     return 0
@@ -1928,12 +2010,19 @@ def cmd_project_security(args: argparse.Namespace) -> int:
 
 
 def cmd_project_rm_service(args: argparse.Namespace) -> int:
-    if not args.yes:
-        what = "it, its data and its backups" if not args.data else "it and its data"
-        print(f"Refusing to remove {args.service} without --yes. This removes {what}.")
-        return 1
     client = client_from_config()
-    service_id, name = _service(client, args.project, args.env, args.service, args.team)
+    service_id, name, kind = _service(client, args.project, args.env, args.service, args.team)
+    if not args.yes:
+        what = "the app, its data and its backups on the server."
+        if kind == "database":
+            what = "the database, its data and its backups."
+        elif not args.data:
+            what = (
+                "the app. Any data it has stays on the server and keeps the name taken, "
+                f"until `tetra project delete-data {args.project} {name}`."
+            )
+        print(f"Refusing to remove {name} without --yes. This removes {what}")
+        return 1
     client.remove_service(args.project, service_id, name, env=args.env, data=args.data)
     print(c("✓", "32") + f" {name} removed")
     return 0
@@ -2035,7 +2124,9 @@ def cmd_workspace_apps(args: argparse.Namespace) -> int:
 
 def cmd_workspace_move(args: argparse.Namespace) -> int:
     client = client_from_config()
-    a = client.move_app(_default_team(client, args.team), args.app_id, args.environment_id)
+    team = _default_team(client, args.team)
+    app_id = _whole_id(args.app_id, "service", lambda: client.team_apps(team))
+    a = client.move_app(team, app_id, args.environment_id)
     print(c("✓", "32") + f" {a['name']} is now in {a['project']['slug']}/{a['environment']['slug']}")
     return 0
 
@@ -2100,6 +2191,29 @@ def cmd_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _follow_deploy(client: TetraClient, deployment_id: str) -> dict:
+    """Prints the build log until the deployment is over, and returns how it ended. A log can end
+    before that: the panel stops one after 15 minutes. The next starts over, from its first line."""
+    printed = 0
+    while True:
+        line = 0
+        try:
+            for event, data in client.stream_deploy_logs(deployment_id):
+                if event == "log":
+                    line += 1
+                    if line > printed:
+                        print(data)
+                        printed = line
+                elif event == "error":
+                    raise TetraError(data.get("message") or "log stream failed")
+        except httpx.TransportError:
+            pass  # Whether the panel is still there shows below.
+        status = client.deploy_status(deployment_id)
+        if status["status"] not in {"queued", "building"}:
+            return status
+        time.sleep(2)
+
+
 def cmd_deploys_git(args: argparse.Namespace) -> int:
     client = client_from_config()
     start = client.deploy_git(
@@ -2109,21 +2223,14 @@ def cmd_deploys_git(args: argparse.Namespace) -> int:
     deployment_id = start.get("deployment_id", "") if isinstance(start, dict) else ""
     if not deployment_id:
         return die("deploy did not start")
-    print(c(f"-- building {args.name} (deployment {deployment_id[:8]}) --", "90"))
-    # Follow the live SSE build-log stream (server-pushed; same shape as `tetra deploy`).
-    for event, data in client.stream_deploy_logs(deployment_id):
-        if event == "log":
-            print(data if isinstance(data, str) else str(data))
-        elif event == "error":
-            return die(data.get("message", "log stream failed") if isinstance(data, dict) else "log stream failed")
-    # The `done` event carries only status; re-read for the final domain/error.
-    status = client.deploy_status(deployment_id)
-    state = status.get("status", "") if isinstance(status, dict) else ""
-    if state == "ready":
+    print(c(f"-- building {args.name} (deployment {deployment_id}) --", "90"))
+    status = _follow_deploy(client, deployment_id)
+    if status["status"] == "ready":
         domain = status.get("domain", "")
         print(c("✓ deployed", "1;32") + (c(f"  https://{domain}", "90") if domain else ""))
         return 0
-    return die(status.get("error", "build failed") if isinstance(status, dict) else "build failed")
+    cancelled = status["status"] == "cancelled"
+    return die(status.get("error") or ("the deployment was cancelled" if cancelled else "build failed"))
 
 
 def cmd_deploys_list(args: argparse.Namespace) -> int:
@@ -2132,12 +2239,13 @@ def cmd_deploys_list(args: argparse.Namespace) -> int:
         print(c("no deployments", "90"))
         return 0
     src_label = {"git": "platform", "app": "app"}
+    # Whole ids: this is one page of many, so a start couldn't be looked up.
     for dep in rows:
         state = dep.get("status", "")
         tint = {"ready": "32", "error": "31", "building": "33"}.get(state, "90")
         source = dep.get("source", "git")
         print(
-            f"{c(dep.get('id', '')[:8], '1;36')}  {dep.get('project', '')}"
+            f"{c(dep.get('id', ''), '1;36')}  {dep.get('project', '')}"
             f"  @{dep.get('ref', '')}  [{c(state, tint)}]"
             f"  {c(src_label.get(source, source), '35')}  {c(dep.get('domain', ''), '90')}"
         )
@@ -2231,7 +2339,7 @@ def cmd_deploys_redeploy(args: argparse.Namespace) -> int:
     new_id = result.get("deployment_id", "") if isinstance(result, dict) else ""
     if not new_id:
         return die("deployment did not start")
-    print(c("✓", "32") + f" deploying {args.project} (deployment {new_id[:8]})")
+    print(c("✓", "32") + f" deploying {args.project} (deployment {new_id})")
     return 0
 
 
@@ -2263,7 +2371,7 @@ def cmd_deploys_rollback(args: argparse.Namespace) -> int:
     new_id = result.get("deployment_id", "") if isinstance(result, dict) else ""
     if not new_id:
         return die("rollback did not start")
-    print(c("✓", "32") + f" rollback started (deployment {new_id[:8]})")
+    print(c("✓", "32") + f" rollback started (deployment {new_id})")
     return 0
 
 
@@ -2351,7 +2459,9 @@ def cmd_tokens_create(args: argparse.Namespace) -> int:
 
 
 def cmd_tokens_revoke(args: argparse.Namespace) -> int:
-    client_from_config().revoke_token(args.token_id)
+    client = client_from_config()
+    wanted = _whole_id(args.token_id, "token", client.list_tokens)
+    client.revoke_token(wanted)
     print(c("✓", "32") + f" revoked token {args.token_id[:8]}")
     return 0
 
@@ -2415,13 +2525,17 @@ def cmd_notifications_create(args: argparse.Namespace) -> int:
 
 
 def cmd_notifications_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_notification(args.channel_id)
+    client = client_from_config()
+    wanted = _whole_id(args.channel_id, "channel", client.list_notifications)
+    client.delete_notification(wanted)
     print(c("✓", "32") + f" deleted channel {args.channel_id[:8]}")
     return 0
 
 
 def cmd_notifications_test(args: argparse.Namespace) -> int:
-    result = client_from_config().test_notification(args.channel_id)
+    client = client_from_config()
+    wanted = _whole_id(args.channel_id, "channel", client.list_notifications)
+    result = client.test_notification(wanted)
     ok = isinstance(result, dict) and result.get("ok")
     label = result.get("status", "") if isinstance(result, dict) else ""
     if ok:
@@ -2460,20 +2574,26 @@ def cmd_monitors_create(args: argparse.Namespace) -> int:
 
 
 def cmd_monitors_move(args: argparse.Namespace) -> int:
-    result = client_from_config().move_monitor(args.monitor_id, args.project)
+    client = client_from_config()
+    wanted = _whole_id(args.monitor_id, "monitor", client.list_monitors)
+    result = client.move_monitor(wanted, args.project)
     name = result.get("name", args.monitor_id) if isinstance(result, dict) else args.monitor_id
     print(c("✓", "32") + f" monitor '{name}' is now in {args.project}")
     return 0
 
 
 def cmd_monitors_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_monitor(args.monitor_id)
+    client = client_from_config()
+    wanted = _whole_id(args.monitor_id, "monitor", client.list_monitors)
+    client.delete_monitor(wanted)
     print(c("✓", "32") + f" deleted monitor {args.monitor_id[:8]}")
     return 0
 
 
 def cmd_monitors_check(args: argparse.Namespace) -> int:
-    result = client_from_config().check_monitor(args.monitor_id)
+    client = client_from_config()
+    wanted = _whole_id(args.monitor_id, "monitor", client.list_monitors)
+    result = client.check_monitor(wanted)
     status = result.get("status", "") if isinstance(result, dict) else ""
     detail = result.get("last_detail", "") if isinstance(result, dict) else ""
     print(f"{_uptime_dot(status)}  {c(detail, '90')}")
@@ -2538,9 +2658,12 @@ def _address_line(d: dict) -> str:
 def _find_domain(client: TetraClient, wanted: str) -> str:
     """The id of an address, from the address itself, its id, or the start of it."""
     name = wanted.strip().lower().rstrip(".")
-    for d in client.domains():
-        if name == d.get("hostname") or (len(name) >= 8 and d.get("id", "").startswith(name)):
+    domains = client.domains()
+    for d in domains:
+        if name in (d.get("hostname"), d.get("id")):
             return d["id"]
+    if len(name) >= 8 and any(d.get("id", "").startswith(name) for d in domains):
+        return _only_id(domains, name, "domain")
     raise TetraError(f"No domain '{wanted}'. See: tetra domains list")
 
 
@@ -2552,9 +2675,7 @@ def cmd_domains_check(args: argparse.Namespace) -> int:
 
 def cmd_domains_overview(args: argparse.Namespace) -> int:
     data = client_from_config().domains_overview()
-    for p in data.get("providers", []):
-        if p.get("status") != "connected":
-            print(c(f"! {p.get('name', '')}: {p.get('detail', '') or p.get('status', '')}", "33"))
+    _say_not_connected(data)
     domains = data.get("domains", [])
     if getattr(args, "json", False):
         print(json.dumps(domains, indent=2))
@@ -2622,7 +2743,9 @@ def cmd_deploys_hook_list(args: argparse.Namespace) -> int:
 
 
 def cmd_deploys_hook_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_deploy_hook(args.hook_id)
+    client = client_from_config()
+    wanted = _whole_id(args.hook_id, "webhook", client.deploy_hooks)
+    client.delete_deploy_hook(wanted)
     print(c("✓", "32") + " removed webhook")
     return 0
 
@@ -2641,7 +2764,9 @@ def cmd_previews_list(args: argparse.Namespace) -> int:
 
 
 def cmd_previews_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_preview(args.preview_id)
+    client = client_from_config()
+    wanted = _whole_id(args.preview_id, "preview", client.previews)
+    client.delete_preview(wanted)
     print(c("✓", "32") + " preview torn down")
     return 0
 
@@ -3051,15 +3176,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("content")
     sp.add_argument("--ttl", type=int, default=1)
     sp.add_argument("--proxied", action="store_true")
+    sp.add_argument("--priority", type=int, default=None, help="of an MX record (10 when left out) or SRV")
     sp.set_defaults(func=cmd_dns_add)
-    sp = dns.add_parser("edit", help="update a record")
+    sp = dns.add_parser("edit", help="update a record; what you don't give stays as it is")
     sp.add_argument("zone")
     sp.add_argument("record")
     sp.add_argument("type")
     sp.add_argument("name")
     sp.add_argument("content")
-    sp.add_argument("--ttl", type=int, default=1)
-    sp.add_argument("--proxied", action="store_true")
+    sp.add_argument("--ttl", type=int, default=None)
+    sp.add_argument("--proxied", action=argparse.BooleanOptionalAction, default=None)
     sp.add_argument("--priority", type=int, default=None)
     sp.set_defaults(func=cmd_dns_edit)
     sp = dns.add_parser("rm", help="delete a record")
@@ -3737,9 +3863,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-apps", dest="max_apps", type=int, required=True)
     sp.add_argument("--max-domains", dest="max_domains", type=int, required=True)
     sp.add_argument("--description")
-    sp.add_argument("--cpu-millicores", dest="cpu_millicores", type=int, default=None)
-    sp.add_argument("--mem-mb", dest="mem_mb", type=int, default=None)
-    sp.add_argument("--disk-mb", dest="disk_mb", type=int, default=None)
+    sp.add_argument("--cpu-millicores", dest="cpu_millicores", type=int, required=True)
+    sp.add_argument("--mem-mb", dest="mem_mb", type=int, required=True)
+    sp.add_argument("--disk-mb", dest="disk_mb", type=int, required=True)
     sp.add_argument("--sort-order", dest="sort_order", type=int, default=None)
     sp.add_argument("--max-mailboxes", dest="max_mailboxes", type=int, default=None)
     sp.add_argument("--mail-storage-mb", dest="mail_storage_mb", type=int, default=None)

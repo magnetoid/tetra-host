@@ -2,6 +2,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.config import Settings
 from app.models import AdminUser
+from app.services.password_mark import password_mark
 
 API_TOKEN_SALT = "tetra-host-api-token"
 
@@ -19,6 +20,7 @@ def create_api_token(settings: Settings, admin: AdminUser) -> str:
             "name": admin.full_name,
             "tenant_id": admin.tenant_id,
             "tenant_slug": admin.tenant.slug if admin.tenant else "",
+            "password_mark": password_mark(admin),
         }
     )
 

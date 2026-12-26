@@ -92,9 +92,9 @@
         class="mt-4 rounded-2xl border border-border bg-muted/40 p-6">
     <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}" />
     <h2 class="text-lg font-medium">Change password</h2>
-    <p class="mt-1 text-sm text-zinc-400">Minimum 10 characters. You'll need your current password.</p>
+    <p class="mt-1 text-sm text-zinc-400">Minimum 10 characters. You'll need your current password. It signs you out on every other device. API keys keep working.</p>
     {% if password_ok %}
-    <div class="mt-4 rounded-lg border border-status-ok/40 bg-status-ok/10 px-3 py-2 text-sm text-status-ok">Password changed.</div>
+    <div class="mt-4 rounded-lg border border-status-ok/40 bg-status-ok/10 px-3 py-2 text-sm text-status-ok">Password changed. Other devices are signed out. API keys keep working.</div>
     {% elif password_error %}
     <div class="mt-4 rounded-lg border border-status-err/40 bg-status-err/10 px-3 py-2 text-sm text-status-err">{{ password_error }}</div>
     {% endif %}

@@ -11,6 +11,7 @@ from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
+from app.services.password_mark import password_mark, signed_in_since
 from app.services.plugin_state import PluginStateService
 
 
@@ -40,9 +41,14 @@ async def get_current_admin(
     if not admin_id:
         return None
     admin = await auth_service.get_admin_by_id(admin_id)
-    if admin is None or not admin.is_active:
+    if (
+        admin is None or not admin.is_active
+        or not signed_in_since(admin, request.session.get("password_mark"))
+    ):
         request.session.clear()
         return None
+    # A session from before there were marks gets one, because its cookie is renewed with every page.
+    request.session.setdefault("password_mark", password_mark(admin))
     request.state.current_admin_email = admin.email
     request.state.current_admin_name = admin.full_name
     request.state.current_admin_role = admin.role

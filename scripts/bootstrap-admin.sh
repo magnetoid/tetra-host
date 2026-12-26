@@ -34,7 +34,7 @@ async def main() -> None:
     await init_db()
     async with session_scope() as session:
         service = AuthService(session)
-        admin = await service.ensure_bootstrap_admin(settings)
+        admin = await service.ensure_bootstrap_admin(settings, beside_others=True)
         if admin is None:
             raise SystemExit("Bootstrap admin was not created.")
         print(f"Bootstrap admin ready: {admin.email}")

@@ -14,6 +14,7 @@ from app.models import AdminUser
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.modules.auth.service import AuthService
 from app.routes.deps import require_admin, verify_csrf_token
+from app.services.password_mark import password_mark
 from app.services.sign_in_limits import SignInLimits, TooManyAttempts
 from app.templating import build_templates
 
@@ -89,4 +90,6 @@ async def change_password(
         )
     except (ValueError, TooManyAttempts) as exc:
         return RedirectResponse(f"/account?password_error={_reason(exc)}", status_code=status.HTTP_303_SEE_OTHER)
+    # It ended every sign-in. The one here goes on.
+    request.session["password_mark"] = password_mark(current_admin)
     return RedirectResponse("/account?password=changed", status_code=status.HTTP_303_SEE_OTHER)

@@ -127,7 +127,7 @@ def test_account_change_password_flow(client):
         "/api/v1/account/password", headers=headers,
         json={"current_password": "supersecurepassword", "new_password": "brandnewsecret1"},
     )
-    assert ok.status_code == 200 and ok.json() == {"ok": True}
+    assert ok.status_code == 200 and ok.json()["ok"] is True
     assert client.post(
         "/api/v1/auth/login", json={"email": "admin@example.com", "password": "supersecurepassword"},
     ).status_code == 401
@@ -200,3 +200,92 @@ def test_panel_account_profile_rejects_missing_csrf(authenticated_client):
         follow_redirects=False,
     )
     assert r.status_code in (400, 403)
+
+
+# ── A new password ends the other sign-ins ──────────────────────────────────
+NEW_PASSWORD = "brandnewsecret1"
+
+
+def _change_password(client, headers) -> dict:
+    answer = client.post(
+        "/api/v1/account/password", headers=headers,
+        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _is_signed_in(client, headers) -> bool:
+    asked = client.post("/graphql", headers=headers, json={"query": "{ dashboard { providers { name } } }"})
+    me = client.get("/api/v1/auth/me", headers=headers).status_code
+    assert (me == 200) is ("errors" not in asked.json()), "REST and GraphQL disagree"
+    return me == 200
+
+
+def test_a_new_password_signs_out_everywhere_else(client):
+    here, elsewhere = _auth(client), _auth(client)
+    key = client.post("/api/v1/account/tokens", headers=here, json={"name": "ci"}).json()["token"]
+    assert _is_signed_in(client, elsewhere)
+    token = _change_password(client, here)["token"]
+    assert not _is_signed_in(client, elsewhere)
+    assert not _is_signed_in(client, here)
+    # Whoever changed it goes on with the token in the answer, and API keys stay.
+    assert _is_signed_in(client, {"Authorization": f"Bearer {token}"})
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {key}"}).status_code == 200
+
+
+def test_an_api_key_gets_no_sign_in_for_a_new_password(client):
+    """A sign-in asks for the second step. A key and the password alone don't make one."""
+    key = client.post("/api/v1/account/tokens", headers=_auth(client), json={"name": "ci"}).json()["token"]
+    assert _change_password(client, {"Authorization": f"Bearer {key}"}) == {"ok": True, "token": ""}
+
+
+def test_sign_ins_from_before_they_knew_the_password_go_on(client):
+    """So that an update signs nobody out."""
+    from app.api.security import get_api_token_serializer
+    from app.config import get_settings
+
+    person = client.get("/api/v1/auth/me", headers=_auth(client)).json()["id"]
+    old = get_api_token_serializer(get_settings()).dumps({"admin_user_id": person})
+    assert _is_signed_in(client, {"Authorization": f"Bearer {old}"})
+
+
+def test_panel_a_new_password_signs_out_everywhere_else(authenticated_client):
+    client = authenticated_client
+    elsewhere = dict(client.cookies)
+    csrf = _extract_csrf(client.get("/account").text)
+    changed = client.post(
+        "/account/password",
+        data={"current_password": PASSWORD, "new_password": NEW_PASSWORD,
+              "confirm_password": NEW_PASSWORD, "csrf_token": csrf},
+        follow_redirects=False,
+    )
+    page = client.get(changed.headers["location"], follow_redirects=False)
+    assert page.status_code == 200 and "Other devices are signed out" in page.text
+    client.cookies.clear()
+    client.cookies.update(elsewhere)
+    assert client.get("/account", follow_redirects=False).status_code == 303
+
+
+def test_panel_a_session_from_before_the_update_ends_with_the_next_password(authenticated_client):
+    """The cookie is made anew with every page, so it would never run out by itself."""
+    import base64 as b64
+    import json
+
+    import itsdangerous
+
+    from app.config import get_settings
+
+    client, settings = authenticated_client, get_settings()
+    signer = itsdangerous.TimestampSigner(settings.app_secret)
+    held = json.loads(b64.b64decode(signer.unsign(client.cookies[settings.session_cookie_name])))
+    held.pop("password_mark", None)
+    client.cookies.clear()
+    client.cookies.set(settings.session_cookie_name, signer.sign(b64.b64encode(json.dumps(held).encode())).decode())
+    page = client.get("/account", follow_redirects=False)
+    assert page.status_code == 200
+    elsewhere = dict(page.cookies)
+    client.cookies.clear()
+    _change_password(client, _auth(client))
+    client.cookies.update(elsewhere)
+    assert client.get("/account", follow_redirects=False).status_code == 303

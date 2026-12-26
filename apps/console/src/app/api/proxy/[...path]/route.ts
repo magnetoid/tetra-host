@@ -1,6 +1,7 @@
 import { send, type ApiInit } from "@/lib/api-server"
 import { ApiError, NotBuiltError, UnreachableError } from "@/lib/errors"
 import { isSameOrigin, refuseOtherSites } from "@/lib/same-origin"
+import { startSession } from "@/lib/session"
 
 type Context = { params: Promise<{ path: string[] }> }
 
@@ -16,6 +17,7 @@ async function forward(request: Request, { params }: Context): Promise<Response>
   try {
     const body = text ? (JSON.parse(text) as unknown) : undefined
     const result = await send(target, { method: request.method as ApiInit["method"], body })
+    if (path.join("/") === "account/password") return await goOn(result)
     return result === undefined ? new Response(null, { status: 204 }) : Response.json(result)
   } catch (error) {
     if (error instanceof ApiError) return Response.json(error.body, { status: error.status })
@@ -24,6 +26,13 @@ async function forward(request: Request, { params }: Context): Promise<Response>
     if (error instanceof SyntaxError) return Response.json({ detail: "The request couldn't be read." }, { status: 400 })
     throw error
   }
+}
+
+/** A new password ends every sign-in. The one here goes on with a new token, which scripts never see. */
+async function goOn(result: unknown): Promise<Response> {
+  const { token, ...rest } = result as { token?: string }
+  if (token) await startSession(token)
+  return Response.json(rest)
 }
 
 export { forward as DELETE, forward as GET, forward as PATCH, forward as POST, forward as PUT }
