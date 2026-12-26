@@ -29,6 +29,7 @@ WRITES = [
     ("DELETE", "/mail/mailboxes/hi@acme.example", None),
     ("POST", "/mail/mailboxes/hi@acme.example/app-passwords", {"app_name": "phone"}),
     ("DELETE", "/mail/mailboxes/hi@acme.example/app-passwords/7", None),
+    ("POST", "/mail/mailboxes/hi@acme.example/restore", {"backup_id": "none"}),
     ("POST", "/mail/aliases", {"address": "sales@acme.example", "goto": "hi@acme.example"}),
     ("DELETE", "/mail/aliases/3", None),
     ("POST", "/mail/quarantine/actions", {"ids": [1], "action": "release"}),
