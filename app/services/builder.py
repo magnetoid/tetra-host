@@ -9,11 +9,12 @@ repo, generates a build, and produces a local image via the Docker daemon. Comma
 
 import asyncio
 import base64
+import codecs
 import json
 import logging
 import os
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 from app.services.child_env import child_env
@@ -29,6 +30,9 @@ StreamRunner = Callable[[list[str], str | None, LineSink], Awaitable[tuple[int, 
 
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _WHOLE_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+# The log is kept in the database and saved again every second.
+MOST_OF_A_LINE = 4000
 
 
 @dataclass(slots=True)
@@ -98,6 +102,28 @@ async def _default_runner(
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
 
+def _shown(line: str) -> str:
+    return line.rstrip("\r") if len(line) <= MOST_OF_A_LINE else f"{line[:MOST_OF_A_LINE]} (cut)"
+
+
+async def _lines(stream: asyncio.StreamReader) -> AsyncIterator[str]:
+    """Its lines as they come, long ones cut. Reading line by line with asyncio fails on one that
+    is longer than its buffer, such as a warning that quotes minified code."""
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    line = ""
+    while chunk := await stream.read(65536):
+        first, *more = decoder.decode(chunk).split("\n")
+        line += first
+        for following in more:
+            yield _shown(line)
+            line = following
+        # What will be cut anyway isn't collected.
+        line = line[: MOST_OF_A_LINE + 1]
+    line += decoder.decode(b"", final=True)
+    if line:
+        yield _shown(line)
+
+
 async def _default_stream_runner(
     argv: list[str], cwd: str | None, sink: LineSink
 ) -> tuple[int, str]:
@@ -117,12 +143,11 @@ async def _default_stream_runner(
     captured: list[str] = []
     assert proc.stdout is not None
     try:
-        async for raw in proc.stdout:
-            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        async for line in _lines(proc.stdout):
             captured.append(line)
             await sink(line)
         rc = await proc.wait()
-    except asyncio.CancelledError:
+    except BaseException:  # also when the sink fails: nobody would wait for the command
         await _kill(proc)
         raise
     return rc or 0, "\n".join(captured)

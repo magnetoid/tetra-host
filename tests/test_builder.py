@@ -1,5 +1,8 @@
 import asyncio
 import base64
+import json
+import os
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -10,6 +13,7 @@ from app.services.builder import (
     BuildError,
     BuildOptions,
     _default_runner,
+    _default_stream_runner,
     is_git_address,
 )
 
@@ -457,3 +461,39 @@ def test_build_output_never_shows_the_token():
     builder = Builder(runner=make_runner([]), stream_runner=stream_runner, github_token=TOKEN)
     asyncio.run(builder.build("/src", "img:1", on_line=on_line))
     assert seen == ["fetching with *** or ***"]
+
+
+# ── The port ───────────────────────────────────────────────────────────────
+
+
+# ── Output ─────────────────────────────────────────────────────────────────
+
+
+def _streamed(script: str, sink) -> tuple[int, str]:
+    return asyncio.run(_default_stream_runner([sys.executable, "-c", script], None, sink))
+
+
+def test_a_very_long_line_doesnt_stop_the_build():
+    seen: list[str] = []
+
+    async def sink(line):
+        seen.append(line)
+
+    code, out = _streamed("print('é' * 200_000); print('one\\r'); print('end', end='')", sink)
+    assert (code, seen[1:]) == (0, ["one", "end"])
+    assert seen[0].startswith("ééé") and len(seen[0]) < 5000 and seen[0].endswith("(cut)")
+    assert out == "\n".join(seen)
+
+
+def test_a_build_whose_output_cant_be_kept_is_stopped(tmp_path):
+    async def sink(line):
+        raise RuntimeError(line)
+
+    script = "import os, time; print(os.getpid(), flush=True); time.sleep(60)"
+    with pytest.raises(RuntimeError) as failed:
+        _streamed(script, sink)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(str(failed.value)), 0)
+
+
+# ── Build-time variables ───────────────────────────────────────────────────
