@@ -4,6 +4,7 @@ Mailcow that `scripts/ci/mailcow.sh` puts up and that is thrown away afterwards.
 These say what the panel's backups of mail are built on: that a mail server is copied whole while it
 runs, and that Dovecot's own import opens the encrypted messages of a backup. They ask Docker, restic
 and Dovecot themselves, so that a new Mailcow that breaks something is told from a panel that does.
+The last one does all of it with the panel's own code.
 """
 
 import asyncio
@@ -24,11 +25,18 @@ from pathlib import Path
 
 import httpx
 import pytest
+from backup_helpers import a_team, all_backups, change, ready
 
 from app.cache import TTLCache
+from app.config import get_settings
+from app.db import close_db, init_db, session_scope
+from app.models import BackupMailbox, MailboxRestore, TenantResource
+from app.modules.backups import stores
+from app.modules.backups.mailboxes import Mailboxes
+from app.modules.backups.runner import BackupRunner
 from app.services.app_databases import found_database
 from app.services.mailcow import MailcowClient
-from app.services.restic import IMAGE
+from app.services.restic import IMAGE, Repo
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TETRA_REAL_MAILCOW") != "1", reason="needs a Mailcow that it may fill with tests"
@@ -551,3 +559,75 @@ def test_nothing_else_of_the_mail_is_seen_or_left(copied):
     assert "/ana" not in seen
     dovecot("rm -rf /var/vmail/_restored")
     assert "_restored" not in dovecot("ls -A /var/vmail")
+
+
+# ── The panel itself ─────────────────────────────────────────────────────────
+
+
+def test_the_panel_backs_it_up_and_brings_ana_back(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "backup_dir", str(tmp_path / "store"))
+    monkeypatch.setattr(get_settings(), "backup_work_dir", str(tmp_path / "work"))
+    monkeypatch.setattr(get_settings(), "backup_keep_free_gb", 0)
+
+    def elsewhere(*args) -> Repo:
+        folder = tmp_path / "elsewhere" / (args[-2] or "panel")
+        folder.mkdir(parents=True, exist_ok=True)
+        return Repo(location="/repo", password=args[-1], folder=folder)
+
+    monkeypatch.setattr(stores, "away", elsewhere)
+    # The tests before this one gave ana little room and many folders.
+    database(f"UPDATE mailbox SET quota = {1024 * MB} WHERE username = '{ana.address}'")
+    dovecot("doveadm auth cache flush")
+    ana.empty()
+    ana.put("INBOX", [letter(n) for n in range(1000, 1030)], r"(\Seen)")
+    ana.put("example.com", [letter(n) for n in range(1030, 1033)])
+    ana.put("plain/with.dot", [letter(1033)])
+    ana.put("one.two/three.four", [letter(1034), letter(1035)], r"(\Flagged)")
+    ana.put(ACCENTED, [letter(1036)])
+    asyncio.run(_there_and_back())
+
+    assert "_restored" not in dovecot("ls -A /var/vmail")
+    left = docker("ps", "--all", "--quiet", "--filter", f"ancestor={IMAGE}").stdout.decode()
+    assert left == "", "a container of the panel is left"
+
+
+async def _there_and_back() -> None:
+    before = as_bags(ana.read())
+    kept = {name: bag for name, bag in before.items() if not name.startswith("Restored")}
+    assert kept.keys() == {"INBOX", "example.com", "plain/with.dot", "one.two/three.four", ACCENTED}
+    await init_db()
+    try:
+        await ready()
+        tenant, _ = await a_team()
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id=tenant, provider="mailcow", resource_type="mail_domain", external_id=DOMAIN,
+            ))
+        runner = BackupRunner()
+        boxes = Mailboxes(runner)
+        made = await runner.enqueue_mail("manual")
+        while await runner.work():
+            pass
+        (backup,) = [b for b in await all_backups() if b.id == made.id]
+        found("the panel's backup", (backup.status, backup.error, backup.note, backup.size_bytes))
+        assert (backup.status, backup.away_status, backup.note) == ("ok", "ok", ""), backup.away_error
+        async with session_scope() as session:
+            held = await session.get(BackupMailbox, (made.id, ana.address))
+        assert (held.tenant_id, held.messages) == (tenant, sum(map(Counter.total, before.values())))
+
+        # From this server first, then from the storage alone.
+        for only_away in (False, True):
+            if only_away:
+                await change(made.id, here_id="")
+            wanted = await boxes.accept(tenant, made.id, ana.address, None, everybody=False)
+            await boxes.run(wanted.id)
+            async with session_scope() as session:
+                done = await session.get(MailboxRestore, wanted.id)
+            found("the panel's restore", (done.status, done.error, done.folder, done.messages))
+            assert (done.status, done.error, done.messages) == ("ok", "", held.messages)
+            now = ana.read()
+            assert as_bags(now, below=done.folder) == before
+            assert {k: v for k, v in as_bags(now).items() if not k.startswith("Restored")} == kept
+            assert int(quota_of(ana)[1]) == sum(map(len, now.values()))
+    finally:
+        await close_db()
