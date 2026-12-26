@@ -57,17 +57,28 @@ it("says when nothing was deployed or something is on its way", () => {
   expect(row("Harbor Cafe")).toHaveTextContent("Deploying now")
 })
 
-it("keeps up while something is on its way, and only then", () => {
+it("stays current, and keeps up while something is on its way", () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   const { unmount } = open()
-  act(() => vi.advanceTimersByTime(10_000))
+  act(() => vi.advanceTimersByTime(29_000))
   expect(router.refresh).not.toHaveBeenCalled()
+  act(() => vi.advanceTimersByTime(1000))
+  expect(router.refresh).toHaveBeenCalledTimes(1)
   unmount()
   projects[0].deployments.unshift({ ...projects[0].deployments[0], id: "new", status: "building", liveAt: null })
   open()
-  act(() => vi.advanceTimersByTime(3_500))
-  expect(router.refresh).toHaveBeenCalledTimes(1)
+  act(() => vi.advanceTimersByTime(3000))
+  expect(router.refresh).toHaveBeenCalledTimes(2)
+})
+
+it("keeps what is typed when the page is read again", async () => {
+  const { rerender } = open()
+  const find = screen.getByRole("searchbox", { name: "Find a project" })
+  await userEvent.type(find, "harb")
+  rerender(<ProjectList projects={structuredClone(projects)} newItems={[]} now={now.toISOString()} />)
+  expect(find).toHaveValue("harb")
+  expect(screen.getAllByRole("listitem")).toHaveLength(1)
 })
 
 it("finds projects by name and address", async () => {

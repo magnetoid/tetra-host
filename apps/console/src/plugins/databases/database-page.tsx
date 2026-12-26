@@ -1,5 +1,5 @@
 import { NotAvailable } from "@/components/shell/not-available"
-import { KeepRefreshing } from "@/components/project/use-refresh-while"
+import { StaysCurrent } from "@/components/project/use-refresh-while"
 import type { Database, DatabaseBackup } from "@/contract/databases"
 import { api } from "@/lib/api-server"
 import { projectLink } from "@/lib/project-link"
@@ -41,7 +41,7 @@ export async function DatabasePage({ project, id }: ServicePageProps) {
   const running = backups.some((b) => b.status === "running" || b.restore_status === "running")
   return (
     <div className="grid max-w-[720px] gap-10">
-      {running && <KeepRefreshing />}
+      <StaysCurrent busy={running} />
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="mr-auto min-w-0">
           <h2 className="truncate text-xl font-semibold">{db.name}</h2>

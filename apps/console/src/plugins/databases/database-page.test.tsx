@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import ServicePage from "@/app/(console)/projects/[project]/[tab]/[id]/page"
 import { Toaster } from "@/components/ui/toaster"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -37,7 +38,10 @@ beforeEach(() => {
   resetSampleStore()
   api.mockImplementation(backend)
 })
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
 
 async function open(project: string, id: string) {
   const page = await ServicePage({
@@ -162,4 +166,13 @@ it("says when a backup was restored", async () => {
   restored.last = { restore_status: "ok", restored_at: "2026-12-14T09:30:00Z" }
   await open("harbor-cafe", "db-harbor")
   expect(screen.getByText(/^Restored on /)).toBeInTheDocument()
+})
+
+it("stays current", async () => {
+  vi.useFakeTimers({ now })
+  await open("harbor-cafe", "db-harbor")
+  act(() => void vi.advanceTimersByTime(29_000))
+  expect(router.refresh).not.toHaveBeenCalled()
+  act(() => void vi.advanceTimersByTime(1000))
+  expect(router.refresh).toHaveBeenCalledTimes(1)
 })

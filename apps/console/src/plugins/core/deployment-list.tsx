@@ -1,10 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 
 import { StatusDot } from "@/components/project/status-dot"
-import { useRefreshWhile } from "@/components/project/use-refresh-while"
+import { useStaysCurrent } from "@/components/project/use-refresh-while"
 import type { Deployment } from "@/contract/projects"
 import { isRunning, stateOf, versionName } from "@/lib/format"
 import { appLink } from "@/lib/project-link"
@@ -31,8 +31,15 @@ export function DeploymentList({
     .reduce<Deployment | null>((last, d) => (last && last.liveAt! >= d.liveAt! ? last : d), null)
 
   // The chosen one reports for itself. Another one that is running needs the page read again.
-  const otherRuns = deployments.some((d) => d.id !== current.id && isRunning(d))
-  useRefreshWhile(otherRuns)
+  useStaysCurrent(deployments.some((d) => d.id !== current.id && isRunning(d)))
+
+  // Without its id in the address, the page would jump to a newer deployment when it is read again.
+  useEffect(() => {
+    const address = new URL(location.href)
+    if (address.searchParams.get("id") === current.id) return
+    address.searchParams.set("id", current.id)
+    history.replaceState(null, "", address)
+  }, [current.id])
 
   function showDetail() {
     if (matchMedia("(max-width: 820px)").matches) detail.current?.scrollIntoView()

@@ -89,6 +89,21 @@ describe("list", () => {
     await wait(4)
     expect(router.refresh).toHaveBeenCalled()
   })
+
+  it("stays current", async () => {
+    await open("harbor-cafe")
+    await wait(29)
+    expect(router.refresh).not.toHaveBeenCalled()
+    await wait(1)
+    expect(router.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("stays at the deployment that is read when a newer one starts", async () => {
+    history.replaceState(null, "", "/projects/harbor-cafe/apps/web/deployments?env=production")
+    const [read] = await backend<Deployment[]>("/console/projects/harbor-cafe/deployments?env=production&app=web")
+    await open("harbor-cafe")
+    expect(location.search).toBe(`?env=production&id=${read.id}`)
+  })
 })
 
 describe("steps and log", () => {

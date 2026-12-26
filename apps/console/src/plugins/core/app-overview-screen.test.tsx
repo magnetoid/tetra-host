@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -231,4 +231,14 @@ describe("start, stop and restart", () => {
     expect(actions()).not.toBeInTheDocument()
     expect(within(screen.getByRole("navigation", { name: "App" })).getAllByRole("link")).toHaveLength(5)
   })
+})
+
+it("stays current", async () => {
+  vi.useRealTimers() // Only the date is made up in this file.
+  vi.useFakeTimers({ now })
+  await open("harbor-cafe")
+  act(() => void vi.advanceTimersByTime(29_000))
+  expect(router.refresh).not.toHaveBeenCalled()
+  act(() => void vi.advanceTimersByTime(1000))
+  expect(router.refresh).toHaveBeenCalledTimes(1)
 })
