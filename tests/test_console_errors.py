@@ -1,11 +1,18 @@
 """`/api/v1/console/projects/{slug}/cards/errors` and `.../errors/{id}/explain`: an app's crashes."""
 
+import asyncio
+import json
+import re
+
 import httpx
 import pytest
 
 from app.cache import TTLCache
+from app.db import session_scope
+from app.models import TenantResource
 from app.services.glitchtip import GlitchtipClient
 from tests.deploy_fakes import GIT, host  # noqa: F401
+from tests.plugin_people import seed_people, team_id
 from tests.test_console_projects import API, never_live, shop, wait  # noqa: F401
 
 OLD = "2020-01-01T00:00:00Z"
@@ -19,21 +26,25 @@ ISSUES = [
 
 @pytest.fixture
 def glitchtip(monkeypatch):
-    """A stand-in GlitchTip with one project and its issues. Set ``issues`` to change them."""
-    state = {"issues": ISSUES}
+    """A stand-in GlitchTip that keeps projects. Set ``issues`` to change those of the app shop."""
+    state = {"issues": ISSUES, "projects": []}
 
     def answer(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        projects = state["projects"]
         if path == "/api/0/organizations/acme/projects/":
-            return httpx.Response(200, json=[{"slug": n, "name": n} for n in ("shop", "api")])
-        if path == "/api/0/projects/acme/api/keys/":
-            return httpx.Response(200, json=[{"dsn": {"public": "https://key@gt.test/2"}}])
-        if path == "/api/0/projects/acme/api/issues/":
-            return httpx.Response(200, json=ISSUES[:1])
-        if path == "/api/0/projects/acme/shop/keys/":
-            return httpx.Response(200, json=[{"dsn": {"public": "https://key@gt.test/1"}}])
-        if path == "/api/0/projects/acme/shop/issues/":
-            return httpx.Response(200, json=state["issues"])
+            return httpx.Response(200, json=[{"slug": slug, "name": slug} for slug in projects])
+        if path == "/api/0/organizations/acme/teams/":
+            return httpx.Response(200, json=[{"slug": "core"}])
+        if path == "/api/0/teams/acme/core/projects/" and request.method == "POST":
+            name = json.loads(request.content)["name"]
+            projects.append(re.sub(r"[^a-z0-9]+", "-", name.lower())[:50])
+            return httpx.Response(201, json={"slug": projects[-1], "name": name})
+        slug, asked = path.removeprefix("/api/0/projects/acme/").strip("/").split("/")
+        if slug in projects and asked == "keys":
+            return httpx.Response(200, json=[{"dsn": {"public": f"https://key@gt.test/{projects.index(slug) + 1}"}}])
+        if slug in projects and asked == "issues":
+            return httpx.Response(200, json=state["issues"] if slug.startswith("shop") else ISSUES[:1])
         raise AssertionError(f"unexpected {request.method} {path}")
 
     client = GlitchtipClient(
@@ -64,6 +75,7 @@ def test_the_card_shows_three_at_most(shop, glitchtip):  # noqa: F811
 
 
 def test_the_card_of_one_app(client, shop, glitchtip):  # noqa: F811
+    shop.call("GET", "/cards/errors")
     made = shop.call("POST", "/apps", {"name": "api", "repository": GIT}).json()
     wait(client, shop.people.owner, "shop", made["deploymentId"])
     card = shop.call("GET", "/cards/errors", app="api").json()
@@ -115,3 +127,35 @@ def test_an_app_that_was_never_live_says_so(client, shop, glitchtip):  # noqa: F
     assert card.json() == {
         "count": 0, "note": "Crashes are collected once the app has been live.", "app": slug, "dsn": "", "issues": [],
     }
+
+
+def test_apps_with_like_names_have_their_own_crash_reports(client, glitchtip):
+    """A template gives every app made from it the same name, and GlitchTip is one for all teams."""
+    people = seed_people(client)
+    glitchtip["projects"].append("wordpress")  # from before; it may hold the crashes of several teams
+
+    async def install(slug: str, stack: str, name: str) -> None:
+        team = await team_id(slug)
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id=team, provider="docker", resource_type="app", external_id=stack, display_name=name,
+            ))
+
+    def errors(stack: str, who: dict) -> tuple[str, str]:
+        answer = client.get(f"/api/v1/apps/{stack}/errors", headers=who)
+        assert answer.status_code == 200, answer.text
+        return answer.json()["project_slug"], answer.json()["dsn"]
+
+    long = "a-very-long-name-for-an-app-that-goes-on-and-on-and-on"
+    apps = [
+        ("acme", "blog-a", "WordPress"), ("other", "blog-b", "WordPress"), ("acme", "my_app", "my_app"),
+        ("other", "my-app", "my-app"), ("acme", f"{long}-1", long), ("acme", f"{long}-2", long),
+    ]
+    for app in apps:
+        asyncio.run(install(*app))
+    seen = [errors(stack, people.owner if slug == "acme" else people.other) for slug, stack, _ in apps]
+    assert len({slug for slug, _ in seen}) == len({dsn for _, dsn in seen}) == len(apps)
+    assert "wordpress" not in {slug for slug, _ in seen}
+    # Looking again finds the same project.
+    assert errors("blog-a", people.owner) == seen[0]
+    assert len(glitchtip["projects"]) == len(apps) + 1
