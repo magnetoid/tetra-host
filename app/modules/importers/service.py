@@ -72,6 +72,8 @@ logger = logging.getLogger(__name__)
 STAGE_PORT_OFFSET = 10000
 # Loopback ports handed to routed services (stage copies use these + STAGE_PORT_OFFSET).
 ROUTE_PORT_RANGE = range(9200, 9900)
+# How long Coolify's containers may take to serve again after a restart of the panel.
+RECOVERY_SECONDS = 600
 _UUID_RE = re.compile(r"^[a-z0-9]{6,64}$")
 
 ACTION_STAGE = "stage"
@@ -502,6 +504,44 @@ class CoolifyImporter:
                 run.error = message[:1000]
                 await self._log(session, run, f"FAILED: {message}")
 
+    # ── After a restart of the panel ─────────────────────────────────────────
+
+    async def recover(self, run_ids: list[str]) -> None:
+        """End what a restart cut off, so that it can be asked for again. During a cutover the
+        site is down: Coolify's containers are started again."""
+        try:
+            async with asyncio.timeout(RECOVERY_SECONDS):
+                await self.host.stop_helpers()
+        except Exception:  # noqa: BLE001 — the site matters more
+            logger.exception("copies from before the restart couldn't be stopped")
+        for run_id in run_ids:
+            try:
+                async with self.session_factory() as session:
+                    run = await session.get(ImportRun, run_id)
+                    if run is not None:
+                        await self._end_cut_off(session, run)
+            except Exception:  # noqa: BLE001 — the others still get their turn
+                logger.exception("import %s couldn't be ended after a restart", run_id)
+
+    async def _end_cut_off(self, session: AsyncSession, run: ImportRun) -> None:
+        error = "The panel restarted before this was done. Start it again."
+        state = IMPORT_LIVE if run.state in (IMPORT_ROLLING_BACK, IMPORT_FINALIZING) else IMPORT_FAILED
+        if run.state == IMPORT_CUTTING_OVER:
+            await self._log(session, run, "the panel restarted during the cutover; restoring Coolify")
+            error = "The panel restarted during the cutover. Coolify serves the app again."
+            try:
+                async with asyncio.timeout(RECOVERY_SECONDS):
+                    await self._restore_source(session, run)
+            except Exception as exc:  # noqa: BLE001 — whatever it was, somebody has to look
+                logger.exception("Coolify couldn't be restored for import %s", run.id)
+                why = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+                error = (
+                    "The panel restarted during the cutover, and Coolify's containers don't serve "
+                    f"the app again. Start them by hand. {why}"
+                )
+        run.state, run.error = state, error[:1000]
+        await self._log(session, run, f"FAILED: {error}")
+
     async def _log(self, session: AsyncSession, run: ImportRun, message: str) -> None:
         run.log += f"[{_now()}] {message}\n"
         await session.commit()
@@ -791,3 +831,16 @@ class CoolifyImporter:
             await self._log(session, run, "removed the trial copy")
         except DockerEngineError as exc:
             await self._log(session, run, f"could not remove the trial copy: {exc.message}")
+
+
+async def recover_interrupted(importer: CoolifyImporter | None = None) -> None:
+    """At startup. Coolify can take minutes to serve again, so that goes on beside the panel."""
+    importer = importer or CoolifyImporter()
+    if not importer.settings.enable_provider_actions:
+        return
+    async with importer.session_factory() as session:
+        cut_off = list(
+            await session.scalars(select(ImportRun.id).where(ImportRun.state.in_(IMPORT_BUSY_STATES)))
+        )
+    if cut_off:
+        spawn_background(importer.recover(cut_off))

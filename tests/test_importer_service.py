@@ -14,13 +14,18 @@ from app.config import get_settings
 from app.db.session import close_db, init_db, session_scope
 from app.models import AuditEvent, Deployment, ImportRun, Tenant, TenantResource
 from app.models.import_run import (
+    IMPORT_CUTTING_OVER,
     IMPORT_FAILED,
     IMPORT_FINALIZED,
+    IMPORT_FINALIZING,
     IMPORT_LIVE,
     IMPORT_PLANNED,
     IMPORT_ROLLED_BACK,
+    IMPORT_ROLLING_BACK,
     IMPORT_STAGED,
+    IMPORT_STAGING,
 )
+from app.modules.importers import service as importers
 from app.modules.importers.host import COPY_FILES
 from app.modules.importers.service import STAGE_PORT_OFFSET, CoolifyImporter, ImporterError
 from app.services.docker_engine import DockerEngine
@@ -42,6 +47,8 @@ class FakeHost:
         self.running = {UUID}
         self.stacks: dict[str, str] = {}
         self.fail_up: set[str] = set()
+        self.fail_start = False
+        self.helpers: set[str] = set()
 
     async def __call__(self, argv, stdin, env):
         args = argv[1:]
@@ -56,6 +63,11 @@ class FakeHost:
                 return 1, "", "no such file"
             if "du" in args:
                 return 0, "64\t/v\n", ""
+            return 0, "", ""
+        if args[0] == "ps":
+            return 0, "\n".join(self.helpers), ""
+        if args[:2] == ["rm", "--force"]:
+            self.helpers -= set(args[2:])
             return 0, "", ""
         if args[:2] == ["volume", "ls"]:
             return 0, "".join(f"{name}\t{self.made_by.get(name, '')}\n" for name in self.volumes), ""
@@ -81,6 +93,8 @@ class FakeHost:
                 self.running.add(project)
             elif verb == "stop":
                 self.running.discard(project)
+            elif verb == "start" and self.fail_start:
+                return 1, "", "no such container"
             elif verb == "start":
                 self.running.add(project)
             elif verb == "down":
@@ -381,6 +395,67 @@ def test_a_folder_copied_again_holds_what_is_there_now(tmp_path):
     (source / "data" / "old").unlink()
     (source / "data" / "new").write_text("new")
     assert copy() == {"conf/app.ini": "b", "data/new": "new", "data/.hidden": "1"}
+
+
+async def _restarted(importer: CoolifyImporter, run_id: str, state: str) -> ImportRun:
+    """The run as the panel finds it when it starts, and what it makes of it."""
+    async with session_scope() as session:
+        (await session.get(ImportRun, run_id)).state = state
+    await importers.recover_interrupted(importer)
+    await asyncio.gather(*importers._background_tasks)
+    return await _run(run_id)
+
+
+@pytest.mark.parametrize("starts", [True, False])
+def test_a_cutover_cut_off_by_a_restart_goes_back_to_coolify(actions_on, starts):
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        tenant_id = await _tenant_id()
+        run_id = await _plan(importer, tenant_id)
+        await _act(importer, tenant_id, run_id, "stage")
+        fake.running.discard(UUID)
+        fake.running.add("mtio")
+        fake.helpers = {"tetra-import-0123"}
+        fake.fail_start = not starts
+        run = await _restarted(importer, run_id, IMPORT_CUTTING_OVER)
+        served = set(fake.running)
+        fake.fail_start = False
+        fake.running.add(UUID)
+        await _act(importer, tenant_id, run_id, "cutover")
+        again = await _run(run_id)
+        await close_db()
+        return run, served, again
+
+    run, served, again = asyncio.run(main())
+    assert run.state == IMPORT_FAILED and "mtio" not in served
+    if starts:
+        assert run.error == "The panel restarted during the cutover. Coolify serves the app again."
+        assert UUID in served
+    else:
+        assert "Start them by hand. no such container" in run.error
+    assert fake.helpers == set(), "a copy from before could write into the next one"
+    assert again.state == IMPORT_LIVE, again.log
+
+
+@pytest.mark.parametrize("state, then", [
+    (IMPORT_STAGING, IMPORT_FAILED), (IMPORT_ROLLING_BACK, IMPORT_LIVE), (IMPORT_FINALIZING, IMPORT_LIVE),
+])
+def test_what_a_restart_cut_off_can_be_asked_for_again(actions_on, state, then):
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        run_id = await _plan(importer, await _tenant_id())
+        before = set(fake.running)
+        run = await _restarted(importer, run_id, state)
+        await close_db()
+        return run, before
+
+    run, before = asyncio.run(main())
+    assert (run.state, run.error) == (then, "The panel restarted before this was done. Start it again.")
+    assert fake.running == before
 
 
 def test_cutover_refuses_when_source_not_serving(actions_on):

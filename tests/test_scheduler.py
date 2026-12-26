@@ -11,6 +11,7 @@ from app.modules.apps import upkeep as apps_upkeep
 from app.modules.backups import nightly
 from app.modules.databases import service as databases
 from app.modules.domains import upkeep as domains_upkeep
+from app.modules.importers import service as importers
 from app.services import scheduler
 
 
@@ -33,6 +34,7 @@ def loop(monkeypatch):
     """The loop from 02:57:30 to ``until``, with everything it does replaced by nothing."""
     for module, name in (
         (nightly, "tick"), (counting, "count_new"), (databases, "mark_interrupted_operations"),
+        (importers, "recover_interrupted"),
         (apps_upkeep, "keep_installed_templates_up"), (domains_upkeep, "log_requests_of_own_domains"),
         (scheduler, "run_due_jobs"), (scheduler, "run_database_backups"), (scheduler, "run_uptime_checks"),
         (scheduler, "delete_old_page_views"),

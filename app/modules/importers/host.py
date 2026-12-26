@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import uuid
 from pathlib import PurePosixPath
 
 import httpx
@@ -18,6 +19,9 @@ from app.services.docker_engine import DockerEngine, DockerEngineError
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$")
+
+# What the names of the helper containers start with.
+HELPER = "tetra-import-"
 
 # A folder that is there from a copy before is emptied first: cp would put the new one inside it.
 COPY_FILES = (
@@ -59,7 +63,14 @@ class HostOps:
         self.helper_image = _check_ref(helper_image)
 
     async def _run(self, *mounts_and_cmd: str) -> str:
-        return await self.engine._docker("run", "--rm", "--network", "none", *mounts_and_cmd)
+        name = f"{HELPER}{uuid.uuid4().hex[:12]}"
+        return await self.engine._docker(
+            "run", "--rm", "--name", name, "--network", "none", *mounts_and_cmd
+        )
+
+    async def stop_helpers(self) -> None:
+        """One goes on copying when the panel that started it is gone."""
+        await self.engine.remove_named(HELPER)
 
     async def read_file(self, host_dir: str, rel: str, *, missing_ok: bool = False) -> str:
         host_dir, rel = _check_dir(host_dir), _check_rel(rel)
