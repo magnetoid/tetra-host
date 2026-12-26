@@ -301,10 +301,14 @@ def copied(server, tmp_path_factory) -> Iterator[Copied]:
         errors = errors_in(done.stderr)
         by_phase = Counter(line["during"] for line in errors)
         archival = [line for line in errors if line["during"] == "archival"]
-        on_disk = messages_in(docker(
+        listed = docker(
             "run", "--rm", "--mount", mounts[1], "--entrypoint", "find", IMAGE,
-            "/source/vmail", "-type", "f",
-        ).stdout.decode())
+            "/source/vmail", "-type", "f", code=None,
+        )
+        told = listed.stderr.decode().splitlines()
+        found("find", (listed.returncode, len(told), told[:1]))
+        assert all(line.lower().endswith("no such file or directory") for line in told), told[:3]
+        on_disk = messages_in(listed.stdout.decode())
         inside_it = messages_in(
             copy.restic("ls", "--recursive", made["snapshot_id"], "/source/vmail").stdout.decode()
         )
@@ -517,7 +521,7 @@ def test_a_folder_that_nobody_made():
     )
     found("a folder that nobody made", (done.returncode, done.stderr[-500:]))
     assert done.returncode != 0
-    assert "not-made" not in dovecot("ls /var/vmail/_restored")
+    assert "not-made" not in dovecot("find /var/vmail -name not-made")
 
 
 def test_nothing_else_of_the_mail_is_seen_or_left(copied):
