@@ -11,7 +11,7 @@ from sqlalchemy import BigInteger, cast, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import AiUsageEvent, AnalyticsSite, AppRequests, UsageDay, UsageHour
+from app.models import AiUsageEvent, AnalyticsSite, AppRequests, RemovedTraffic, UsageDay, UsageHour
 from app.models.usage import ALL
 from app.models.workspace import KIND_APP
 from app.modules.analytics.service import Span
@@ -165,9 +165,11 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
             select(AppRequests.site_id).where(AppRequests.site_id.in_(sites)).distinct()
         )
     }
+    of_removed = RemovedTraffic.tenant_id == team
+    traffic_known = bool(counted) or await session.scalar(select(RemovedTraffic.hour).where(of_removed).limit(1)) is not None
     plugins = PluginStateService(session, get_settings())
     if not await plugins.is_on("analytics", team):
-        counted = set()
+        counted, traffic_known = set(), False
     traffic = dict.fromkeys(counted, 0)
     traffic_by = [0] * span.count
     when = AppRequests.hour // (span.unit // 3600)
@@ -179,6 +181,16 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         if at < ends and sites[site] in counted:
             traffic[sites[site]] += int(size)
             traffic_by[at - span.first] += int(size)
+    removed_traffic = 0
+    if traffic_known:
+        when = RemovedTraffic.hour // (span.unit // 3600)
+        for at, size in await session.execute(
+            select(when, func.sum(RemovedTraffic.bytes))
+            .where(of_removed, RemovedTraffic.hour >= span.start // 3600).group_by(when)
+        ):
+            if at < ends:
+                removed_traffic += int(size)
+                traffic_by[at - span.first] += int(size)
 
     # AI, as it was charged.
     ai_by: list[int] | None = None
@@ -216,7 +228,8 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
     services = [s for p in projects.values() for s in p.services]
 
     gone = {stack for stack in memory if stack not in present and stack != ALL}
-    gone_traffic = _sum(size for stack, size in traffic.items() if stack not in present and size)
+    left = [size for stack, size in traffic.items() if stack not in present]
+    gone_traffic = _sum(size for size in (*left, removed_traffic) if size)
     removed = None
     if gone or gone_traffic:
         removed = RemovedUseOut(
@@ -239,7 +252,7 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
             now=_sum(s.disk for s in services), missing=sum(s.disk is None for s in services),
             by=[_sum(day) for day in zip(*disk.values(), strict=True)] or unknown if span.unit == _DAY else [],
         ),
-        traffic=SumOut(total=sum(traffic_by), by=traffic_by) if counted else SumOut(total=None, by=unknown),
+        traffic=SumOut(total=sum(traffic_by), by=traffic_by) if traffic_known else SumOut(total=None, by=unknown),
         ai=SumOut(total=sum(ai_by), by=ai_by) if ai_by is not None else SumOut(total=None, by=unknown),
         projects=sorted(projects.values(), key=lambda p: -(p.memory or 0)), removed=removed,
     )

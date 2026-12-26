@@ -437,6 +437,8 @@ install.
 - **Traffic** is what Analytics counted, so with Analytics off it is unknown. **AI** is what the team was charged.
 - **What is kept**: sums per hour for 90 days (`usage_hours`) and per day for a year (`usage_days`), added by
   migration `0025_usage`. What an app used stays when the app is removed, and is shown as "Removed since".
+- **Traffic of removed apps** is copied to `usage_removed_traffic` when Analytics forgets an app, so the team's
+  total stays. It goes as old counts do, with Analytics' own setting.
 - `None` is unknown and never shown as 0. An app that didn't run used 0, and one
   that was just added is unknown until its first round.
 - Numbers start with the first round after the update; there is none from before. Hours and days are in UTC.

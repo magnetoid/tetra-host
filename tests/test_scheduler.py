@@ -35,14 +35,12 @@ class Clock(datetime):
 def loop(monkeypatch):
     """The loop from 02:57:30 to ``until``, with everything it does replaced by nothing."""
     for module, name in (
-        (nightly, "tick"), (counting, "count_new"), (databases, "mark_interrupted_operations"),
-        (importers, "recover_interrupted"), (unfinished, "take_back_unfinished"),
+        (nightly, "tick"), (counting, "count_new"), (unfinished, "take_back_unfinished"),
         (apps_upkeep, "keep_installed_templates_up"), (domains_upkeep, "log_requests_of_own_domains"),
         (scheduler, "run_due_jobs"), (scheduler, "run_database_backups"), (scheduler, "run_uptime_checks"),
         (scheduler, "delete_old_page_views"),
     ):
         monkeypatch.setattr(module, name, _nothing)
-    monkeypatch.setattr(nightly, "recover", lambda: None)
     monkeypatch.setattr(measuring, "tick", lambda _now: None)
     monkeypatch.setattr(scheduler, "DockerEngine", lambda **_: SimpleNamespace(let_router_in_everywhere=_nothing))
     monkeypatch.setattr(scheduler, "datetime", Clock)
@@ -120,3 +118,56 @@ def test_a_long_pause_is_made_up_for_an_hour_back():
     assert (len(minutes), minutes[0], minutes[-1]) == (60, _at(5, 1), _at(6, 0))
     assert scheduler._minutes_since(_at(3, 0), _at(3, 0)) == []
     assert scheduler._minutes_since(_at(3, 0), _at(2, 0)) == []
+
+
+def test_what_was_cut_off_is_found_before_the_panel_answers(monkeypatch):
+    """Otherwise an install, a restore or an import of this minute would be taken for one of them."""
+    seen, passed = [], []
+
+    def saw(name, answer=None):
+        async def work(*_):
+            seen.append(name)
+            return answer
+
+        return work
+
+    async def beside(_app, cut_off):
+        passed.append(cut_off)
+
+    monkeypatch.setattr(databases, "mark_interrupted_operations", saw("databases"))
+    monkeypatch.setattr(unfinished, "unfinished_installs", saw("installs", {"r1"}))
+    monkeypatch.setattr(importers, "recover_interrupted", saw("imports"))
+    monkeypatch.setattr(nightly, "recover", lambda: seen.append("backups"))
+    monkeypatch.setattr(scheduler, "scheduler_loop", beside)
+
+    async def go():
+        app = SimpleNamespace(state=SimpleNamespace())
+        await scheduler.start_scheduler(app)
+        assert sorted(seen) == ["backups", "databases", "imports", "installs"] and passed == []
+        await app.state._scheduler_task
+
+    asyncio.run(go())
+    assert passed == [{"r1"}]
+
+
+def test_the_panel_starts_when_nothing_can_be_put_right(monkeypatch):
+    async def broken(*_):
+        raise RuntimeError("no")
+
+    def broken_too():
+        raise RuntimeError("no")
+
+    for module, name in (
+        (databases, "mark_interrupted_operations"), (unfinished, "unfinished_installs"),
+        (importers, "recover_interrupted"),
+    ):
+        monkeypatch.setattr(module, name, broken)
+    monkeypatch.setattr(nightly, "recover", broken_too)
+    monkeypatch.setattr(scheduler, "scheduler_loop", _nothing)
+
+    async def go():
+        app = SimpleNamespace(state=SimpleNamespace())
+        await scheduler.start_scheduler(app)
+        await app.state._scheduler_task
+
+    asyncio.run(go())

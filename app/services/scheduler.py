@@ -10,7 +10,7 @@ a multi-instance deploy would move this to a leader/queue (documented follow-up)
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Collection, Coroutine
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -153,7 +153,7 @@ async def _uptime_round() -> None:
         logger.exception("uptime check tick failed")
 
 
-async def scheduler_loop(app) -> None:
+async def scheduler_loop(app, cut_off: Collection[str] = ()) -> None:
     beside: set[asyncio.Task] = set()
 
     def start(round_: Coroutine[None, None, None]) -> asyncio.Task:
@@ -163,7 +163,7 @@ async def scheduler_loop(app) -> None:
         return task
 
     try:
-        await _loop(app, start)
+        await _loop(app, start, cut_off)
     finally:
         left = list(beside)
         for task in left:
@@ -171,34 +171,18 @@ async def scheduler_loop(app) -> None:
         await asyncio.gather(*left, return_exceptions=True)
 
 
-async def _loop(app, start: Callable[[Coroutine[None, None, None]], asyncio.Task]) -> None:
+async def _loop(
+    app, start: Callable[[Coroutine[None, None, None]], asyncio.Task], cut_off: Collection[str]
+) -> None:
     last = _this_minute()
     uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
     uptime_round: asyncio.Task | None = None
     try:
-        from app.modules.databases.service import mark_interrupted_operations
-
-        await mark_interrupted_operations()
-    except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
-        logger.exception("could not close interrupted database backups")
-    try:
         from app.modules.apps.unfinished import take_back_unfinished
 
-        await take_back_unfinished(app)
-    except Exception:  # noqa: BLE001 — as above
+        await take_back_unfinished(app, cut_off)
+    except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
         logger.exception("could not take back interrupted installs")
-    try:
-        from app.modules.importers.service import recover_interrupted
-
-        await recover_interrupted()
-    except Exception:  # noqa: BLE001 — as above
-        logger.exception("could not end interrupted imports")
-    try:
-        from app.modules.backups.nightly import recover
-
-        recover()
-    except Exception:  # noqa: BLE001 — as above
-        logger.exception("could not put interrupted backups right")
     try:
         from app.modules.apps.upkeep import keep_installed_templates_up
 
@@ -259,8 +243,41 @@ async def _loop(app, start: Callable[[Coroutine[None, None, None]], asyncio.Task
             logger.exception("old page views couldn't be deleted")
 
 
-def start_scheduler(app) -> None:
-    app.state._scheduler_task = asyncio.create_task(scheduler_loop(app))
+async def _find_what_was_cut_off() -> set[str]:
+    """Ends or picks up what the panel was doing when it stopped, and gives the installs that have to
+    be taken back. None of it waits for Docker."""
+    installs: set[str] = set()
+    try:
+        from app.modules.databases.service import mark_interrupted_operations
+
+        await mark_interrupted_operations()
+    except Exception:  # noqa: BLE001 — recovery must never stop the panel
+        logger.exception("could not close interrupted database backups")
+    try:
+        from app.modules.apps.unfinished import unfinished_installs
+
+        installs = await unfinished_installs()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not look for interrupted installs")
+    try:
+        from app.modules.importers.service import recover_interrupted
+
+        await recover_interrupted()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not end interrupted imports")
+    try:
+        from app.modules.backups.nightly import recover
+
+        recover()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not put interrupted backups right")
+    return installs
+
+
+async def start_scheduler(app) -> None:
+    """Wait for this before the panel answers anybody: what somebody begins after it isn't taken for
+    something that was cut off."""
+    app.state._scheduler_task = asyncio.create_task(scheduler_loop(app, await _find_what_was_cut_off()))
 
 
 async def stop_scheduler(app) -> None:

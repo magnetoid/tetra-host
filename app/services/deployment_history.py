@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -14,6 +14,7 @@ from app.models import (
     Deployment,
     Domain,
     PageView,
+    RemovedTraffic,
 )
 from app.models.deployment import utc_now
 
@@ -43,6 +44,13 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
     await _delete_all(session, Domain, tenant_id, project)
     sites = select(AnalyticsSite.id).where(
         AnalyticsSite.tenant_id == (tenant_id or ""), AnalyticsSite.project == project
+    )
+    # The team has used it all the same.
+    sent = select(AppRequests.site_id, AppRequests.hour, literal(tenant_id or ""), AppRequests.bytes)
+    await session.execute(
+        insert(RemovedTraffic).from_select(
+            ["site_id", "hour", "tenant_id", "bytes"], sent.where(AppRequests.site_id.in_(sites))
+        )
     )
     await session.execute(delete(PageView).where(PageView.site_id.in_(sites)))
     await session.execute(delete(AppRequests).where(AppRequests.site_id.in_(sites)))

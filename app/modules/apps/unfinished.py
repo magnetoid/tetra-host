@@ -2,6 +2,7 @@
 what it began (`app/services/undo.py`)."""
 
 import logging
+from collections.abc import Collection
 from contextlib import ExitStack
 from types import SimpleNamespace
 
@@ -20,14 +21,22 @@ from app.services.docker_engine import DockerEngine, DockerEngineError
 logger = logging.getLogger(__name__)
 
 
-async def take_back_unfinished(app: FastAPI) -> None:
-    """Nobody was told that they run, or how to sign in to them. Call it before any new one can end."""
+async def unfinished_installs() -> set[str]:
+    """Their records' ids. Asked before any can begin, these are the ones that were cut off."""
+    async with session_scope() as session:
+        return set(await session.scalars(select(UnfinishedInstall.record_id)))
+
+
+async def take_back_unfinished(app: FastAPI, cut_off: Collection[str]) -> None:
+    """Nobody was told that they run, or how to sign in to them. ``cut_off`` is what
+    ``unfinished_installs`` found at the start: what began since is being installed now."""
     settings = get_settings()
-    if not settings.enable_provider_actions:
+    if not cut_off or not settings.enable_provider_actions:
         return
     found: list[tuple[str, str, str, str]] = []  # the record's id, kind, team and stack
     async with session_scope() as session:
-        for row in (await session.scalars(select(UnfinishedInstall))).all():
+        rows = select(UnfinishedInstall).where(UnfinishedInstall.record_id.in_(cut_off))
+        for row in (await session.scalars(rows)).all():
             if row.kind == KIND_DATABASE:
                 db = await session.get(ManagedDatabase, row.record_id)
                 record = db and (db.tenant_id, db.project)

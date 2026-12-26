@@ -24,7 +24,7 @@ from app.models import (
 )
 from app.models.database import DatabaseBackup, ManagedDatabase
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.modules.apps.unfinished import take_back_unfinished
+from app.modules.apps.unfinished import take_back_unfinished, unfinished_installs
 from app.modules.auth.service import AuthService
 from app.modules.databases.service import DatabasesService, run_scheduled_backups
 from app.services import db_engines
@@ -382,7 +382,7 @@ def test_a_database_cut_off_by_a_restart_is_taken_back(client, engine_fakes, mon
         with pytest.raises(asyncio.CancelledError):
             await _create(tenant_id, await _environment(tenant_id))
         assert await _left() == (1, 1)
-        await take_back_unfinished(client.app)
+        await take_back_unfinished(client.app, await unfinished_installs())
         return await _left()
 
     ran = DockerEngine.deploy_stack
@@ -397,7 +397,7 @@ def test_a_database_cut_off_by_a_restart_is_taken_back(client, engine_fakes, mon
             env = await session.scalar(select(WorkspaceProject.id))
             env = await session.scalar(select(Environment.id).where(Environment.project_id == env))
         await _create(team, env)
-        await take_back_unfinished(client.app)
+        await take_back_unfinished(client.app, await unfinished_installs())
         return await _left()
 
     monkeypatch.setattr(DockerEngine, "deploy_stack", ran)

@@ -25,7 +25,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AnalyticsSecret, AnalyticsSite, AppRequests, Domain, PageView, RouterLogPlace
+from app.models import (
+    AnalyticsSecret,
+    AnalyticsSite,
+    AppRequests,
+    Domain,
+    PageView,
+    RemovedTraffic,
+    RouterLogPlace,
+)
 from app.models.domain import DOMAIN_VERIFIED
 from app.modules.domains.verified import verified_hostnames
 from app.services.docker_engine import DockerEngine, DockerEngineError
@@ -294,9 +302,12 @@ async def delete_old_views() -> int:
     async with session_scope() as session:
         before = now - KEEP_DAYS * DAY
         await session.execute(delete(AppRequests).where(AppRequests.hour < before // HOUR))
+        await session.execute(delete(RemovedTraffic).where(RemovedTraffic.hour < before // HOUR))
         gone = (await session.execute(delete(PageView).where(PageView.at < before))).rowcount
-        teams = list(await session.scalars(select(AnalyticsSite.tenant_id).distinct()))
-        for tenant_id in teams:
+        teams = await session.scalars(
+            select(AnalyticsSite.tenant_id).union(select(RemovedTraffic.tenant_id))
+        )
+        for tenant_id in teams.all():
             chosen = await plugin_settings(session, "analytics", tenant_id)
             if int(chosen["keep_days"]) >= KEEP_DAYS:
                 continue
@@ -304,6 +315,11 @@ async def delete_old_views() -> int:
             sites = select(AnalyticsSite.id).where(AnalyticsSite.tenant_id == tenant_id)
             await session.execute(
                 delete(AppRequests).where(AppRequests.site_id.in_(sites), AppRequests.hour < before // HOUR)
+            )
+            await session.execute(
+                delete(RemovedTraffic).where(
+                    RemovedTraffic.tenant_id == tenant_id, RemovedTraffic.hour < before // HOUR
+                )
             )
             views = await session.execute(
                 delete(PageView).where(PageView.site_id.in_(sites), PageView.at < before)

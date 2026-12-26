@@ -13,13 +13,17 @@ from app.models import (
     AppRequests,
     Environment,
     ManagedDatabase,
+    PluginSettings,
     PluginSwitch,
+    RemovedTraffic,
     UsageDay,
     UsageHour,
     WorkspaceApp,
 )
+from app.modules.analytics import counting
 from app.modules.analytics import service as analytics
 from app.modules.mail.service import MailService
+from app.services.deployment_history import remove_app_data
 from app.services.http import ProviderAPIError
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
@@ -152,6 +156,39 @@ def test_traffic_is_unknown_where_analytics_is_off(shop, acme):  # noqa: F811
     assert seen["traffic"] == {"total": None, "by": [None] * 7}
     assert {s["traffic"] for s in seen["projects"][0]["services"]} == {None}
     assert seen["removed"]["traffic"] is None
+
+
+def test_traffic_stays_when_an_app_is_removed(shop, acme):  # noqa: F811
+    async def remove():
+        async with session_scope() as session:
+            await remove_app_data(session, acme, "gone")
+            await remove_app_data(session, acme, "shop")
+        async with session_scope() as session:
+            assert (await session.scalars(select(AppRequests))).all() == []
+
+    asyncio.run(remove())
+    seen = shop.call_api("GET", USAGE).json()
+    assert seen["traffic"] == {"total": 357, "by": [0, 0, 0, 0, 0, 57, 300]}
+    assert seen["removed"]["traffic"] == 357
+    # An app that has the name now starts from nothing.
+    assert seen["projects"][0]["services"][0]["traffic"] is None
+    assert shop.call_api("GET", USAGE, who=shop.people.other).json()["traffic"]["total"] is None
+
+
+def test_traffic_of_removed_apps_goes_when_analytics_forgets(shop, acme, monkeypatch):  # noqa: F811
+    async def go():
+        async with session_scope() as session:
+            session.add(AppRequests(site_id="s1", hour=HOUR - 24 * 40, requests=1, robots=0, failed=0, bytes=9))
+            await session.flush()
+            await remove_app_data(session, acme, "gone")
+            await remove_app_data(session, acme, "shop")
+            session.add(PluginSettings(plugin_key="analytics", tenant_id=acme, values={"keep_days": "30"}))
+        await counting.delete_old_views()
+        async with session_scope() as session:
+            return sorted(await session.scalars(select(RemovedTraffic.bytes)))
+
+    monkeypatch.setattr(counting, "time", lambda: NOW.timestamp())
+    assert asyncio.run(go()) == [7, 50, 300, 1000]
 
 
 def test_a_new_app_is_unknown_until_it_was_measured(shop, acme):  # noqa: F811

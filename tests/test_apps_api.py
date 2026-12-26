@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.apps.service import AppsService
-from app.modules.apps.unfinished import take_back_unfinished
+from app.modules.apps.unfinished import take_back_unfinished, unfinished_installs
 from app.modules.apps.upkeep import keep_installed_templates_up
 from app.modules.auth.service import AuthService
 from app.modules.workspaces.service import WorkspaceService
@@ -511,6 +511,10 @@ def test_an_install_that_ends_early_leaves_nothing(notes, how):
     assert notes.down == [("notes", True, 1)]
 
 
+async def _restarted(app) -> None:
+    await take_back_unfinished(app, await unfinished_installs())
+
+
 async def _killed(work) -> None:
     """The panel is killed, so nothing is taken back."""
     work.close()
@@ -533,15 +537,23 @@ def _cut_off(notes, monkeypatch) -> None:
 
 def test_an_install_cut_off_by_a_restart_is_taken_back(client, notes, monkeypatch):
     _cut_off(notes, monkeypatch)
-    asyncio.run(take_back_unfinished(client.app))
+    asyncio.run(_restarted(client.app))
     assert asyncio.run(notes.rows()) == {"reserved": 0, "placed": 0, "deployments": 0}
     assert ("notes", True, 1) in notes.down
     # Once is enough, and what is installed later under the name is left alone.
     notes.down.clear()
     notes.up = _nothing
     asyncio.run(notes.install())
-    asyncio.run(take_back_unfinished(client.app))
+    asyncio.run(_restarted(client.app))
     assert asyncio.run(notes.rows()) == {"reserved": 1, "placed": 1, "deployments": 1} and notes.down == []
+
+
+def test_an_install_begun_after_the_start_is_left_alone(client, notes, monkeypatch):
+    before = asyncio.run(unfinished_installs())
+    _cut_off(notes, monkeypatch)  # Still being installed, as far as the database says.
+    notes.down.clear()
+    asyncio.run(take_back_unfinished(client.app, before))
+    assert asyncio.run(notes.rows())["reserved"] == 1 and notes.down == []
 
 
 def test_an_app_somebody_removed_and_added_again_is_left_alone(client, notes, monkeypatch):
@@ -555,7 +567,7 @@ def test_an_app_somebody_removed_and_added_again_is_left_alone(client, notes, mo
                 tenant_id=notes.team, provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP,
                 external_id="notes", display_name="from Git",
             ))
-        await take_back_unfinished(client.app)
+        await _restarted(client.app)
         return await notes.rows()
 
     assert asyncio.run(another())["reserved"] == 1
@@ -570,10 +582,10 @@ def test_an_install_stays_known_until_docker_could_clear_it(client, notes, monke
         raise DockerEngineError("Docker is not available", 503)
 
     monkeypatch.setattr(DockerEngine, "remove_stack", no_docker)
-    asyncio.run(take_back_unfinished(client.app))
+    asyncio.run(_restarted(client.app))
     assert asyncio.run(notes.rows())["reserved"] == 1
     monkeypatch.setattr(DockerEngine, "remove_stack", clear)
-    asyncio.run(take_back_unfinished(client.app))
+    asyncio.run(_restarted(client.app))
     assert asyncio.run(notes.rows())["reserved"] == 0
 
 

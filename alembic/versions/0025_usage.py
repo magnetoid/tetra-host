@@ -4,7 +4,7 @@ Revision ID: 0025_usage
 Revises: 0024_map_places
 Create Date: 2026-12-26
 
-Two new tables. Nothing that exists is changed.
+Three new tables. Nothing that exists is changed.
 """
 
 from __future__ import annotations
@@ -42,6 +42,17 @@ def upgrade() -> None:
         op.create_table("usage_days", *_columns(), sa.Column("disk", sa.BigInteger(), nullable=True))
 
 
+    if "usage_removed_traffic" not in there:
+        op.create_table(
+            "usage_removed_traffic",
+            sa.Column("site_id", sa.String(32), primary_key=True),
+            sa.Column("hour", sa.Integer(), primary_key=True, autoincrement=False),
+            sa.Column("tenant_id", sa.String(36), nullable=False, index=True),
+            sa.Column("bytes", sa.BigInteger(), nullable=False),
+        )
+
+
 def downgrade() -> None:
+    op.drop_table("usage_removed_traffic")
     op.drop_table("usage_days")
     op.drop_table("usage_hours")

@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI):
     await close_interrupted_deployments()
     app.state.uptime_checks_enabled = settings.uptime_checks_enabled
     if settings.scheduler_enabled:
-        start_scheduler(app)
+        await start_scheduler(app)
     try:
         yield
     finally:

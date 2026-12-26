@@ -27,6 +27,19 @@ class _Use:
     memory_most: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
 
 
+class RemovedTraffic(Base):
+    """What an app that was removed had sent, by hour as in ``app_requests``. Analytics forgets such an
+    app, and the team's traffic would shrink."""
+
+    __tablename__ = "usage_removed_traffic"
+
+    # What Analytics counted it under: the next app of the same name has another one.
+    site_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    hour: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class UsageHour(_Use, Base):
     __tablename__ = "usage_hours"
 
