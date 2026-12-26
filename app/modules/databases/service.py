@@ -34,10 +34,11 @@ from app.models.database import (
     ManagedDatabase,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import KIND_DATABASE, Environment
+from app.models.workspace import KIND_DATABASE, Environment, WorkspaceApp
 from app.modules.workspaces.service import WorkspaceService
 from app.services import db_engines
 from app.services.app_origin import app_origin
+from app.services.app_turns import being_installed, is_being_installed
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.cron import cron_matches, is_valid_cron
 from app.services.db_engines import ENGINES, EngineSpec, InvalidDatabaseSpec
@@ -47,6 +48,7 @@ from app.services.plugin_settings import plugin_settings
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt, encrypt
 from app.services.tenant_network import tenant_network_name
+from app.services.undo import undo
 
 logger = logging.getLogger(__name__)
 
@@ -213,17 +215,13 @@ class DatabasesService:
             ).all()
         )
         status = await self._status_map() if rows else {}
-        return [
-            DatabaseView(db=row, status=status.get(row.project, "unknown"), spec=self.spec_for(row))
-            for row in rows
-        ]
+        return [self._view(row, status) for row in rows]
 
     async def view_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, database_id: str
     ) -> DatabaseView:
         db = await self.get_for_tenant(session, tenant_id, database_id)
-        status = await self._status_map()
-        return DatabaseView(db=db, status=status.get(db.project, "unknown"), spec=self.spec_for(db))
+        return self._view(db, await self._status_map())
 
     async def create_for_tenant(
         self,
@@ -278,23 +276,48 @@ class DatabasesService:
             cpu_millicores=allocation.cpu_millicores, mem_mb=allocation.mem_mb,
         )
         logger.info("creating %s database '%s' (tenant %s)", spec.key, name, tenant)
-        try:
-            await self.engine.ensure_network(network, labels={"tetra.tenant": tenant or "platform"})
-            await self.engine.deploy_stack(db.project, compose, {})
-        except Exception:
-            logger.exception("database '%s' failed to start; removing it", name)
+        with being_installed(db.project):
+            # Images can take minutes to come, and nobody else can save anything while this is open.
+            await session.commit()
             try:
-                await self.engine.remove_stack(db.project, volumes=True)
-            except DockerEngineError:
-                pass
-            raise
+                await self.engine.ensure_network(network, labels={"tetra.tenant": tenant or "platform"})
+                await self.engine.deploy_stack(db.project, compose, {})
+            except BaseException:  # Also that the request was cancelled.
+                logger.exception("database '%s' failed to start; removing it", name)
+                await undo(self._take_back(db))
+                raise
         return db
+
+    async def _take_back(self, db: ManagedDatabase) -> None:
+        try:
+            await self.engine.remove_stack(db.project, volumes=True)
+        except DockerEngineError as exc:
+            logger.warning("database '%s' didn't start and wasn't cleared: %s", db.name, exc)
+        async with session_scope() as session:
+            await session.execute(delete(ManagedDatabase).where(ManagedDatabase.id == db.id))
+            await session.execute(
+                delete(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == db.tenant_id, WorkspaceApp.external_id == db.project
+                )
+            )
+
+    @staticmethod
+    def _refuse_while_starting(db: ManagedDatabase) -> None:
+        if is_being_installed(db.project):
+            raise DockerEngineError(
+                message=f"'{db.name}' is still starting. Try again when it runs.", code=409
+            )
+
+    def _view(self, db: ManagedDatabase, stacks: dict[str, str]) -> DatabaseView:
+        status = "starting" if is_being_installed(db.project) else stacks.get(db.project, "unknown")
+        return DatabaseView(db=db, status=status, spec=self.spec_for(db))
 
     async def control_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, database_id: str, action: str
     ) -> ManagedDatabase:
         self._require_actions()
         db = await self.get_for_tenant(session, tenant_id, database_id)
+        self._refuse_while_starting(db)
         if action == "start":
             await self.engine.start_stack(db.project)
         elif action == "stop":
@@ -311,6 +334,7 @@ class DatabasesService:
         """Remove the database, its data volume and all of its backups."""
         self._require_actions()
         db = await self.get_for_tenant(session, tenant_id, database_id)
+        self._refuse_while_starting(db)
         if await self._busy(session, db.id):
             raise DockerEngineError(
                 message="A backup or restore is running; try again when it finishes.", code=409
@@ -511,6 +535,7 @@ class DatabasesService:
                 raise DockerEngineError(
                     message=f"{self.spec_for(db).label} backups are not supported yet.", code=422
                 )
+            self._refuse_while_starting(db)
             if await self._busy(session, db.id):
                 raise DockerEngineError(
                     message="A backup or restore is already running for this database.", code=409

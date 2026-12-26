@@ -12,7 +12,16 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, AppEnvVar, Plan, Tenant, TenantResource
+from app.models import (
+    AdminUser,
+    AppEnvVar,
+    Environment,
+    Plan,
+    Tenant,
+    TenantResource,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.models.database import DatabaseBackup, ManagedDatabase
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
@@ -21,6 +30,7 @@ from app.services import db_engines
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.secrets import decrypt
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
+from tests.other_writer import somebody_else_saves
 
 # Before any fixture swaps it for a fake.
 REAL_LIST_STACKS = DockerEngine.list_stacks
@@ -246,6 +256,89 @@ def test_create_connect_and_link(client, engine_fakes):
         f"/api/v1/databases/{db['id']}/link", json={"project": "not-mine"}, headers=h
     )
     assert foreign.status_code == 403
+
+
+async def _environment(tenant_id: str) -> str:
+    async with session_scope() as session:
+        project = WorkspaceProject(tenant_id=tenant_id, slug="shop", name="Shop")
+        session.add(project)
+        await session.flush()
+        env = Environment(tenant_id=tenant_id, project_id=project.id, slug="production", name="Production", kind="production")
+        session.add(env)
+        await session.flush()
+        return env.id
+
+
+async def _create(tenant_id: str, env: str) -> None:
+    async with session_scope() as session:
+        await DatabasesService().create_for_tenant(
+            session, tenant_id, name="shop-db", engine="postgres", environment_id=env
+        )
+
+
+async def _left() -> tuple[int, int]:
+    async with session_scope() as session:
+        return (
+            len(list(await session.scalars(select(ManagedDatabase)))),
+            len(list(await session.scalars(select(WorkspaceApp)))),
+        )
+
+
+def test_others_can_save_while_a_database_starts(client, engine_fakes, monkeypatch):
+    during: list = []
+
+    async def go():
+        tenant_id = await _seed("acme")
+        service = DatabasesService()
+
+        async def deploy_stack(self, project, compose, env=None):
+            await somebody_else_saves()
+            async with session_scope() as session:
+                [view] = await service.list_for_tenant(session, tenant_id)
+                during.append(view.status)
+                for refused in (
+                    service.delete_for_tenant(session, tenant_id, view.db.id),
+                    service.control_for_tenant(session, tenant_id, view.db.id, "stop"),
+                    service.start_backup(tenant_id, view.db.id),
+                ):
+                    with pytest.raises(DockerEngineError) as error:
+                        await refused
+                    during.append((error.value.code, error.value.message))
+
+        monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+        await _create(tenant_id, await _environment(tenant_id))
+        return await _left()
+
+    assert asyncio.run(go()) == (1, 1)
+    assert during == ["starting"] + [(409, "'shop-db' is still starting. Try again when it runs.")] * 3
+    assert engine_fakes["removed"] == []
+
+
+@pytest.mark.parametrize("how", ["fails", "is cancelled"])
+def test_a_database_that_doesnt_start_leaves_nothing(client, engine_fakes, monkeypatch, how):
+    async def go():
+        tenant_id = await _seed("acme")
+        env = await _environment(tenant_id)
+        began = asyncio.Event()
+
+        async def deploy_stack(self, project, compose, env=None):
+            began.set()
+            if how == "fails":
+                raise DockerEngineError("no such image", 502)
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+        task = asyncio.create_task(_create(tenant_id, env))
+        await asyncio.wait_for(began.wait(), 5)
+        if how == "is cancelled":
+            task.cancel()
+        with pytest.raises((DockerEngineError, asyncio.CancelledError)):
+            await task
+        return await _left()
+
+    assert asyncio.run(go()) == (0, 0)
+    [(project, volumes)] = engine_fakes["removed"]
+    assert project.startswith("tdb-") and volumes
 
 
 def test_databases_are_tenant_isolated(client, engine_fakes):
