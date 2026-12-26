@@ -1446,15 +1446,12 @@ def cmd_plans_create(args: argparse.Namespace) -> int:
         "currency": args.currency,
         "max_apps": args.max_apps,
         "max_domains": args.max_domains,
+        "cpu_millicores": args.cpu_millicores,
+        "mem_mb": args.mem_mb,
+        "disk_mb": args.disk_mb,
     }
     if args.description is not None:
         fields["description"] = args.description
-    if args.cpu_millicores is not None:
-        fields["cpu_millicores"] = args.cpu_millicores
-    if args.mem_mb is not None:
-        fields["mem_mb"] = args.mem_mb
-    if args.disk_mb is not None:
-        fields["disk_mb"] = args.disk_mb
     if args.sort_order is not None:
         fields["sort_order"] = args.sort_order
     for attr in ("max_mailboxes", "mail_storage_mb"):
@@ -3842,9 +3839,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-apps", dest="max_apps", type=int, required=True)
     sp.add_argument("--max-domains", dest="max_domains", type=int, required=True)
     sp.add_argument("--description")
-    sp.add_argument("--cpu-millicores", dest="cpu_millicores", type=int, default=None)
-    sp.add_argument("--mem-mb", dest="mem_mb", type=int, default=None)
-    sp.add_argument("--disk-mb", dest="disk_mb", type=int, default=None)
+    sp.add_argument("--cpu-millicores", dest="cpu_millicores", type=int, required=True)
+    sp.add_argument("--mem-mb", dest="mem_mb", type=int, required=True)
+    sp.add_argument("--disk-mb", dest="disk_mb", type=int, required=True)
     sp.add_argument("--sort-order", dest="sort_order", type=int, default=None)
     sp.add_argument("--max-mailboxes", dest="max_mailboxes", type=int, default=None)
     sp.add_argument("--mail-storage-mb", dest="mail_storage_mb", type=int, default=None)

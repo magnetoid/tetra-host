@@ -582,7 +582,8 @@ def test_main_plans_take_mail_limits(monkeypatch, capsys):
 
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     assert main(["plans", "create", "mailer", "Mailer", "--price-cents", "0", "--max-apps", "1",
-                 "--max-domains", "1", "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
+                 "--max-domains", "1", "--cpu-millicores", "500", "--mem-mb", "512", "--disk-mb", "1024",
+                 "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
     assert main(["plans", "edit", "p1", "--max-mailboxes", "7"]) == 0
     assert (sent[0]["max_mailboxes"], sent[0]["mail_storage_mb"]) == (5, 5120)
     assert sent[1] == {"max_mailboxes": 7}
@@ -2981,3 +2982,28 @@ def test_a_redirect_to_nowhere_in_particular_is_refused_too(location):
     client = make_client(lambda request: httpx.Response(302, headers={"Location": location} if location else {}))
     with pytest.raises(TetraError, match="(?i)address"):
         client.me()
+
+
+def test_what_is_wrong_with_a_request_is_said_in_words():
+    wrong = [
+        {"type": "missing", "loc": ["body", "cpu_millicores"], "msg": "Field required", "input": {}},
+        {"type": "less_than_equal", "loc": ["query", "limit"], "msg": "Input should be less than or equal to 1000"},
+    ]
+    client = make_client(lambda request: httpx.Response(422, json={"detail": wrong}))
+    with pytest.raises(TetraError) as caught:
+        client.me()
+    assert str(caught.value) == (
+        "cpu_millicores: Field required; limit: Input should be less than or equal to 1000"
+    )
+
+
+@pytest.mark.parametrize("missing", ["--cpu-millicores", "--mem-mb", "--disk-mb"])
+def test_plans_create_asks_for_all_it_needs(missing, capsys):
+    given = ["plans", "create", "k1", "n", "--price-cents", "0", "--max-apps", "1", "--max-domains", "1"]
+    for option in ("--cpu-millicores", "--mem-mb", "--disk-mb"):
+        if option != missing:
+            given += [option, "1"]
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(given)
+    assert missing in capsys.readouterr().err
+    assert build_parser().parse_args(["plans", "edit", "p1", "--name", "n"]).mem_mb is None

@@ -61,11 +61,13 @@ class TetraClient:
             try:
                 answer = response.json()
                 detail = answer.get("detail", detail)
+                if isinstance(detail, list):
+                    detail = "; ".join(f"{wrong['loc'][-1]}: {wrong['msg']}" for wrong in detail)
                 # A refused move names the variables in the way.
                 if isinstance(answer.get("variables"), list) and answer["variables"]:
                     detail = f"{detail} {', '.join(map(str, answer['variables']))}"
-            except (ValueError, AttributeError):
-                pass
+            except (ValueError, AttributeError, LookupError, TypeError):
+                pass  # Not in the form the panel gives its reasons in: said as it came.
             raise TetraError(str(detail), response.status_code)
         try:
             return response.json()
