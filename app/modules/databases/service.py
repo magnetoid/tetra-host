@@ -488,6 +488,8 @@ class DatabasesService:
         time, days = time or now.time, days if days is not None else now.days
         if not 1 <= days <= 90:
             raise DockerEngineError(message="Keep backups for 1 to 90 days.", code=422)
+        if not any(db.supports_backup for db in now.databases):
+            raise DockerEngineError(message="There is no database here to back up yet.", code=409)
         hour, _, minute = time.partition(":")
         for db in await self._in_environment(session, tenant_id, environment_id):
             if self.spec_for(db).supports_backup:

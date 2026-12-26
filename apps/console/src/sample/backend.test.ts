@@ -405,6 +405,12 @@ describe("databases and templates", () => {
     ])
   })
 
+  it("refuses a schedule where there is nothing to back up", () => {
+    expect(call("PATCH", "/databases/schedule?environment_id=field-notes:production", { time: "04:30" })).toMatchObject({
+      status: 409, body: { detail: "There is no database here to back up yet." },
+    })
+  })
+
   it("gives a database added or moved in the environment's schedule", () => {
     call("PATCH", "/databases/schedule?environment_id=atlas-docs:production", { time: "01:30", days: 30 })
     const made = call("POST", "/databases", { name: "orders", engine: "postgres", environment_id: "atlas-docs:production" })

@@ -16,15 +16,17 @@ export async function BackupsSection({ project }: ProjectScreenProps) {
         <p className="text-muted-foreground">No database in this environment yet.</p>
       ) : (
         <>
-          <SettingsForm
-            key={path}
-            path={path}
-            fields={[
-              { name: "time", label: "Back up every day at", type: "time" },
-              { name: "days", label: "Keep backups for", help: "In days.", type: "number" },
-            ]}
-            values={asText(schedule)}
-          />
+          {schedule.databases.some((db) => db.supports_backup) && (
+            <SettingsForm
+              key={path}
+              path={path}
+              fields={[
+                { name: "time", label: "Back up every day at", type: "time" },
+                { name: "days", label: "Keep backups for", help: "In days.", type: "number" },
+              ]}
+              values={asText(schedule)}
+            />
+          )}
           <ul className="mt-6 max-w-[560px] border-t border-border">
             {schedule.databases.map((db) => (
               <li key={db.id} className="flex items-center gap-3 border-b border-border py-3">

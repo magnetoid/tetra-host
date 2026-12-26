@@ -104,6 +104,22 @@ def test_redis_without_backups_is_skipped(client, team):
     assert _databases()["postgres-db"].backup_cron == "0 4 * * *"
 
 
+@pytest.mark.parametrize("engines", [[], ["redis"]])
+def test_a_schedule_with_nothing_to_back_up_is_refused(client, team, engines):
+    """It is kept on the databases, so there is nowhere to save it."""
+    env = asyncio.run(_seed(engines))
+    answer = client.patch(
+        URL, params={"environment_id": env.production}, headers=team.owner, json={"time": "04:00", "days": 3},
+    )
+    assert (answer.status_code, answer.json()["detail"]) == (409, "There is no database here to back up yet.")
+
+    async def events():
+        async with session_scope() as session:
+            return [e.action for e in await session.scalars(select(AuditEvent))]
+
+    assert "database.schedule" not in asyncio.run(events())
+
+
 @pytest.mark.parametrize("body", [{"time": "03:00", "days": 0}, {"time": "03:00", "days": 91}, {"time": "25:00", "days": 7}])
 def test_days_out_of_range_is_422(client, team, body):
     env = asyncio.run(_seed(["postgres"]))
