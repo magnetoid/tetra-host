@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 
+import { SAMPLE_REQUESTS } from "../src/sample/ai-apps"
 import { expect, test } from "./start"
 
 const SCREENS = {
@@ -49,6 +50,8 @@ const SCREENS = {
   Register: "/auth/register",
   "An invitation": "/auth/accept-invite?token=sample-i-lee",
   "An old invitation": "/auth/accept-invite?token=gone",
+  "An AI app that asks": `/connect?${SAMPLE_REQUESTS["Claude Code"]}`,
+  "An AI app that isn't known": "/connect?client_id=x",
   Status: "/status",
   Docs: "/docs",
   "A page of the docs": "/docs/deployment",

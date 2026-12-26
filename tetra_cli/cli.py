@@ -2344,7 +2344,8 @@ def cmd_mcp_keys(args: argparse.Namespace) -> int:
         used = f"used {key['lastUsedAt'][:10]}" if key.get("lastUsedAt") else "never used"
         may = c("may change", "33") if key.get("changes") else "only looks"
         until = (key.get("expiresAt") or "")[:10]
-        print(f"{c(key.get('name', ''), '1;36')}  {may}  {c(f'{used}, until {until}', '90')}")
+        facts = ", ".join(filter(None, [key.get("host"), used, f"until {until}"]))
+        print(f"{c(key.get('name', ''), '1;36')}  {may}  {c(facts, '90')}")
     return 0
 
 

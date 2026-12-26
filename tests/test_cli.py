@@ -2239,10 +2239,10 @@ def test_client_apps_logs_asks_only_for_what_was_given():
 _AI_APPS = {
     "address": "https://panel.test/mcp",
     "keys": [
-        {"id": "k1", "name": "Claude", "changes": False, "prefix": "tetra_a1",
+        {"id": "k1", "name": "Claude", "changes": False, "prefix": "", "host": "claude.ai",
          "createdAt": "2026-12-01T10:00:00Z", "lastUsedAt": None, "expiresAt": "2027-03-01T10:00:00Z"},
         {"id": "k2", "name": "Claude Code", "changes": True, "prefix": "tetra_b2",
-         "createdAt": "2026-12-01T10:00:00Z", "lastUsedAt": "2026-12-20T10:00:00Z",
+         "host": None, "createdAt": "2026-12-01T10:00:00Z", "lastUsedAt": "2026-12-20T10:00:00Z",
          "expiresAt": "2027-03-01T10:00:00Z"},
     ],
 }
@@ -2271,6 +2271,7 @@ def test_main_mcp_keys_lists_ai_apps(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "https://panel.test/mcp" in out
     assert "only looks" in out and "may change" in out and "never used" in out
+    assert "claude.ai, never used" in out and "None" not in out
 
 
 def test_main_mcp_connect_shows_the_key_once(monkeypatch, capsys):
@@ -2290,6 +2291,8 @@ def test_main_mcp_disconnect_finds_the_ai_app_by_name(monkeypatch, capsys):
     assert main(["mcp", "disconnect", "Cursor"]) == 1
     assert "Cursor" in capsys.readouterr().err
     assert len(asked) == 3
+    assert main(["mcp", "disconnect", "Claude"]) == 0
+    assert asked[-1][:2] == ("DELETE", "/console/ai-apps/k1")
 
 
 def test_main_team_disconnect_ai(monkeypatch, capsys):

@@ -6,6 +6,7 @@ test("a person connects an AI app, it makes a change, and they disconnect it", a
   await page.goto("/account/ai-apps")
   await signIn(page, team.owner)
   await expect(page.getByText("No AI apps yet.")).toBeVisible()
+  await expect(page.getByRole("region", { name: "For apps that can't sign in" })).toBeVisible()
   await page.getByLabel("Name", { exact: true }).fill("Claude Code")
   await page.getByRole("radio", { name: /^Look and make changes/ }).check()
   await page.getByRole("button", { name: "Make a key" }).click()
@@ -33,4 +34,23 @@ test("a person connects an AI app, it makes a change, and they disconnect it", a
   await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click()
   await expect(page.getByText("No AI apps yet.")).toBeVisible()
   expect((await ask("ping")).status()).toBe(401)
+})
+
+test("an AI app that can't be checked is sent nowhere, also after signing in on the way", async ({ page, team }) => {
+  // Refused by the panel before it asks for anything, so this needs no network.
+  const asks = "/connect?" + new URLSearchParams({
+    response_type: "code", client_id: "https://127.0.0.1/app", redirect_uri: "https://evil.example/back",
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "a+b",
+  }).toString()
+  await page.goto(asks)
+  await signIn(page, team.owner)
+  await expect(page.getByRole("heading", { name: "This app can't connect" })).toBeVisible()
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(asks)
+  await expect(page.getByRole("button", { name: "Connect" })).toHaveCount(0)
+
+  const answer = (await page.goto(asks))!
+  expect(answer.headers()).toMatchObject({
+    "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+  })
+  expect(answer.headers()["cache-control"]).toContain("no-store")
 })

@@ -489,14 +489,31 @@ install.
 
 Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: Your account → AI apps, or
 `tetra mcp connect NAME`. The address must be reachable from the internet over HTTPS on port 443, because Claude
-connects from Anthropic's servers. Nothing has to be set up on the server beyond `BASE_URL`.
+connects from Anthropic's servers.
+
+An app connects by signing in, or with a key. For signing in, set `CONSOLE_URL` to the console's public HTTPS address
+beside `BASE_URL`: that is where people are asked. Without it the addresses for signing in answer 404 and only keys
+work. Nothing has to be changed in nginx.
+
+- **How it goes**: the app reads `{BASE_URL}/.well-known/oauth-protected-resource/mcp` and
+  `{BASE_URL}/.well-known/oauth-authorization-server`, sends the person to `{CONSOLE_URL}/connect`, and trades the code
+  it gets back for tokens at `{BASE_URL}/oauth/token`. The panel reads who the app is from the app's own https address,
+  so the server must be able to reach public addresses on port 443. Apps can't register themselves.
+- **How long**: a code 60 seconds, an access token an hour. A connection ends when it is disconnected, after 90 days
+  without use, and at the latest after a year.
+- **Pausing**: while the plugin is off, or a team is stopped, `/oauth/token` answers 503 and connections go on
+  afterwards. Taking `CONSOLE_URL` away stops new connections and renewals.
+- **`none` is the only way listed for an app to prove itself**. ChatGPT and Claude choose one that both sides list, and
+  ChatGPT prefers `private_key_jwt`, which the panel doesn't check. Don't list it before it is checked.
+- **Going back to a version from before signing in**: such connections stop working and come back with the next deploy.
 
 - **Switch it off** for everybody under Platform admin → Plugins → AI apps, or with `PLUGINS_DISABLED=mcp`. Every
-  key stops at once and works again when it is on. An owner can't switch it off, only cut people off one by one.
+  key and connection stops at once and works again when it is on. An owner can't switch it off, only cut people off one by one.
 - **Cut one person off**: Settings → Members → Disconnect, or `tetra team disconnect-ai MEMBER_ID`. Removing the
   person from the team does it too.
 - **See what an AI app did**: Activity and the audit log say "through" and the app's name.
-- **Limit**: `API_RATE_LIMIT_PER_MINUTE` counts for each key, as it does for API keys.
+- **Limit**: `API_RATE_LIMIT_PER_MINUTE` counts for each key or connection, as it does for API keys. The panel reads the
+  descriptions of at most 10 apps in 5 minutes for each person.
 - At most 16 tools run at a time, 4 for each person; more wait their turn.
 - **Platform admins**: their AI apps work in their own team only, never in other teams or in platform admin.
 - **Going back to a version from before AI apps**: restore the database backup too, as `scripts/deploy.sh` says.
