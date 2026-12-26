@@ -27,10 +27,13 @@ FILES = "files"
 POSTGRES = "postgres"
 MYSQL = "mysql"
 PANEL = "panel"
+# The kind, the stack, the item and the store of the mail server's backups. No team is called so.
+MAIL = "mail"
 
 DEFAULT_TIME = "03:00"
 DAYS_HERE = 3
 DAYS_AWAY = 30
+MAIL_EVERY_HOURS = 6
 
 
 def utc_now() -> datetime:
@@ -98,6 +101,10 @@ class BackupStorage(Base):
     recovery_confirmed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # How often the mail server is backed up: every 6 hours, or once a day (24).
+    mail_every_hours: Mapped[int] = mapped_column(
+        Integer, default=MAIL_EVERY_HOURS, server_default=str(MAIL_EVERY_HOURS), nullable=False
+    )
 
 
 class Backup(Base):
@@ -139,5 +146,40 @@ class Backup(Base):
     told_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True, nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BackupMailbox(Base):
+    """A mailbox that is in a backup of the mail server, and the team it belonged to then. Whoever
+    gets the domain later gets nothing from before."""
+
+    __tablename__ = "backup_mailboxes"
+
+    backup_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    address: Mapped[str] = mapped_column(String(255), primary_key=True, index=True)
+    domain: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    tenant_id: Mapped[str] = mapped_column(String(36), default="", nullable=False)  # "": nobody's
+    messages: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    quota_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)  # 0: no limit
+
+
+class MailboxRestore(Base):
+    """One mailbox brought back from a backup, into a folder of its own in that mailbox."""
+
+    __tablename__ = "mailbox_restores"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    backup_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    tenant_id: Mapped[str] = mapped_column(String(36), default="", nullable=False)
+    address: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    folder: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default=WAITING, index=True, nullable=False)
+    error: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    # How many came back. None: not known.
+    messages: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
