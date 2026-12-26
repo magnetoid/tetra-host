@@ -12,14 +12,16 @@ from app.models import (
     Deployment,
     Environment,
     ManagedDatabase,
+    PreviewEnv,
     TenantResource,
     WorkspaceApp,
     WorkspaceProject,
 )
 from app.models.database import DatabaseBackup
 from app.models.workspace import KIND_APP, KIND_DATABASE
+from app.modules.deploys.service import DeploysService
 from app.services.docker_engine import DockerEngine
-from tests.deploy_fakes import host  # noqa: F401 (a fixture)
+from tests.deploy_fakes import GIT, host, settled  # noqa: F401 (a fixture)
 from tests.plugin_people import team_id
 from tests.test_console_projects import API, shop  # noqa: F401 (a fixture)
 
@@ -113,6 +115,27 @@ def test_git_app_is_stopped_and_forgotten(client, shop, removed):  # noqa: F811
     assert _count(Deployment, project="shop", removed_at=None) == 0
     detail = shop.call("GET").json()
     assert (detail["mainApp"], [s["name"] for s in detail["services"]]) == ("wiki", ["shop-db", "wiki"])
+
+
+async def _push_a_branch() -> None:
+    await DeploysService(None).deploy_preview_for_tenant(
+        await team_id("acme"), git_url=GIT, branch="menu", project="shop", port=3000
+    )
+    await settled()
+
+
+@pytest.mark.parametrize("way", ["console", "api"])
+def test_the_previews_of_an_app_go_with_it(client, shop, way):  # noqa: F811
+    place = asyncio.run(_place())
+    asyncio.run(_push_a_branch())
+    assert set(shop.host.images) == {"shop", "shop-git-menu"} and _count(PreviewEnv) == 1
+    if way == "console":
+        assert shop.call("DELETE", f"/services/{place.shop}", confirm="shop").status_code == 204
+    else:
+        assert client.delete("/api/v1/apps/shop", headers=shop.people.owner).status_code == 200
+    assert shop.host.images == {}
+    assert _count(PreviewEnv) == 0 and _count(WorkspaceApp, external_id="shop-git-menu") == 0
+    assert [e["kind"] for e in shop.call("GET").json()["environments"]] == ["production"]
 
 
 def test_project_can_be_deleted_afterwards(client, shop, removed):  # noqa: F811

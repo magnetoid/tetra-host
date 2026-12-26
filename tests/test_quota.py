@@ -7,6 +7,7 @@ import asyncio
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
@@ -15,6 +16,9 @@ from app.models import AdminUser, Deployment, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
+from app.modules.deploys.service import DeploysService
+from app.services import placement
+from app.services.docker_engine import DockerEngineError
 from app.services.quota import Allocation, QuotaExceeded, QuotaService
 
 # ---------------------------------------------------------------------------
@@ -633,3 +637,70 @@ class TestPlanAllocation:
         assert alloc.cpu_millicores == cfg.default_app_cpu_millicores
         assert alloc.mem_mb == cfg.default_app_mem_mb
         assert alloc.disk_mb == cfg.default_app_disk_mb
+
+
+def _slowly(monkeypatch, name: str) -> None:
+    """Whoever asked ``name`` waits a moment before going on, so that two at once both have asked."""
+    ask = getattr(QuotaService, name)
+
+    async def asked(self, *args):
+        answer = await ask(self, *args)
+        await asyncio.sleep(0.05)
+        return answer
+
+    monkeypatch.setattr(QuotaService, name, asked)
+
+
+async def _reserve(tenant_id: str, project: str) -> None:
+    async with session_scope() as session:
+        allocation = Allocation(cpu_millicores=500, mem_mb=512, disk_mb=1024)
+        await QuotaService(session, tenant_id).check_and_reserve(project, allocation, project)
+
+
+async def _reserved() -> list[str]:
+    async with session_scope() as session:
+        return list(await session.scalars(select(TenantResource.external_id)))
+
+
+def test_apps_added_at_the_same_moment_count_each_other(monkeypatch):
+    tenant_id, _ = asyncio.run(_seed())
+    _slowly(monkeypatch, "_count_apps")
+
+    async def go():
+        return await asyncio.gather(
+            *(_reserve(tenant_id, name) for name in ("one", "two", "three")), return_exceptions=True
+        )
+
+    assert sorted(type(answer).__name__ for answer in asyncio.run(go())) == [
+        "NoneType", "QuotaExceeded", "QuotaExceeded",
+    ]
+    assert len(asyncio.run(_reserved())) == 1
+
+
+def test_two_teams_asking_for_one_name_at_the_same_moment_dont_both_get_it(monkeypatch):
+    acme, _ = asyncio.run(_seed())
+    other = asyncio.run(_seed_tenant_with_plan(max_apps=5, cpu=500, mem=512, disk=2048, key="other"))
+
+    async def go():
+        async def deploy(tenant_id):
+            return await DeploysService(None).start_deploy_for_tenant(
+                tenant_id, git_url="https://github.com/x/y", ref="main", name="same", port=3000
+            )
+
+        return await asyncio.gather(deploy(acme), deploy(other), return_exceptions=True)
+
+    async def no_build(self, *args, **more):
+        return None
+
+    async def both_look(*args, **more):
+        await look(*args, **more)
+        await asyncio.sleep(0.05)
+
+    look = placement.ensure_stack_name_free
+    monkeypatch.setattr("app.modules.deploys.service.ensure_stack_name_free", both_look)
+    monkeypatch.setattr(DeploysService, "_run_deploy", no_build)
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    (refused,) = [answer for answer in asyncio.run(go()) if not isinstance(answer, str)]
+    assert isinstance(refused, DockerEngineError) and refused.code == 409
+    assert str(refused) == "The name 'same' is taken. Choose another name."
+    assert asyncio.run(_reserved()) == ["same"]

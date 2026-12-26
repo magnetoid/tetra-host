@@ -3394,7 +3394,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("key")
     sp.add_argument("value")
     sp.add_argument("--secret", action="store_true", help="store encrypted + mask on read")
-    sp.add_argument("--build-time", dest="build_time", action="store_true", help="mark as a build-time var")
+    sp.add_argument("--build-time", dest="build_time", action="store_true", help="give it to the build too, where it stays readable in the image (not with --secret)")
     sp.set_defaults(func=cmd_deploys_env_set)
     sp = env.add_parser("rm", help="remove an env var")
     sp.add_argument("project")

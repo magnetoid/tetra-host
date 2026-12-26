@@ -43,15 +43,16 @@ from app.modules.deploys.app_settings import (
     clean_setting,
     shown,
 )
-from app.modules.deploys.service import DeploysService, stop_deployments
+from app.modules.deploys.service import DeploysService
 from app.modules.workspaces.references import Reference, ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import app_logs, kept_data
 from app.services.app_origin import app_origin, origin_from
 from app.services.app_turns import one_at_a_time
 from app.services.audit import record
-from app.services.deployment_history import forget_app, remove_app_data
+from app.services.deployment_history import remove_app_data
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError
+from app.services.github_webhook import hook_url
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
 from app.services.stack_names import name_holder
@@ -95,11 +96,6 @@ class Variable:
     key: str
     value: str
     secret: bool
-
-
-def _hook_url(hook_id: str) -> str:
-    """Where GitHub sends a push: the panel's public address, not the one this request came in on."""
-    return f"{get_settings().base_url.rstrip('/')}/api/v1/webhooks/github/{hook_id}"
 
 
 class ConsoleService:
@@ -721,11 +717,13 @@ class ConsoleService:
             await DatabasesService().delete_for_tenant(self.session, self.team, db.id)
             record(self.session, self.admin, "database.delete", name)
         elif service.kind == KIND_APP and await self._never_ran(service):
-            # Its first deployment failed and took its reservation along: nothing is on the server.
+            # Its first deployment failed and took its reservation along: only previews can be on
+            # the server.
+            previews = await self.deploys.list_previews_for_tenant(self.session, self.team, service.external_id)
+            await self.deploys.remove_previews(self.session, previews)
             await remove_app_data(self.session, self.team, service.external_id)
             record(self.session, self.admin, "app.remove", name)
         elif service.kind == KIND_APP:
-            await self._remove_previews(service.external_id)
             await AppsService(self.request).remove_for_tenant(
                 self.session, self.team, service.external_id, volumes=data
             )
@@ -756,31 +754,6 @@ class ConsoleService:
         if not gone:
             raise WorkspaceError("Some of the data couldn't be deleted. Try again.", 502)
 
-    async def _remove_previews(self, stack: str) -> None:
-        """The previews of an app go before it."""
-        previews = list(
-            await self.session.scalars(
-                select(PreviewEnv).where(PreviewEnv.tenant_id == self.team, PreviewEnv.project == stack)
-            )
-        )
-        for preview in previews:
-            await self._remove_preview(preview)
-
-    async def _remove_preview(self, preview: PreviewEnv) -> None:
-        await stop_deployments(self.team, preview.preview_project)
-        try:
-            await self.deploys.engine.remove_stack(preview.preview_project, volumes=True)
-        except DockerEngineError as exc:
-            logger.info("console: preview '%s' was already gone: %s", preview.preview_project, exc)
-        await forget_app(self.session, self.team, preview.preview_project)
-        for row in await self.session.scalars(
-            select(WorkspaceApp).where(
-                WorkspaceApp.tenant_id == self.team, WorkspaceApp.external_id == preview.preview_project
-            )
-        ):
-            await self.session.delete(row)
-        await self.session.delete(preview)
-
     # ── Environments ──────────────────────────────────────────────
 
     async def add_environment(self, slug: str, name: str) -> view.EnvironmentOut:
@@ -808,7 +781,7 @@ class ConsoleService:
             self.deploys._require_actions()
             for service in await self._services([env.id]):
                 if preview := await self._is_preview(service.external_id):
-                    await self._remove_preview(preview)
+                    await self.deploys.remove_previews(self.session, [preview])
             await self.session.flush()
         await self.workspaces.delete_environment(env, actor=self.admin.email)
         await self.session.commit()
@@ -931,7 +904,7 @@ class ConsoleService:
         hooks = [h for h in await self._hooks(stack) if h.enabled]
         return {
             "pushes": "previews" if any(h.previews for h in hooks) else "yes" if hooks else "no",
-            "pushUrl": _hook_url(hooks[-1].id) if hooks else "",
+            "pushUrl": hook_url(hooks[-1].id) if hooks else "",
         }
 
     async def _git_app(self, slug: str, env: str, name: str | None) -> str:

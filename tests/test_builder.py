@@ -1,5 +1,8 @@
 import asyncio
 import base64
+import json
+import os
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -10,6 +13,7 @@ from app.services.builder import (
     BuildError,
     BuildOptions,
     _default_runner,
+    _default_stream_runner,
     is_git_address,
 )
 
@@ -457,3 +461,85 @@ def test_build_output_never_shows_the_token():
     builder = Builder(runner=make_runner([]), stream_runner=stream_runner, github_token=TOKEN)
     asyncio.run(builder.build("/src", "img:1", on_line=on_line))
     assert seen == ["fetching with *** or ***"]
+
+
+# ── The port ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("exposed", "wanted", "port"),
+    [
+        # Docker lists them sorted as text, as in the image of Caddy.
+        (["2019/tcp", "443/tcp", "443/udp", "80/tcp"], [], 80),
+        (["443/tcp", "8080/tcp"], [], 8080),
+        (["443/tcp", "9000/tcp"], [], 9000),
+        (["53/udp", "5000/tcp"], [], 5000),
+        (["443/tcp"], [], 443),
+        (["5000/tcp"], [3000], 5000),
+        (["80/tcp", "8080/tcp", "9000/tcp"], [9000, 8080], 9000),
+        (["80/tcp", "8080/tcp", "9000/tcp"], [3000, 8080], 8080),
+        ([], [3000], 0),
+    ],
+)
+def test_which_of_several_ports(exposed, wanted, port):
+    async def runner(argv, cwd):
+        return (0, json.dumps({key: {} for key in exposed} or None), "")
+
+    more = {"wanted": wanted} if wanted else {}
+    assert asyncio.run(Builder(runner=runner).detect_port("img:1", **more)) == port
+
+
+# ── Output ─────────────────────────────────────────────────────────────────
+
+
+def _streamed(script: str, sink) -> tuple[int, str]:
+    return asyncio.run(_default_stream_runner([sys.executable, "-c", script], None, sink))
+
+
+def test_a_very_long_line_doesnt_stop_the_build():
+    seen: list[str] = []
+
+    async def sink(line):
+        seen.append(line)
+
+    code, out = _streamed("print('é' * 200_000); print('one\\r'); print('end', end='')", sink)
+    assert (code, seen[1:]) == (0, ["one", "end"])
+    assert seen[0].startswith("ééé") and len(seen[0]) < 5000 and seen[0].endswith("(cut)")
+    assert out == "\n".join(seen)
+
+
+def test_a_build_whose_output_cant_be_kept_is_stopped(tmp_path):
+    async def sink(line):
+        raise RuntimeError(line)
+
+    script = "import os, time; print(os.getpid(), flush=True); time.sleep(60)"
+    with pytest.raises(RuntimeError) as failed:
+        _streamed(script, sink)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(str(failed.value)), 0)
+
+
+# ── Build-time variables ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("dockerfile", [True, False])
+def test_the_build_gets_its_variables(dockerfile):
+    commands: list[list[str]] = []
+    lines: list[str] = []
+
+    async def stream(argv, cwd, sink):
+        commands.append(argv)
+        return 0, ""
+
+    async def on_line(line):
+        lines.append(line)
+
+    builder = Builder(runner=make_runner([], has_dockerfile=dockerfile), stream_runner=stream)
+    options = BuildOptions(variables={"NEXT_PUBLIC_API_URL": "https://api.example", "--config": "x"})
+    asyncio.run(builder.build("/src", "img:1", on_line=on_line, options=options))
+    (command,) = commands
+    option = "--build-arg" if dockerfile else "--env"
+    # One word, so that a name can't become an option of the command.
+    assert f"{option}=NEXT_PUBLIC_API_URL=https://api.example" in command
+    assert f"{option}=--config=x" in command and "--config" not in command
+    assert not [line for line in lines if "api.example" in line]

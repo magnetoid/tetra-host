@@ -5,15 +5,14 @@ import logging
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Deployment, PreviewEnv
+from app.models import Deployment
 from app.models.deployment import STATUS_BUILDING, STATUS_ERROR, STATUS_QUEUED
 from app.modules.deploys.service import (
     DeploysService,
     accept_deployments,
+    give_place_back,
     health_copy_name,
-    was_live,
 )
-from app.services.quota import QuotaService
 
 logger = logging.getLogger(__name__)
 
@@ -50,16 +49,8 @@ async def close_interrupted_deployments() -> None:
                 for step in deployment.steps or []
             ]
         await session.flush()
-        going_on = {(d.tenant_id, d.project) for d in left if d.id in unfinished}
-        for tenant_id, project in {(d.tenant_id, d.project) for d in left} - going_on:
-            # A first deployment that fails gives its place in the plan back. It can be tried again.
-            preview = await session.scalar(
-                select(PreviewEnv.id).where(
-                    PreviewEnv.tenant_id == tenant_id, PreviewEnv.preview_project == project
-                )
-            )
-            if preview is None and not await was_live(session, tenant_id, project):
-                await QuotaService(session, tenant_id).release(project)
+        for tenant_id, project in {(d.tenant_id, d.project) for d in left}:
+            await give_place_back(session, tenant_id, project)
     if left:
         logger.warning("a restart interrupted %d deployments, %d go on", len(left), len(unfinished))
     if service.actions_enabled:

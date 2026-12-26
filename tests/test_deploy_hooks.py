@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+from app.config import get_settings
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
@@ -62,7 +63,8 @@ def test_create_lists_and_deletes_hook(client):
     asyncio.run(_seed(slug="hk", email="owner@hk.test"))
     headers = _login(client, "owner@hk.test")
     created = _create_hook(client, headers)
-    assert created["url"].endswith(f"/api/v1/webhooks/github/{created['id']}")
+    # Where GitHub finds the panel, not where this request came in: that can be 127.0.0.1.
+    assert created["url"] == f"{get_settings().base_url}/api/v1/webhooks/github/{created['id']}"
     assert created["secret"]  # shown once
 
     hooks = client.get("/api/v1/deploy-hooks", headers=headers).json()
@@ -142,6 +144,33 @@ def test_push_to_matching_branch_triggers_redeploy(client, monkeypatch):
     assert r.status_code == 202
     assert r.json()["deployment_id"] == "dep-redeploy-1"
     assert calls and calls[0]["project"] == "blog" and calls[0]["ref"] == "main"
+
+
+def test_a_push_of_a_suspended_team_is_not_deployed(client, monkeypatch):
+    tenant_id = asyncio.run(_seed(slug="sus", email="owner@sus.test", app_project="blog"))
+    created = _create_hook(client, _login(client, "owner@sus.test"))
+    calls: list[str] = []
+
+    async def fake_redeploy(self, tenant_id, **kwargs):
+        calls.append(kwargs["project"])
+        return "dep"
+
+    monkeypatch.setattr(DeploysService, "redeploy_for_tenant", fake_redeploy)
+
+    async def suspend():
+        async with session_scope() as session:
+            (await session.get(Tenant, tenant_id)).status = "suspended"
+
+    asyncio.run(suspend())
+    body = json.dumps({"ref": "refs/heads/main"}).encode()
+    r = client.post(
+        f"/api/v1/webhooks/github/{created['id']}", content=body,
+        headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": sign(created["secret"], body)},
+    )
+    assert (r.status_code, r.json()) == (
+        200, {"ok": True, "ignored": True, "reason": "The team isn't active."},
+    )
+    assert calls == []
 
 
 def test_push_to_other_branch_is_ignored(client, monkeypatch):

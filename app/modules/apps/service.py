@@ -249,10 +249,13 @@ class AppsService:
         await self._ensure_app_access(session, tenant_id, project)
         refuse_while_restored(sanitize_project_name(project))
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        from app.modules.deploys.service import stop_deployments
+        from app.modules.deploys.service import DeploysService, stop_deployments
 
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
+        deploys = DeploysService(self.request)
+        previews = await deploys.list_previews_for_tenant(session, tenant_id, clean_project)
+        await deploys.remove_previews(session, previews)
         environment_id = await self._environment_of(session, tenant_id, clean_project)
         had = await self.engine.stack_volumes(clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)

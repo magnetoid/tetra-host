@@ -15,6 +15,9 @@ from app.models import ManagedDatabase, PreviewEnv, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.services import kept_data
 
+# It is the first part of the app's address, and DNS allows no more.
+LONGEST_NAME = 63
+
 # Ends the name of the stack that carries an app's own addresses. No app can be called that.
 _ROUTES = "_domains"
 
@@ -25,6 +28,10 @@ def routes_stack(project: str) -> str:
 
 def is_reserved(project: str) -> bool:
     return project.endswith(_ROUTES)
+
+
+def taken(project: str) -> str:
+    return f"The name '{project}' is taken. Choose another name."
 
 
 async def stack_owner(session: AsyncSession, project: str) -> str | None:

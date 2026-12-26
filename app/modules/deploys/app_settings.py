@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AppSettings, DeployHook, Deployment
-from app.models.deployment import KIND_DEPLOYMENT
+from app.models.deployment import KIND_DEPLOYMENT, STATUS_READY
 from app.services.builder import BuildOptions
 from app.services.docker_engine import DockerEngineError
 from app.services.health import DEFAULT_SECONDS
@@ -157,6 +157,21 @@ class AppSettingsService:
             .limit(1)
         )
         return port or DEFAULT_PORT
+
+    async def live_port(self, tenant_id: str | None, project: str) -> int:
+        """The port the app has been reached on since its newest version that went live, 0 if none did."""
+        port = await self.session.scalar(
+            select(Deployment.port)
+            .where(
+                Deployment.tenant_id == (tenant_id or ""),
+                Deployment.project == project,
+                Deployment.status == STATUS_READY,
+                Deployment.removed_at.is_(None),
+            )
+            .order_by(Deployment.created_at.desc())
+            .limit(1)
+        )
+        return port or 0
 
     async def _row(self, tenant_id: str | None, project: str) -> AppSettings | None:
         return await self.session.scalar(

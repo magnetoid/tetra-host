@@ -1,6 +1,13 @@
 """/api/v1/account/notifications — outbound webhook channel CRUD + test send."""
 
+import asyncio
 import os
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select, update
+
+from app.db import session_scope
+from app.models import AdminUser, NotificationChannel, TenantInvite
 
 ADMIN_EMAIL = os.environ.get("ADMIN_BOOTSTRAP_EMAIL", "admin@example.com")
 ADMIN_PASS = os.environ.get("ADMIN_BOOTSTRAP_PASSWORD", "supersecurepassword")
@@ -72,3 +79,40 @@ def test_test_endpoint_reports_delivery_result(client):
 
     # 404 for an unknown channel.
     assert client.post("/api/v1/account/notifications/nope/test", headers=headers).status_code == 404
+
+
+def test_times_say_that_they_are_utc(client):
+    """SQLite gives them back without a zone, and a browser takes that for its own."""
+    headers = _headers(client)
+    assert client.post(
+        "/api/v1/account/notifications", headers=headers,
+        json={"name": "Slack", "url": "https://hooks.example.com/abc", "events": "*"},
+    ).status_code == 201
+    assert client.post(
+        "/api/v1/account/tokens", headers=headers, json={"name": "laptop", "expires_in_days": 30}
+    ).status_code == 201
+
+    async def use() -> None:
+        async with session_scope() as session:
+            await session.execute(
+                update(NotificationChannel).values(last_delivered_at=datetime(2026, 12, 26, 0, 30, tzinfo=UTC))
+            )
+            admin = await session.scalar(select(AdminUser).where(AdminUser.email == ADMIN_EMAIL))
+            session.add(
+                TenantInvite(
+                    tenant_id=admin.tenant_id, email="new@example.com", role="member", token_hash="x",
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+            )
+
+    asyncio.run(use())
+    (channel,) = client.get("/api/v1/account/notifications", headers=headers).json()
+    assert channel["last_delivered_at"] == "2026-12-26T00:30:00+00:00"
+    (key,) = client.get("/api/v1/account/tokens", headers=headers).json()
+    team = client.get("/api/v1/team", headers=headers).json()
+    (invite,) = team["invites"]
+    for when in (
+        channel["created_at"], key["created_at"], key["expires_at"], team["members"][0]["last_login_at"],
+        team["members"][0]["created_at"], invite["created_at"], invite["expires_at"],
+    ):
+        assert datetime.fromisoformat(when).utcoffset() == timedelta(0), when
