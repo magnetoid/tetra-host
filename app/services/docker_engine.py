@@ -220,17 +220,23 @@ def _parse_json_objects(text: str) -> list[dict[str, Any]]:
 
 @dataclass(frozen=True, slots=True)
 class Mount:
-    """A folder of the server or a Docker volume, seen inside a container at ``target``."""
+    """A folder of the server or a Docker volume, seen inside a container at ``target``. With
+    ``folder`` only that subfolder of the volume is seen; it must be there (Docker 26 and later)."""
 
     source: str
     target: str
     read_only: bool = False
+    folder: str = ""
 
     def as_option(self) -> str:
-        if "," in self.source + self.target:
+        if "," in self.source + self.target + self.folder:
             raise ValueError("A path with a comma can't be mounted.")
         kind = "bind" if self.source.startswith("/") else "volume"
         option = f"type={kind},source={self.source},target={self.target}"
+        if self.folder:
+            if kind == "bind" or {"", ".", ".."} & set(self.folder.split("/")):
+                raise ValueError("Only a folder within a volume can be mounted by itself.")
+            option += f",volume-subpath={self.folder}"
         return f"{option},readonly" if self.read_only else option
 
 
@@ -503,6 +509,24 @@ class DockerEngine:
         )
         rows = (line.partition("\t") for line in out.splitlines() if line.strip())
         return {name.strip(): stack.strip() for name, _, stack in rows}
+
+    async def volumes_of(self, project: str) -> dict[str, str]:
+        """What Compose calls each volume of a stack, and Docker's name of it."""
+        out = await self._docker(
+            "volume", "ls", "--filter", f"label=com.docker.compose.project={project}", "--format",
+            '{"volume":{{json (.Label "com.docker.compose.volume")}},"name":{{json .Name}}}',
+        )
+        return {v["volume"]: v["name"] for v in _parse_json_objects(out) if v.get("volume")}
+
+    async def stacks_with(self, service: str) -> dict[str, str]:
+        """Every stack that has a service of this name, stopped ones too, and the folder it was
+        started from ("" when Docker doesn't know)."""
+        out = await self._docker(
+            "ps", "--all", "--filter", f"label=com.docker.compose.service={service}", "--format",
+            '{"stack":{{json (.Label "com.docker.compose.project")}},'
+            '"folder":{{json (.Label "com.docker.compose.project.working_dir")}}}',
+        )
+        return {s["stack"]: s.get("folder") or "" for s in _parse_json_objects(out) if s.get("stack")}
 
     async def mounted_volumes(self) -> dict[str, list[str]]:
         """The volumes that each stack's containers use, asked for once for the whole server.
@@ -786,6 +810,12 @@ class DockerEngine:
         """Like ``exec_to_gzip`` but unpacked: two packed files share nothing, however alike they
         were, and backups store only what changed."""
         await self._exec_piped(project, service, script, stdout_path=path)
+
+    async def exec_output(self, project: str, service: str, script: str) -> str:
+        """What ``script`` says in the service's container. It must end well."""
+        return await self._docker(
+            "compose", "-p", sanitize_project_name(project), "exec", "-T", service, "sh", "-c", script
+        )
 
     async def exec_works(self, project: str, service: str, script: str) -> bool:
         """Whether ``script`` ends well in the service's container."""

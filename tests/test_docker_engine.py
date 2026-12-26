@@ -6,6 +6,7 @@ import pytest
 from app.services.docker_engine import (
     DockerEngine,
     DockerEngineError,
+    Mount,
     _parse_json_objects,
     sanitize_project_name,
 )
@@ -345,3 +346,64 @@ def test_removing_volumes_says_which_are_still_there():
     assert asyncio.run(engine.remove_volumes(["blog_db", "blog_files", "gone"])) == ["blog_db"]
     assert asyncio.run(engine.remove_volumes([])) == []
     assert [c[2] for c in calls if c[1] == "rm"] == ["blog_db", "blog_files", "gone"]
+
+
+# ── What backups of mail need ────────────────────────────────────────────────
+
+
+def _answers(calls, code=0, out="", err=""):
+    async def runner(argv, stdin, env):
+        calls.append(argv)
+        return code, out, err
+
+    return _engine(runner)
+
+
+def test_a_subfolder_of_a_volume_is_mounted_alone():
+    assert Mount("mail", "/target", folder="_restored/x").as_option() == (
+        "type=volume,source=mail,target=/target,volume-subpath=_restored/x"
+    )
+
+
+@pytest.mark.parametrize("folder", ["../x", "/x", "a/../../x", "a,b", "a/./b", "a//b", "."])
+def test_a_subfolder_never_leads_out(folder):
+    with pytest.raises(ValueError):
+        Mount("mail", "/target", folder=folder).as_option()
+
+
+def test_only_a_volume_has_subfolders():
+    with pytest.raises(ValueError):
+        Mount("/srv/mail", "/target", folder="x").as_option()
+
+
+def test_the_stacks_that_have_a_service_and_where_they_were_started():
+    calls = []
+    out = (
+        '{"stack":"post","folder":"/opt/post"}\n{"stack":"post","folder":"/opt/post"}\n'
+        '{"stack":"other","folder":""}\n{"stack":"","folder":""}\n'
+    )
+    engine = _answers(calls, out=out)
+    assert asyncio.run(engine.stacks_with("dovecot-mailcow")) == {"post": "/opt/post", "other": ""}
+    assert "label=com.docker.compose.service=dovecot-mailcow" in calls[0]
+    assert "--all" in calls[0], "a mail server that is stopped is still one"
+
+
+def test_the_volumes_of_a_stack_by_the_names_compose_gives_them():
+    calls = []
+    out = '{"volume":"vmail-vol-1","name":"post_vmail-vol-1"}\n{"volume":"","name":"loose"}\n'
+    assert asyncio.run(_answers(calls, out=out).volumes_of("post")) == {"vmail-vol-1": "post_vmail-vol-1"}
+    assert "label=com.docker.compose.project=post" in calls[0]
+
+
+def test_what_a_script_in_a_service_says():
+    calls = []
+    assert asyncio.run(_answers(calls, out="hi\n").exec_output("post", "db", "echo hi")) == "hi\n"
+    assert calls[0] == [
+        "docker", "compose", "-p", "post", "exec", "-T", "db", "sh", "-c", "echo hi",
+    ]
+
+
+def test_a_script_that_fails_in_a_service_is_an_error():
+    with pytest.raises(DockerEngineError) as failed:
+        asyncio.run(_answers([], code=1, err="no such table").exec_output("post", "db", "ask"))
+    assert "no such table" in failed.value.message
