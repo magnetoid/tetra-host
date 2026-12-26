@@ -1,6 +1,6 @@
 # Site pictures and pages that stay current: design
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-27.
 
 ## What and why
 
