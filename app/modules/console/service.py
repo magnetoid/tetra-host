@@ -52,6 +52,7 @@ from app.services.app_turns import one_at_a_time
 from app.services.audit import record
 from app.services.deployment_history import forget_app, remove_app_data
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError
+from app.services.github_webhook import hook_url
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
 from app.services.stack_names import name_holder
@@ -95,11 +96,6 @@ class Variable:
     key: str
     value: str
     secret: bool
-
-
-def _hook_url(hook_id: str) -> str:
-    """Where GitHub sends a push: the panel's public address, not the one this request came in on."""
-    return f"{get_settings().base_url.rstrip('/')}/api/v1/webhooks/github/{hook_id}"
 
 
 class ConsoleService:
@@ -931,7 +927,7 @@ class ConsoleService:
         hooks = [h for h in await self._hooks(stack) if h.enabled]
         return {
             "pushes": "previews" if any(h.previews for h in hooks) else "yes" if hooks else "no",
-            "pushUrl": _hook_url(hooks[-1].id) if hooks else "",
+            "pushUrl": hook_url(hooks[-1].id) if hooks else "",
         }
 
     async def _git_app(self, slug: str, env: str, name: str | None) -> str:

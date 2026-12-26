@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+from app.config import get_settings
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
@@ -62,7 +63,8 @@ def test_create_lists_and_deletes_hook(client):
     asyncio.run(_seed(slug="hk", email="owner@hk.test"))
     headers = _login(client, "owner@hk.test")
     created = _create_hook(client, headers)
-    assert created["url"].endswith(f"/api/v1/webhooks/github/{created['id']}")
+    # Where GitHub finds the panel, not where this request came in: that can be 127.0.0.1.
+    assert created["url"] == f"{get_settings().base_url}/api/v1/webhooks/github/{created['id']}"
     assert created["secret"]  # shown once
 
     hooks = client.get("/api/v1/deploy-hooks", headers=headers).json()

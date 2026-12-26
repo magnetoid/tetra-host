@@ -230,7 +230,7 @@ from app.services.cloudflare import CloudflareClient, count_bind_records
 from app.services.csv_cells import plain_cell
 from app.services.docker_engine import DockerEngineError
 from app.services.engine_apps import EngineAppNotFound
-from app.services.github_webhook import branch_from_ref, push_ref, verify_signature
+from app.services.github_webhook import branch_from_ref, hook_url, push_ref, verify_signature
 from app.services.hetzner import (
     DEFAULT_CLOUD_INIT,
     HetznerClient,
@@ -2455,10 +2455,9 @@ async def api_create_deploy_hook(
         )
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
-    base = str(request.base_url).rstrip("/")
     return DeployHookCreated(
         id=hook.id, project=hook.project, ref=hook.ref, secret=secret,
-        url=f"{base}/api/v1/webhooks/github/{hook.id}",
+        url=hook_url(hook.id),
     )
 
 
