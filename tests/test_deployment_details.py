@@ -173,6 +173,65 @@ def test_a_failed_first_deployment_can_be_tried_again(client, host):  # noqa: F8
     run(client, scenario)
 
 
+async def apps_on_record() -> list[str]:
+    async with session_scope() as session:
+        return list(await session.scalars(select(TenantResource.external_id)))
+
+
+async def pushed_while_the_first_one_builds(host, team) -> tuple[str, str]:  # noqa: F811
+    """The first deployment of an app, which won't build, and a second one that waits for it."""
+    host.unbuildable, host.gate = {FIRST}, asyncio.Event()
+    service = DeploysService(None)
+    began = asyncio.create_task(building(host))
+    await asyncio.sleep(0)
+    one = await service.start_deploy_for_tenant(team, git_url=GIT, ref="main", name="blog", port=3000)
+    await began
+    host.next = SECOND
+    two = await service.redeploy_for_tenant(team, git_url=GIT, ref="main", project="blog", port=3000)
+    return one, two
+
+
+@pytest.mark.parametrize("both_fail", [False, True])
+def test_a_push_while_the_first_deployment_fails(client, host, both_fail):  # noqa: F811
+    async def scenario(team):
+        one, two = await pushed_while_the_first_one_builds(host, team)
+        if both_fail:
+            host.unbuildable.add(SECOND)
+        host.gate.set()
+        await settled()
+        assert (await deployment(one)).status == "error"
+        assert (await deployment(two)).status == ("error" if both_fail else "ready")
+        # Without its record a running app is out of its team's reach, and its name is free.
+        assert await apps_on_record() == ([] if both_fail else ["blog"])
+
+    run(client, scenario)
+
+
+def test_the_last_of_several_first_deployments_gives_the_place_back(client, host):  # noqa: F811
+    async def scenario(team):
+        one, two = await pushed_while_the_first_one_builds(host, team)
+        service = DeploysService(None)
+        assert await service.cancel_for_tenant(team, two) == "cancelled"
+        assert await apps_on_record() == ["blog"]
+        assert await service.cancel_for_tenant(team, one) == "cancelled"
+        assert await apps_on_record() == []
+
+    run(client, scenario)
+
+
+def test_a_deployment_cancelled_before_its_first_step_gives_the_place_back(client, host):  # noqa: F811
+    async def scenario(team):
+        service = DeploysService(None)
+        deployment_id = await service.start_deploy_for_tenant(
+            team, git_url=GIT, ref="main", name="blog", port=3000
+        )
+        deploys._deploy_tasks[deployment_id].cancel()
+        assert await service.cancel_for_tenant(team, deployment_id) == "cancelled"
+        assert host.built == [] and await apps_on_record() == []
+
+    run(client, scenario)
+
+
 def test_make_live_builds_the_previews_commit_for_its_app(client, host):  # noqa: F811
     async def scenario(team):
         await first_deploy(team)

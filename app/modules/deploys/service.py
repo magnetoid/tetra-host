@@ -167,6 +167,27 @@ async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -
     ) is not None
 
 
+async def give_place_back(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+    """A deployment has ended without going live. The last one of an app that never was live gives
+    the app's place in the plan back, and with it its record and its name. While another one is
+    still to come they stay: that one may go live."""
+    quota = QuotaService(session, tenant_id or "")
+    await quota.wait_turn()
+    still_to_come = await session.scalar(
+        select(Deployment.id)
+        .where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+            Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)), Deployment.removed_at.is_(None),
+        )
+        .limit(1)
+    )
+    if still_to_come or await was_live(session, tenant_id, project):
+        return
+    # A preview has no place in the plan.
+    if await DeploysService._preview(session, tenant_id, project) is None:
+        await quota.release(project)
+
+
 def _mark_cancelled(deployment: Deployment, reason: str) -> None:
     deployment.status = STATUS_CANCELLED
     deployment.error = "Cancelled by user."
@@ -342,8 +363,7 @@ class DeploysService:
         )
         _spawn_background(
             self._run_deploy(
-                deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
-                release_on_failure=True,
+                deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port
             ),
             deployment_id=deployment_id, cancellable=True,
         )
@@ -381,15 +401,10 @@ class DeploysService:
 
     async def _run_deploy(
         self, deployment_id: str, tenant_id: str | None, *, git_url: str, ref: str, project: str,
-        port: int, env_project: str | None = None, release_on_failure: bool = False,
-        commit: str = "",
+        port: int, env_project: str | None = None, commit: str = "",
     ) -> None:
         """``env_project`` lets preview stacks inherit the PARENT app's env vars and settings
-        while building/running under their own project name (stack, subdomain, limits).
-
-        ``release_on_failure`` is set only for an app's first deploy, whose quota
-        reservation is its app record: releasing it after a failed *redeploy* would drop
-        a still-running app from the panel."""
+        while building/running under their own project name (stack, subdomain, limits)."""
         log: list[str] = []
         steps = StepLog(log=log)
 
@@ -485,7 +500,7 @@ class DeploysService:
             steps.fail()
             log.append("✗ cancelled — the running version was left as it was")
             await save(status=STATUS_CANCELLED, error="Cancelled by user.")
-            await self._release_reservation(tenant_id, project, release_on_failure)
+            await self._release_reservation(tenant_id, project)
             raise
         except AppRemoved:
             steps.fail()
@@ -496,8 +511,7 @@ class DeploysService:
             steps.fail()
             log.append(f"✗ {exc}")
             await save(status=STATUS_ERROR, error=str(exc)[:500])
-            # Release the first deploy's reservation so no orphan slot is left.
-            await self._release_reservation(tenant_id, project, release_on_failure)
+            await self._release_reservation(tenant_id, project)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
@@ -510,7 +524,7 @@ class DeploysService:
             steps.fail()
             log.append(f"✗ unexpected: {exc}")
             await save(status=STATUS_ERROR, error=str(exc)[:500])
-            await self._release_reservation(tenant_id, project, release_on_failure)
+            await self._release_reservation(tenant_id, project)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
@@ -606,7 +620,6 @@ class DeploysService:
             log, steps = [*row.log.split("\n"), "→ the panel restarted here, going on"], StepLog.saved(row.steps)
             preview = await self._preview(session, tenant_id, project)
             env_project = preview.project if preview else project
-            first = preview is None and not await was_live(session, tenant_id, project)
         try:
             async with one_at_a_time(project):
                 env = await self.env_map_for_deploy(tenant_id, env_project)
@@ -632,16 +645,14 @@ class DeploysService:
                 deployment_id, log, steps=steps.view(), error=error,
                 status=STATUS_CANCELLED if removed else STATUS_ERROR,
             )
-            await self._release_reservation(tenant_id, project, first)
+            await self._release_reservation(tenant_id, project)
 
-    async def _release_reservation(
-        self, tenant_id: str | None, project: str, release: bool
-    ) -> None:
-        if not release or _leaving:
+    async def _release_reservation(self, tenant_id: str | None, project: str) -> None:
+        if _leaving:
             return
         # _run_deploy runs after the request session is closed, so open a fresh scope.
         async with session_scope() as session:
-            await QuotaService(session, tenant_id or "").release(project)
+            await give_place_back(session, tenant_id, project)
 
     async def cancel_for_tenant(
         self, tenant_id: str | None, deployment_id: str, *, wait_seconds: float = 10.0
@@ -668,6 +679,7 @@ class DeploysService:
                 _mark_cancelled(
                     deployment, "no build was running (the panel restarted mid-deploy)"
                 )
+                await give_place_back(session, tenant_id, deployment.project)
                 return STATUS_CANCELLED
         if deployment_id not in _cancellable:
             raise DockerEngineError(
@@ -685,6 +697,7 @@ class DeploysService:
             if task.done() and deployment.status not in _TERMINAL_STATES:
                 # Cancelled before its first step ran, so _run_deploy never saw it.
                 _mark_cancelled(deployment, "before the build started")
+                await give_place_back(session, tenant_id, deployment.project)
             return deployment.status
 
     async def _prune_old_images(self, tenant_id: str | None, project: str) -> None:
@@ -947,6 +960,8 @@ class DeploysService:
         """
         self._require_actions()
         async with session_scope() as session:
+            # A first deployment that fails right now would take the app's record along.
+            await QuotaService(session, tenant_id or "").wait_turn()
             existing = await session.scalar(
                 select(TenantResource).where(
                     TenantResource.tenant_id == (tenant_id or ""),
@@ -1065,7 +1080,7 @@ class DeploysService:
         _spawn_background(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
-                commit=commit, release_on_failure=True,
+                commit=commit,
             ),
             deployment_id=deployment_id, cancellable=True,
         )
