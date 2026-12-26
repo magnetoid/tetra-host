@@ -32,7 +32,10 @@ export async function POST(request: Request) {
     })
 
     if (!result.token) {
-      return NextResponse.json({ error: "Invite could not be redeemed." }, { status: 400 })
+      return NextResponse.json(
+        { error: "You're in the team again. Sign in with your new password and the code from your app." },
+        { status: 409 },
+      )
     }
 
     const jar = await cookies()

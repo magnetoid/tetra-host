@@ -315,8 +315,6 @@ def test_a_new_owner_link_ends_the_old_one(client, world):
 @pytest.mark.parametrize(("slug", "email", "code", "said"), [
     ("harbor", "max@harbor.example", 409,
      "They are in this account already. Make them an owner in the list of people."),
-    ("harbor", "gone@harbor.example", 409,
-     "They were removed from this account, so this email can't be used again."),
     ("studio", "max@harbor.example", 409, "That email already belongs to somebody in another account."),
     ("refused", "new@refused.example", 422, "This account was rejected, so it can't get an owner."),
     ("no-such", "new@refused.example", 404, "There is no account here."),
@@ -324,6 +322,17 @@ def test_a_new_owner_link_ends_the_old_one(client, world):
 def test_who_gets_no_owner_link(client, world, slug, email, code, said):
     answer = client.post(f"{API}/{slug}/owner-link", headers=world.platform, json={"email": email})
     assert (answer.status_code, answer.json()["detail"]) == (code, said)
+
+
+def test_somebody_who_was_removed_comes_back_as_an_owner(client, world):
+    link = client.post(
+        f"{API}/harbor/owner-link", headers=world.platform, json={"email": "gone@harbor.example"}
+    )
+    assert link.status_code == 201, link.text
+    back = client.post("/api/v1/auth/accept-invite", json={
+        "token": token_of(link.json()), "full_name": "Back Again", "password": "a-new-password",
+    })
+    assert (back.status_code, back.json()["admin"]["role"]) == (200, "owner")
 
 
 def test_an_owner_is_made_for_a_customer(client, world):

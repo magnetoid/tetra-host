@@ -4175,7 +4175,8 @@ async def api_accept_invite(
     payload: AcceptInviteRequest,
     session: AsyncSession = DB_SESSION,
 ) -> AuthResponse:
-    """Public — redeem an invite to create the teammate's login, then sign them in."""
+    """Public — redeem an invite to create the teammate's login, then sign them in. Somebody
+    who comes back and has a second step gets no token: they sign in with it."""
     try:
         async with SignInLimits.of(request).attempt():
             admin = await TeamService(session).accept_invite(
@@ -4183,7 +4184,7 @@ async def api_accept_invite(
             )
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    token = create_api_token(request.state.settings, admin)
+    token = "" if admin.totp_enabled else create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
 

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AdminUser, Tenant, TenantInvite
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
-from app.models.api_token import KIND_MCP
+from app.models.api_token import KIND_API, KIND_MCP
 from app.models.team import (
     GIVABLE_ROLES,
     INVITABLE_ROLES,
@@ -135,7 +135,8 @@ class TeamService:
             raise TeamError("That person is already on your team.")
         # Email belongs to an account in ANOTHER tenant — one login per email.
         if self.auth.is_reserved_email(normalized) or (
-            existing is not None and existing.tenant_id != tenant_id
+            existing is not None
+            and (existing.tenant_id != tenant_id or existing.role == ROLE_PLATFORM_ADMIN)
         ):
             raise TeamError("That email is already registered to another account.")
 
@@ -199,7 +200,8 @@ class TeamService:
         self, raw_token: str, full_name: str, password: str
     ) -> AdminUser:
         """Redeem an invite: create the teammate's account in the tenant with the
-        invited role, and mark the invite accepted (single use)."""
+        invited role, and mark the invite accepted (single use). Somebody who was removed
+        from this tenant gets their account back, and nothing from before works in it."""
         result = await self.session.execute(
             select(TenantInvite).where(TenantInvite.token_hash == _hash_token(raw_token))
         )
@@ -208,9 +210,14 @@ class TeamService:
             raise InviteNotFound("This invite link is invalid or has expired.", status_code=404)
 
         # Reject if a login already exists for the email (unique constraint).
-        if (
-            self.auth.is_reserved_email(invite.email)
-            or await self.auth.get_admin_by_email(invite.email) is not None
+        admin = await self.auth.get_admin_by_email(invite.email)
+        if self.auth.is_reserved_email(invite.email) or (
+            admin is not None
+            and (
+                admin.is_active
+                or admin.tenant_id != invite.tenant_id
+                or admin.role == ROLE_PLATFORM_ADMIN
+            )
         ):
             raise TeamError("An account already exists for this email.", status_code=409)
 
@@ -219,15 +226,17 @@ class TeamService:
         except ValueError as exc:
             raise TeamError(str(exc), status_code=422) from exc
 
-        admin = AdminUser(
-            tenant_id=invite.tenant_id,
-            email=invite.email,
-            full_name=full_name.strip() or invite.email,
-            password_hash=self.auth.hash_password(password),
-            is_active=True,
-            role=invite.role,
-        )
-        self.session.add(admin)
+        if admin is None:
+            admin = AdminUser(tenant_id=invite.tenant_id, email=invite.email)
+            self.session.add(admin)
+        else:
+            for kind in (KIND_API, KIND_MCP):
+                await ApiTokenService(self.session, kind).revoke_all(admin)
+        admin.full_name = full_name.strip() or invite.email
+        # The new hash ends the sign-ins from before, too.
+        admin.password_hash = self.auth.hash_password(password)
+        admin.role = invite.role
+        admin.is_active = True
         try:
             await self.session.flush()
         except IntegrityError as exc:
