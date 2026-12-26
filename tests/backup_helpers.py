@@ -45,6 +45,8 @@ class World:
         self.names = ["photo.jpg"]
         self.dumped = b"select 1;"
         self.count = 0
+        # What each store has: by place, the id and tags of each backup.
+        self.held = {"here": [], "away": []}
         # How often the database says that it isn't ready yet.
         self.asleep = 0
         self.engine = DockerEngine(runner=self._docker, pipe_runner=self._pipe)
@@ -109,6 +111,9 @@ class World:
     async def forget(self, repo, snapshots):
         self._say(f"forget {place(repo)} {' '.join(sorted(snapshots))}")
 
+    async def snapshots(self, repo, *more):
+        return self.held[place(repo)]
+
     async def tidy(self, repo):
         self._say(f"tidy {place(repo)}")
 
@@ -142,6 +147,7 @@ class MailWorld(World):
         self.holds = []
         self.mail_problem = ""
         self.searched = 0
+        self.docker_api = "1.45"
         super().__init__()
 
     async def _docker(self, argv, stdin, env):
@@ -150,6 +156,8 @@ class MailWorld(World):
             self.searched += 1
             lines = [json.dumps({"stack": s, "folder": f}) for s, f in self.mailcow.items()]
             return 0, "\n".join(lines), ""
+        if argv[1] == "version":
+            return 0, f"{self.docker_api}\n", ""
         if argv[1:3] == ["volume", "ls"] and "project=post" in told:
             return 0, "\n".join(json.dumps({"volume": v, "name": f"post_{v}"}) for v in self.volumes), ""
         if "exec" in argv and argv[-4].endswith("-mailcow"):

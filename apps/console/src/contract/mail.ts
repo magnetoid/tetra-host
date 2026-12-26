@@ -64,11 +64,20 @@ export type MailboxChanged = { message: string; username: string; password: stri
 export type DeletedMailbox = { address: string; last_at: string }
 
 /** Answer of `GET /mail/domains/{domain}/backups`. `ready` is false until a platform admin has set backups up. */
-export type MailBackups = { ready: boolean; has_storage: boolean; last_at: string | null; deleted: DeletedMailbox[] }
+export type MailBackups = {
+  ready: boolean
+  has_storage: boolean
+  last_at: string | null
+  /** Whether the last one is off the server too. */
+  last_away: boolean
+  /** There should be a newer one. */
+  late: boolean
+  deleted: DeletedMailbox[]
+}
 
 export type MailboxBackup = { id: string; created_at: string; messages: number; bytes: number; here: boolean; away: boolean }
 
-/** Mail that is brought back into `folder`. `messages` is null when it isn't known. */
+/** Mail that is brought back into `folder`, which is empty until mail goes into it. `messages` is null when it isn't known. */
 export type MailboxRestore = {
   id: string
   folder: string
@@ -81,7 +90,7 @@ export type MailboxRestore = {
 }
 
 /** Answer of `GET /mail/mailboxes/{address}/backups`, each list with the newest first. */
-export type MailboxBackups = Omit<MailBackups, "deleted"> & { backups: MailboxBackup[]; restores: MailboxRestore[] }
+export type MailboxBackups = Omit<MailBackups, "deleted" | "late"> & { backups: MailboxBackup[]; restores: MailboxRestore[] }
 
 /** Answer of bringing mail back. `password` is set only when the mailbox had to be made again: shown this once. */
 export type MailboxRestoreStarted = { restore: MailboxRestore; password: string }

@@ -143,18 +143,19 @@ class Restic:
     async def copy(self, source: Repo, target: Repo, snapshot: str, tag: str) -> str:
         """Copy one backup. The copy gets an id of its own, so ``tag`` must be only on this one."""
         await self._run(target, ["copy", snapshot], source=source)
-        found = await self.find(target, tag)
-        if found is None:
+        found = await self.snapshots(target, "--tag", tag)
+        if not found:
             raise ResticError("The copy isn't there although no error was reported.")
-        return found
+        return found[-1][0]
 
-    async def find(self, repo: Repo, tag: str) -> str | None:
-        out = await self._run(repo, ["snapshots", "--json", "--tag", tag])
+    async def snapshots(self, repo: Repo, *which: str) -> list[tuple[str, list[str]]]:
+        """The id and the tags of each backup in a store, the oldest first."""
+        out = await self._run(repo, ["snapshots", "--json", *which])
         try:
             listed = json.loads(out or "[]") or []
         except ValueError as exc:
             raise ResticError("restic's list of backups couldn't be read.") from exc
-        return str(listed[-1]["id"]) if listed else None
+        return [(str(made["id"]), made.get("tags") or []) for made in listed]
 
     async def forget(self, repo: Repo, snapshots: list[str]) -> None:
         """Only those that are named. Without a name restic would take it as a rule for all."""

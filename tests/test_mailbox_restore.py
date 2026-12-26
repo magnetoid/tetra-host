@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import MailboxRestore, TenantResource
+from app.models import MailboxRestore, Tenant, TenantResource
 from app.modules.backups import mail, service
 from app.modules.backups.mailboxes import Mailboxes, import_script, names_script
 from app.modules.backups.restore import BackupNotFound
@@ -31,6 +31,8 @@ class Post(MailWorld):
         self.path = "maildir:/var/vmail/shop.example/ana/Maildir:VOLATILEDIR=/x:INDEX=/y"
         self.folders = ["INBOX", "Sent"]
         self.staged, self.back = 217, 217
+        # On the disk of the live mail, which needn't be that of the backups.
+        self.mail_free = 500 * GB
         self.fails = {}
         self.asked = []
         self.taken = []
@@ -43,7 +45,7 @@ class Post(MailWorld):
         if self.mail_problem:
             return 1, "", self.mail_problem
         for step, mark in (
-            ("import", "import -u"), ("recalc", "quota recalc"), ("remove", "rm -rf"),
+            ("space", "df -P"), ("import", "import -u"), ("recalc", "quota recalc"), ("remove", "rm -rf"),
             ("names", "mailbox rename"), ("where", "user -f mail"), ("folders", "mailbox list"), ("status", "mailbox status"),
             ("make", "mkdir"), ("files", "grep -c"),
         ):
@@ -55,6 +57,8 @@ class Post(MailWorld):
         return 0, {
             "where": self.path, "folders": "\n".join(self.folders), "files": f"{self.staged}\n",
             "status": f"messages\n{self.back}\n",
+            "space": "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+                     f"/dev/sda1 1 1 {self.mail_free // 1024} 50% /var/vmail\n",
         }.get(step, ""), ""
 
     async def take_out(self, repo, snapshot, folder, target):
@@ -94,9 +98,8 @@ async def a_backup(world, tenant="acme"):
         return world.made
     await ready()
     async with session_scope() as session:
-        from app.models import Tenant
-
         session.add(Tenant(id=tenant, name=tenant, slug=tenant))
+        session.add(Tenant(id="platform", name="Platform", slug="platform", is_platform_scope=True))
     await owns(tenant)
     world.now = NOON
     made = await world.runner.enqueue_mail("scheduled")
@@ -125,7 +128,7 @@ def test_the_order_of_the_work(world):
     done = restored(world)
     assert (done.status, done.messages, done.error) == ("ok", 217, "") and done.finished_at
     assert world.steps() == [
-        "where", "folders", "make", "take out", "files", "import", "names", "recalc", "status", "remove",
+        "space", "where", "folders", "make", "take out", "files", "import", "names", "recalc", "status", "remove",
     ]
     assert "install -d -o vmail -g vmail -m 700 /var/vmail/_restored" in world.script("make")
 
@@ -198,16 +201,72 @@ def test_a_mailbox_that_is_switched_off_says_so(world):
 
 
 def test_another_teams_backup_is_not_there(world):
-    async def now_mine(world, backup):
-        async with session_scope() as session:
-            for row in await session.scalars(select(TenantResource)):
-                row.tenant_id = "later"
-
-    for before in (None, now_mine):
+    assert restored(world, tenant="platform", everybody=True).status == "ok"
+    world.asked.clear()
+    for before in (None, now_of("later")):
         with pytest.raises(BackupNotFound):
             restored(world, tenant="later", before=before)
     assert not world.asked
-    assert restored(world, tenant="platform", everybody=True).status == "ok"
+
+
+def now_of(tenant):
+    async def give(world, backup):
+        async with session_scope() as session:
+            for row in await session.scalars(select(TenantResource)):
+                row.tenant_id = tenant
+
+    return give
+
+
+def test_platform_admins_do_not_put_one_teams_mail_into_anothers(world):
+    with pytest.raises(BackupsNotReady) as refused:
+        restored(world, tenant="platform", everybody=True, before=now_of("later"))
+    assert str(refused.value) == "This mailbox was another team's then."
+    assert not world.asked
+
+    async def seen():
+        boxes = Mailboxes(world.runner)
+        async with session_scope() as session:
+            return (
+                await boxes.holding(session, "platform", ANA, everybody=True),
+                await boxes.in_domain(session, "platform", "shop.example", everybody=True),
+            )
+
+    assert run(seen) == ([], [])
+
+
+def test_the_platforms_own_mail_can_follow_a_domain_that_it_gave_away(world):
+    async def work():
+        backup = await a_backup(world, "acme")
+        await now_of("platform")(world, backup)
+        world.now = NOON + timedelta(hours=6)
+        made = await world.runner.enqueue_mail("manual")
+        await work_all(world)
+        await now_of("acme")(world, backup)
+        boxes = Mailboxes(world.runner)
+        async with session_scope() as session:
+            return made.id, (
+                [b.id for b, _ in await boxes.holding(session, "platform", ANA, everybody=True)],
+                [b.id for b, _ in await boxes.holding(session, "acme", ANA, everybody=False)],
+            )
+
+    made, (platform, team) = run(work)
+    assert made in platform and made not in team
+
+
+def test_whose_it_is_is_looked_at_again_when_its_turn_comes(world):
+    async def work():
+        backup = await a_backup(world)
+        boxes = Mailboxes(world.runner)
+        wanted = await boxes.accept("acme", backup, ANA, None, everybody=False)
+        await now_of("later")(world, backup)
+        await boxes.run(wanted.id)
+        async with session_scope() as session:
+            return await session.get(MailboxRestore, wanted.id)
+
+    done = run(work)
+    assert (done.status, done.error) == ("error", "This mailbox is another team's now.")
+    assert not world.asked
 
 
 def test_a_mailbox_that_was_not_in_it(world):
@@ -245,11 +304,87 @@ def test_room_is_looked_at_again_when_its_turn_comes(world):
 
 def test_no_room_on_the_server(world):
     async def full(world, backup):
-        world.free = 5 * GB
+        world.mail_free = 5 * GB
 
     done = restored(world, before=full)
     assert done.status == "error" and "isn't enough space on the server" in done.error
     assert not world.taken
+
+
+def test_a_full_disk_of_the_backups_does_not_matter(world):
+    async def full(world, backup):
+        world.free = 0
+
+    assert restored(world, before=full).status == "ok"
+
+
+def looked(world, *, address=ANA, before=None):
+    async def work():
+        backup = await a_backup(world)
+        if before is not None:
+            await before(world, backup)
+        await Mailboxes(world.runner).look_first(backup, address)
+
+    return run(work)
+
+
+def test_what_would_stop_it_is_said_before_anything_is_made(world):
+    looked(world)
+    assert world.steps() == ["space"]
+
+    async def full(world, backup):
+        world.mail_free = 1 * GB
+
+    with pytest.raises(BackupsNotReady, match="isn't enough space on the server"):
+        looked(world, before=full)
+    world.mail_free = 500 * GB
+    world.docker_api = "1.44"
+    with pytest.raises(BackupsNotReady, match="needs Docker 26 or newer"):
+        looked(world)
+    world.docker_api = "1.45"
+    world.mail_problem = "/var/lib/docker/secret"
+    with pytest.raises(BackupsNotReady) as refused:
+        looked(world)
+    assert "/var/lib" not in str(refused.value)
+    world.mailcow = {}
+    with pytest.raises(BackupsNotReady, match="Mailcow isn't on this server"):
+        looked(world)
+
+
+def test_a_storage_that_does_not_give_it_is_named(world):
+    async def gone(world, backup):
+        await change(backup, here_id="")
+
+    world.fails["take out"] = "dial tcp: s3.secret.example: no such host"
+    done = restored(world, before=gone)
+    assert done.status == "error" and "couldn't be read from the storage" in done.error
+    assert "secret" not in done.error
+
+
+def test_a_restore_that_nobody_works_on_is_picked_up(world):
+    """A write that failed at the wrong moment must not block the mailbox until a restart."""
+    async def work():
+        backup = await a_backup(world)
+        async with session_scope() as session:
+            rows = [
+                MailboxRestore(
+                    backup_id=backup, tenant_id="acme", address=f"{n}@shop.example", folder="",
+                    status=status, created_at=NOON - timedelta(minutes=age),
+                )
+                for n, (status, age) in enumerate([("waiting", 10), ("running", 10), ("waiting", 1)])
+            ]
+            session.add_all(rows)
+        boxes = Mailboxes(world.runner)
+        started = []
+        boxes.begin = started.append
+        world.now = NOON
+        await boxes.pick_up()
+        async with session_scope() as session:
+            return started == [rows[0].id], [
+                (await session.get(MailboxRestore, row.id)).status for row in rows
+            ]
+
+    assert run(work) == (True, ["waiting", "error", "waiting"])
 
 
 def test_one_at_a_time_for_a_mailbox(world):
@@ -286,7 +421,7 @@ def test_a_failure_before_the_import_changed_nothing(world):
     world.fails["take out"] = "cannot access /var/lib/docker/volumes/x"
     done = restored(world)
     assert done.status == "error" and "/var/lib" not in done.error
-    assert done.error.startswith("Nothing was changed.")
+    assert done.error.startswith("No mail was brought back.") and done.folder == ""
     assert world.steps()[-1] == "remove" and "import" not in world.steps()
 
 
@@ -308,6 +443,8 @@ def test_the_folder_is_only_removed_when_no_import_runs():
     script = mail.remove_script("0a1b2c3d-0000-4000-8000-000000000000")
     assert script.index("kill $pids") < script.index("rm -rf")
     assert "rm -rf /var/vmail/_restored/0a1b2c3d-0000-4000-8000-000000000000" in script
+    # The folder above goes too, when nothing else is in it.
+    assert "rmdir /var/vmail/_restored " in script
     assert mail.remove_script("").rstrip().endswith("rm -rf /var/vmail/_restored")
     with pytest.raises(ValueError):
         mail.remove_script("../x")
@@ -377,8 +514,39 @@ def test_after_a_restart(world):
 
     cut_off, waits = run(work)
     assert cut_off.status == "error" and waits
-    assert cut_off.error == "The panel restarted. What came back so far is in “Restored 20 Dec”."
+    assert cut_off.error == "It was cut off. What came back so far is in “Restored 20 Dec”."
     assert world.steps() == ["remove", "recalc"]
+
+
+def test_a_folder_is_only_named_once_mail_goes_into_it(world):
+    names = []
+
+    async def work():
+        backup = await a_backup(world)
+        boxes = Mailboxes(world.runner)
+        wanted = await boxes.accept("acme", backup, ANA, None, everybody=False)
+        names.append(wanted.folder)
+        original = world.take_out
+
+        async def take_out(*args):
+            async with session_scope() as session:
+                names.append((await session.get(MailboxRestore, wanted.id)).folder)
+            await original(*args)
+
+        world.take_out = take_out
+        await boxes.run(wanted.id)
+        await cut_off(boxes, wanted.id, "")
+        async with session_scope() as session:
+            return (await session.get(MailboxRestore, wanted.id)).error
+
+    async def cut_off(boxes, restore_id, folder):
+        async with session_scope() as session:
+            wanted = await session.get(MailboxRestore, restore_id)
+            wanted.status, wanted.folder = "running", folder
+        await boxes.recover()
+
+    assert run(work) == "It was cut off before any mail came back. Try again."
+    assert names == ["", ""]
 
 
 def test_after_a_restart_with_mailcow_down(world):

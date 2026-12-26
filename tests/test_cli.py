@@ -2632,14 +2632,15 @@ def _mail_backups(monkeypatch, *, password=""):
             "backup_at": "2026-12-20T09:00:00Z"}
     return _mail_cli(monkeypatch, {
         "GET /api/v1/mail/mailboxes/ann@acme.example/backups": {
-            "ready": True, "has_storage": False, "last_at": held["created_at"], "backups": [held], "restores": [came]},
+            "ready": True, "has_storage": False, "last_at": held["created_at"], "backups": [held],
+            "restores": [came, {**came, "id": "r2", "backup_at": None}]},
         "GET /api/v1/mail/mailboxes/new@acme.example/backups": {
             "ready": True, "has_storage": False, "last_at": None, "backups": [], "restores": []},
         "GET /api/v1/mail/domains/acme.example/backups": {
             "ready": True, "has_storage": False, "last_at": held["created_at"],
             "deleted": [{"address": "gone@acme.example", "last_at": "2026-12-23T21:00:00Z"}]},
         "POST /api/v1/mail/mailboxes/ann@acme.example/restore": {
-            "restore": {**came, "folder": "Restored 24 Dec", "status": "waiting"}, "password": password},
+            "restore": {**came, "folder": "", "status": "waiting"}, "password": password},
     })
 
 
@@ -2649,6 +2650,7 @@ def test_mail_backups_of_a_mailbox_and_of_deleted_ones(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "b1234567" in out and "1204" in out and "5.0 MB" in out
     assert "Restored 20 Dec" in out and "not known" in out
+    assert "backup deleted" in out and "never" not in out
     assert main(["mail", "backups", "new@acme.example"]) == 0
     assert "isn't backed up yet" in capsys.readouterr().out
     assert main(["mail", "backups", "--deleted", "acme.example"]) == 0
@@ -2666,7 +2668,7 @@ def test_mail_restore_asks_and_prints_a_new_password_once(monkeypatch, capsys):
     capsys.readouterr()
     assert main(["mail", "restore", "ann@acme.example", "--from", "b12", "--yes"]) == 0
     out = capsys.readouterr().out
-    assert "a new folder" in out and "Restored 24 Dec" in out and out.count(made) == 1
+    assert "a new folder" in out and '""' not in out and out.count(made) == 1
     assert sent[-1][2] == {"backup_id": "b1234567-x"}
 
 
@@ -2681,12 +2683,18 @@ def test_backup_mail_for_platform_admins(monkeypatch, capsys):
     assert main(["backup", "mail"]) == 0
     assert "off the server: yes, once a day" in capsys.readouterr().out
     assert main(["backup", "mail", "--every", "24", "--now"]) == 0
-    assert "started" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "saved: ok, 2026-12-24 09:00 UTC, off the server: yes, once a day" in out and "started" in out
     assert [call[0].split()[0] for call in sent] == ["GET", "PUT", "POST"]
     assert sent[1][2] == {"every_hours": 24}
-    state["found"] = False
+    failed = {**last, "status": "error", "created_at": "2026-12-25T09:00:00Z", "error": "The disk is full."}
+    state["backups"] = [failed, last]
     assert main(["backup", "mail"]) == 0
-    assert "Mailcow isn't on this server" in capsys.readouterr().out
+    assert "The disk is full., the last good one 2026-12-24 09:00 UTC" in capsys.readouterr().out
+    state["found"] = False
+    assert main(["backup", "mail", "--every", "24"]) == 0
+    out = capsys.readouterr().out
+    assert "Mailcow isn't on this server" in out and "the last good one 2026-12-24 09:00 UTC" in out
 
 
 # ── signing in lasts ──────────────────────────────────────────────────────

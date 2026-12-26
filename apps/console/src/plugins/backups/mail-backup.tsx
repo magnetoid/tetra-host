@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card"
 import { Select } from "@/components/ui/select"
 import type { MailServerBackups } from "@/contract/backups"
 import { api, reasonOf } from "@/lib/api-client"
+import { formatDayTime } from "@/lib/format"
 
 import { LastOne } from "./parts"
 import { isBusy } from "./words"
@@ -19,6 +20,7 @@ export function MailBackup({ mail }: { mail: MailServerBackups }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const last = mail.backups[0] ?? null
+  const good = mail.backups.find((b) => b.status === "ok")
   useRefreshWhile(mail.backups.some(isBusy))
 
   async function change(method: "POST" | "PUT", done: string, body?: object) {
@@ -38,11 +40,19 @@ export function MailBackup({ mail }: { mail: MailServerBackups }) {
     <Card aria-labelledby="mail-backup">
       <h3 id="mail-backup" className="mb-1.5 font-semibold">The mail server</h3>
       {mail.found === false ? (
-        <p className="text-muted-foreground">Mailcow isn't on this server, so the panel doesn't back up its mail.</p>
+        <>
+          <p className="text-muted-foreground">Mailcow isn't on this server, so the panel doesn't back up its mail.</p>
+          {good && <p className="mt-1.5 text-[13px] text-muted-foreground">{`The last backup is from ${formatDayTime(good.created_at)}.`}</p>}
+        </>
       ) : (
         <div className="flex flex-wrap items-start gap-3">
           <div className="mr-auto min-w-0 basis-[260px]">
             <LastOne last={last} />
+            {last?.status === "error" && (
+              <p className="text-[13px] text-status-err">
+                {good ? `The last good one is from ${formatDayTime(good.created_at)}.` : "None of the last ones was good."}
+              </p>
+            )}
             {mail.problem && <p role="status" className="text-[13px] text-status-err wrap-anywhere">{mail.problem}</p>}
           </div>
           <Select

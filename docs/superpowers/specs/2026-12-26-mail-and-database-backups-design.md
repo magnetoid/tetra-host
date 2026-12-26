@@ -1,6 +1,7 @@
 # Backups of mail and databases, off the server and proven
 
-Status: approved by the owner on 26 December 2026. Nothing is built yet.
+Status: approved by the owner on 26 December 2026. Step 1, mail, is built (`../plans/2026-12-26-mail-backups.md`). Databases, the
+weekly proof and the lost server are not.
 
 It continues `2026-12-23-backups-design.md`, whose first step (the panel and the apps, here and off the server) is
 built. This is its second and third step, and the mail that it left for a design of its own.

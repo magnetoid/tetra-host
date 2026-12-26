@@ -14,6 +14,8 @@ from app.models.backup import MAIL, OK, Backup
 from app.models.plugin_state import PluginSwitch
 from app.modules.backups import nightly
 from app.modules.backups.mailboxes import Mailboxes
+from app.modules.backups.stores import BackupsNotReady
+from app.modules.mail import backups_api
 from app.services.plugin_state import PLATFORM
 from tests.mail_fakes import mailcow  # noqa: F401
 from tests.plugin_people import seed_people, team_id
@@ -30,6 +32,11 @@ def started(monkeypatch):
     begun = []
     monkeypatch.setattr(Mailboxes, "begin", lambda self, restore_id: begun.append(restore_id))
     monkeypatch.setattr(nightly, "recover", lambda: None)
+
+    async def nothing_in_the_way(self, backup_id, address):
+        pass
+
+    monkeypatch.setattr(Mailboxes, "look_first", nothing_in_the_way)
     return begun
 
 
@@ -77,6 +84,7 @@ def rows(model):
 def test_a_member_sees_the_backups_of_a_mailbox(client, people):
     seen = client.get(f"{API}/mailboxes/{ANA.title()}/backups", headers=people.member).json()
     assert (seen["ready"], seen["has_storage"], seen["restores"]) == (False, False, [])
+    assert seen["last_away"] is False
     assert [(b["id"], b["messages"], b["bytes"], b["here"], b["away"]) for b in seen["backups"]] == [
         ("new", 12, 5 * MB, True, False), ("old", 12, 5 * MB, True, False),
     ]
@@ -119,7 +127,7 @@ def test_an_admin_of_the_team_brings_mail_back(client, people, started, mailcow)
     assert answer.status_code == 202, answer.text
     said = answer.json()
     assert said["password"] == ""
-    assert (said["restore"]["status"], said["restore"]["folder"]) == ("waiting", "Restored 24 Dec")
+    assert (said["restore"]["status"], said["restore"]["folder"]) == ("waiting", "")
     assert started == [said["restore"]["id"]]
     assert not [name for name, _, _ in mailcow.calls if name == "create_mailbox"]
     seen = client.get(f"{API}/mailboxes/{ANA}/backups", headers=people.member).json()
@@ -150,6 +158,119 @@ def test_a_deleted_mailbox_is_made_again(client, people, started, mailcow):  # n
     assert event.details == "of 2026-12-24 03:00 UTC, made again"
     assert password not in " ".join(e.details for e in rows(AuditEvent))
     assert password not in client.get(f"{API}/mailboxes/{GONE}/backups", headers=people.owner).text
+
+
+def held(address=GONE, **values):
+    async def change():
+        async with session_scope() as session:
+            box = await session.get(BackupMailbox, ("old", address))
+            for name, value in values.items():
+                setattr(box, name, value)
+
+    asyncio.run(change())
+
+
+def made(mailcow):  # noqa: F811
+    return [more["quota_mb"] for name, _, more in mailcow.calls if name == "create_mailbox"]
+
+
+def test_a_mailbox_made_again_is_large_enough_for_its_mail(client, people, mailcow):  # noqa: F811
+    del mailcow.mailboxes[ANA]
+    held(quota_bytes=0, bytes=20 * MB)  # It had no limit.
+    assert restore(client, people.owner, GONE, "old").status_code == 202
+    assert made(mailcow) == [1024], "all that the plan has"
+
+
+def test_a_mailbox_over_its_old_limit_gets_a_larger_one(client, people, mailcow):  # noqa: F811
+    del mailcow.mailboxes[ANA]
+    held(quota_bytes=100 * MB, bytes=200 * MB)
+    assert restore(client, people.owner, GONE, "old").status_code == 202
+    assert made(mailcow) == [220]
+
+
+def test_a_mailbox_is_made_smaller_when_the_plan_has_less_left(client, people, mailcow):  # noqa: F811
+    del mailcow.mailboxes[ANA]
+    held(quota_bytes=900 * 1024 * MB, bytes=50 * MB)
+    assert restore(client, people.owner, GONE, "old").status_code == 202
+    [size] = made(mailcow)
+    assert 55 <= size < 900 * 1024
+
+
+def test_mail_that_the_plan_has_no_room_for(client, people, started, mailcow):  # noqa: F811
+    del mailcow.mailboxes[ANA]
+    held(quota_bytes=0, bytes=900 * 1024 * MB)
+    answer = restore(client, people.owner, GONE, "old")
+    assert answer.status_code == 409 and "your plan has" in answer.json()["detail"]
+    assert "smaller" not in answer.json()["detail"]
+    assert made(mailcow) == [] == started == rows(MailboxRestore)
+
+
+def test_an_address_that_is_an_alias_now(client, people, started, mailcow):  # noqa: F811
+    del mailcow.mailboxes[ANA]
+    client.post(f"{API}/aliases", headers=people.owner, json={"address": GONE, "goto": ANA})
+    assert mailcow.aliases
+    answer = restore(client, people.owner, GONE, "old")
+    assert (answer.status_code, answer.json()["detail"]) == (
+        409, "This address is an alias now. Delete the alias first, then bring the mailbox back.",
+    )
+    assert made(mailcow) == [] == rows(MailboxRestore)
+
+
+def test_a_mailbox_that_is_switched_off_is_refused_at_once(client, people, started, mailcow):  # noqa: F811
+    client.patch(f"{API}/mailboxes/{ANA}", headers=people.owner, json={"active": False})
+    answer = restore(client, people.owner)
+    assert answer.status_code == 409 and answer.json()["detail"].endswith("Switch it on first.")
+    assert started == [] == rows(MailboxRestore)
+
+
+def test_what_stops_it_is_said_before_the_mailbox_is_made(client, people, started, mailcow, monkeypatch):  # noqa: F811
+    async def full(self, backup_id, address):
+        raise BackupsNotReady("There isn't enough space on the server: 2 GB more is needed.")
+
+    monkeypatch.setattr(Mailboxes, "look_first", full)
+    del mailcow.mailboxes[ANA]
+    answer = restore(client, people.owner, GONE, "old")
+    assert answer.status_code == 409 and "space on the server" in answer.json()["detail"]
+    assert made(mailcow) == [] == rows(MailboxRestore) == started
+
+
+def test_the_password_is_shown_although_the_activity_was_not_saved(client, people, started, mailcow, monkeypatch):  # noqa: F811
+    def broken(*args, **more):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(backups_api, "record", broken)
+    del mailcow.mailboxes[ANA]
+    answer = restore(client, people.owner, GONE, "old")
+    assert answer.status_code == 202 and answer.json()["password"]
+    assert len(started) == 1
+
+
+def test_a_mailbox_that_a_platform_admin_brings_back_is_the_teams(client, people, started, mailcow):  # noqa: F811
+    async def acme():
+        return await team_id("acme")
+
+    # Acme's plan allows one mailbox, and Ana has it.
+    assert restore(client, people.platform, GONE, "old").status_code == 402
+    del mailcow.mailboxes[ANA]
+    assert restore(client, people.platform, GONE, "old").status_code == 202
+    [row] = [r for r in rows(TenantResource) if r.external_id == GONE]
+    assert row.tenant_id == asyncio.run(acme())
+
+
+def test_a_domain_says_when_its_backups_are_late_or_only_here(client, people):
+    path = f"{API}/domains/shop.example/backups"
+
+    async def newest(**values):
+        async with session_scope() as session:
+            backup = await session.get(Backup, "new")
+            for name, value in values.items():
+                setattr(backup, name, value)
+
+    seen = client.get(path, headers=people.member).json()
+    assert (seen["late"], seen["last_away"]) == (True, False)
+    asyncio.run(newest(created_at=datetime.now(NIGHT.tzinfo) - timedelta(hours=11), away_id="far"))
+    seen = client.get(path, headers=people.member).json()
+    assert (seen["late"], seen["last_away"]) == (False, True)
 
 
 def test_a_plan_without_room_makes_nothing(client, people, started, mailcow):  # noqa: F811

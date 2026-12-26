@@ -161,6 +161,16 @@ def test_a_copy_that_isnt_there_afterwards_is_a_failure():
         run(Docker((0, "", ""), (0, "[]", "")).restic.copy(LOCAL, REMOTE, "abc123", "backup:b1"))
 
 
+def test_what_is_in_a_store_is_listed_with_its_tags():
+    listed = [{"id": "a", "tags": ["backup:b1", "app:mail"]}, {"id": "b"}]
+    docker = Docker((0, json.dumps(listed), ""))
+    assert run(docker.restic.snapshots(LOCAL)) == [("a", ["backup:b1", "app:mail"]), ("b", [])]
+    assert docker.asked() == ["snapshots", "--json"]
+    assert run(Docker((0, "null", "")).restic.snapshots(LOCAL)) == []
+    with pytest.raises(ResticError, match="couldn't be read"):
+        run(Docker((0, "?", "")).restic.snapshots(LOCAL))
+
+
 def test_a_restore_writes_into_its_target_and_leaves_nothing_newer():
     docker = Docker()
     run(docker.restic.restore(LOCAL, "abc123", Mount("shop_data", "/target")))

@@ -534,8 +534,25 @@ describe("backups of mail", () => {
     expect(restore().status).toBe(409)
     expect(["waiting", "running", "ok"].map(() => seen("sam@northlight.example").restores[0].status)).toEqual(["waiting", "running", "ok"])
     expect(seen("sam@northlight.example").restores[0].messages).toBe(760)
-    const { folder } = (first.body as MailboxRestoreStarted).restore
-    expect((restore().body as MailboxRestoreStarted).restore.folder).toBe(`${folder} 2`)
+    // Which name is free is only known once mail goes into it.
+    expect((first.body as MailboxRestoreStarted).restore.folder).toBe("")
+    const { folder } = seen("sam@northlight.example").restores[0]
+    expect(folder).toMatch(/^Restored \d+ \w+$/)
+    expect((restore().body as MailboxRestoreStarted).restore.folder).toBe("")
+    seen("sam@northlight.example")
+    expect(seen("sam@northlight.example").restores[0].folder).toBe(`${folder} 2`)
+  })
+
+  it("refuses to make a mailbox again when the plan has no room for its mail, or its address is an alias", () => {
+    const again = () => call("POST", "/mail/mailboxes/lena@northlight.example/restore", { backup_id: "bk-mail-1" })
+    const held = store.backups.mail.made.flatMap((b) => b.held.filter((h) => h.address === "lena@northlight.example"))
+    const { bytes } = held[0]
+    held.forEach((h) => { h.bytes = 900 * 1024 ** 3 })
+    expect(again()).toMatchObject({ status: 409, body: { detail: expect.stringContaining("your plan has") } })
+    held.forEach((h) => { h.bytes = bytes })
+    store.mail.aliases[0].address = "lena@northlight.example"
+    expect(again()).toMatchObject({ status: 409, body: { detail: expect.stringContaining("is an alias now") } })
+    expect(store.mail.mailboxes.some((m) => m.username === "lena@northlight.example")).toBe(false)
   })
 
   it("lists a deleted mailbox until it is made again", () => {

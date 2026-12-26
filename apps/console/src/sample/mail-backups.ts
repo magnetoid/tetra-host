@@ -5,6 +5,7 @@ import { ok, refuse, type Answer } from "./answer"
 import type { Store } from "./store"
 
 const MB = 1024 ** 2
+const HOUR = 3_600_000
 
 type Held = { address: string; messages: number; bytes: number; quota_bytes: number }
 
@@ -26,7 +27,7 @@ const folderOf = (at: string) =>
 
 /** `/mail/domains/{domain}/backups` and `/mail/mailboxes/{address}/backups|restore`, or null for any other address. */
 export function mailBackups(
-  store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date, makeAgain: (held: Held) => string,
+  store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date, makeAgain: (held: Held) => string | Answer,
 ): Answer | null {
   const [, kind, name = "", action] = parts
   const { mail: { mailboxes, domains }, backups: { confirmedAt, storage, mail } } = store
@@ -39,7 +40,8 @@ export function mailBackups(
     const gone = [...new Set(holding.flatMap((b) => b.held.map((h) => h.address)))]
       .filter((address) => address.endsWith(`@${wanted}`) && !mailboxes.some((m) => m.username === address))
     return ok({
-      ...standing, last_at: holding[0]?.created_at ?? null,
+      ...standing, last_at: holding[0]?.created_at ?? null, last_away: holding[0]?.away ?? false,
+      late: !!holding[0] && now.getTime() - Date.parse(holding[0].created_at) > 2 * mail.every * HOUR,
       deleted: gone.sort().map((address) => ({ address, last_at: holding.find((b) => b.held.some((h) => h.address === address))!.created_at })),
     } satisfies MailBackups)
   }
@@ -52,7 +54,7 @@ export function mailBackups(
 
   if (method === "GET" && action === "backups") {
     const answer: MailboxBackups = structuredClone({
-      ...standing, last_at: its[0]?.b.created_at ?? null,
+      ...standing, last_at: its[0]?.b.created_at ?? null, last_away: its[0]?.b.away ?? false,
       backups: its.map(({ b, held }) => ({
         id: b.id, created_at: b.created_at, messages: held.messages, bytes: held.bytes, here: b.here, away: b.away,
       })),
@@ -61,7 +63,11 @@ export function mailBackups(
     // One step further each time it is looked at.
     for (const r of restores) {
       if (r.status === "running") Object.assign(r, { status: "ok", messages: its.find(({ b }) => b.created_at === r.backup_at)?.held.messages ?? null, finished_at: now.toISOString() })
-      if (r.status === "waiting") r.status = "running"
+      if (r.status === "waiting") {
+        const folder = folderOf(r.backup_at!)
+        const same = restores.filter((other) => other.folder.startsWith(folder)).length
+        Object.assign(r, { status: "running", folder: same ? `${folder} ${same + 1}` : folder })
+      }
     }
     return ok(answer)
   }
@@ -69,11 +75,12 @@ export function mailBackups(
     const from = its.find(({ b }) => b.id === data.backup_id)
     if (!from) return refuse(409, "This mailbox isn't in that backup.")
     if (restores.some((r) => r.status === "waiting" || r.status === "running")) return refuse(409, "Mail is being brought back to this mailbox already.")
-    const password = mailboxes.some((m) => m.username === wanted) ? "" : makeAgain(from.held)
-    const folder = folderOf(from.b.created_at)
-    const same = restores.filter((r) => r.folder.startsWith(folder)).length
+    const there = mailboxes.find((m) => m.username === wanted)
+    if (there && !there.active) return refuse(409, "This mailbox is switched off. Switch it on first.")
+    const password = there ? "" : makeAgain(from.held)
+    if (typeof password !== "string") return password
     const restore = {
-      address: wanted, id: `mr-${store.counter++}`, folder: same ? `${folder} ${same + 1}` : folder, status: "waiting" as const, error: "",
+      address: wanted, id: `mr-${store.counter++}`, folder: "", status: "waiting" as const, error: "",
       messages: null, backup_at: from.b.created_at, created_at: now.toISOString(), finished_at: null,
     }
     mail.restores.unshift(restore)

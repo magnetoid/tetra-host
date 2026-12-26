@@ -9,13 +9,14 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import BackupMailbox, TenantResource
+from app.models import BackupMailbox, Tenant, TenantResource
 from app.models.plugin_state import PluginSwitch
 from app.modules.backups import runner, service
 from app.modules.backups.restore import BackupNotFound, Restores
 from app.modules.backups.runner import last_mail_time
 from app.modules.backups.stores import BackupsNotReady
 from app.services.docker_engine import DockerEngineError
+from app.services.notifications import NotificationService
 from app.services.plugin_state import PLATFORM
 from app.services.restic import ResticError
 
@@ -427,3 +428,171 @@ def test_after_a_restart_it_is_made_once_more(world):
     assert made.status == "ok" and len(held) == 2
 
 
+
+
+# ── Found by the review of the whole branch ──────────────────────────────
+
+
+async def gives(team, name="shop.example", kind="mail_domain"):
+    async with session_scope() as session:
+        for row in await session.scalars(select(TenantResource).where(TenantResource.external_id == name)):
+            await session.delete(row)
+        session.add(TenantResource(
+            tenant_id=team, provider="mailcow", resource_type=kind, external_id=name,
+        ))
+
+
+async def platform_team():
+    async with session_scope() as session:
+        team = Tenant(name="Platform", slug="platform", is_platform_scope=True)
+        session.add(team)
+        await session.flush()
+        return team.id
+
+
+def test_what_a_stopped_backup_left_in_the_store_goes(world):
+    """The panel was stopped between two passes, so nobody wrote down which backup it had made."""
+    async def work():
+        await ready()
+        good = await one_of_mail(world)
+        world.now = NOON + timedelta(hours=6)
+        cut_off = await world.runner.enqueue_mail("scheduled")
+        world.held = {
+            "here": [
+                (good.here_id, [f"backup:{good.id}", "app:mail"]), ("lost", [f"backup:{cut_off.id}"]),
+                # The panel's database may be older than the store, after a server was lost.
+                ("newer", ["backup:nobody-knows"]), ("by-hand", []),
+            ],
+            "away": [(good.away_id, [f"backup:{good.id}"]), ("lost-far", [f"backup:{good.id}"])],
+        }
+        world.said.clear()
+        await work_all(world)
+        return [s for s in world.said if s.startswith("forget")]
+
+    assert run(work) == ["forget here lost", "forget away lost-far"]
+
+
+def test_a_short_id_is_still_the_same_backup(world):
+    """The whole id is what restic lists. A backup that is good must never look like a stray."""
+    async def work():
+        await ready()
+        good = await one_of_mail(world)
+        world.held["here"] = [(f"{good.here_id}0123456789", [f"backup:{good.id}"])]
+        world.said.clear()
+        await world.runner.forget_strays()
+        return world.said
+
+    assert run(work) == []
+
+
+def test_deleting_a_failed_backup_takes_what_it_left_too(world):
+    async def work():
+        await ready()
+        made = await one_of_mail(world)
+        await change(made.id, status="error", here_id="", away_id="")
+        world.held["here"] = [("lost", [f"backup:{made.id}"])]
+        world.said.clear()
+        await service._delete(world.runner, made.id)
+        return [s for s in world.said if s.startswith("forget")], await all_backups(kind="mail")
+
+    assert run(work) == (["forget here lost"], [])
+
+
+def test_a_store_that_cannot_be_looked_through_does_not_stop_the_backup(world):
+    async def broken(repo, *more):
+        raise ResticError("no answer")
+
+    async def work():
+        await ready()
+        await one_of_mail(world)
+        world.snapshots = broken
+        return (await one_of_mail(world, at=NOON + timedelta(hours=6))).status
+
+    assert run(work) == "ok"
+
+
+def test_a_domain_that_changes_hands_meanwhile_is_nobodys(world):
+    async def work():
+        await ready()
+        team, _ = await a_team()
+        other, _ = await a_team("other", stack="blog")
+        await gives(team)
+        original = world.backup
+
+        async def backup(repo, *args, **more):
+            if repo.folder.name == "mail":
+                await gives(other)
+            return await original(repo, *args, **more)
+
+        world.backup = backup
+        return [held[2] for held in await who_was_in((await one_of_mail(world)).id)]
+
+    assert run(work) == ["", ""]
+
+
+def test_a_mailbox_that_a_platform_admin_made_is_its_domains_team(world):
+    async def work():
+        await ready()
+        team, _ = await a_team()
+        await gives(team)
+        await gives(await platform_team(), "ana@shop.example", "mailbox")
+        return team, (await who_was_in((await one_of_mail(world)).id))[0][2]
+
+    team, whose = run(work)
+    assert whose == team
+
+
+def test_the_platforms_team_hears_of_mail_that_failed(world, monkeypatch):
+    sent = []
+
+    async def dispatch(self, tenant_id, event, payload):
+        sent.append((tenant_id, event, payload["kind"], payload["app"]))
+        return 1
+
+    monkeypatch.setattr(NotificationService, "dispatch", dispatch)
+
+    async def work():
+        await ready()
+        platform = await platform_team()
+        await a_team()
+        world.mail_problem = "the database is away"
+        await due_at(world, NOON, NOON + timedelta(hours=6))
+        for _ in range(2):  # Once a day.
+            await world.runner.tell(world.now)
+        good = await one(kind="panel")
+        await change(good.id, away_status="error", created_at=NOON - timedelta(days=1))
+        await world.runner.tell(world.now)
+        return platform
+
+    platform = run(work)
+    assert sent == [(platform, "backup.failed", "mail", ""), (platform, "backup.copy_late", "panel", "")]
+
+
+def test_a_mailcow_that_is_away_for_a_moment_is_waited_for(world):
+    async def work():
+        await ready()
+        started = await due_at(world, NOON)
+        later = NOON + timedelta(hours=6)
+        was, world.mailcow = world.mailcow, {}
+        started += await due_at(world, later, later + timedelta(minutes=5))
+        world.mailcow = was
+        started += await due_at(world, later + timedelta(minutes=6))
+        return started, [b.status for b in await all_backups(kind="mail")]
+
+    assert run(work) == ([True, False, False, True], ["ok", "ok"])
+
+
+def test_a_mailcow_that_stays_away_is_a_failed_backup(world):
+    async def work():
+        await ready()
+        await due_at(world, NOON)
+        world.mailcow = {}
+        later = NOON + timedelta(hours=7)
+        started = await due_at(world, later, later + timedelta(minutes=1))
+        failed = (await all_backups(kind="mail"))[-1]
+        # It was taken off this server for good, and a week later nobody needs to hear it again.
+        return started + await due_at(world, NOON + timedelta(days=9)), failed
+
+    started, failed = run(work)
+    assert started == [True, False, False]
+    assert (failed.status, failed.error) == ("error", "Mailcow isn't on this server.")

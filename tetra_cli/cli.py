@@ -1385,14 +1385,17 @@ def cmd_backup_schedule(args: argparse.Namespace) -> int:
 
 
 def _mail_server(mail: dict) -> str:
+    good = next((b for b in mail["backups"] if b["status"] == "ok"), None)
+    before = f"the last good one {_utc_minute(good['created_at'])} UTC" if good else ""
     if mail["found"] is False:
-        return "Mailcow isn't on this server, so the panel doesn't back up its mail"
+        gone = "Mailcow isn't on this server, so the panel doesn't back up its mail"
+        return ", ".join(part for part in (gone, before) if part)
     last = mail["backups"][0] if mail["backups"] else None
     said = [
         f"{last['status']}, {_utc_minute(last['created_at'])} UTC, off the server: {_off_server(last)}"
         if last else "not backed up yet",
         "once a day" if mail["every_hours"] == 24 else f"every {mail['every_hours']} hours",
-        last["error"] if last else "", mail["problem"],
+        last["error"] if last else "", before if last and last["status"] == "error" else "", mail["problem"],
     ]
     return ", ".join(part for part in said if part)
 
@@ -1403,9 +1406,7 @@ def cmd_backup_mail(args: argparse.Namespace) -> int:
         print(_mail_server(client.backup_status()["mail"]))
         return 0
     if args.every is not None:
-        client.mail_backup_schedule(args.every)
-        how = "once a day" if args.every == 24 else f"every {args.every} hours"
-        print(c("✓", "32") + f" mail is backed up {how}")
+        print(c("✓", "32") + f" saved: {_mail_server(client.mail_backup_schedule(args.every))}")
     if args.now:
         client.back_up_mail()
         print(c("✓", "32") + " the backup of the mail server has started; see it with: tetra backup mail")
@@ -2990,7 +2991,7 @@ def cmd_mail_backups(args: argparse.Namespace) -> int:
         print(c("\nBrought back", "1"))
         print_table(
             ["FROM (UTC)", "FOLDER", "STATUS", "MESSAGES", "NOTE"],
-            [[_utc_minute(r["backup_at"]), r["folder"], status_color(r["status"]),
+            [[_utc_minute(r["backup_at"]) if r["backup_at"] else "backup deleted", r["folder"], status_color(r["status"]),
               str(r["messages"]) if r["messages"] is not None else "not known" if r["status"] == "ok" else "",
               r["error"]] for r in seen["restores"]],
         )
@@ -3012,8 +3013,7 @@ def cmd_mail_restore(args: argparse.Namespace) -> int:
         if input("Go on? [y/N] ").strip().lower() not in ("y", "yes"):
             return 1
     answer = client.restore_mailbox(args.address, backup_id)
-    print(c("✓", "32") + f" it goes into \"{answer['restore']['folder']}\"; see it with: "
-          f"tetra mail backups {args.address}")
+    print(c("✓", "32") + f" it has begun; see how it goes, and in which folder, with: tetra mail backups {args.address}")
     _print_made_password(args.address, answer)
     return 0
 

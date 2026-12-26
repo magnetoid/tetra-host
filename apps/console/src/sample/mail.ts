@@ -109,8 +109,20 @@ const isTeams = (store: Store, domain: string) =>
 export function mail(store: Store, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>, now: Date): Answer {
   const m = store.mail
   const makePassword = () => `smpl-${(++store.counter).toString().padStart(4, "0")}-made-once`
-  const backedUp = mailBackups(store, method, parts, data, now, ({ address, quota_bytes }) => {
-    m.mailboxes.push(mailbox(address, "", quota_bytes / MB, 0, 0))
+  const backedUp = mailBackups(store, method, parts, data, now, ({ address, quota_bytes, bytes }) => {
+    const { storage_mb_limit, storage_mb_used } = usage(m)
+    const needs = Math.ceil((bytes * 1.1) / MB)
+    const left = Math.max(storage_mb_limit - storage_mb_used, 0)
+    if (m.aliases.some((a) => a.address === address)) {
+      return refuse(409, "This address is an alias now. Delete the alias first, then bring the mailbox back.")
+    }
+    if (left < needs) {
+      return refuse(409, `This mailbox needs ${needs} MB, and your plan has ${left} MB of mail left. Make room, or ask for a larger plan.`)
+    }
+    const quota = Math.min(Math.max(quota_bytes / MB, needs), left)
+    const over = overPlan(m, 1, quota)
+    if (over) return over
+    m.mailboxes.push(mailbox(address, "", quota, 0, 0))
     return makePassword()
   })
   if (backedUp) return backedUp

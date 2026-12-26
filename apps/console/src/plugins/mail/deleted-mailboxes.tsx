@@ -10,10 +10,11 @@ import type { Send } from "./mail-domain"
 import { MailboxBackups } from "./mailbox-backups"
 import { ShownOnce } from "./shown-once"
 
-type Open = { address: string; password: string } | null
+/** `after` is once its password was seen, while its mail still comes. */
+type Open = { address: string; password: string; after?: boolean } | null
 
 /** Mailboxes that aren't there any more and are still in a backup. */
-export function DeletedMailboxes({ deleted, send }: { deleted: DeletedMailbox[]; send: Send }) {
+export function DeletedMailboxes({ deleted, send, readAgain }: { deleted: DeletedMailbox[]; send: Send; readAgain: () => void }) {
   const [open, setOpen] = useState<Open>(null)
   const close = () => setOpen(null)
   // It is in the list no more once it is made again, and its password is still to be shown.
@@ -33,13 +34,19 @@ export function DeletedMailboxes({ deleted, send }: { deleted: DeletedMailbox[];
           </li>
         ))}
       </ul>
-      {open && !open.password && (
+      {open && !open.password && !open.after && (
         <MailboxBackups
           address={open.address} deleted send={send} onClose={close}
           onMade={(password) => setOpen({ address: open.address, password })}
         />
       )}
-      {open?.password && <ShownOnce title={`The new password of ${open.address}`} password={open.password} onClose={close} />}
+      {open?.password && (
+        <ShownOnce
+          title={`The new password of ${open.address}`} password={open.password}
+          onClose={() => setOpen({ address: open.address, password: "", after: true })}
+        />
+      )}
+      {open?.after && <MailboxBackups address={open.address} send={send} onEnd={readAgain} onClose={close} />}
     </section>
   )
 }

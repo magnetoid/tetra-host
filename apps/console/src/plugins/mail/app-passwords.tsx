@@ -5,6 +5,7 @@ import { useEffect, useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { useGoBack } from "@/components/ui/go-back"
 import { Input } from "@/components/ui/input"
 import type { AppPassword, AppPasswordMade } from "@/contract/mail"
 import { api, reasonOf } from "@/lib/api-client"
@@ -18,6 +19,7 @@ import { ShownOnce } from "./shown-once"
 export function AppPasswords({ mailbox, onClose }: { mailbox: string; onClose: () => void }) {
   const id = useId()
   const base = `/mail/mailboxes/${encodeURIComponent(mailbox)}/app-passwords`
+  const goBack = useGoBack()
   const [list, setList] = useState<AppPassword[] | null>(null)
   const [name, setName] = useState("")
   const [made, setMade] = useState<AppPasswordMade | null>(null)
@@ -57,7 +59,7 @@ export function AppPasswords({ mailbox, onClose }: { mailbox: string; onClose: (
     <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim fade-in-out" />
-        <Dialog.Content className="pop-in-out fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none">
+        <Dialog.Content {...goBack} className="pop-in-out fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none">
           <Dialog.Title className="text-base font-semibold wrap-anywhere">App passwords of {mailbox}</Dialog.Title>
           <Dialog.Description className="mt-1.5 text-muted-foreground">
             One for each mail app, so that you can stop one app without changing the mailbox's password.

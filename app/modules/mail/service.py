@@ -225,6 +225,11 @@ class MailService:
         there = await self.client.list_mailboxes(refresh=True)
         return next((m for m in there if m.username.lower() == address.lower()), None)
 
+    async def is_alias(self, address: str) -> bool:
+        """Whether mail to this address goes to others now."""
+        there = await self.client.list_aliases(refresh=True)
+        return any(alias.address.lower() == address.lower() for alias in there)
+
     async def addresses_in(
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> set[str]:

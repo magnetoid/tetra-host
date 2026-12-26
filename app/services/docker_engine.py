@@ -53,6 +53,10 @@ class DockerEngineError(Exception):
         return self.message
 
 
+class DockerTooOld(DockerEngineError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class ContainerState:
     """A one-container stack: Docker's word for how it is doing, and its private address."""
@@ -758,7 +762,7 @@ class DockerEngine:
         """Run a program in a container of its own, with little of the server's power, and answer
         its exit code, output and errors. ``env`` never shows in the list of processes."""
         if any(mount.folder for mount in mounts):
-            await self._refuse_when_old()
+            await self.refuse_when_old()
         argv = [
             self.docker, "run", "--rm", "--name", name, "--cpus", "1", "--memory", "1g",
             "--network", "bridge" if network else "none",
@@ -778,13 +782,13 @@ class DockerEngine:
             await self._run([self.docker, "rm", "--force", name], None, None)
             raise
 
-    async def _refuse_when_old(self) -> None:
+    async def refuse_when_old(self) -> None:
         """Before version 26 Docker mounts the whole volume when only a folder of it is asked for,
         and says nothing."""
         said = (await self._docker("version", "--format", "{{.Server.APIVersion}}")).strip()
         numbers = re.fullmatch(r"(\d+)\.(\d+)", said)
         if numbers is None or (int(numbers[1]), int(numbers[2])) < (1, 45):
-            raise DockerEngineError(message="This needs Docker 26 or newer on the server.", code=503)
+            raise DockerTooOld(message="This needs Docker 26 or newer on the server.", code=503)
 
     async def remove_named(self, prefix: str) -> int:
         """Remove every container whose name starts like this, running or not."""

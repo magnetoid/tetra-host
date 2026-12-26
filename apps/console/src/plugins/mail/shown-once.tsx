@@ -4,15 +4,18 @@ import * as Dialog from "@radix-ui/react-dialog"
 
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
+import { useGoBack } from "@/components/ui/go-back"
 
 /** A password the panel made, shown this once. Closing it forgets it. */
 export function ShownOnce({ title, password, onClose }: { title: string; password: string; onClose: () => void }) {
+  const goBack = useGoBack()
   return (
     <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim fade-in-out" />
         <Dialog.Content
           role="alertdialog"
+          {...goBack}
           className="pop-in-out fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none"
         >
           <Dialog.Title className="text-base font-semibold wrap-anywhere">{title}</Dialog.Title>

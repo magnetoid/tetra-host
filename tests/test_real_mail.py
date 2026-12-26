@@ -35,8 +35,9 @@ from app.modules.backups import stores
 from app.modules.backups.mailboxes import Mailboxes
 from app.modules.backups.runner import BackupRunner
 from app.services.app_databases import found_database
+from app.services.docker_engine import Mount
 from app.services.mailcow import MailcowClient
-from app.services.restic import IMAGE, Repo
+from app.services.restic import IMAGE, SOURCE, Repo
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TETRA_REAL_MAILCOW") != "1", reason="needs a Mailcow that it may fill with tests"
@@ -584,14 +585,14 @@ def test_the_panel_backs_it_up_and_brings_ana_back(server, tmp_path, monkeypatch
     ana.put("plain/with.dot", [letter(1033)])
     ana.put("one.two/three.four", [letter(1034), letter(1035)], r"(\Flagged)")
     ana.put(ACCENTED, [letter(1036)])
-    asyncio.run(_there_and_back())
+    asyncio.run(_there_and_back(tmp_path))
 
     assert "_restored" not in dovecot("ls -A /var/vmail")
     left = docker("ps", "--all", "--quiet", "--filter", f"ancestor={IMAGE}").stdout.decode()
     assert left == "", "a container of the panel is left"
 
 
-async def _there_and_back() -> None:
+async def _there_and_back(work: Path) -> None:
     before = as_bags(ana.read())
     kept = {name: bag for name, bag in before.items() if not name.startswith("Restored")}
     assert kept.keys() == {"INBOX", "example.com", "plain/with.dot", "one.two/three.four", ACCENTED}
@@ -614,6 +615,18 @@ async def _there_and_back() -> None:
         async with session_scope() as session:
             held = await session.get(BackupMailbox, (made.id, ana.address))
         assert (held.tenant_id, held.messages) == (tenant, sum(map(Counter.total, before.values())))
+
+        # What a stopped backup leaves goes, and nothing else does.
+        repos = await stores.stores_of("mail")
+        (note := work / "note").mkdir()
+        (note / "stray").write_text("a pass that nobody wrote down")
+        for repo, good in ((repos.here, backup.here_id), (repos.away, backup.away_id)):
+            tag = [f"backup:{made.id}"]
+            stray = (await runner.restic.backup(repo, Mount(str(note), SOURCE, True), tag, host="mail")).id
+            assert {good, stray} <= {i for i, _ in await runner.restic.snapshots(repo)}
+            await runner.forget_strays()
+            assert [i for i, _ in await runner.restic.snapshots(repo)] == [good]
+        await boxes.look_first(made.id, ana.address)
 
         # From this server first, then from the storage alone.
         for only_away in (False, True):

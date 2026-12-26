@@ -37,7 +37,7 @@ const SAID: Record<string, string> = {
   "mail.domain_delete": "turned off mail for {t}",
   "mail.mailbox_add": "made the mailbox {t}",
   "mail.mailbox_delete": "deleted the mailbox {t}",
-  "mail.restore": "brought back mail of {t}",
+  "mail.restore": "started bringing back mail of {t}",
   "mail.alias_add": "added the forward {t}",
   "mail.alias_delete": "removed the forward {t}",
   "plugin.switch_on": "turned on {t}",

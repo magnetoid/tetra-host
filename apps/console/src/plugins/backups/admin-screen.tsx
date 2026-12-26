@@ -20,8 +20,8 @@ export async function AdminScreen() {
       <div>
         <h2 className="mb-1.5 text-base font-semibold">Backups</h2>
         <p className="max-w-[640px] text-muted-foreground">
-          Every team's files and databases and the panel itself are copied each night, and mail more often. Everything is
-          encrypted before it is written.
+          Every team's files and databases and the panel itself are copied each night. Everything is encrypted before it
+          is written.
         </p>
         {!confirmed ? (
           <p className="mt-2 font-medium text-status-err">Nothing is protected yet: no app, no mail and not the panel.</p>

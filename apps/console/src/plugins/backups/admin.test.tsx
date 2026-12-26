@@ -2,6 +2,7 @@ import { cleanup, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
+import { formatDayTime } from "@/lib/format"
 import { forgetBackups } from "@/sample/backups"
 import { openAdmin, setStage, stage } from "@/test/admin"
 
@@ -132,6 +133,17 @@ it("backs up the mail server, now and as often as was chosen", async () => {
   await userEvent.click(mail.getByRole("button", { name: "Back up now" }))
   expect(client).toHaveBeenCalledWith("/admin/backups/mail", { method: "POST", body: undefined })
   expect(await screen.findByText("The backup of the mail server has started.")).toBeInTheDocument()
+})
+
+it("says when the last good backup of mail was, after one that failed", async () => {
+  const [last, good] = stage.store.backups.mail.made
+  Object.assign(last, { status: "error", error: "The disk is full." })
+  await openAdmin("backups")
+  expect(screen.getByText(`The last good one is from ${formatDayTime(good.created_at)}.`)).toBeInTheDocument()
+  cleanup()
+  stage.store.backups.mail.made = [last]
+  await openAdmin("backups")
+  expect(screen.getByText("None of the last ones was good.")).toBeInTheDocument()
 })
 
 it("says when the mail server isn't here, or can't be backed up", async () => {

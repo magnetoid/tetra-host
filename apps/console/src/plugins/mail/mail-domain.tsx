@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import type { Role } from "@/contract/plugins"
@@ -34,13 +34,14 @@ export function MailDomain({
   const canChange = canManage(role)
   const sending = useRef(false)
 
-  async function readAgain() {
+  const { domain } = initial.detail
+  const readAgain = useCallback(async () => {
     try {
-      setMail(await readMailOf(detail.domain, api))
+      setMail(await readMailOf(domain, api))
     } catch {
       toast.error("It's saved, but the mail of this domain couldn't be read again. Reload the page.")
     }
-  }
+  }, [domain])
 
   const send: Send = async <T,>(method: Method, path: string, body?: object, done?: string) => {
     if (sending.current) throw new Error("Wait for the change before this one.")
@@ -64,8 +65,8 @@ export function MailDomain({
         <UsageLine usage={detail.usage} />
         <p className="mt-2 text-[13px] text-muted-foreground"><LastBackup backups={backups} role={role} /></p>
       </section>
-      <Mailboxes detail={detail} canChange={canChange} send={send} />
-      {canChange && <DeletedMailboxes deleted={backups.deleted} send={send} />}
+      <Mailboxes detail={detail} canChange={canChange} send={send} readAgain={readAgain} />
+      {canChange && <DeletedMailboxes deleted={backups.deleted} send={send} readAgain={readAgain} />}
       <Aliases detail={detail} canChange={canChange} send={send} />
       <MailRecords detail={detail} keptHere={keptHere} canChange={canChange} send={send} />
       <Held held={held} canChange={canChange} send={send} />

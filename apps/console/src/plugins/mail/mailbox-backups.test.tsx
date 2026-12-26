@@ -36,6 +36,13 @@ it("says when mail was last backed up", async () => {
   expect(screen.getByText(`Last backup ${madeAt(0)}.`)).toBeInTheDocument()
 })
 
+it("says when the last backup is old, or only on this server", async () => {
+  const [last] = stage.store.backups.mail.made
+  Object.assign(last, { away: false, created_at: new Date(Date.now() - 13 * 3_600_000).toISOString() })
+  await open("member")
+  expect(screen.getByText(/^Last backup .*, only on this server\.$/)).toHaveTextContent(`Last backup ${madeAt(0)}, only on this server. There should be a newer one.`)
+})
+
 it("says that nothing is backed up, and only sends a platform admin to set it up", async () => {
   forgetBackups(stage.store)
   const { unmount } = await open()
@@ -66,8 +73,46 @@ it("brings mail back from the backup that was chosen, and says how it goes", asy
   await act(() => vi.advanceTimersByTimeAsync(3000))
   expect(await dialog.findByText(`Bringing back mail from ${madeAt(2)}`)).toBeInTheDocument()
   await act(() => vi.advanceTimersByTimeAsync(3000))
-  expect(await dialog.findByText(/^2,210 messages are in “Restored \d+ \w+”\.$/)).toBeInTheDocument()
+  // When it was is said too: the next time somebody looks may be weeks later.
+  expect(await dialog.findByText(/^\d+ \w+, \d\d:\d\d: 2,210 messages are in “Restored \d+ \w+”\.$/)).toBeInTheDocument()
   expect(dialog.getByRole("button", { name: "Bring back" })).toBeEnabled()
+})
+
+it("gives the keyboard back to the mailbox when it closes", async () => {
+  await open()
+  const dialog = await openBackups(`ops@${DOMAIN}`)
+  await userEvent.click(dialog.getByRole("button", { name: "Close" }))
+  await waitFor(() => expect(screen.getByRole("button", { name: `Change ops@${DOMAIN}` })).toHaveFocus())
+})
+
+it("says that it couldn't look, until it can again", async () => {
+  await open()
+  const dialog = await openBackups(`ops@${DOMAIN}`)
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  await userEvent.click(await dialog.findByRole("button", { name: "Bring back" }))
+  await dialog.findByText("Waiting its turn")
+  stage.refused = "/mail/mailboxes"
+  await act(() => vi.advanceTimersByTimeAsync(3000))
+  expect(await dialog.findByRole("alert")).toBeInTheDocument()
+  stage.refused = ""
+  await act(() => vi.advanceTimersByTimeAsync(3000))
+  await waitFor(() => expect(dialog.queryByRole("alert")).not.toBeInTheDocument())
+})
+
+it("offers to switch on a mailbox that is switched off, as nothing can be brought back to it", async () => {
+  stage.store.mail.mailboxes.find((m) => m.username === `ops@${DOMAIN}`)!.active = false
+  await open()
+  const dialog = await openBackups(`ops@${DOMAIN}`)
+  await userEvent.click(await dialog.findByRole("button", { name: "Bring back" }))
+  expect(await dialog.findByRole("alert")).toHaveTextContent("This mailbox is switched off. Switch it on first.")
+  await userEvent.click(dialog.getByRole("button", { name: "Close" }))
+  await userEvent.click(screen.getByRole("button", { name: `Change ops@${DOMAIN}` }))
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Switch on" }))
+  expect(await screen.findByText(`ops@${DOMAIN} is switched on.`)).toBeInTheDocument()
+  expect(api).toHaveBeenCalledWith(`/mail/mailboxes/ops%40${DOMAIN}`, { method: "PATCH", body: { active: true } })
+  await userEvent.click(screen.getByRole("button", { name: `Change ops@${DOMAIN}` }))
+  expect(await screen.findByRole("menuitem", { name: "Change size" })).toBeInTheDocument()
+  expect(screen.queryByRole("menuitem", { name: "Switch on" })).not.toBeInTheDocument()
 })
 
 it("says why mail didn't come back, and what was refused", async () => {
@@ -85,7 +130,7 @@ it("never shows an unknown number of messages as zero", async () => {
   Object.assign(stage.store.backups.mail.restores[0], { messages: null })
   await open()
   const dialog = await openBackups(`press@${DOMAIN}`)
-  expect(await dialog.findByRole("status")).toHaveTextContent("The mail is in “Restored 20 Dec”.")
+  expect(await dialog.findByRole("status")).toHaveTextContent("the mail is in “Restored 20 Dec”.")
 })
 
 it("makes a deleted mailbox again, and shows its password once", async () => {
@@ -99,9 +144,24 @@ it("makes a deleted mailbox again, and shows its password once", async () => {
   const shown = await screen.findByRole("alertdialog", { name: `The new password of ${gone}` })
   expect(shown).toHaveTextContent(/smpl-\d+-made-once/)
   await userEvent.click(within(shown).getByRole("button", { name: "Done" }))
+  // Its mail still comes, and may not: that isn't left unsaid.
+  const after = await screen.findByRole("dialog", { name: `Backups of ${gone}` })
+  expect(await within(after).findByRole("status")).toHaveTextContent(/Waiting its turn|Bringing back/)
+  expect(screen.queryByText(/made-once/)).not.toBeInTheDocument()
+  await userEvent.click(within(after).getByRole("button", { name: "Close" }))
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Deleted mailboxes" })).not.toBeInTheDocument())
   expect(screen.queryByText(/made-once/)).not.toBeInTheDocument()
   expect(within(screen.getByRole("list", { name: "Mailboxes" })).getByRole("listitem", { name: gone })).toBeInTheDocument()
+})
+
+it("says nothing of an earlier time when a mailbox was deleted since", async () => {
+  await open()
+  const store = stage.store
+  store.backups.mail.restores.unshift({ ...store.backups.mail.restores[0], id: "old", address: `lena@${DOMAIN}` })
+  await userEvent.click(screen.getByRole("button", { name: `Bring back lena@${DOMAIN}` }))
+  const dialog = within(await screen.findByRole("dialog", { name: `Bring back lena@${DOMAIN}` }))
+  await dialog.findByRole("combobox")
+  expect(dialog.queryByRole("status")).not.toBeInTheDocument()
 })
 
 it("doesn't offer members to bring anything back", async () => {

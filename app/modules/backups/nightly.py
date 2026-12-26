@@ -81,6 +81,7 @@ async def _work(client: httpx.AsyncClient | None, now: datetime | None) -> None:
     runner = BackupRunner()
     try:
         await runner.wake()
+        await Mailboxes(runner).pick_up()
         while await runner.work():
             pass
         await runner.tell(utc_now())

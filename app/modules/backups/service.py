@@ -29,7 +29,7 @@ from app.modules.backups.items import items_of, stacks_in
 from app.modules.backups.nightly import start_work
 from app.modules.backups.restore import BackupNotFound
 from app.modules.backups.runner import BackupRunner, free_space, plan_of
-from app.modules.backups.stores import BackupsNotReady
+from app.modules.backups.stores import BackupsNotReady, ones_turn
 from app.services.docker_engine import DockerEngine, DockerEngineError
 
 NOT_SET_UP = "Backups aren't set up yet. Ask the platform's admin."
@@ -248,6 +248,13 @@ async def mail_state(session: AsyncSession, engine: DockerEngine) -> MailBackups
     )
 
 
+async def mail_is_late(session: AsyncSession, last: datetime | None, now: datetime) -> bool:
+    """Whether there should be a newer backup of mail than this one: two didn't come."""
+    storage = await session.get(BackupStorage, 1)
+    hours = (storage and storage.mail_every_hours) or MAIL_EVERY_HOURS
+    return last is not None and now - last > timedelta(hours=2 * hours)
+
+
 async def of_the_mail(session: AsyncSession) -> list[Backup]:
     return list(await session.scalars(
         select(Backup).where(Backup.kind == MAIL).order_by(Backup.created_at.desc()).limit(10)
@@ -302,6 +309,11 @@ async def delete_now(runner: BackupRunner, backup_id: str) -> Backup:
 
 
 async def _delete(runner: BackupRunner, backup_id: str) -> None:
+    async with session_scope() as session:
+        backup = await session.get(Backup, backup_id)
+    if backup is not None and backup.kind == MAIL:
+        async with ones_turn():  # Once its row is gone nobody would know what it left behind.
+            await runner.forget_strays()
     for place in ("here", "away"):
         async with session_scope() as session:
             backup = await session.get(Backup, backup_id)

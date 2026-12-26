@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Environment, TenantResource, WorkspaceApp
+from app.models import Environment, WorkspaceApp
 from app.models.backup import (
     BEFORE_RESTORE,
     ERROR,
@@ -39,14 +39,10 @@ from app.models.backup import (
     MailboxRestore,
     utc_now,
 )
-from app.models.tenant_resource import (
-    PROVIDER_MAILCOW,
-    RESOURCE_TYPE_MAIL_DOMAIN,
-    RESOURCE_TYPE_MAILBOX,
-)
 from app.models.workspace import ENV_PREVIEW, KIND_APP
 from app.modules.backups import mail, panel
 from app.modules.backups.items import BackupItem, items_of, stacks_in
+from app.modules.backups.owners import Owners, owners, platform_teams
 from app.modules.backups.stores import (
     BackupsNotReady,
     Stores,
@@ -74,6 +70,7 @@ STILL = "The app stands still since its files were copied. The panel tries each 
 CUT_OFF = "The panel restarted meanwhile."
 # Before the apps, so that the newest keys and names are there too.
 PANEL_TIME = "02:30"
+NO_MAILCOW = "Mailcow isn't on this server."
 NO_ROOM_HERE = "No copy on this server: not enough space"
 DUMP = "dump.sql"
 # One made by hand is kept at least this long off the server.
@@ -83,6 +80,8 @@ _PATIENCE = 60
 _MOMENT = 1.0
 # How often mail is copied at once, one pass after the other, until nothing is left out.
 _PASSES = 3
+# An update of Mailcow removes its containers and makes them anew. So long it may take.
+_MAILCOW_AWAY = timedelta(hours=1)
 
 PROBLEMS = (DockerEngineError, ResticError, BackupsNotReady, OSError)
 
@@ -276,10 +275,13 @@ class BackupRunner:
                 select(BackupStore.id).where(BackupStore.tenant_id == MAIL)
             )
         if not await self._mailcow_is_here():
-            raise BackupsNotReady("Mailcow isn't on this server.")
+            raise BackupsNotReady(NO_MAILCOW)
         if has_store is None:
             await stores_of(MAIL)
             await self.enqueue_panel(trigger)
+        return await self._add_mail(trigger)
+
+    async def _add_mail(self, trigger: str) -> Backup:
         async with session_scope() as session:
             item = BackupItem(key=MAIL, kind=MAIL, label="The mail server", service="")
             backup = self.new_backup(BackupPlan.default("", MAIL), MAIL, item, trigger)
@@ -308,12 +310,26 @@ class BackupRunner:
         try:
             backup = await self.enqueue_mail(SCHEDULED)
         except BackupsNotReady:
-            _nothing_there[MAIL] = at
-            return False
+            if not await self._had_mail(now):
+                _nothing_there[MAIL] = at
+                return False
+            if now - at < _MAILCOW_AWAY:
+                return False
+            # It was here a few days ago, so somebody must hear of it. The backup fails and says why.
+            backup = await self._add_mail(SCHEDULED)
         except DockerEngineError as exc:  # The next minute tries again.
             logger.warning("the backup of mail couldn't start: %s", exc)
             return False
         return backup.trigger == SCHEDULED
+
+    @staticmethod
+    async def _had_mail(now: datetime) -> bool:
+        async with session_scope() as session:
+            return bool(await session.scalar(
+                select(Backup.id).where(
+                    Backup.kind == MAIL, Backup.status == OK, Backup.created_at > now - _WEEK
+                ).limit(1)
+            ))
 
     # ── One backup ───────────────────────────────────────────────────────
 
@@ -400,7 +416,8 @@ class BackupRunner:
     ) -> tuple[Snapshot, Repo, str]:
         server = await mail.find(self.engine)
         if server is None:
-            raise BackupsNotReady("Mailcow isn't on this server.")
+            raise BackupsNotReady(NO_MAILCOW)
+        await self.forget_strays()
         # What a mailbox was brought back from, if the panel was stopped before it could remove it.
         try:
             await self.engine.exec_output(server.stack, mail.DOVECOT, mail.remove_script())
@@ -409,11 +426,13 @@ class BackupRunner:
         async with work_folder(backup.id) as folder:
             await mail.copy_into(folder, self.engine, server)
             who = await mail.mailboxes(self.engine, server)
+            async with session_scope() as session:
+                whose = await owners(session)
             source, inside = Mount(str(folder), SOURCE, True), mail.folders_inside(server, SOURCE)
             size = sum([await self.restic.size(m, moving=True) for m in (source, *inside)])
             store, note = await self._store_for(backup, stores, size, dumped=False)
             made, left_out = await self._until_whole(store, server, source, inside, tags, host)
-        await self._write_down(backup.id, who)
+        await self._write_down(backup.id, who, whose)
         return made, store, ". ".join(part for part in (note, _left_out(left_out)) if part)
 
     async def _until_whole(
@@ -428,8 +447,11 @@ class BackupRunner:
                 store, source, tags, host=host, inside=inside, moving=True
             )
             try:
-                there = mail.messages_of(await self.restic.files_in(mail.messages_in(server, SOURCE)))
-                in_it = mail.messages_of(await self.restic.listed(store, made.id, f"{SOURCE}/vmail"))
+                files = await self.restic.files_in(mail.messages_in(server, SOURCE))
+                # Beside the loop: with a lot of mail this takes a second, and the panel must answer.
+                there = await asyncio.to_thread(mail.messages_of, files)
+                files = await self.restic.listed(store, made.id, f"{SOURCE}/vmail")
+                in_it = await asyncio.to_thread(mail.messages_of, files)
             except PROBLEMS:
                 await self._forget_quietly(store, made)
                 raise
@@ -462,28 +484,54 @@ class BackupRunner:
         try:
             await self.restic.forget(store, [snapshot.id])
         except PROBLEMS as exc:
-            logger.warning("a backup of mail that isn't needed stays in the store: %s", exc)
+            logger.warning("a backup of mail that isn't needed goes with the next one: %s", exc)
+
+    async def forget_strays(self) -> None:
+        """What the panel made and lost sight of, when it was stopped between two passes. It has
+        everybody's mail and would stay for good.
+
+        One of a backup that the panel doesn't know at all is left alone: after a server was lost
+        the panel's own database is older than the store, and the newest mail is what is needed."""
+        async with session_scope() as session:
+            store = await session.scalar(select(BackupStore).where(BackupStore.tenant_id == MAIL))
+            known = {
+                f"backup:{backup_id}": tuple(i for i in ids if i) for backup_id, *ids in (await session.execute(
+                    select(Backup.id, Backup.here_id, Backup.away_id).where(Backup.kind == MAIL)
+                )).all()
+            }
+        if store is None:
+            return
+        try:
+            repos = await stores_of(MAIL)
+        except PROBLEMS as exc:
+            logger.warning("the stores of mail couldn't be looked through: %s", exc)
+            return
+        for repo, ready in ((repos.here, store.ready_here), (repos.away, store.ready_away)):
+            if repo is None or not ready:
+                continue
+            try:
+                stray = [
+                    made for made, tags in await self.restic.snapshots(repo)
+                    for tag in tags if tag in known and not made.startswith(known[tag])
+                ]
+                if stray:
+                    await self.restic.forget(repo, stray)
+            except PROBLEMS as exc:  # The next backup tries again.
+                logger.warning("a store of mail couldn't be looked through: %s", exc)
 
     @staticmethod
-    async def _write_down(backup_id: str, who: list[mail.HeldMailbox]) -> None:
-        """Who was in it, and whose they were then."""
+    async def _write_down(backup_id: str, who: list[mail.HeldMailbox], before: Owners) -> None:
+        """Who was in it, and whose they were then. The copy may have taken hours: one that
+        changed hands meanwhile is nobody's, so that no team gets another's mail."""
         async with session_scope() as session:
-            rows = await session.execute(
-                select(TenantResource.external_id, TenantResource.tenant_id).where(
-                    TenantResource.provider == PROVIDER_MAILCOW,
-                    TenantResource.resource_type.in_(
-                        [RESOURCE_TYPE_MAIL_DOMAIN, RESOURCE_TYPE_MAILBOX]
-                    ),
-                )
-            )
-            teams = {name.lower(): team for name, team in rows.all()}
+            after = await owners(session)
             await session.execute(delete(BackupMailbox).where(BackupMailbox.backup_id == backup_id))
             for held in who:
-                domain = held.address.rpartition("@")[2]
+                team = after.of(held.address)
                 session.add(BackupMailbox(
-                    backup_id=backup_id, address=held.address, domain=domain,
-                    # One mailbox may be a team's although the domain isn't.
-                    tenant_id=teams.get(held.address.lower()) or teams.get(domain.lower(), ""),
+                    backup_id=backup_id, address=held.address,
+                    domain=held.address.rpartition("@")[2],
+                    tenant_id=team if team == before.of(held.address) else "",
                     messages=held.messages, bytes=held.bytes, quota_bytes=held.quota_bytes,
                 ))
 
@@ -704,11 +752,13 @@ class BackupRunner:
 
     async def tell(self, now: datetime) -> int:
         """The team's webhooks hear of a backup that failed and of a copy that is a day late,
-        once a day for each item. File names and what a program said stay in the panel."""
+        once a day for each item. Those of the panel and of mail go to the platform's own team.
+        File names and what a program said stay in the panel."""
         async with session_scope() as session:
             wrong = list(await session.scalars(
                 select(Backup).where(
-                    Backup.told_at.is_(None), Backup.environment_id != "",
+                    Backup.told_at.is_(None),
+                    (Backup.environment_id != "") | Backup.kind.in_([PANEL, MAIL]),
                     ((Backup.status == ERROR) & (Backup.trigger != BEFORE_RESTORE)
                      & (Backup.created_at > now - _DAY))
                     | ((Backup.status == OK) & (Backup.away_status == ERROR)
@@ -728,12 +778,15 @@ class BackupRunner:
                 continue
             await self.save(backup.id, told_at=now)
             event = BACKUP_FAILED if backup.status == ERROR else BACKUP_COPY_LATE
+            ours = backup.kind in {PANEL, MAIL}
+            kind = backup.kind if ours or backup.kind == FILES else "database"
             async with session_scope() as session:
-                await NotificationService(session).dispatch(
-                    backup.tenant_id, event,
-                    {"app": backup.stack, "kind": "files" if backup.kind == FILES else "database",
-                     "backup_id": backup.id, "started_at": aware(backup.created_at).isoformat()},
-                )
+                for team in await platform_teams(session) if ours else [backup.tenant_id]:
+                    await NotificationService(session).dispatch(
+                        team, event,
+                        {"app": "" if ours else backup.stack, "kind": kind, "backup_id": backup.id,
+                         "started_at": aware(backup.created_at).isoformat()},
+                    )
             count += 1
         return count
 

@@ -124,6 +124,10 @@ def make_script(restore_id: str) -> str:
     )
 
 
+def space_script() -> str:
+    return f"df -Pk {LIVE}"
+
+
 def count_script(restore_id: str) -> str:
     return f"find {staged(restore_id)} -type f | grep -c -E '/(cur|new)/[^/]+$' || true"
 
@@ -131,7 +135,10 @@ def count_script(restore_id: str) -> str:
 def remove_script(restore_id: str = "") -> str:
     """One folder, or all of them. An import that is cut off goes on in the container, and files
     that went away under it would be taken off the size of the live mailbox."""
-    folder = staged(restore_id) if restore_id else f"{LIVE}/{RESTORED}"
+    above = f"{LIVE}/{RESTORED}"
+    folder = staged(restore_id) if restore_id else above
+    # The one above goes too, unless something else is in it.
+    then = f" && {{ rmdir {above} 2>/dev/null || true; }}" if restore_id else ""
     # The brackets keep the shell that runs this from being found by its own words.
     return f"""running='doveadm.* [i]mport .*{folder}'
 pids=$(pgrep -f "$running") && kill $pids
@@ -140,7 +147,7 @@ for n in $(seq 1 30); do
   sleep 1
 done
 if pgrep -f "$running" >/dev/null; then echo 'Dovecot is still importing.' >&2; exit 1; fi
-rm -rf {folder}"""
+rm -rf {folder}{then}"""
 
 
 def messages_of(paths: Iterable[str]) -> set[tuple[str, str, str]]:

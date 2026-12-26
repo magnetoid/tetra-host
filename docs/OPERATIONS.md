@@ -228,18 +228,26 @@ own backup, also while the plugin is off: one store for the whole mail server, 3
 - **Bringing a mailbox back**: its Mail tab, Change, Backups (`tetra mail backups ADDRESS`, then
   `tetra mail restore ADDRESS --from ID`), for owners and admins of the team. Its mail goes into a new folder,
   "Restored 20 Dec", with its dates and marks. Nothing that is in the mailbox changes. It must have room for it, and
-  be switched on. Calendars and contacts are in the backup, but only come back with the whole server.
+  be switched on (Change, Switch on). Calendars and contacts are in the backup, but only come back with the whole server.
 - **A deleted mailbox** is under "Deleted mailboxes" for as long as a backup has it
   (`tetra mail backups --deleted DOMAIN`). Bringing it back makes it again, with a new password that is shown once.
-- A team sees only backups from the time when the domain was theirs. AI apps see when mail was backed up, and can't
+  It gets the size that it had, more when its mail needs that, and less when the plan has less left.
+- A team sees only backups from the time when the domain was theirs. The platform's own team sees them all, except
+  those from when a mailbox was another team's than now: bringing those back would give one team another's mail.
+- When a backup of mail or of the panel fails, or its copy off the server is a day late, the webhooks of the
+  platform's own team hear of it (`backup.failed`, `backup.copy_late`, with `kind` `mail` or `panel`). So do they when
+  Mailcow is gone for more than an hour. AI apps see when mail was backed up, and can't
   bring any back.
 - **Bringing a mailbox back needs Docker 26 or newer**, both the command and the engine. An older one can't open one
   folder of the mail alone, and opens all of it without a word, so the panel refuses. Backups work with an older one.
 - If a restore is interrupted, the files that it put into `/var/vmail/_restored` are removed when the panel starts
   again, or at the next backup of mail.
+- What a backup leaves in a store when the panel is stopped in the middle goes with the next backup of mail. One that
+  the panel's database doesn't know at all is left alone, as after a lost server it may be the newest mail there is.
 - **Erasing a customer's mail from backups** can't be done for one mailbox alone. It leaves this server after 3 days
   and the storage after 30, plus the 30 for which the storage keeps what was deleted. To be rid of it sooner, delete the
-  backups of mail that have it (`DELETE /api/v1/admin/backups/{id}`), which deletes everybody's mail in them.
+  backups of mail that have it (`DELETE /api/v1/admin/backups/{id}`), which deletes everybody's mail in them. The ids
+  are in `GET /api/v1/mail/mailboxes/{address}/backups`, asked for each address as an admin of the platform's team.
 - Putting back the whole mail server is done by hand so far.
 
 **Not backed up:** managed databases (they have their own backups, see above), previews, folders of the server
