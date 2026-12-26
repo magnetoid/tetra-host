@@ -217,7 +217,12 @@ def server() -> None:
     ana.put("Sent", [letter(n) for n in range(200, 240)], r"(\Seen)")
     ana.put("Work/2026", [letter(n) for n in range(300, 340)], r"(\Seen \Answered)")
     ana.put(ACCENTED, [letter(n) for n in range(400, 405)])
+    # A name with a dot is written differently on the disk, where a dot parts folders.
+    ana.put("example.com", [letter(n) for n in range(410, 413)])
+    ana.put("a/b", [letter(420)])
+    ana.put("a.b", [letter(421), letter(422)])
     dora.put("INBOX", [letter(n) for n in range(600, 610)])
+    dovecot(f"doveadm acl set -u {ana.address} Sent user={bob.address} lookup read")
     # A mailbox has no folder on the disk before its first message or sign-in.
     bob.put("INBOX", [letter(650)])
     carl.put("INBOX", [letter(700, size=300_000)])
@@ -346,13 +351,25 @@ def staged(copied: Copied, person: Person, name: str = STAGING) -> str:
     return f"/var/vmail/{name}"
 
 
-def bring_back(folder: str, person: Person, *, more: str = "") -> subprocess.CompletedProcess:
-    location = f"maildir:{folder}{more}"
-    return inside(
+def bring_back(folder: str, person: Person, *, into: str = BACK) -> subprocess.CompletedProcess:
+    """Without the plugins for quota and sharing. With the first a mailbox that gets full makes
+    doveadm crash halfway, and with the second the sharing of today would become that of then."""
+    location = f"maildir:{folder}:INDEX=MEMORY:BROKENCHAR=^"
+    done = inside(
         "dovecot-mailcow",
-        f"doveadm import -u {shlex.quote(person.address)} -s {shlex.quote(location)} "
-        f"{shlex.quote(BACK)} all",
+        f"doveadm -o plugin/acl= -o plugin/quota= import -u {shlex.quote(person.address)} -s "
+        f"{shlex.quote(location)} {shlex.quote(into)} all",
         code=None,
+    )
+    dovecot(f"doveadm quota recalc -u {shlex.quote(person.address)}")
+    return done
+
+
+def shared_with(person: Person) -> tuple[list[str], str]:
+    names = dovecot(f"doveadm mailbox list -u {person.address}").splitlines()
+    return (
+        sorted(n for n in names if n.startswith("Shared/")),
+        dovecot("grep -v '^[0-9]*$' /var/vmail/shared-mailboxes.db | sort || true"),
     )
 
 
@@ -367,7 +384,7 @@ def test_mail_is_encrypted_on_the_disk(server):
     where = f"/var/vmail/{DOMAIN}/ana/Maildir"
     readable = dovecot(f"grep -rl crocodile {where} || true").split()
     every = int(dovecot(f"find {where} -type f -path '*/cur/*' -o -type f -path '*/new/*' | wc -l"))
-    assert every == 211
+    assert every == 217
     assert len(readable) == 5 and all(".old," in name for name in readable)
     mailbox = ana.read()
     assert len(mailbox["INBOX"]) == 126
@@ -385,7 +402,7 @@ def test_a_running_mail_server_is_copied_whole(copied):
         name for name in listed
         if name.startswith(f"/source/vmail/{DOMAIN}/ana/Maildir/") and re.search(r"/(cur|new)/.", name)
     ]
-    assert len(of_ana) == 211
+    assert len(of_ana) == 217
 
 
 def test_the_accounts_and_the_signing_keys_come_with_it(copied, tmp_path):
@@ -435,24 +452,26 @@ def test_who_is_in_it_is_known_from_the_database(server):
 def test_the_import_opens_encrypted_messages_and_leaves_the_rest_alone(copied):
     before = as_bags(copied.ana)
     assert {name: sum(bag.values()) for name, bag in before.items()} == {
-        "INBOX": 126, "Sent": 40, "Work/2026": 40, ACCENTED: 5,
+        "INBOX": 126, "Sent": 40, "Work/2026": 40, ACCENTED: 5, "example.com": 3, "a/b": 1, "a.b": 2,
     }
     ana.empty()
     ana.put("INBOX", [letter(n) for n in range(900, 903)], r"(\Seen)")
     now, others = ana.read(), bob.read()
     assert as_bags(now).keys() == {"INBOX"}
+    shared = shared_with(bob)
+    found("what ana shares with bob", shared)
+    # What comes back fills it to more than 80 percent, for which Mailcow writes people a message.
+    database(f"UPDATE mailbox SET quota = {6 * MB} WHERE username = '{ana.address}'")
+    dovecot("doveadm auth cache flush")
 
-    folder = staged(copied, ana)
-    done = bring_back(folder, ana, more=":INDEX=MEMORY")
-    found("import with INDEX=MEMORY", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
-    if done.returncode:
-        done = bring_back(folder, ana)
-        found("import without it", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
+    done = bring_back(staged(copied, ana), ana)
+    found("import", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
     assert done.returncode == 0
+    assert shared_with(bob) == shared
 
     after = ana.read()
     found("folders afterwards", sorted(after))
-    back = as_bags(after, below=BACK)
+    back = {name.replace("^2e", "."): bag for name, bag in as_bags(after, below=BACK).items()}
     assert back.keys() == before.keys()
     for name, bag in before.items():
         assert back[name] == bag, name
@@ -466,13 +485,10 @@ def test_the_import_opens_encrypted_messages_and_leaves_the_rest_alone(copied):
         f"{shlex.quote(BACK + '/*')}"
     )
     found("how many came back", repr(count))
-    assert "211" in count
-
-    # What Mailcow counts must still be what is there, although a second copy was open.
-    counted = quota_of(ana)
-    dovecot(f"doveadm quota recalc -u {ana.address}")
-    found("quota after the import, and counted anew", (counted, quota_of(ana)))
-    assert counted == quota_of(ana)
+    assert "217" in count
+    found("quota after the import, counted anew", quota_of(ana))
+    assert quota_of(ana)[1] == "220"
+    found("which programs are there", dovecot("command -v pgrep pkill timeout setsid || true").split())
 
 
 def test_a_second_time_into_the_same_folder(copied):
@@ -483,11 +499,13 @@ def test_a_second_time_into_the_same_folder(copied):
 
 
 def test_a_full_mailbox(copied):
+    """The panel looks for room itself, since nothing else does without the plugin for quota."""
     done = bring_back(staged(copied, ana, "_restored/full"), carl)
     mailbox = carl.read()
     found("import into a full mailbox", (done.returncode, done.stdout[-500:], done.stderr[-1500:]))
     found("what is in it", {name: len(messages) for name, messages in mailbox.items()})
-    assert done.returncode != 0
+    found("its quota", quota_of(carl))
+    assert done.returncode == 0
     assert len(mailbox["INBOX"]) == 1
 
 

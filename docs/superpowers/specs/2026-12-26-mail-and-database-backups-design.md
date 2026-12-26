@@ -76,8 +76,9 @@ The volumes are found by the labels that Docker keeps, not by name. The search i
 Mailcow makes them again. If Mailcow isn't on this server, the panel says that its mail isn't backed up.
 
 - **When:** every six hours, or once a day. **Kept:** 3 days here and 30 off the server, like the rest.
-- **Mail goes on meanwhile.** A message that somebody moves in the moment of copying can be missed. restic reports
-  that, and the panel then makes a second pass at once. What is still missed is in the next backup.
+- **Mail goes on meanwhile.** A message that somebody moves in the moment of copying can be missed, and
+  restic doesn't say so. So the panel compares the messages on the disk with those in the backup, and makes another pass
+  at once if any are absent, three at most. What is still absent is said on the backup, and is in the next one.
 - It is part of the core, like mail itself and like the panel's own backup. Switching the Backups plugin off doesn't
   stop it.
 - It waits in the same queue, so it never runs beside another backup, and the rule of 20 GB free holds for it too.
