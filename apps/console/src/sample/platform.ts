@@ -5,6 +5,7 @@ import type { Plan, TeamCredit } from "@/contract/usage"
 import { accounts, sampleAccounts, type SampleAccounts } from "./accounts"
 import { ok, refuse, type Answer } from "./answer"
 import type { Store } from "./store"
+import { teamsUse } from "./usage"
 
 export type SamplePlatform = {
   teams: PlatformTeam[]
@@ -148,6 +149,11 @@ export function platform(
 
   if (path === "GET admin/overview") return ok(overview(store))
   if (parts[0] === "admin" && parts[1] === "accounts") return accounts(store, method, parts, paged, data, now, note, ownProjects)
+  if (method === "GET" && parts[0] === "admin" && parts[1] === "usage" && parts.length === 3) {
+    if (!usageOn) return refuse(404, "plugin_disabled")
+    if (!p.teams.some((t) => t.slug === parts[2])) return refuse(404, "Account not found.")
+    return ok(teamsUse(store, parts[2], query("period"), now))
+  }
   if (path === "GET admin") {
     return ok({
       admins: [

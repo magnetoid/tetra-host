@@ -19,6 +19,7 @@ from typing import IO, Any
 from app.config import get_settings
 from app.services.child_env import child_env
 from app.services.compose_guard import volume_names
+from app.services.compute import percent_and_memory
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,8 @@ def sanitize_project_name(name: str) -> str:
 # Listing stacks is how pages learn what runs. A Docker that doesn't answer in this time is
 # treated as one that is down, so the pages still open and say "unknown".
 LIST_STACKS_SECONDS = 5.0
+# Docker looks twice at every container, a second apart.
+STATS_SECONDS = 60.0
 
 
 async def _default_runner(
@@ -227,6 +230,14 @@ class Mount:
         kind = "bind" if self.source.startswith("/") else "volume"
         option = f"type={kind},source={self.source},target={self.target}"
         return f"{option},readonly" if self.read_only else option
+
+
+@dataclass(frozen=True, slots=True)
+class Use:
+    """Processor in thousandths of one, and memory in bytes."""
+
+    cpu: int
+    memory: int
 
 
 class DockerEngine:
@@ -512,6 +523,30 @@ class DockerEngine:
                 found.setdefault(stack.strip(), {}).update(dict.fromkeys(names))
         return {stack: list(names) for stack, names in found.items()}
 
+    async def volumes_by_stack(self) -> dict[str, list[str]]:
+        """What ``stack_volumes`` answers, for every stack of the server at once."""
+        made, mounted = await self._all_volumes(), await self.mounted_volumes()
+        found: dict[str, list[str]] = {}
+        for name, stack in sorted(made.items()):
+            stack = stack or next((s for s in sorted(mounted) if name in mounted[s]), "")
+            if stack:
+                found.setdefault(stack, []).append(name)
+        return found
+
+    async def size_of_volumes(self, volumes: list[str], *, name: str, image: str) -> int:
+        """How many bytes the volumes take together, read by a container called ``name`` that can't
+        change them."""
+        mounts = [Mount(volume, f"/v/{n}", read_only=True) for n, volume in enumerate(volumes)]
+        _, out, err = await self.run_once(
+            image, ["nice", "-n", "19", "du", "-sk", *(m.target for m in mounts)],
+            name=name, mounts=mounts, env={}, network=False,
+        )
+        # A file that goes away meanwhile is an error too, but the sizes are there.
+        sizes = [line.split("\t")[0] for line in out.splitlines() if "\t/v/" in line]
+        if len(sizes) != len(volumes):
+            raise DockerEngineError(message=err.strip()[-500:] or "du gave no size", code=502)
+        return sum(map(int, sizes)) * 1024
+
     async def stack_volumes(self, project: str) -> list[str]:
         """Those that Compose made for the stack, and those its containers use without another
         stack having made them: the importer makes its own, and an image may declare some."""
@@ -609,6 +644,28 @@ class DockerEngine:
             "stats", "--no-stream", "--no-trunc", "--format", "{{json .}}", *ids
         )
         return _parse_json_objects(out)
+
+    async def use_by_stack(self) -> dict[str, Use]:
+        """What the running containers of each stack use together, asked for once for the whole server."""
+        try:
+            async with asyncio.timeout(STATS_SECONDS):
+                listed = await self._docker(
+                    "ps", "--no-trunc", "--format", '{{.ID}}\t{{.Label "com.docker.compose.project"}}'
+                )
+                # Naming the containers would fail as soon as one of them stops.
+                stats = await self._docker("stats", "--no-stream", "--no-trunc", "--format", "{{json .}}")
+        except TimeoutError as exc:
+            raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
+        stacks = dict(line.partition("\t")[::2] for line in listed.splitlines())
+        cpu: dict[str, float] = {}
+        memory: dict[str, float] = {}
+        for row in _parse_json_objects(stats):
+            stack = stacks.get(str(row.get("ID") or ""), "").strip()
+            if stack:
+                percent, used = percent_and_memory(row)
+                cpu[stack] = cpu.get(stack, 0) + percent
+                memory[stack] = memory.get(stack, 0) + used
+        return {stack: Use(round(cpu[stack] * 10), round(memory[stack])) for stack in cpu}
 
     async def stats_for_project(self, project: str) -> list[dict[str, Any]]:
         """Live per-container compute snapshot for a compose project (raw docker stats JSON)."""

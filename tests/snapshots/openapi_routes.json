@@ -502,6 +502,16 @@
     "request": null,
     "response": "list[PluginOut]"
   },
+  "GET /api/v1/admin/usage/{slug}": {
+    "operationId": "api_account_usage_api_v1_admin_usage__slug__get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:period"
+    ],
+    "request": null,
+    "response": "MeasuredUseOut"
+  },
   "GET /api/v1/ai/keys": {
     "operationId": "api_ai_keys_api_v1_ai_keys_get",
     "parameters": [
@@ -1105,6 +1115,15 @@
     ],
     "request": null,
     "response": "TeamOut"
+  },
+  "GET /api/v1/console/usage": {
+    "operationId": "api_console_usage_api_v1_console_usage_get",
+    "parameters": [
+      "header:authorization",
+      "query:period"
+    ],
+    "request": null,
+    "response": "MeasuredUseOut"
   },
   "GET /api/v1/dashboard": {
     "operationId": "api_dashboard_api_v1_dashboard_get",

@@ -910,9 +910,10 @@ class UsageResponse(BaseModel):
     disk_mb_limit: int
     domains_used: int
     domains_limit: int
-    mailboxes_used: int = 0
+    # None when the mail server didn't answer.
+    mailboxes_used: int | None = None
     mailboxes_limit: int = 0
-    mail_storage_mb_used: int = 0
+    mail_storage_mb_used: int | None = None
     mail_storage_mb_limit: int = 0
     # Dimensions that are actively enforced (block the action when exceeded).
     enforced: list[str] = ["apps"]

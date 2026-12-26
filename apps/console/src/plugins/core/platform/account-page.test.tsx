@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
@@ -44,6 +44,20 @@ it("says what isn't known and what has no limit", async () => {
     : body
   await openAccount("harbor-cafe")
   expect(["Apps", "Domains", "Mailboxes"].map(number)).toEqual(["3", "2 of 10", "Unknown"])
+})
+
+it("shows what it really used, and leaves that out where Usage is off", async () => {
+  await openAccount("harbor-cafe")
+  const used = part("Used in the last 30 days")
+  expect(within(used.getByRole("list", { name: "Used" })).getAllByRole("listitem")).toHaveLength(5)
+  expect(used.getByRole("list", { name: "Services of Website" })).toHaveTextContent("site")
+  expect(used.getByRole("heading", { name: "By project", level: 4 })).toBeInTheDocument()
+  cleanup()
+  stage.refused = "/admin/usage"
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  await openAccount("harbor-cafe")
+  expect(screen.queryByRole("region", { name: "Used in the last 30 days" })).not.toBeInTheDocument()
+  expect(part("Use").getByText("Plan: Starter")).toBeInTheDocument()
 })
 
 it("lists its people with their second step, and its projects with how they are", async () => {

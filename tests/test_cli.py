@@ -480,36 +480,59 @@ def test_client_usage_issues_get():
     assert result["enforced"] == ["apps"]
 
 
-def test_main_usage_renders_table(monkeypatch, capsys):
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "plan_key": "pro",
-            "apps_used": 2, "apps_limit": 10,
-            "cpu_millicores_used": 1000, "cpu_millicores_limit": 8000,
-            "mem_mb_used": 256, "mem_mb_limit": 4096,
-            "disk_mb_used": 512, "disk_mb_limit": 20480,
-            "domains_used": 1, "domains_limit": 5,
-            "enforced": ["apps"],
-        })
+MEASURED = {
+    "period": "24h", "dates": [],
+    "memory": {"average": 2 * 1024**3, "most": 3 * 1024**3, "by": []}, "cpu": {"average": 750, "by": []},
+    "disk": {"now": 512 * 1024**2, "missing": 1, "by": []}, "traffic": {"total": None, "by": []},
+    "ai": {"total": 4_100_000, "by": []},
+    "projects": [{
+        "slug": "shop", "name": "Shop", "memory": 0, "cpu": 0, "disk": 0, "traffic": None,
+        "services": [
+            {"name": "web", "ref": "shop", "kind": "app", "environment": "Production", "memory": 1536 * 1024**2,
+             "memoryMost": 0, "cpu": 700, "disk": 512 * 1024**2, "traffic": None},
+            {"name": "db", "ref": "shop-db", "kind": "database", "environment": "Staging", "memory": 0,
+             "memoryMost": 0, "cpu": 0, "disk": None, "traffic": None},
+        ],
+    }],
+    "removed": {"memory": 512 * 1024**2, "cpu": 50, "traffic": 7},
+}
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
-    code = main(["usage"])
+
+def test_main_usage_renders_table(monkeypatch, capsys):
+    asked = _mail_cli(monkeypatch, {"GET /api/v1/console/usage": MEASURED, "GET /api/v1/usage": {
+        "plan_key": "pro",
+        "apps_used": 2, "apps_limit": 10,
+        "domains_used": 1, "domains_limit": 5,
+        "mailboxes_used": None, "mailboxes_limit": 25,
+        "enforced": ["apps"],
+    }})
+    assert main(["usage", "--period", "24h"]) == 0
     out = capsys.readouterr().out
-    assert code == 0
-    assert "pro" in out
-    assert "2/10" in out
-    assert "advisory" in out
+    assert asked[0][:2] == ("GET /api/v1/console/usage", "period=24h")
+    assert "memory 2.0 GB (3.0 GB at most)" in out and "processor 0.75 CPU" in out
+    # What isn't known isn't 0.
+    assert "traffic unknown" in out and "disk 512.0 MB (1 not measured yet)" in out and "AI $4.10" in out
+    lines = [line.split() for line in out.splitlines()]
+    assert ["Shop", "web", "1.5", "GB", "0.70", "512.0", "MB", "-"] in lines
+    assert ["Shop", "db", "(Staging)", "0", "B", "0.00", "-", "-"] in lines
+    assert ["(removed", "since)", "512.0", "MB", "0.05", "-", "7", "B"] in lines
+    assert "pro" in out and "2/10" in out and "advisory" in out
+    assert "unknown/25" in out
+
+
+def test_main_usage_of_an_account(monkeypatch, capsys):
+    asked = _mail_cli(monkeypatch, {"GET /api/v1/admin/usage/harbor": MEASURED})
+    assert main(["usage", "--account", "harbor"]) == 0
+    assert [a[:2] for a in asked] == [("GET /api/v1/admin/usage/harbor", "period=7d")]
+    assert "Shop" in capsys.readouterr().out
 
 
 def test_main_usage_shows_mail(monkeypatch, capsys):
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "plan_key": "pro", "apps_used": 0, "apps_limit": 10,
-            "mailboxes_used": 3, "mailboxes_limit": 25,
-            "mail_storage_mb_used": 1536, "mail_storage_mb_limit": 25600,
-        })
-
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    _mail_cli(monkeypatch, {"GET /api/v1/console/usage": MEASURED, "GET /api/v1/usage": {
+        "plan_key": "pro", "apps_used": 0, "apps_limit": 10,
+        "mailboxes_used": 3, "mailboxes_limit": 25,
+        "mail_storage_mb_used": 1536, "mail_storage_mb_limit": 25600,
+    }})
     assert main(["usage"]) == 0
     out = capsys.readouterr().out
     assert "mailboxes" in out and "3/25" in out

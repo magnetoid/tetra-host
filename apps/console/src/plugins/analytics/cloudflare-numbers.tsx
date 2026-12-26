@@ -4,8 +4,8 @@ import type { AtCloudflare } from "@/contract/analytics"
 import { api } from "@/lib/api-server"
 import { formatDay } from "@/lib/format"
 
-import { Sparkline } from "./sparkline"
-import { number, Totals } from "./totals"
+import { Sparkline } from "@/components/ui/sparkline"
+import { number, Totals } from "@/components/ui/totals"
 
 /** What Cloudflare counted for the app's domains. Nothing when none of them is there. */
 export async function CloudflareNumbers({ project, query }: { project: string; query: URLSearchParams }) {

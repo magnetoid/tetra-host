@@ -931,6 +931,11 @@ class TetraClient:
     def usage(self) -> Any:
         return self._request("GET", "/usage")
 
+    def measured_usage(self, period: str = "7d", account: str = "") -> Any:
+        """What was really used. With ``account``, of that account: platform admins only."""
+        path = f"/admin/usage/{account}" if account else "/console/usage"
+        return self._request("GET", path, params={"period": period})
+
     # ── Mail (Phase 2) ────────────────────────────────────────────────────
     def mail(self, refresh: bool = False) -> Any:
         return self._request("GET", "/mail", params={"refresh": "1"} if refresh else None)
