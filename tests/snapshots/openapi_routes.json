@@ -1410,6 +1410,15 @@
     "request": null,
     "response": "MailDomainDetail"
   },
+  "GET /api/v1/mail/domains/{domain}/backups": {
+    "operationId": "domain_backups_api_v1_mail_domains__domain__backups_get",
+    "parameters": [
+      "header:authorization",
+      "path:domain!"
+    ],
+    "request": null,
+    "response": "MailBackupsOut"
+  },
   "GET /api/v1/mail/domains/{domain}/dkim": {
     "operationId": "api_mail_dkim_api_v1_mail_domains__domain__dkim_get",
     "parameters": [
@@ -1427,6 +1436,15 @@
     ],
     "request": null,
     "response": "MailSetup"
+  },
+  "GET /api/v1/mail/mailboxes/{address}/backups": {
+    "operationId": "mailbox_backups_api_v1_mail_mailboxes__address__backups_get",
+    "parameters": [
+      "header:authorization",
+      "path:address!"
+    ],
+    "request": null,
+    "response": "MailboxBackupsOut"
   },
   "GET /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_list_app_passwords_api_v1_mail_mailboxes__username__app_passwords_get",
@@ -2034,6 +2052,14 @@
     "request": "RoleIn",
     "response": "AccountPerson"
   },
+  "POST /api/v1/admin/backups/mail": {
+    "operationId": "back_up_mail_api_v1_admin_backups_mail_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "BackupOut"
+  },
   "POST /api/v1/admin/backups/panel": {
     "operationId": "back_up_panel_api_v1_admin_backups_panel_post",
     "parameters": [
@@ -2588,6 +2614,15 @@
     "request": "MailboxCreateRequest",
     "response": "MailboxChanged"
   },
+  "POST /api/v1/mail/mailboxes/{address}/restore": {
+    "operationId": "restore_mailbox_api_v1_mail_mailboxes__address__restore_post",
+    "parameters": [
+      "header:authorization",
+      "path:address!"
+    ],
+    "request": "MailboxRestoreIn",
+    "response": "MailboxRestoreStarted"
+  },
   "POST /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_create_app_password_api_v1_mail_mailboxes__username__app_passwords_post",
     "parameters": [
@@ -2831,6 +2866,14 @@
     ],
     "request": "PhotoRequest",
     "response": "MeSummary"
+  },
+  "PUT /api/v1/admin/backups/mail": {
+    "operationId": "set_mail_backups_api_v1_admin_backups_mail_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "MailServerBackupsIn",
+    "response": "MailServerBackupsOut"
   },
   "PUT /api/v1/admin/backups/storage": {
     "operationId": "set_storage_api_v1_admin_backups_storage_put",
