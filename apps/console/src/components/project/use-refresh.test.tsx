@@ -1,9 +1,11 @@
 import { act, renderHook } from "@testing-library/react"
+import type { ReactNode } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { router } from "@/test/navigation"
 
-import { useRefresh } from "./use-refresh-while"
+import { BesideMap } from "./beside-map"
+import { useRefresh, useStaysCurrent } from "./use-refresh-while"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 
@@ -43,4 +45,25 @@ it("does nothing without a time", () => {
   show(false)
   show(true)
   expect(router.refresh).not.toHaveBeenCalled()
+})
+
+it("reads the page every half minute, and every three seconds while something is on its way", () => {
+  const { rerender } = renderHook(({ busy }) => useStaysCurrent(busy), { initialProps: { busy: false } })
+  pass(29_000)
+  expect(router.refresh).not.toHaveBeenCalled()
+  pass(1000)
+  expect(router.refresh).toHaveBeenCalledTimes(1)
+  rerender({ busy: true })
+  pass(6000)
+  expect(router.refresh).toHaveBeenCalledTimes(3)
+})
+
+it("leaves the slow reading to the map when it is beside it", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => <BesideMap value={true}>{children}</BesideMap>
+  const { rerender } = renderHook(({ busy }) => useStaysCurrent(busy), { wrapper, initialProps: { busy: false } })
+  pass(60_000)
+  expect(router.refresh).not.toHaveBeenCalled()
+  rerender({ busy: true })
+  pass(3000)
+  expect(router.refresh).toHaveBeenCalledTimes(1)
 })

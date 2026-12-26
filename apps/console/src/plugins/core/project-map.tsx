@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 
 import { BesideMap } from "@/components/project/beside-map"
-import { useRefresh } from "@/components/project/use-refresh-while"
+import { useStaysCurrent } from "@/components/project/use-refresh-while"
 import { Button } from "@/components/ui/button"
 import { Loading, Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/cn"
@@ -21,9 +21,6 @@ const MapCanvas = dynamic(() => import("./map-canvas"), {
   loading: () => <div className="flex-1 p-5"><Loading><Skeleton className="w-1/4" /></Loading></div>,
 })
 
-const QUICK = 3000
-const SLOW = 30_000
-
 const isField = (element: HTMLElement) => element.matches("input, textarea, select, [contenteditable]")
 
 /** The project as a map, as wide as the window, with the pages of the open service beside it. */
@@ -37,7 +34,7 @@ export function ProjectMap({ head, note, team, panel, children, ...map }: MapPro
   children?: ReactNode
 }) {
   const { project, env } = map
-  useRefresh(map.cards.some((c) => c.service?.deploying) ? QUICK : SLOW)
+  useStaysCurrent(map.cards.some((c) => c.service?.deploying))
   const router = useRouter()
   const [activity, setActivity] = useState(false)
   const close = () => router.push(projectLink(project, "overview", { env, view: "map" }), { scroll: false })
