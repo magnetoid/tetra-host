@@ -126,6 +126,25 @@ def real_builder(monkeypatch, host):  # noqa: F811
     return state
 
 
+def test_a_rollback_starts_what_was_built_then(client, host, real_builder):  # noqa: F811
+    """Also when the same commit was built again since, with other settings."""
+
+    async def scenario(team):
+        first = await first_deploy(team)
+        service = DeploysService(None)
+        second = await service.deploy_again(team, "blog")
+        await settled()
+        good, other = (await deployment(first)).image, (await deployment(second)).image
+        assert good != other
+        assert good.startswith(f"tetra-blog:{FIRST[:12]}")
+        assert other in host.images["blog"]
+        await service.rollback_for_tenant(team, first)
+        await settled()
+        assert good in host.images["blog"]
+
+    run(client, scenario)
+
+
 def test_an_app_stays_on_its_port(client, host, real_builder):  # noqa: F811
     """A push only knows the port its hook was made with."""
 

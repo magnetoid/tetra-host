@@ -456,7 +456,7 @@ class DeploysService:
                 build = await self.builder.build_from_git(
                     git_url, ref, project=project, commit=commit, options=config.build,
                     on_line=_on_build_line, on_source=on_source, panel_access=platform,
-                    wanted_ports=[p for p in (live_port, port) if p],
+                    wanted_ports=[p for p in (live_port, port) if p], build_id=deployment_id[:8],
                 )
                 # Point of no return: from here the new version is pushed and started, so a
                 # cancel now could leave a half-started stack. Stop accepting cancels.

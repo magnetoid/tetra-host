@@ -368,9 +368,11 @@ class Builder:
         self, git_url: str, ref: str, *, project: str, commit: str = "",
         options: BuildOptions | None = None, on_line: LineSink | None = None,
         on_source: SourceSink | None = None, panel_access: bool = False,
-        wanted_ports: Sequence[int] = (),
+        wanted_ports: Sequence[int] = (), build_id: str = "",
     ) -> BuildResult:
-        """Clone + build a git repo into an immutable ``tetra-<project>:<sha>`` image."""
+        """Clone + build a git repo into a ``tetra-<project>:<sha>-<build_id>`` image. Without the
+        id, building a commit again with other settings would replace the image that a rollback
+        goes back to."""
         logger.info("building project '%s' from %s@%s", project, git_url, ref)
         dest = f"{self.workdir}/{project}"
         await self._exec(["rm", "-rf", dest])
@@ -383,7 +385,7 @@ class Builder:
         if on_source is not None:
             await on_source(await self._describe(dest, sha))
         tag = sha[:12] if sha else "latest"
-        image = f"tetra-{project}:{tag}"
+        image = f"tetra-{project}:{tag}" + (f"-{build_id}" if build_id else "")
         result = await self.build(
             src_dir, image, on_line=on_line, options=options, wanted_ports=wanted_ports
         )

@@ -16,7 +16,7 @@ rules:
   rule: Image retention counts DISTINCT images (rollback rows re-point at old images
     and must not shrink the window), stands down entirely while any QUEUED/BUILDING
     row exists for the tenant+project, never deletes an image another tenant's rows
-    reference (image names tetra-<project>:<sha> are only per-tenant unique), and
+    reference (image names tetra-<project>:<sha>-<deployment> say nothing about the tenant), and
     deletes registry manifests by TAG only — never by digest, which would sever
     sibling tags sharing a manifest after a build-cache hit.
 ---
