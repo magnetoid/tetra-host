@@ -348,6 +348,63 @@ def test_main_deploys_git_streams_sse_then_reports_domain(monkeypatch, capsys):
     assert "deployed" in out and "demo.apps.test" in out
 
 
+_BUILDING = {"status": "building", "error": "", "domain": ""}
+
+
+def _git_deploy(monkeypatch, streams: list, states: list[dict]) -> int:
+    """`tetra deploys git` with what each look at the log and at the deployment answers."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if path == "/deploys/git":
+            return httpx.Response(200, json={"deployment_id": "dep-42"})
+        if path == "/deploys/dep-42/logs/stream":
+            events = streams.pop(0)
+            if isinstance(events, Exception):
+                raise events
+            return httpx.Response(200, text="".join(
+                f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events
+            ))
+        return httpx.Response(200, json=states.pop(0))
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    return main(["deploys", "git", "https://github.com/x/y", "--name", "demo"])
+
+
+def test_deploys_git_goes_on_when_the_log_ends_before_the_build(monkeypatch, capsys):
+    """The panel ends a log after 15 minutes, and a connection can break. A new log starts over."""
+    code = _git_deploy(monkeypatch, [
+        [("log", "cloning"), ("done", {"status": "building", "timeout": True})],
+        httpx.ReadTimeout("quiet"),
+        [("log", "cloning"), ("log", "built"), ("done", {"status": "ready"})],
+    ], [_BUILDING, {**_BUILDING, "status": "queued"}, {**_BUILDING, "status": "ready", "domain": "demo.test"}])
+    shown = capsys.readouterr()
+    assert code == 0 and shown.err == ""
+    assert shown.out.count("cloning") == 1 and shown.out.count("built") == 1
+    assert "https://demo.test" in shown.out
+
+
+def test_deploys_git_always_says_why_it_failed(monkeypatch, capsys):
+    ended = [("done", {"status": "error"})]
+    assert _git_deploy(monkeypatch, [ended], [{**_BUILDING, "status": "error"}]) == 1
+    assert "build failed" in capsys.readouterr().err
+
+
+def test_a_quiet_build_log_outlasts_the_usual_time_to_answer():
+    waits = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path.rsplit("/")[-1]] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, json={})
+
+    client = make_client(handler)
+    list(client.stream_deploy_logs("dep-42"))
+    client.deploy_status("dep-42")
+    # The panel says something every 15 seconds.
+    assert waits == {"stream": 300, "dep-42": 30}
+
+
 def test_main_requires_login(monkeypatch, tmp_path):
     monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
     monkeypatch.delenv("TETRA_TOKEN", raising=False)

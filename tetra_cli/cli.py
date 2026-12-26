@@ -8,6 +8,7 @@ import os
 import re
 import socket
 import sys
+import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -1609,8 +1610,6 @@ def _print_import_run(run: dict) -> None:
 
 
 def _follow_import(client: TetraClient, run_id: str) -> dict:
-    import time
-
     shown = 0
     while True:
         run = client.import_run(run_id)
@@ -2135,6 +2134,29 @@ def cmd_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _follow_deploy(client: TetraClient, deployment_id: str) -> dict:
+    """Prints the build log until the deployment is over, and returns how it ended. A log can end
+    before that: the panel stops one after 15 minutes. The next starts over, from its first line."""
+    printed = 0
+    while True:
+        line = 0
+        try:
+            for event, data in client.stream_deploy_logs(deployment_id):
+                if event == "log":
+                    line += 1
+                    if line > printed:
+                        print(data)
+                        printed = line
+                elif event == "error":
+                    raise TetraError(data.get("message") or "log stream failed")
+        except httpx.TransportError:
+            pass  # Whether the panel is still there shows below.
+        status = client.deploy_status(deployment_id)
+        if status["status"] not in {"queued", "building"}:
+            return status
+        time.sleep(2)
+
+
 def cmd_deploys_git(args: argparse.Namespace) -> int:
     client = client_from_config()
     start = client.deploy_git(
@@ -2145,20 +2167,13 @@ def cmd_deploys_git(args: argparse.Namespace) -> int:
     if not deployment_id:
         return die("deploy did not start")
     print(c(f"-- building {args.name} (deployment {deployment_id}) --", "90"))
-    # Follow the live SSE build-log stream (server-pushed; same shape as `tetra deploy`).
-    for event, data in client.stream_deploy_logs(deployment_id):
-        if event == "log":
-            print(data if isinstance(data, str) else str(data))
-        elif event == "error":
-            return die(data.get("message", "log stream failed") if isinstance(data, dict) else "log stream failed")
-    # The `done` event carries only status; re-read for the final domain/error.
-    status = client.deploy_status(deployment_id)
-    state = status.get("status", "") if isinstance(status, dict) else ""
-    if state == "ready":
+    status = _follow_deploy(client, deployment_id)
+    if status["status"] == "ready":
         domain = status.get("domain", "")
         print(c("✓ deployed", "1;32") + (c(f"  https://{domain}", "90") if domain else ""))
         return 0
-    return die(status.get("error", "build failed") if isinstance(status, dict) else "build failed")
+    cancelled = status["status"] == "cancelled"
+    return die(status.get("error") or ("the deployment was cancelled" if cancelled else "build failed"))
 
 
 def cmd_deploys_list(args: argparse.Namespace) -> int:

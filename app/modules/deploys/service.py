@@ -192,17 +192,21 @@ async def stream_deploy_log_events(
     *,
     poll_interval: float = 1.0,
     max_seconds: float = 900.0,
+    ping_every: float = 15.0,
 ) -> AsyncIterator[str]:
     """Poll a native deployment via ``fetch`` and emit incremental SSE events.
 
     The Deployment row carries a growing newline-joined log, so each poll diffs by line
     count and emits new lines + status transitions, terminating on a terminal status,
     client disconnect, or the safety timeout. ``fetch`` returns ``(status, log)`` or
-    ``None`` when the deployment is missing/not owned by the caller.
+    ``None`` when the deployment is missing/not owned by the caller. After ``ping_every``
+    seconds without news it sends a comment, which readers skip, so that nobody on the way
+    takes the connection for a dead one.
     """
     sent_lines = 0
     last_status: str | None = None
     elapsed = 0.0
+    quiet = 0.0
     while True:
         if await request.is_disconnected():
             return
@@ -213,17 +217,23 @@ async def stream_deploy_log_events(
         status_value, log_text = current
         if status_value != last_status:
             last_status = status_value
+            quiet = 0.0
             yield _sse_event("status", {"status": status_value})
         lines = log_text.split("\n") if log_text else []
         if len(lines) > sent_lines:
             for line in lines[sent_lines:]:
                 yield _sse_event("log", line)
             sent_lines = len(lines)
+            quiet = 0.0
         if status_value in _TERMINAL_STATES:
             yield _sse_event("done", {"status": status_value})
             return
+        if quiet >= ping_every:
+            quiet = 0.0
+            yield ": ping\n\n"
         await asyncio.sleep(poll_interval)
         elapsed += poll_interval
+        quiet += poll_interval
         if elapsed >= max_seconds:
             yield _sse_event("done", {"status": status_value, "timeout": True})
             return

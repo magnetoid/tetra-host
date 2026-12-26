@@ -18,6 +18,11 @@ class TetraError(Exception):
         self.status = status
 
 
+# How long a build log may be quiet. The panel says something every 15 seconds, an older one only
+# when there is news.
+_LOG_READ_TIMEOUT = 300.0
+
+
 class TetraClient:
     def __init__(
         self,
@@ -662,7 +667,10 @@ class TetraClient:
     def stream_deploy_logs(self, deployment_id: str) -> Iterator[tuple[str, dict]]:
         """Yield (event, data) tuples from a native deploy's SSE build-log stream."""
         url = f"{self.api}/deploys/{deployment_id}/logs/stream"
-        with self._client() as client, client.stream("GET", url, headers=self._headers()) as response:
+        timeout = httpx.Timeout(self._timeout, read=_LOG_READ_TIMEOUT)
+        with self._client() as client, client.stream(
+            "GET", url, headers=self._headers(), timeout=timeout
+        ) as response:
             if response.status_code >= 400:
                 raise TetraError(f"log stream failed ({response.status_code})", response.status_code)
             event = "message"

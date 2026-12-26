@@ -71,6 +71,25 @@ def test_stream_emits_only_new_lines_and_status_transitions_across_polls():
     assert "boom" in text
 
 
+def test_stream_says_something_while_nothing_happens():
+    """Or nginx and the client take the quiet connection for a dead one."""
+    states = iter([*[(STATUS_BUILDING, "→ cloning")] * 7, (STATUS_READY, "→ cloning")])
+
+    async def fetch():
+        return next(states)
+
+    async def collect() -> list[str]:
+        return [
+            chunk async for chunk in stream_deploy_log_events(
+                fetch, _FakeRequest(), poll_interval=0.001, max_seconds=5.0, ping_every=0.003
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk for chunk in chunks if chunk.startswith(":")] == [": ping\n\n"] * 2
+    assert "event: done" in chunks[-1]
+
+
 # ── Endpoint (tenant-scoped) ───────────────────────────────────────────────
 
 
