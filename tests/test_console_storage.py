@@ -152,6 +152,23 @@ def test_a_bucket_whose_credentials_fail_is_not_left_behind(shop, providers, mon
     assert providers.buckets == {} and shop.call("GET", "/storage").json()["buckets"] == []
 
 
+def test_a_bucket_already_gone_at_cloudflare_can_be_deleted(shop, providers, monkeypatch):  # noqa: F811
+    name = shop.call("POST", "/storage", {"name": "Assets"}).json()["bucket"]["name"]
+    providers.buckets.clear()
+
+    async def no_such_account(self, name):
+        raise ProviderAPIError(service="Cloudflare R2", message="Could not route", status_code=404, code=7003)
+
+    with monkeypatch.context() as m:
+        m.setattr(R2Client, "delete_bucket", no_such_account)
+        assert shop.call("DELETE", f"/storage/{name}", confirm="Assets").status_code == 404
+    assert len(shop.call("GET", "/storage").json()["buckets"]) == 1
+
+    assert shop.call("DELETE", f"/storage/{name}", confirm="Assets").status_code == 204
+    assert shop.call("GET", "/storage").json()["buckets"] == []
+    assert shop.call("POST", "/storage", {"name": "Assets"}).status_code == 201
+
+
 def test_names_in_another_script_make_different_buckets(shop, providers):  # noqa: F811
     made = [shop.call("POST", "/storage", {"name": n}) for n in ("Слике", "Документи")]
     assert [m.status_code for m in made] == [201, 201]

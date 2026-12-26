@@ -6,6 +6,7 @@ ownership), and — when credential issuance is configured — mint bucket-scope
 returned ONCE. Writes gated by ``ENABLE_PROVIDER_ACTIONS``.
 """
 
+import logging
 import re
 import secrets
 
@@ -20,8 +21,10 @@ from app.models.tenant_resource import (
 )
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
-from app.services.r2 import NOT_EMPTY, R2Client
+from app.services.r2 import NO_BUCKET, NOT_EMPTY, R2Client
 from app.services.tenant_resources import TenantResourceFilter
+
+logger = logging.getLogger(__name__)
 
 HAS_FILES = (
     "This bucket has files. Empty it first, or delete it on its project's page, "
@@ -148,10 +151,14 @@ class StorageService:
         }
 
     async def _delete_at_r2(self, name: str, *, with_files: bool) -> None:
-        """R2 deletes only an empty bucket."""
+        """R2 deletes only an empty bucket. One that is gone already is as good as deleted."""
         try:
             return await self.client.delete_bucket(name)
         except ProviderAPIError as exc:
+            # Elsewhere than in the default jurisdiction, R2 says so of buckets that exist.
+            if exc.code == NO_BUCKET and self.client.jurisdiction == "default":
+                logger.info("R2 bucket %s was already gone", name)
+                return
             if exc.code != NOT_EMPTY:
                 raise
         if not with_files:

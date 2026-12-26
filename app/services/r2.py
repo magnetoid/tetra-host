@@ -21,8 +21,9 @@ logger = logging.getLogger(__name__)
 
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 
-# R2's code for deleting a bucket that has files or unfinished uploads
-# (https://developers.cloudflare.com/r2/api/error-codes/).
+# R2's codes (https://developers.cloudflare.com/r2/api/error-codes/): there is no such bucket,
+# and it can't be deleted because it has files or unfinished uploads.
+NO_BUCKET = 10006
 NOT_EMPTY = 10008
 FILES_AT_ONCE = 1000
 
@@ -170,4 +171,4 @@ class R2Client:
         }
 
 
-__all__ = ["CLOUDFLARE_API", "NOT_EMPTY", "R2Client", "ProviderAPIError"]
+__all__ = ["CLOUDFLARE_API", "NOT_EMPTY", "NO_BUCKET", "R2Client", "ProviderAPIError"]

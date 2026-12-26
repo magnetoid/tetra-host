@@ -37,6 +37,11 @@ def providers(monkeypatch):
 
     async def delete_bucket(self, name):
         refuse()
+        if name not in state.buckets:
+            raise ProviderAPIError(
+                service="Cloudflare R2", status_code=404, code=10006,
+                message="The specified bucket does not exist.",
+            )
         if state.buckets[name].get("files") or state.buckets[name].get("uploading"):
             raise ProviderAPIError(
                 service="Cloudflare R2", status_code=409, code=10008,
@@ -79,7 +84,8 @@ def providers(monkeypatch):
 
     async def delete_key(self, key_hash):
         refuse()
-        state.keys.pop(key_hash, None)
+        if state.keys.pop(key_hash, None) is None:
+            raise ProviderAPIError(service="OpenRouter", message="API key not found", status_code=404)
 
     for name, fake in {
         "create_bucket": create_bucket, "delete_bucket": delete_bucket, "delete_files": delete_files,

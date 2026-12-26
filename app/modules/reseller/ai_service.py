@@ -6,6 +6,7 @@ is recorded as a ``TenantResource`` for management). Ownership is fail-closed (a
 only manage keys it provisioned → 404 otherwise). Writes gated by ``ENABLE_PROVIDER_ACTIONS``.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
@@ -29,6 +30,8 @@ from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
 from app.services.plugin_settings import plugin_settings
 from app.services.tenant_resources import TenantResourceFilter
+
+logger = logging.getLogger(__name__)
 
 # The metered AI-usage offering key (billing ledger + PricingRule override live under this).
 AI_USAGE_OFFERING = "ai.usage"
@@ -275,7 +278,12 @@ class AiResellerService:
     ) -> None:
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
-        await self.client.delete_key(key_hash)
+        try:
+            await self.client.delete_key(key_hash)
+        except ProviderAPIError as exc:
+            if exc.status_code != 404:
+                raise
+            logger.info("OpenRouter key %s was already gone", key_hash)
         existing = await session.scalar(
             select(TenantResource).where(
                 TenantResource.tenant_id == tenant_id,
