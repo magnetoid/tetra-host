@@ -35,7 +35,7 @@ from tests.other_writer import somebody_else_saves
 # Before any fixture swaps it for a fake.
 REAL_LIST_STACKS = DockerEngine.list_stacks
 
-DUMP = b"-- dump\nCREATE TABLE posts (id int);\n"
+DUMP = b"-- dump\nCREATE TABLE posts (id int);\n--\n-- PostgreSQL database dump complete\n--\n\n"
 
 
 # ── pure helpers ──────────────────────────────────────────────────
@@ -83,6 +83,31 @@ def test_connection_url_escapes_the_password():
     assert url == "mysql://shop:a%2Fb%40c@shop:3306/shop"
     redis = db_engines.connection_url(db_engines.ENGINES["redis"], host="cache", creds={"password": "p"})
     assert redis == "redis://:p@cache:6379/0"
+
+
+def test_a_postgres_restore_is_all_or_nothing(tmp_path):
+    """Everything goes first, also what is newer than the backup, and only a whole dump is kept."""
+    backup, target = tmp_path / "b.sql.gz", tmp_path / "restore.gz"
+    backup.write_bytes(gzip.compress(DUMP))
+    db_engines.write_restore(db_engines.ENGINES["postgres"], backup, target)
+    before, after = gzip.decompress(target.read_bytes()).split(DUMP)
+    assert before.startswith(b"BEGIN;\n") and b"DROP SCHEMA %I CASCADE" in before
+    assert before.index(b"DROP SCHEMA") < before.index(b"CREATE SCHEMA public")
+    assert b"COMMIT" not in before and after.strip() == b"COMMIT;"
+
+    db_engines.write_restore(db_engines.ENGINES["mysql"], backup, target)
+    assert gzip.decompress(target.read_bytes()) == DUMP
+
+
+@pytest.mark.parametrize("cut", [
+    gzip.compress(DUMP)[:-12], gzip.compress(DUMP[:30]), b"not packed at all",
+], ids=["cut-off file", "cut-off dump", "not packed"])
+def test_a_backup_that_isnt_whole_isnt_restored(tmp_path, cut):
+    backup, target = tmp_path / "b.sql.gz", tmp_path / "restore.gz"
+    backup.write_bytes(cut)
+    with pytest.raises(db_engines.InvalidDatabaseSpec, match="isn't whole, so nothing was changed"):
+        db_engines.write_restore(db_engines.ENGINES["postgres"], backup, target)
+    assert not target.exists()
 
 
 def test_apply_tenant_network_keeps_the_default_network():
@@ -180,7 +205,10 @@ def engine_fakes(monkeypatch, tmp_path):
 
     async def exec_from_gzip(self, project, service, script, path):
         with gzip.open(path, "rb") as fh:
-            state["restored"].append((project, script, fh.read()))
+            data = fh.read()
+        async with session_scope() as session:
+            finished = await session.scalars(select(DatabaseBackup).where(DatabaseBackup.status == "ok"))
+            state["restored"].append((project, script, data, len(list(finished))))
 
     for name, fn in {
         "deploy_stack": deploy_stack, "remove_stack": remove_stack,
@@ -392,15 +420,33 @@ def test_backup_restore_and_delete(client, engine_fakes):
 
     restore = client.post(f"{base}/backups/{backup['id']}/restore", headers=h)
     assert restore.status_code == 202, restore.text
-    _wait(client, f"{base}/backups", h, lambda b: b[0]["restore_status"] == "ok")
-    (project, script, data), = engine_fakes["restored"]
-    assert data == DUMP and script.startswith("psql")
+    before, restored = _wait(client, f"{base}/backups", h, lambda b: b[-1]["restore_status"] == "ok")
+    assert restored["id"] == backup["id"] and before["trigger"] == "before_restore"
+    (project, script, data, finished), = engine_fakes["restored"]
+    assert DUMP in data and script.startswith("psql")
+    assert finished == 2, "what was there is backed up before it is replaced"
+    assert not list(Path(engine_fakes["backup_dir"]).rglob("restore.gz"))
 
     removed = client.delete(base, headers=h)
     assert removed.status_code == 200
     assert engine_fakes["removed"] == [(project, True)]
     assert not list(Path(engine_fakes["backup_dir"]).rglob("*.sql.gz"))
     assert client.get(base, headers=h).status_code == 404
+
+
+def test_nothing_is_restored_when_what_is_there_cant_be_backed_up(client, engine_fakes):
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    db = client.post("/api/v1/databases", json={"name": "blog-db", "engine": "mysql"}, headers=h).json()
+    url = f"/api/v1/databases/{db['id']}/backups"
+    client.post(url, headers=h)
+    [backup] = _wait(client, url, h, lambda b: b and b[0]["status"] == "ok")
+    engine_fakes["fail_dump"] = True
+    client.post(f"{url}/{backup['id']}/restore", headers=h)
+    before, restored = _wait(client, url, h, lambda b: b[-1]["restore_status"] not in ("", "running"))
+    assert before["status"] == "error" and restored["restore_status"] == "error"
+    assert restored["restore_error"].startswith("The backup before the restore failed, so nothing was changed: ")
+    assert engine_fakes["restored"] == []
 
 
 def test_failed_backup_is_recorded_and_redis_has_no_backups(client, engine_fakes):

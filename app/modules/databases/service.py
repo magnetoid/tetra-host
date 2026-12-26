@@ -28,6 +28,7 @@ from app.models.database import (
     BACKUP_ERROR,
     BACKUP_OK,
     BACKUP_RUNNING,
+    TRIGGER_BEFORE_RESTORE,
     TRIGGER_MANUAL,
     TRIGGER_SCHEDULED,
     DatabaseBackup,
@@ -540,20 +541,28 @@ class DatabasesService:
                 raise DockerEngineError(
                     message="A backup or restore is already running for this database.", code=409
                 )
-            backup = DatabaseBackup(database_id=db.id, tenant_id=db.tenant_id, trigger=trigger)
-            session.add(backup)
-            await session.flush()
-            stamp = _now().strftime("%Y%m%dT%H%M%SZ")
-            backup.filename = f"{db.tenant_id or 'platform'}/{db.id}/{stamp}-{backup.id[:8]}.sql.gz"
+            backup = await self._new_backup(session, db, trigger)
         _spawn(self._run_backup(backup.id))
         return backup
 
-    async def _run_backup(self, backup_id: str) -> None:
+    @staticmethod
+    async def _new_backup(
+        session: AsyncSession, db: ManagedDatabase, trigger: str
+    ) -> DatabaseBackup:
+        backup = DatabaseBackup(database_id=db.id, tenant_id=db.tenant_id, trigger=trigger)
+        session.add(backup)
+        await session.flush()
+        stamp = _now().strftime("%Y%m%dT%H%M%SZ")
+        backup.filename = f"{db.tenant_id or 'platform'}/{db.id}/{stamp}-{backup.id[:8]}.sql.gz"
+        return backup
+
+    async def _run_backup(self, backup_id: str) -> str:
+        """Returns what went wrong, or nothing."""
         async with session_scope() as session:
             backup = await session.get(DatabaseBackup, backup_id)
             db = await session.get(ManagedDatabase, backup.database_id) if backup else None
             if backup is None or db is None:
-                return
+                return "The backup is gone."
             project, spec = db.project, self.spec_for(db)
             path = _backup_root() / backup.filename
         status, error, size = BACKUP_OK, "", 0
@@ -576,6 +585,7 @@ class DatabasesService:
         await self._finish_backup(backup_id, status, error, size)
         if status == BACKUP_OK:
             await self._prune(backup_id)
+        return error
 
     async def _finish_backup(self, backup_id: str, status: str, error: str, size: int) -> None:
         async with session_scope() as session:
@@ -585,7 +595,7 @@ class DatabasesService:
                 backup.finished_at = _now()
 
     async def _prune(self, backup_id: str) -> None:
-        """Keep the newest ``backup_keep`` scheduled backups; manual ones are left alone."""
+        """Keep the newest ``backup_keep`` scheduled backups; the others are left alone."""
         async with session_scope() as session:
             backup = await session.get(DatabaseBackup, backup_id)
             db = await session.get(ManagedDatabase, backup.database_id) if backup else None
@@ -630,7 +640,8 @@ class DatabasesService:
     async def start_restore(
         self, tenant_id: str | None, database_id: str, backup_id: str
     ) -> DatabaseBackup:
-        """Replace the database's contents with a backup, in the background."""
+        """Replace the database's contents with a backup, in the background. What is there now is
+        backed up first."""
         self._require_actions()
         async with session_scope() as session:
             backup = await self._backup(session, tenant_id, database_id, backup_id)
@@ -643,10 +654,12 @@ class DatabasesService:
                     message="A backup or restore is already running for this database.", code=409
                 )
             backup.restore_status, backup.restore_error = BACKUP_RUNNING, ""
-        _spawn(self._run_restore(backup_id))
+            db = await session.get(ManagedDatabase, backup.database_id)
+            before = await self._new_backup(session, db, TRIGGER_BEFORE_RESTORE)
+        _spawn(self._run_restore(backup_id, before.id))
         return backup
 
-    async def _run_restore(self, backup_id: str) -> None:
+    async def _run_restore(self, backup_id: str, before_id: str) -> None:
         async with session_scope() as session:
             backup = await session.get(DatabaseBackup, backup_id)
             db = await session.get(ManagedDatabase, backup.database_id) if backup else None
@@ -655,9 +668,15 @@ class DatabasesService:
             project, spec = db.project, self.spec_for(db)
             path = _backup_root() / backup.filename
         status, error = BACKUP_OK, ""
+        prepared = path.with_name("restore.gz")
         try:
+            if failed := await self._run_backup(before_id):
+                raise DockerEngineError(
+                    f"The backup before the restore failed, so nothing was changed: {failed}"
+                )
+            await asyncio.to_thread(db_engines.write_restore, spec, path, prepared)
             await self.engine.exec_from_gzip(
-                project, db_engines.SERVICE, db_engines.restore_script(spec), str(path)
+                project, db_engines.SERVICE, db_engines.restore_script(spec), str(prepared)
             )
             logger.info("restore from backup %s finished", backup_id)
         except asyncio.CancelledError:
@@ -667,6 +686,8 @@ class DatabasesService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("restore from backup %s failed: %s", backup_id, exc)
             status, error = BACKUP_ERROR, str(exc)[:500]
+        finally:
+            prepared.unlink(missing_ok=True)
         await self._finish_restore(backup_id, status, error)
 
     async def _finish_restore(self, backup_id: str, status: str, error: str) -> None:

@@ -141,6 +141,7 @@ export function databases(
     if (!found) return refuse(404, "Backup not found.")
     if (found.status !== "ok") return refuse(409, "Only a finished backup can be restored.")
     if (busy(db)) return refuse(409, BUSY)
+    db.backups.unshift({ ...backup(`b-${db.id}-before-${now.getTime()}`, now, "ok"), trigger: "before_restore" })
     Object.assign(found, { restore_status: "ok", restored_at: now.toISOString() })
     return ok(found, 202)
   }

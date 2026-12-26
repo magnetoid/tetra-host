@@ -383,6 +383,12 @@ describe("databases and templates", () => {
     expect(call("POST", "/databases/db-harbor/backups/b-harbor-3/restore").status).toBe(202)
   })
 
+  it("backs a database up before it restores one", () => {
+    call("POST", "/databases/db-harbor/backups/b-harbor-3/restore")
+    const [before] = call("GET", "/databases/db-harbor/backups").body as { trigger: string; status: string }[]
+    expect(before).toMatchObject({ trigger: "before_restore", status: "ok" })
+  })
+
   it("keeps the connection details out of the database's own answer", () => {
     expect(JSON.stringify(call("GET", "/databases/db-harbor").body)).not.toContain("sample-harbor-password")
     expect((call("GET", "/databases/db-harbor/connection").body as { password: string }).password).toBe("sample-harbor-password")
