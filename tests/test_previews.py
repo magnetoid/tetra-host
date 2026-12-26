@@ -3,7 +3,7 @@
 import asyncio
 import json
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.db import session_scope
@@ -328,3 +328,31 @@ def test_list_and_delete_previews_are_tenant_scoped(client, monkeypatch):
     assert client.delete(f"/api/v1/previews/{preview_id}", headers=headers_b).status_code == 404
     assert client.delete(f"/api/v1/previews/{preview_id}", headers=headers_a).status_code == 200
     assert client.get("/api/v1/previews", headers=headers_a).json() == []
+
+
+async def _suspend(slug: str) -> None:
+    async with session_scope() as session:
+        await session.execute(update(Tenant).where(Tenant.slug == slug).values(status="suspended"))
+
+
+def test_a_suspended_team_gets_no_previews_but_loses_them(client, monkeypatch):
+    asyncio.run(_seed(slug="ws", email="o@ws.test"))
+    hook = _create_hook(client, _login(client, "o@ws.test"))
+    calls: list[str] = []
+
+    async def deploy(self, tenant_id, **kwargs):
+        calls.append("deploy")
+        return "dep", ""
+
+    async def remove(self, tenant_id, project, branch):
+        calls.append("remove")
+        return True
+
+    monkeypatch.setattr(DeploysService, "deploy_preview_for_tenant", deploy)
+    monkeypatch.setattr(DeploysService, "teardown_preview_for_branch", remove)
+    asyncio.run(_suspend("ws"))
+    pushed = _post_event(client, hook, "push", {"ref": "refs/heads/dev"})
+    assert (pushed.status_code, pushed.json()["ignored"]) == (200, True)
+    assert _post_event(client, hook, "push", {"ref": "refs/heads/dev", "deleted": True}).json()["preview_removed"]
+    assert _post_event(client, hook, "delete", {"ref": "dev", "ref_type": "branch"}).json()["preview_removed"]
+    assert calls == ["remove", "remove"]

@@ -2538,6 +2538,12 @@ async def api_github_webhook(
     branch = branch_from_ref(push_ref(payload))
     if not branch:  # tag pushes and malformed refs
         return JSONResponse(status_code=200, content={"ok": True, "ignored": True})
+    # Only an active team can put something on the server. What it takes off is handled as before.
+    team = await session.get(Tenant, hook.tenant_id) if hook.tenant_id else None
+    if hook.tenant_id and not payload.get("deleted") and not (team and team.is_active):
+        return JSONResponse(
+            status_code=200, content={"ok": True, "ignored": True, "reason": "The team isn't active."}
+        )
 
     if branch == hook.ref:
         if payload.get("deleted"):

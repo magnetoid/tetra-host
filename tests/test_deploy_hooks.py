@@ -146,6 +146,33 @@ def test_push_to_matching_branch_triggers_redeploy(client, monkeypatch):
     assert calls and calls[0]["project"] == "blog" and calls[0]["ref"] == "main"
 
 
+def test_a_push_of_a_suspended_team_is_not_deployed(client, monkeypatch):
+    tenant_id = asyncio.run(_seed(slug="sus", email="owner@sus.test", app_project="blog"))
+    created = _create_hook(client, _login(client, "owner@sus.test"))
+    calls: list[str] = []
+
+    async def fake_redeploy(self, tenant_id, **kwargs):
+        calls.append(kwargs["project"])
+        return "dep"
+
+    monkeypatch.setattr(DeploysService, "redeploy_for_tenant", fake_redeploy)
+
+    async def suspend():
+        async with session_scope() as session:
+            (await session.get(Tenant, tenant_id)).status = "suspended"
+
+    asyncio.run(suspend())
+    body = json.dumps({"ref": "refs/heads/main"}).encode()
+    r = client.post(
+        f"/api/v1/webhooks/github/{created['id']}", content=body,
+        headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": sign(created["secret"], body)},
+    )
+    assert (r.status_code, r.json()) == (
+        200, {"ok": True, "ignored": True, "reason": "The team isn't active."},
+    )
+    assert calls == []
+
+
 def test_push_to_other_branch_is_ignored(client, monkeypatch):
     # With previews disabled, a non-matching branch push must do nothing
     # (previews-enabled behavior is covered in tests/test_previews.py).
