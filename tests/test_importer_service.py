@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import subprocess
 import uuid
 
 import pytest
@@ -20,6 +21,7 @@ from app.models.import_run import (
     IMPORT_ROLLED_BACK,
     IMPORT_STAGED,
 )
+from app.modules.importers.host import COPY_FILES
 from app.modules.importers.service import STAGE_PORT_OFFSET, CoolifyImporter, ImporterError
 from app.services.docker_engine import DockerEngine
 from app.services.secrets import decrypt
@@ -332,6 +334,53 @@ def test_failed_cutover_restores_coolify(actions_on):
     assert run.state == IMPORT_FAILED
     assert "rolled back to Coolify" in run.error
     assert UUID in fake.running and "mtio" not in fake.running
+
+
+def test_mounted_files_are_copied_again_once_coolify_stopped(actions_on):
+    """What was written since the trial counts, and the trial doesn't write into the real files."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        tenant_id = await _tenant_id()
+        run_id = await _plan(importer, tenant_id)
+        await _act(importer, tenant_id, run_id, "stage")
+        await _act(importer, tenant_id, run_id, "cutover")
+        run = await _run(run_id)
+        await close_db()
+        return run
+
+    run = asyncio.run(main())
+    assert run.state == IMPORT_LIVE, run.log
+    copies = {
+        arg: at for at, call in enumerate(fake.calls) if COPY_FILES in call
+        for arg in call if arg.endswith("/files:/dst")
+    }
+    assert list(copies) == ["/srv/stacks/mtio-staging/files:/dst", "/srv/stacks/mtio/files:/dst"]
+    assert copies["/srv/stacks/mtio/files:/dst"] > fake.calls.index(["compose", "-p", UUID, "stop"])
+    assert any(call[-3:] == ["rm", "-rf", "/dst/mtio-staging"] for call in fake.calls)
+
+
+def test_a_folder_copied_again_holds_what_is_there_now(tmp_path):
+    source, target = tmp_path / "src", tmp_path / "dst"
+    (source / "data").mkdir(parents=True)
+    target.mkdir()
+    script = COPY_FILES.replace("/src/", f"{source}/").replace("/dst/", f"{target}/")
+
+    def copy() -> dict[str, str]:
+        subprocess.run(["sh", "-c", script, "sh", "data", "conf/app.ini"], check=True)
+        return {str(f.relative_to(target)): f.read_text() for f in target.rglob("*") if f.is_file()}
+
+    (source / "conf").mkdir()
+    (source / "conf" / "app.ini").write_text("a")
+    (source / "data" / "old").write_text("old")
+    (source / "data" / ".hidden").write_text("1")
+    assert copy() == {"conf/app.ini": "a", "data/old": "old", "data/.hidden": "1"}
+
+    (source / "conf" / "app.ini").write_text("b")
+    (source / "data" / "old").unlink()
+    (source / "data" / "new").write_text("new")
+    assert copy() == {"conf/app.ini": "b", "data/new": "new", "data/.hidden": "1"}
 
 
 def test_cutover_refuses_when_source_not_serving(actions_on):
