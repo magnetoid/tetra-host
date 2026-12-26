@@ -320,7 +320,8 @@ class Builder:
     async def detect_port(self, image: str, wanted: Sequence[int] = ()) -> int:
         """The EXPOSE port of a built image that gets the visitors (0 if none declared): the first
         of ``wanted`` that it has, else a usual one for web servers. Docker lists them sorted as
-        text, so the first says nothing. 443 is the last choice: the router speaks plain HTTP."""
+        text, so the first says nothing. 443 is the last choice: the router speaks plain HTTP.
+        2019 is where Caddy is administered, from inside only."""
         out = await self._exec([self.docker, "inspect", "--format", "{{json .Config.ExposedPorts}}", image])
         try:
             ports = json.loads(out.strip() or "null")
@@ -333,6 +334,8 @@ class Builder:
             number, _, protocol = str(key).partition("/")
             if number.isdigit() and protocol in ("", "tcp"):
                 exposed.append(int(number))
+        if len(exposed) > 1:
+            exposed = [port for port in exposed if port != 2019]
         for port in (*wanted, *_WEB_PORTS):
             if port in exposed:
                 return port

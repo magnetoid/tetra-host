@@ -479,6 +479,9 @@ def test_build_output_never_shows_the_token():
         (["80/tcp", "8080/tcp", "9000/tcp"], [9000, 8080], 9000),
         (["80/tcp", "8080/tcp", "9000/tcp"], [3000, 8080], 8080),
         ([], [3000], 0),
+        # Caddy's own admin port answers only inside. The panel once took it for the app's, and saved it.
+        (["2019/tcp", "443/tcp", "80/tcp"], [2019], 80),
+        (["2019/tcp"], [], 2019),
     ],
 )
 def test_which_of_several_ports(exposed, wanted, port):

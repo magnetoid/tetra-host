@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Deployment, Environment, TenantResource
+from app.models import Deployment, Environment, TenantResource, UnfinishedInstall
 from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP, WorkspaceApp
@@ -204,6 +204,15 @@ class AppsService:
             await WorkspaceService(session).place(
                 placement, project, kind=KIND_APP, name=project, domain=resolved_domain
             )
+        reserved = await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.tenant_id == (tenant_id or ""),
+                TenantResource.provider == PROVIDER_DOCKER,
+                TenantResource.resource_type == RESOURCE_TYPE_APP,
+                TenantResource.external_id == project,
+            )
+        )
+        session.add(UnfinishedInstall(record_id=reserved, kind=KIND_APP))
         # Images can take minutes to come, and nobody else can save anything while this is open.
         await session.commit()
 
@@ -212,19 +221,33 @@ class AppsService:
         )
         try:
             await self.engine.deploy_public_stack(project, compose, env)
+            try:
+                await self._record_install(session, tenant_id, project, template, resolved_domain, reserved)
+            except BaseException:
+                # What is open here would keep the undoing from saving.
+                await session.rollback()
+                raise
         except BaseException:
             # Release the reservation so a failed install leaves no orphan slot. Everything is
             # caught (not just DockerEngineError), also that the request was cancelled.
             logger.exception("app install failed for '%s' — releasing quota reservation", project)
-            await undo(self._take_back(tenant_id, project))
+            await undo(self.take_back(tenant_id, project))
             raise
 
+        logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
+        return {"ok": True, "project": project, "domain": resolved_domain}
+
+    @staticmethod
+    async def _record_install(
+        session: AsyncSession, tenant_id: str | None, project: str, template: AppTemplate,
+        domain: str, reserved: str,
+    ) -> None:
+        """Record the install as a Deployment so it appears in the deployments history alongside
+        git deploys. builder="app" marks it as a marketplace/compose install (no git fields, no
+        rollback); the stack came up, so it's ready. Saved at once: until then it counts as
+        unfinished, and a restart would take it back."""
         await forget_app(session, tenant_id, project)
-        # Record the install as a Deployment so it appears in the deployments history
-        # alongside git deploys. builder="app" marks it as a marketplace/compose install
-        # (no git fields, no rollback); the stack came up, so it's ready.
-        port = int(template.port) if str(template.port).isdigit() else 0
-        live_line = f"✓ live at https://{resolved_domain}" if resolved_domain else "✓ running"
+        live_line = f"✓ live at https://{domain}" if domain else "✓ running"
         session.add(
             Deployment(
                 tenant_id=tenant_id or "",
@@ -232,20 +255,28 @@ class AppsService:
                 status=STATUS_READY,
                 builder=BUILDER_TEMPLATE,
                 image=template.slug,
-                domain=resolved_domain,
-                port=port,
+                domain=domain,
+                port=int(template.port) if str(template.port).isdigit() else 0,
                 log=f"→ installing {template.name}\n{live_line}",
             )
         )
-        await session.flush()
+        await session.execute(delete(UnfinishedInstall).where(UnfinishedInstall.record_id == reserved))
+        await session.commit()
 
-        logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
-        return {"ok": True, "project": project, "domain": resolved_domain}
-
-    async def _take_back(self, tenant_id: str | None, project: str) -> None:
+    async def take_back(self, tenant_id: str | None, project: str) -> None:
         """Off the server first: the name is only free once nothing is left under it."""
         await self._clear_failed_install(project)
         async with session_scope() as session:
+            await session.execute(
+                delete(UnfinishedInstall).where(
+                    UnfinishedInstall.record_id.in_(
+                        select(TenantResource.id).where(
+                            TenantResource.tenant_id == (tenant_id or ""),
+                            TenantResource.external_id == project,
+                        )
+                    )
+                )
+            )
             await QuotaService(session, tenant_id or "").release(project)
             await session.execute(
                 delete(WorkspaceApp).where(

@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.models.database import DatabaseBackup, ManagedDatabase
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.apps.unfinished import take_back_unfinished
 from app.modules.auth.service import AuthService
 from app.modules.databases.service import DatabasesService, run_scheduled_backups
 from app.services import db_engines
@@ -367,6 +368,71 @@ def test_a_database_that_doesnt_start_leaves_nothing(client, engine_fakes, monke
     assert asyncio.run(go()) == (0, 0)
     [(project, volumes)] = engine_fakes["removed"]
     assert project.startswith("tdb-") and volumes
+
+
+def test_a_database_cut_off_by_a_restart_is_taken_back(client, engine_fakes, monkeypatch):
+    async def deploy_stack(self, project, compose, env=None):
+        raise asyncio.CancelledError
+
+    async def killed(work):
+        work.close()
+
+    async def go():
+        tenant_id = await _seed("acme")
+        with pytest.raises(asyncio.CancelledError):
+            await _create(tenant_id, await _environment(tenant_id))
+        assert await _left() == (1, 1)
+        await take_back_unfinished(client.app)
+        return await _left()
+
+    ran = DockerEngine.deploy_stack
+    monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+    monkeypatch.setattr("app.modules.databases.service.undo", killed)
+    assert asyncio.run(go()) == (0, 0)
+    assert engine_fakes["removed"]
+
+    async def one_that_runs():
+        async with session_scope() as session:
+            team = await session.scalar(select(Tenant.id).where(Tenant.slug == "acme"))
+            env = await session.scalar(select(WorkspaceProject.id))
+            env = await session.scalar(select(Environment.id).where(Environment.project_id == env))
+        await _create(team, env)
+        await take_back_unfinished(client.app)
+        return await _left()
+
+    monkeypatch.setattr(DockerEngine, "deploy_stack", ran)
+    assert asyncio.run(one_that_runs()) == (1, 1)
+
+
+def test_a_restore_keeps_the_backup_it_restores(client, engine_fakes):
+    """The backup that is made before it doesn't clear old ones away. This one is over the number to keep."""
+    async def go():
+        tenant_id = await _seed("acme")
+        await _create(tenant_id, await _environment(tenant_id))
+        root = Path(get_settings().database_backup_dir)
+        async with session_scope() as session:
+            db = await session.scalar(select(ManagedDatabase))
+            db.backup_keep = 1
+            ids = []
+            for day in (1, 2, 3):
+                backup = DatabaseBackup(
+                    database_id=db.id, tenant_id=tenant_id, trigger="scheduled", status="ok",
+                    filename=f"{day}.sql.gz", created_at=datetime(2026, 12, 30 - day, tzinfo=UTC),
+                )
+                session.add(backup)
+                await session.flush()
+                ids.append(backup.id)
+                root.mkdir(parents=True, exist_ok=True)
+                (root / backup.filename).write_bytes(gzip.compress(b"-- PostgreSQL database dump complete\n"))
+            database_id = db.id
+        await DatabasesService().start_restore(tenant_id, database_id, ids[2])
+        while len(asyncio.all_tasks()) > 1:
+            await asyncio.sleep(0.02)
+        async with session_scope() as session:
+            kept = await session.get(DatabaseBackup, ids[2])
+            return kept and (kept.restore_status, kept.restore_error), (root / "3.sql.gz").exists()
+
+    assert asyncio.run(go()) == (("ok", ""), True)
 
 
 def test_databases_are_tenant_isolated(client, engine_fakes):

@@ -525,7 +525,18 @@ class CoolifyImporter:
 
     async def _end_cut_off(self, session: AsyncSession, run: ImportRun) -> None:
         error = "The panel restarted before this was done. Start it again."
-        state = IMPORT_LIVE if run.state in (IMPORT_ROLLING_BACK, IMPORT_FINALIZING) else IMPORT_FAILED
+        state = IMPORT_LIVE if run.state == IMPORT_FINALIZING else IMPORT_FAILED
+        if run.state == IMPORT_ROLLING_BACK:
+            # Either of the two may serve now. Called live, it could be finalized, which removes
+            # Coolify's containers.
+            await self._log(session, run, "the panel restarted during the rollback; going on with it")
+            try:
+                async with asyncio.timeout(RECOVERY_SECONDS):
+                    return await self._rollback(session, run)
+            except Exception as exc:  # noqa: BLE001 — whatever it was, somebody has to look
+                logger.exception("the rollback of import %s couldn't be ended", run.id)
+                why = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+                error = f"The panel restarted during the rollback, and it couldn't be ended. {why}"
         if run.state == IMPORT_CUTTING_OVER:
             await self._log(session, run, "the panel restarted during the cutover; restoring Coolify")
             error = "The panel restarted during the cutover. Coolify serves the app again."

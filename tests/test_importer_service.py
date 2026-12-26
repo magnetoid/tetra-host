@@ -440,7 +440,7 @@ def test_a_cutover_cut_off_by_a_restart_goes_back_to_coolify(actions_on, starts)
 
 
 @pytest.mark.parametrize("state, then", [
-    (IMPORT_STAGING, IMPORT_FAILED), (IMPORT_ROLLING_BACK, IMPORT_LIVE), (IMPORT_FINALIZING, IMPORT_LIVE),
+    (IMPORT_STAGING, IMPORT_FAILED), (IMPORT_FINALIZING, IMPORT_LIVE),
 ])
 def test_what_a_restart_cut_off_can_be_asked_for_again(actions_on, state, then):
     fake = FakeHost()
@@ -456,6 +456,32 @@ def test_what_a_restart_cut_off_can_be_asked_for_again(actions_on, state, then):
     run, before = asyncio.run(main())
     assert (run.state, run.error) == (then, "The panel restarted before this was done. Start it again.")
     assert fake.running == before
+
+
+@pytest.mark.parametrize("starts", [True, False])
+def test_a_rollback_cut_off_by_a_restart_is_brought_to_its_end(actions_on, starts):
+    """Called live again, it could be finalized while Coolify serves, which removes Coolify's containers."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        tenant_id = await _tenant_id()
+        run_id = await _plan(importer, tenant_id)
+        await _act(importer, tenant_id, run_id, "stage")
+        await _act(importer, tenant_id, run_id, "cutover")
+        assert (await _run(run_id)).state == IMPORT_LIVE
+        fake.fail_start = not starts
+        run = await _restarted(importer, run_id, IMPORT_ROLLING_BACK)
+        served = set(fake.running)
+        await close_db()
+        return run, served
+
+    run, served = asyncio.run(main())
+    if starts:
+        assert (run.state, run.error) == (IMPORT_ROLLED_BACK, "")
+        assert UUID in served and "mtio" not in served
+    else:
+        assert run.state == IMPORT_FAILED and "no such container" in run.error
 
 
 def test_cutover_refuses_when_source_not_serving(actions_on):

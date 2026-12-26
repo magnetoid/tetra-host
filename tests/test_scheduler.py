@@ -7,8 +7,10 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.analytics import counting
+from app.modules.apps import unfinished
 from app.modules.apps import upkeep as apps_upkeep
 from app.modules.backups import nightly
+from app.modules.billing import measuring
 from app.modules.databases import service as databases
 from app.modules.domains import upkeep as domains_upkeep
 from app.modules.importers import service as importers
@@ -34,13 +36,14 @@ def loop(monkeypatch):
     """The loop from 02:57:30 to ``until``, with everything it does replaced by nothing."""
     for module, name in (
         (nightly, "tick"), (counting, "count_new"), (databases, "mark_interrupted_operations"),
-        (importers, "recover_interrupted"),
+        (importers, "recover_interrupted"), (unfinished, "take_back_unfinished"),
         (apps_upkeep, "keep_installed_templates_up"), (domains_upkeep, "log_requests_of_own_domains"),
         (scheduler, "run_due_jobs"), (scheduler, "run_database_backups"), (scheduler, "run_uptime_checks"),
         (scheduler, "delete_old_page_views"),
     ):
         monkeypatch.setattr(module, name, _nothing)
     monkeypatch.setattr(nightly, "recover", lambda: None)
+    monkeypatch.setattr(measuring, "tick", lambda _now: None)
     monkeypatch.setattr(scheduler, "DockerEngine", lambda **_: SimpleNamespace(let_router_in_everywhere=_nothing))
     monkeypatch.setattr(scheduler, "datetime", Clock)
     Clock.at = datetime(2026, 1, 1, 2, 57, 30, tzinfo=UTC)

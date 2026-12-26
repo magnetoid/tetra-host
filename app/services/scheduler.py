@@ -182,6 +182,12 @@ async def _loop(app, start: Callable[[Coroutine[None, None, None]], asyncio.Task
     except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
         logger.exception("could not close interrupted database backups")
     try:
+        from app.modules.apps.unfinished import take_back_unfinished
+
+        await take_back_unfinished(app)
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not take back interrupted installs")
+    try:
         from app.modules.importers.service import recover_interrupted
 
         await recover_interrupted()

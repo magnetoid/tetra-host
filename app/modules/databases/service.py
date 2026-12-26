@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Tenant, TenantResource
+from app.models import Tenant, TenantResource, UnfinishedInstall
 from app.models.database import (
     BACKUP_ERROR,
     BACKUP_OK,
@@ -277,28 +277,44 @@ class DatabasesService:
             cpu_millicores=allocation.cpu_millicores, mem_mb=allocation.mem_mb,
         )
         logger.info("creating %s database '%s' (tenant %s)", spec.key, name, tenant)
-        with being_installed(db.project):
+        project = db.project
+        with being_installed(project):
+            session.add(UnfinishedInstall(record_id=database_id, kind=KIND_DATABASE))
             # Images can take minutes to come, and nobody else can save anything while this is open.
             await session.commit()
             try:
                 await self.engine.ensure_network(network, labels={"tetra.tenant": tenant or "platform"})
-                await self.engine.deploy_stack(db.project, compose, {})
+                await self.engine.deploy_stack(project, compose, {})
+                try:
+                    # Saved at once: until then a restart would take the database back.
+                    await session.execute(
+                        delete(UnfinishedInstall).where(UnfinishedInstall.record_id == database_id)
+                    )
+                    await session.commit()
+                except BaseException:
+                    # What is open here would keep the undoing from saving.
+                    await session.rollback()
+                    raise
             except BaseException:  # Also that the request was cancelled.
                 logger.exception("database '%s' failed to start; removing it", name)
-                await undo(self._take_back(db))
+                await undo(self.take_back(tenant, database_id, project))
                 raise
         return db
 
-    async def _take_back(self, db: ManagedDatabase) -> None:
+    async def take_back(self, tenant_id: str, database_id: str, project: str) -> None:
+        """A database that never ran, off the server and off the records."""
         try:
-            await self.engine.remove_stack(db.project, volumes=True)
+            await self.engine.remove_stack(project, volumes=True)
         except DockerEngineError as exc:
-            logger.warning("database '%s' didn't start and wasn't cleared: %s", db.name, exc)
+            logger.warning("database %s didn't start and wasn't cleared: %s", project, exc)
         async with session_scope() as session:
-            await session.execute(delete(ManagedDatabase).where(ManagedDatabase.id == db.id))
+            await session.execute(delete(ManagedDatabase).where(ManagedDatabase.id == database_id))
+            await session.execute(
+                delete(UnfinishedInstall).where(UnfinishedInstall.record_id == database_id)
+            )
             await session.execute(
                 delete(WorkspaceApp).where(
-                    WorkspaceApp.tenant_id == db.tenant_id, WorkspaceApp.external_id == db.project
+                    WorkspaceApp.tenant_id == tenant_id, WorkspaceApp.external_id == project
                 )
             )
 
@@ -567,6 +583,7 @@ class DatabasesService:
                 return "The backup is gone."
             project, spec = db.project, self.spec_for(db)
             path = _backup_root() / backup.filename
+            scheduled = backup.trigger == TRIGGER_SCHEDULED
         status, error, size = BACKUP_OK, "", 0
         try:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -585,7 +602,9 @@ class DatabasesService:
             path.unlink(missing_ok=True)
             status, error = BACKUP_ERROR, str(exc)[:500]
         await self._finish_backup(backup_id, status, error, size)
-        if status == BACKUP_OK:
+        # Only a scheduled one takes the place of an older one. The one before a restore would
+        # otherwise delete what is about to be restored.
+        if scheduled and status == BACKUP_OK:
             await self._prune(backup_id)
         return error
 
@@ -611,6 +630,7 @@ class DatabasesService:
                             DatabaseBackup.database_id == db.id,
                             DatabaseBackup.trigger == TRIGGER_SCHEDULED,
                             DatabaseBackup.status == BACKUP_OK,
+                            DatabaseBackup.restore_status != BACKUP_RUNNING,
                         )
                         .order_by(DatabaseBackup.created_at.desc())
                     )
