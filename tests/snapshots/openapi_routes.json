@@ -1978,7 +1978,7 @@
       "header:authorization"
     ],
     "request": "PasswordChangeRequest",
-    "response": "object"
+    "response": "PasswordChangeResponse"
   },
   "POST /api/v1/account/tokens": {
     "operationId": "api_create_token_api_v1_account_tokens_post",

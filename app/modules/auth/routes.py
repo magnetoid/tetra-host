@@ -8,6 +8,7 @@ from app.modules.auth.schemas import LoginFormData
 from app.modules.auth.service import AuthService, CodeNeeded
 from app.routes import ensure_csrf_token, get_current_admin
 from app.routes.deps import get_auth_service, verify_csrf_token
+from app.services.password_mark import password_mark
 from app.services.sign_in_limits import SignInLimits, TooManyAttempts, WrongSecret
 from app.templating import build_templates
 
@@ -79,6 +80,7 @@ async def login(
 
     request.session.clear()
     request.session["admin_user_id"] = admin.id
+    request.session["password_mark"] = password_mark(admin)
     request.session["admin_email"] = admin.email
     request.session["admin_name"] = admin.full_name
     request.session["role"] = admin.role

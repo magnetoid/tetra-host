@@ -113,6 +113,7 @@ describe("Profile", () => {
 describe("Security", () => {
   it("changes the password, and says when the two don't match", async () => {
     await open("profile")
+    expect(screen.getByText(/signs you out on every other device/)).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText("Current password"), "sample-password")
     await userEvent.type(screen.getByLabelText("New password"), "a-new-long-password")
     await userEvent.type(screen.getByLabelText("New password again"), "a-new-long-passwor")

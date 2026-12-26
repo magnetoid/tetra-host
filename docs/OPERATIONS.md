@@ -18,6 +18,8 @@
   make no admin from them while there is a platform admin who can sign in.
 - To create the first admin or recover an environment, run `scripts/bootstrap-admin.sh`.
 - Rotate passwords by updating the local admin record through the application code path before production handoff.
+- A new password signs the person out everywhere else: sign-ins carry a mark of the password
+  (`app/services/password_mark.py`). API keys and AI apps go on until somebody ends them.
 
 ### Wrong passwords and codes
 

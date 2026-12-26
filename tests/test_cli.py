@@ -9,6 +9,7 @@ import pytest
 from tetra_cli import cli
 from tetra_cli.cli import build_parser, main
 from tetra_cli.client import TetraClient, TetraError
+from tetra_cli.config import save_config, saved_key
 
 
 def make_client(handler, token: str = "tok") -> TetraClient:
@@ -766,6 +767,21 @@ def test_main_account_update_asks_the_password_only_for_another_email(monkeypatc
     assert main(["account", "update", "--email", "new@x.test"]) == 0
     assert calls.pop()[2] == {"full_name": "Ada", "email": "new@x.test", "current_password": "my-password"}
     assert "my-password" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("saved", "after"), [("tok", "a-new-token"), ("a key of its own", "a key of its own")])
+def test_main_account_password_says_what_ends_and_stays_signed_in(monkeypatch, tmp_path, capsys, saved, after):
+    """A computer without a key holds a sign-in, which a new password ends."""
+    monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
+    save_config("http://panel.test", saved)
+    client = make_client(lambda request: httpx.Response(200, json={"ok": True, "token": "a-new-token"}))
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: client)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "a-long-password")
+    assert main(["account", "password"]) == 0
+    out = capsys.readouterr().out
+    assert "signed out on every other device" in out and "API keys keep working" in out
+    assert "a-new-token" not in out
+    assert saved_key()[1] == after
 
 
 def test_main_account_photo(monkeypatch, tmp_path, capsys):

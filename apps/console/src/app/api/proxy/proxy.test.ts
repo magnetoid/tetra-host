@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DELETE, GET, POST } from "./[...path]/route"
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "a-token" }) }), headers: async () => new Headers() }))
+const jar = vi.hoisted(() => ({ get: () => ({ value: "a-token" }), set: vi.fn() }))
+vi.mock("next/headers", () => ({ cookies: async () => jar, headers: async () => new Headers() }))
 
 beforeEach(() => vi.stubEnv("TETRA_SAMPLE_DATA", "1"))
 afterEach(() => vi.unstubAllEnvs())
@@ -43,6 +44,14 @@ describe("with a real backend", () => {
   it("passes a 401 on, so the browser can lead to the sign-in", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Invalid session token." }, { status: 401 })))
     expect((await send(GET, "GET", "plugins")).status).toBe(401)
+  })
+
+  it("stays signed in after a new password, which ends every sign-in, and keeps the new token to itself", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true, token: "a-new-token" })))
+    const answer = await send(POST, "POST", "account/password")
+    expect(answer.status).toBe(200)
+    expect(await answer.json()).toEqual({ ok: true })
+    expect(jar.set).toHaveBeenCalledWith("tetra_host_console_session", "a-new-token", expect.objectContaining({ httpOnly: true }))
   })
 
   it("refuses a change from another site", async () => {

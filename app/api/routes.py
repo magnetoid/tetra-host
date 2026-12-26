@@ -111,6 +111,7 @@ from app.api.contracts import (
     NotificationChannelSummary,
     NotificationTestResult,
     PasswordChangeRequest,
+    PasswordChangeResponse,
     PhotoRequest,
     PlanActivateRequest,
     PlanCreateRequest,
@@ -561,14 +562,15 @@ async def api_account_photo(
     return _me_summary(current_admin)
 
 
-@router.post("/account/password")
+@router.post("/account/password", response_model=PasswordChangeResponse)
 async def api_account_password(
     request: Request,
     payload: PasswordChangeRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
-) -> dict[str, bool]:
-    """Change the signed-in admin's own password (verifies the current one)."""
+) -> PasswordChangeResponse:
+    """Change the signed-in admin's own password (verifies the current one). Every other sign-in
+    ends; API keys stay."""
     try:
         await AuthService(session).change_password(
             current_admin,
@@ -578,7 +580,11 @@ async def api_account_password(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return {"ok": True}
+    # Not for an API key: a sign-in asks for the second step, which a key hasn't passed.
+    by_sign_in = getattr(request.state, "by_sign_in", False)
+    return PasswordChangeResponse(
+        token=create_api_token(request.state.settings, current_admin) if by_sign_in else ""
+    )
 
 
 @router.get("/dashboard", response_model=DashboardResponse)

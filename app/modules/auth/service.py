@@ -253,8 +253,9 @@ class AuthService:
     async def change_password(
         self, admin: AdminUser, *, current_password: str, new_password: str, limits: SignInLimits
     ) -> None:
-        """Change the admin's own password after verifying the current one. Raises
-        ValueError if the current password is wrong or the new one fails policy."""
+        """Change the admin's own password after verifying the current one, which ends all their
+        sign-ins (`app/services/password_mark.py`). Raises ValueError if the current password is
+        wrong or the new one fails policy."""
         await self._confirm(admin, current_password, limits, "Current password is incorrect.")
         self.validate_password(new_password)
         if new_password == current_password:

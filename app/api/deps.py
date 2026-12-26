@@ -17,6 +17,7 @@ from app.models.team import MANAGERS_ONLY, TEAM_MANAGERS
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService, looks_like_personal_token
+from app.services.password_mark import signed_in_since
 from app.services.plugin_state import PLATFORM, PluginStateService
 
 # Set in the scope of a request that the panel makes to itself for an AI app, to the id of the
@@ -68,6 +69,7 @@ async def get_current_api_admin(
     # Personal API tokens (tetra_…) are stored, revocable rows; the stateless
     # login-minted signed token is the fallback (backward compatible).
     admin_id: str | None = None
+    mark: str | None = None
     if looks_like_personal_token(token):
         api_token = await ApiTokenService(session).authenticate(token)
         if api_token is not None:
@@ -80,13 +82,15 @@ async def get_current_api_admin(
             token,
             max_age_seconds=request.state.settings.session_max_age_seconds,
         )
-        admin_id = payload.get("admin_user_id") if payload else None
+        if payload:
+            admin_id, mark = payload.get("admin_user_id"), payload.get("password_mark")
+            request.state.by_sign_in = True
     if not admin_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_VALID)
 
     auth_service = AuthService(session)
     admin = await auth_service.get_admin_by_id(admin_id)
-    if admin is None or not admin.is_active:
+    if admin is None or not admin.is_active or not signed_in_since(admin, mark):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin session is no longer valid.")
     _refuse_changes_of_a_stopped_team(request, admin)
     return admin

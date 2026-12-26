@@ -810,8 +810,13 @@ def cmd_account_password(args: argparse.Namespace) -> int:
     if new != confirm:
         print(c("passwords do not match", "31"))
         return 1
-    client_from_config().account_password(current, new)
+    client = client_from_config()
+    token = client.account_password(current, new).get("token")
+    # A computer that holds a sign-in and no key: the old one has just ended.
+    if token and saved_key()[1] == client.token:
+        save_config(client.base, token)
     print(c("✓", "32") + " password changed")
+    print("  You're signed out on every other device. API keys keep working until you end them.")
     return 0
 
 
