@@ -781,6 +781,8 @@ class ConsoleService:
         ):
             await self.session.delete(row)
         await self.session.delete(preview)
+        # Its stack is gone. What is taken down next takes time, and saves in a session of its own.
+        await self.session.commit()
 
     # ── Environments ──────────────────────────────────────────────
 
