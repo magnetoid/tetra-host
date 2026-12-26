@@ -260,6 +260,7 @@ class CloudflareClient:
             self.http_client, service="Cloudflare", method="POST",
             url=f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records",
             headers=self.headers(), json_body=body,
+            once=True,
         )
         await self.cache.delete(f"cloudflare:records:{zone_id}")
         return payload if isinstance(payload, dict) else {"ok": True}
@@ -275,6 +276,7 @@ class CloudflareClient:
             url=f"https://api.cloudflare.com/client/v4/zones/{zone_id}/custom_hostnames",
             headers=self.headers(),
             json_body={"hostname": hostname, "ssl": {"method": "http", "type": "dv"}},
+            once=True,
         )
         return payload.get("result", {}) if isinstance(payload, dict) else {}
 
@@ -339,6 +341,7 @@ class CloudflareClient:
             url=f"https://api.cloudflare.com/client/v4/zones/{zone_id}/subscription",
             headers=self.headers(),
             json_body={"frequency": frequency, "rate_plan": {"id": rate_plan_id}},
+            once=not update,
         )
         await self.cache.delete("cloudflare:zones")
         return payload.get("result", {}) if isinstance(payload, dict) else {}
@@ -364,6 +367,7 @@ class CloudflareClient:
             self.http_client, service="Cloudflare", method="POST",
             url="https://api.cloudflare.com/client/v4/zones",
             headers=self.headers(), json_body=body,
+            once=True,
         )
         await self.cache.delete("cloudflare:zones")
         return payload.get("result", {}) if isinstance(payload, dict) else {}
@@ -517,6 +521,7 @@ class CloudflareClient:
             url=f"https://api.cloudflare.com/client/v4/zones/{zone_id}/dns_records/import",
             headers=self.headers(),
             files={"file": ("import.txt", bind_text.encode("utf-8"), "text/plain")},
+            once=True,
         )
         await self.cache.delete(f"cloudflare:records:{zone_id}")
         return payload if isinstance(payload, dict) else {"ok": True}

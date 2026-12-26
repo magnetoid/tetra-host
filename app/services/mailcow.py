@@ -294,6 +294,7 @@ class MailcowClient:
             url=f"{self.base_url}/api/v1/{path}",
             headers=self.headers(),
             json_body=body,
+            once=True,
         )
         failure = _failure_message(payload)
         if failure:

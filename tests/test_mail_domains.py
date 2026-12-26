@@ -18,9 +18,11 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_DNS_ZONE,
     RESOURCE_TYPE_MAIL_DOMAIN,
 )
+from app.services.http import ProviderAPIError
 from app.services.mailcow import MailcowClient
 from tests.mail_fakes import cloudflare, mailcow  # noqa: F401 (fixtures)
 from tests.plugin_people import seed_people, team_id
+from tests.test_mail_limits import _plan
 
 URL = "/api/v1/mail/domains"
 NOT_YOURS = "Add this domain under Domains first."
@@ -165,6 +167,57 @@ def test_a_domain_that_cant_be_saved_is_not_left_in_mailcow(client, mailcow, clo
     with pytest.raises(OperationalError):
         client.post(URL, headers=people.owner, json={"domain": "acme.example"})
     assert mailcow.domains == {}
+
+
+def _answer_is_lost(monkeypatch, name: str) -> None:
+    """Mailcow does what it was asked, and its answer never comes."""
+    does = getattr(MailcowClient, name)
+
+    async def lost(self, *args, **kwargs):
+        await does(self, *args, **kwargs)
+        raise ProviderAPIError(service="Mailcow", message="Mailcow request failed.")
+
+    monkeypatch.setattr(MailcowClient, name, lost)
+
+
+def test_a_domain_made_without_an_answer_is_the_teams(client, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    people = seed_people(client)
+    asyncio.run(_give("acme", address="acme.example"))
+    _answer_is_lost(monkeypatch, "create_domain")
+    answer = client.post(URL, headers=people.owner, json={"domain": "acme.example"})
+    assert answer.status_code == 200, answer.text
+    assert asyncio.run(_mail_rows("acme.example")) == [asyncio.run(team_id("acme"))]
+
+
+def test_a_domain_that_was_not_made_is_not_the_teams(client, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    people = seed_people(client)
+    asyncio.run(_give("acme", address="acme.example"))
+
+    async def failed(self, *args, **kwargs):
+        raise ProviderAPIError(service="Mailcow", message="Mailcow request failed.")
+
+    monkeypatch.setattr(MailcowClient, "create_domain", failed)
+    assert client.post(URL, headers=people.owner, json={"domain": "acme.example"}).status_code == 502
+    assert asyncio.run(_mail_rows("acme.example")) == []
+
+
+def test_a_mailbox_made_without_an_answer_shows_its_password(client, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    people = seed_people(client)
+    asyncio.run(_give("acme", mail="acme.example"))
+    asyncio.run(_plan("acme", mailboxes=9, storage_mb=9000))
+    mailcow.add_domain("acme.example")
+    mailcow.add_mailbox("old@acme.example")
+    _answer_is_lost(monkeypatch, "create_mailbox")
+
+    def make(local: str):
+        return client.post("/api/v1/mail/mailboxes", headers=people.owner, json={"local_part": local, "domain": "acme.example", "quota_mb": 256})
+
+    answer = make("new")
+    assert answer.status_code == 200, answer.text
+    given = [kwargs["password"] for name, _, kwargs in mailcow.calls if name == "create_mailbox"]
+    assert given == [answer.json()["password"]]
+    # One that was there before was not made now: the password shown would not open it.
+    assert make("old").status_code == 502
 
 
 def test_platform_team_needs_nothing(client, mailcow, cloudflare):  # noqa: F811

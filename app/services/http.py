@@ -16,6 +16,13 @@ class ProviderAPIError(Exception):
     def __str__(self) -> str:
         return self.message
 
+    @property
+    def unsure(self) -> bool:
+        """What was asked may have been done: there was no answer, or none that says no."""
+        return not self.refused and (
+            self.status_code is None or self.status_code < 400 or self.status_code >= 500
+        )
+
 
 def _reason(response: httpx.Response) -> str:
     """What the provider says is wrong, when it says so in Cloudflare's form."""
@@ -24,6 +31,9 @@ def _reason(response: httpx.Response) -> str:
         return " ".join(str(error["message"]) for error in errors)[:300]
     except (ValueError, KeyError, TypeError):
         return ""
+
+
+_NOT_REACHED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 async def _send_with_retries(
@@ -39,8 +49,13 @@ async def _send_with_retries(
     files: dict[str, Any] | None = None,
     max_attempts: int = 3,
     timeout: float | None = None,
+    once: bool = False,
 ) -> httpx.Response:
     """Send a request with retry/backoff, raising ProviderAPIError on failure.
+
+    ``once`` is for requests that make something. They are repeated only when the provider
+    surely did nothing: it wasn't reached, or it said 429. A repeat after a lost answer
+    would make a second one, or be refused because the first one is there.
 
     Shared core for ``request_json`` and ``request_text``. Supports JSON
     (``json_body``) as well as form/multipart bodies (``data``/``files``) for
@@ -48,6 +63,7 @@ async def _send_with_retries(
     ``timeout`` overrides the client default per call (e.g. long LLM completions).
     """
     last_error: Exception | None = None
+    repeat_after = {429} if once else {429, 500, 502, 503, 504}
 
     for attempt in range(1, max_attempts + 1):
         try:
@@ -67,12 +83,12 @@ async def _send_with_retries(
             # best-effort paths catch ProviderAPIError only. Nothing here raises
             # HTTPStatusError (statuses are handled below).
             last_error = exc
-            if attempt == max_attempts:
+            if attempt == max_attempts or (once and not isinstance(exc, _NOT_REACHED)):
                 break
             await asyncio.sleep(0.25 * attempt)
             continue
 
-        if response.status_code in {429, 500, 502, 503, 504} and attempt < max_attempts:
+        if response.status_code in repeat_after and attempt < max_attempts:
             retry_after = response.headers.get("retry-after")
             delay = float(retry_after) if retry_after and retry_after.isdigit() else 0.5 * attempt
             await asyncio.sleep(delay)
@@ -109,6 +125,7 @@ async def request_json(
     files: dict[str, Any] | None = None,
     max_attempts: int = 3,
     timeout: float | None = None,
+    once: bool = False,
 ) -> Any:
     response = await _send_with_retries(
         client,
@@ -122,6 +139,7 @@ async def request_json(
         files=files,
         max_attempts=max_attempts,
         timeout=timeout,
+        once=once,
     )
     if not response.content:
         return {}

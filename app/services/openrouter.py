@@ -128,7 +128,7 @@ class OpenRouterClient:
             body["limitReset"] = limit_reset
         payload = await request_json(
             self.http_client, service="OpenRouter", method="POST",
-            url=f"{OPENROUTER_API}/keys", headers=self.headers(), json_body=body,
+            url=f"{OPENROUTER_API}/keys", headers=self.headers(), json_body=body, once=True,
         )
         return payload if isinstance(payload, dict) else {}
 

@@ -173,7 +173,7 @@ class HetznerClient:
             body["labels"] = labels
         payload = await request_json(
             self.http_client, service="Hetzner", method="POST",
-            url=f"{HETZNER_API}/servers", headers=self.headers(), json_body=body,
+            url=f"{HETZNER_API}/servers", headers=self.headers(), json_body=body, once=True,
         )
         await self.cache.delete("hetzner:servers")
         return payload if isinstance(payload, dict) else {}

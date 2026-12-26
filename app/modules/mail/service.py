@@ -237,15 +237,20 @@ class MailService:
                 raise QuotaExceeded(reason=NO_MAIL, limit=0, used=0)
             quota_mb, max_mailboxes = usage.storage_mb_limit, usage.mailboxes_limit
         logger.info("provisioning mail domain %s (tenant %s)", domain, tenant_id)
-        await self.client.create_domain(
-            domain,
-            description=description,
-            quota_mb=quota_mb,
-            max_quota_mb=quota_mb,
-            # The per-mailbox default must never exceed the domain cap.
-            def_quota_mb=min(3072, max(1, quota_mb)),
-            max_mailboxes=max_mailboxes,
-        )
+        try:
+            await self.client.create_domain(
+                domain,
+                description=description,
+                quota_mb=quota_mb,
+                max_quota_mb=quota_mb,
+                # The per-mailbox default must never exceed the domain cap.
+                def_quota_mb=min(3072, max(1, quota_mb)),
+                max_mailboxes=max_mailboxes,
+            )
+        except ProviderAPIError as exc:
+            # It wasn't there a moment ago, so if it is now, it was made and the answer was lost.
+            if not exc.unsure or not await self._made_for_nobody(session, domain):
+                raise
 
         # Register ownership immediately so scoping applies from the first read.
         if tenant_id:
@@ -315,6 +320,20 @@ class MailService:
             "dns_records": dns_records,
         }
 
+    async def _made_for_nobody(self, session: AsyncSession, domain: str) -> bool:
+        """Whether Mailcow has the domain and no team does."""
+        if not any(
+            d.domain_name.lower() == domain for d in await self.client.list_domains(refresh=True)
+        ):
+            return False
+        return await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.provider == PROVIDER_MAILCOW,
+                TenantResource.resource_type == RESOURCE_TYPE_MAIL_DOMAIN,
+                TenantResource.external_id == domain,
+            ).limit(1)
+        ) is None
+
     async def delete_domain_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> None:
@@ -360,6 +379,10 @@ class MailService:
         except ProviderAPIError:
             logger.warning("couldn't raise mailcow caps on domain %s", domain)
 
+    async def _has_mailbox(self, username: str, *, refresh: bool = False) -> bool:
+        mailboxes = await self.client.list_mailboxes(refresh=refresh)
+        return any(m.username.lower() == username.lower() for m in mailboxes)
+
     async def create_mailbox_for_tenant(
         self,
         session: AsyncSession,
@@ -376,12 +399,18 @@ class MailService:
         async with _one_at_a_time(tenant_id):
             usage = await self.usage_for_tenant(session, tenant_id)
             QuotaService.check_mail(usage, add_mailboxes=1, add_storage_mb=quota_mb)
+            username = f"{local_part}@{domain}"
+            was_there = await self._has_mailbox(username)
             await self._make_room(domain, usage, add_storage_mb=quota_mb)
             logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
-            await self.client.create_mailbox(
-                local_part, domain, password=password, name=name, quota_mb=quota_mb
-            )
-        username = f"{local_part}@{domain}"
+            try:
+                await self.client.create_mailbox(
+                    local_part, domain, password=password, name=name, quota_mb=quota_mb
+                )
+            except ProviderAPIError as exc:
+                # Made now, with this password, if it is there and wasn't before.
+                if not exc.unsure or was_there or not await self._has_mailbox(username, refresh=True):
+                    raise
         if tenant_id:
             session.add(
                 TenantResource(

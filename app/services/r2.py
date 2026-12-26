@@ -83,7 +83,7 @@ class R2Client:
             body["jurisdiction"] = self.jurisdiction
         payload = await request_json(
             self.http_client, service="Cloudflare R2", method="POST",
-            url=f"{self._base()}/r2/buckets", headers=self.headers(), json_body=body,
+            url=f"{self._base()}/r2/buckets", headers=self.headers(), json_body=body, once=True,
         )
         return payload.get("result", {}) if isinstance(payload, dict) else {}
 
@@ -120,7 +120,7 @@ class R2Client:
         }
         payload = await request_json(
             self.http_client, service="Cloudflare R2", method="POST",
-            url=f"{self._base()}/tokens", headers=self.headers(), json_body=body,
+            url=f"{self._base()}/tokens", headers=self.headers(), json_body=body, once=True,
         )
         result = payload.get("result", {}) if isinstance(payload, dict) else {}
         token_id = str(result.get("id") or "")
