@@ -102,17 +102,27 @@ class World:
         assert source.read_only
         self._say(f"backup {place(repo)} {source.source.rsplit('/', 1)[-1]}")
         self.count += 1
+        self.held[place(repo)].append((f"snap-{self.count}", tags))
         return Snapshot(id=f"snap-{self.count}", files=2, bytes=self.bytes, added=10)
 
     async def copy(self, source, target, snapshot, tag):
         self._say(f"copy {snapshot}")
+        self.held["away"] += [(f"far-{snapshot}", tags) for i, tags in self.held["here"] if i == snapshot]
         return f"far-{snapshot}"
 
     async def forget(self, repo, snapshots):
         self._say(f"forget {place(repo)} {' '.join(sorted(snapshots))}")
+        self.held[place(repo)] = [held for held in self.held[place(repo)] if held[0] not in snapshots]
 
-    async def snapshots(self, repo, *more):
-        return self.held[place(repo)]
+    async def snapshots(self, repo):
+        self._say_only(f"look {place(repo)}")
+        return list(self.held[place(repo)])
+
+    def _say_only(self, what):
+        """Fails when it is to, and isn't written down."""
+        for part, problem in self.broken.items():
+            if part in what:
+                raise problem
 
     async def tidy(self, repo):
         self._say(f"tidy {place(repo)}")

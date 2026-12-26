@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_api_admin, require_team_manager
 from app.config import get_settings
 from app.db import DB_SESSION, session_scope
-from app.models import AdminUser
+from app.models import AdminUser, Tenant
 from app.models.backup import Backup, BackupMailbox, MailboxRestore, utc_now
 from app.modules.backups.mailboxes import Mailboxes
 from app.modules.backups.owners import owners
@@ -109,6 +109,8 @@ class MailboxRestoreStarted(BaseModel):
 
     restore: MailboxRestoreOut
     password: str = ""
+    # When it is smaller than it was, as the plan has no more left.
+    note: str = ""
 
 
 def _refusal(exc: Exception) -> HTTPException:
@@ -146,7 +148,7 @@ async def domain_backups(
     last_at = aware(newest.created_at) if newest else None
     return MailBackupsOut(
         ready=ready, has_storage=has_storage, last_at=last_at,
-        last_away=bool(newest and newest.away_id), late=await mail_is_late(session, last_at, utc_now()),
+        last_away=bool(newest and newest.away_id), late=last_at is not None and await mail_is_late(session, utc_now()),
         deleted=[
             DeletedMailbox(address=box.address, last_at=aware(backup.created_at))
             for backup, box in held if box.address.lower() not in there
@@ -189,12 +191,12 @@ async def restore_mailbox(
         raise HTTPException(403, "Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).")
     address = address.strip().lower()
     service, boxes, team = MailService(request), Mailboxes(), admin.tenant_id or ""
-    password = ""
+    password, note = "", ""
     try:
         await service.check_mailbox(session, admin.tenant_id, address)
         everybody = await _everybody(session, admin)
         now = await service.mailbox_now(address)
-        if now is not None and not now.active:
+        if now is not None and now.off:
             raise BackupsNotReady("This mailbox is switched off. Switch it on first.")
         # The queue writes in a session of its own, and SQLite has one writer.
         await session.commit()
@@ -205,7 +207,9 @@ async def restore_mailbox(
             if now is None:
                 password = generate_password()
                 owner = (await owners(session)).of_domain(address) if everybody else ""
-                await _make_again(service, session, owner or team, address, body.backup_id, password)
+                note = await _make_again(
+                    service, session, team, owner or team, address, body.backup_id, password
+                )
         except BaseException:  # The plan's refusal too, which is answered elsewhere.
             await session.rollback()
             await boxes.withdraw(wanted.id)
@@ -220,7 +224,7 @@ async def restore_mailbox(
             record(own, admin, "mail.restore", address, f"{at}, made again" if password else at)
     except Exception:  # noqa: BLE001 — it has begun, and the password is shown only in this answer
         logger.exception("bringing back mail of %s isn't in the activity", address)
-    return MailboxRestoreStarted(restore=MailboxRestoreOut.of(wanted, backup), password=password)
+    return MailboxRestoreStarted(restore=MailboxRestoreOut.of(wanted, backup), password=password, note=note)
 
 
 def _amount(mb: int) -> str:
@@ -228,11 +232,11 @@ def _amount(mb: int) -> str:
 
 
 async def _make_again(
-    service: MailService, session: AsyncSession, team: str, address: str, backup_id: str,
+    service: MailService, session: AsyncSession, asking: str, team: str, address: str, backup_id: str,
     password: str,
-) -> None:
+) -> str:
     """A mailbox that was deleted, for the team that has its domain. It gets the size that it had,
-    more when its mail needs that, and less when the plan has less left."""
+    more when its mail needs that, and less when the plan has less left, which the answer says."""
     if await service.is_alias(address):
         raise BackupsNotReady(
             "This address is an alias now. Delete the alias first, then bring the mailbox back."
@@ -242,13 +246,20 @@ async def _make_again(
     needs = -(-held.bytes * 11 // (10 * MB))
     size = max(-(-held.quota_bytes // MB) or _USUAL_MB, needs)
     usage = await service.usage_for_tenant(session, team)
+    theirs = await session.get(Tenant, team) if team != asking else None
+    plan, more = "your plan", "ask for a larger plan"
+    if theirs is not None:
+        plan, more = f"the plan of {theirs.name}", "give them a larger one"
+        if not usage.unlimited and usage.mailboxes_used >= usage.mailboxes_limit:
+            raise BackupsNotReady(f"There is no mailbox left in {plan}. Delete one, or {more}.")
     # Without room for one more mailbox the plan's own refusal says so, below.
+    wished = size
     if not usage.unlimited and usage.mailboxes_used < usage.mailboxes_limit:
         left = max(usage.storage_mb_limit - usage.storage_mb_used, 0)
         if left < needs:
             raise BackupsNotReady(
-                f"This mailbox needs {_amount(needs)}, and your plan has {_amount(left)} of mail left. "
-                "Make room, or ask for a larger plan."
+                f"This mailbox needs {_amount(needs)}, and {plan} has {_amount(left)} of mail left. "
+                f"Make room, or {more}."
             )
         size = min(size, left) or 1
     local_part, _, domain = address.partition("@")
@@ -264,3 +275,6 @@ async def _make_again(
             "The mail server didn't make this mailbox again. Ask the platform's admin."
         ) from exc
     await session.commit()
+    if size == wished:
+        return ""
+    return f"Its size is {_amount(size)} now instead of {_amount(wished)}, as {plan} has no more left."

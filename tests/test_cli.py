@@ -2640,7 +2640,8 @@ def _mail_backups(monkeypatch, *, password=""):
             "ready": True, "has_storage": False, "last_at": held["created_at"],
             "deleted": [{"address": "gone@acme.example", "last_at": "2026-12-23T21:00:00Z"}]},
         "POST /api/v1/mail/mailboxes/ann@acme.example/restore": {
-            "restore": {**came, "folder": "", "status": "waiting"}, "password": password},
+            "restore": {**came, "folder": "", "status": "waiting"}, "password": password,
+            "note": "Its size is 1 GB now instead of 5 GB, as your plan has no more left."},
     })
 
 
@@ -2669,6 +2670,7 @@ def test_mail_restore_asks_and_prints_a_new_password_once(monkeypatch, capsys):
     assert main(["mail", "restore", "ann@acme.example", "--from", "b12", "--yes"]) == 0
     out = capsys.readouterr().out
     assert "a new folder" in out and '""' not in out and out.count(made) == 1
+    assert "1 GB now instead of 5 GB" in out
     assert sent[-1][2] == {"backup_id": "b1234567-x"}
 
 

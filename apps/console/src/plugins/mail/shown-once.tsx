@@ -7,7 +7,15 @@ import { CopyButton } from "@/components/ui/copy-button"
 import { useGoBack } from "@/components/ui/go-back"
 
 /** A password the panel made, shown this once. Closing it forgets it. */
-export function ShownOnce({ title, password, onClose }: { title: string; password: string; onClose: () => void }) {
+export function ShownOnce({
+  title, password, note, onClose,
+}: {
+  title: string
+  password: string
+  /** What else to know about the mailbox. */
+  note?: string
+  onClose: () => void
+}) {
   const goBack = useGoBack()
   return (
     <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
@@ -26,6 +34,7 @@ export function ShownOnce({ title, password, onClose }: { title: string; passwor
             <code className="min-w-0 flex-1 font-mono wrap-anywhere">{password}</code>
             <CopyButton text={password} what="password" />
           </div>
+          {note && <p className="mt-3 wrap-anywhere">{note}</p>}
           <div className="mt-5 flex justify-end">
             <Button variant="primary" onClick={onClose}>Done</Button>
           </div>

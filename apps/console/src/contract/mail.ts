@@ -93,7 +93,12 @@ export type MailboxRestore = {
 export type MailboxBackups = Omit<MailBackups, "deleted" | "late"> & { backups: MailboxBackup[]; restores: MailboxRestore[] }
 
 /** Answer of bringing mail back. `password` is set only when the mailbox had to be made again: shown this once. */
-export type MailboxRestoreStarted = { restore: MailboxRestore; password: string }
+export type MailboxRestoreStarted = {
+  restore: MailboxRestore
+  password: string
+  /** That it is smaller than it was, as the plan has no more left. Empty otherwise. */
+  note: string
+}
 
 export type AppPassword = { id: number; name: string; active: boolean }
 

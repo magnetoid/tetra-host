@@ -12,6 +12,8 @@ from app.db import session_scope
 from app.models import BackupMailbox, Tenant, TenantResource
 from app.models.plugin_state import PluginSwitch
 from app.modules.backups import runner, service
+from app.modules.backups.begun import begun
+from app.modules.backups.owners import CHANGED_HANDS
 from app.modules.backups.restore import BackupNotFound, Restores
 from app.modules.backups.runner import last_mail_time
 from app.modules.backups.stores import BackupsNotReady
@@ -450,68 +452,106 @@ async def platform_team():
         return team.id
 
 
+def in_store(world, place="here"):
+    """Of mail. The panel is backed up with the first one."""
+    return [i for i, tags in world.held[place] if "app:mail" in tags]
+
+
+async def stopped_between_passes(world):
+    """The first pass is in the store, and the panel is stopped before anything is written down."""
+    original = world.listed
+
+    async def stop(*args):
+        raise RuntimeError("the panel was stopped")
+
+    world.listed = stop
+    with pytest.raises(RuntimeError):
+        await world.runner.work()
+    world.listed = original
+    await world.runner.recover()
+
+
 def test_what_a_stopped_backup_left_in_the_store_goes(world):
-    """The panel was stopped between two passes, so nobody wrote down which backup it had made."""
     async def work():
         await ready()
         good = await one_of_mail(world)
         world.now = NOON + timedelta(hours=6)
         cut_off = await world.runner.enqueue_mail("scheduled")
-        world.held = {
-            "here": [
-                (good.here_id, [f"backup:{good.id}", "app:mail"]), ("lost", [f"backup:{cut_off.id}"]),
-                # The panel's database may be older than the store, after a server was lost.
-                ("newer", ["backup:nobody-knows"]), ("by-hand", []),
-            ],
-            "away": [(good.away_id, [f"backup:{good.id}"]), ("lost-far", [f"backup:{good.id}"])],
-        }
-        world.said.clear()
+        await stopped_between_passes(world)
+        assert len(in_store(world)) == 2
         await work_all(world)
-        return [s for s in world.said if s.startswith("forget")]
+        last = (await all_backups(kind="mail"))[-1]
+        assert (last.id, last.status) == (cut_off.id, "ok")
+        return in_store(world) == [good.here_id, last.here_id], in_store(world, "away"), begun()
 
-    assert run(work) == ["forget here lost", "forget away lost-far"]
+    whole, away, notes = run(work)
+    assert whole and len(away) == 2 and notes == []
 
 
-def test_a_short_id_is_still_the_same_backup(world):
-    """The whole id is what restic lists. A backup that is good must never look like a stray."""
+def test_a_good_backup_that_its_row_does_not_name_stays(world):
+    """An older database after a lost server, or a storage that was changed and changed back: the
+    row is there without the id, and what is in the store may be the newest mail there is."""
     async def work():
         await ready()
         good = await one_of_mail(world)
-        world.held["here"] = [(f"{good.here_id}0123456789", [f"backup:{good.id}"])]
-        world.said.clear()
+        first = await world.runner.enqueue_mail("manual")
+        await change(good.id, away_id="", away_status="error")
+        world.held["away"].append(("whole", [f"backup:{first.id}", "app:mail", "run:elsewhere"]))
+        await work_all(world)
+        await one_of_mail(world, at=NOON + timedelta(hours=6))
+        return in_store(world, "away")[:2], good.away_id
+
+    kept, copy = run(work)
+    assert kept == [copy, "whole"]
+
+
+def test_a_copy_whose_id_was_not_written_down_stays(world):
+    async def work():
+        await ready()
+        world.broken = {"look here": ResticError("no answer")}  # So the note stays.
+        made = await one_of_mail(world)
+        world.broken = {}
+        await change(made.id, away_id="", away_status="error")
         await world.runner.forget_strays()
-        return world.said
+        return in_store(world, "away") == [f"far-{made.here_id}"], len(begun())
 
-    assert run(work) == []
+    assert run(work) == (True, 1)
 
 
-def test_deleting_a_failed_backup_takes_what_it_left_too(world):
+def test_a_pass_that_could_not_be_forgotten_goes_later(world):
+    async def work():
+        await ready()
+        world.holds = [3, 4, 4]
+        world.broken = {"forget here": ResticError("no answer")}
+        made = await one_of_mail(world)
+        assert made.status == "ok" and len(in_store(world)) == 3
+        world.broken = {}
+        # The whole id is what restic lists: a good backup must never look like a stray.
+        world.held["here"] = [(f"{i}-in-whole", tags) for i, tags in world.held["here"]]
+        await world.runner.forget_strays()
+        return in_store(world) == [f"{made.here_id}-in-whole"], begun()
+
+    assert run(work) == (True, [])
+
+
+def test_deleting_a_backup_takes_all_that_the_stores_have_of_it(world):
+    """Somebody's mail is to be erased, and the storage didn't answer when its copy was made."""
     async def work():
         await ready()
         made = await one_of_mail(world)
-        await change(made.id, status="error", here_id="", away_id="")
-        world.held["here"] = [("lost", [f"backup:{made.id}"])]
-        world.said.clear()
+        await change(made.id, away_id="", away_status="error")
+        world.broken = {"look away": ResticError("no answer")}
         await service._delete(world.runner, made.id)
-        return [s for s in world.said if s.startswith("forget")], await all_backups(kind="mail")
+        assert await all_backups(kind="mail") == [] == in_store(world)
+        assert len(in_store(world, "away")) == 1
+        world.broken = {}
+        await world.runner.forget_strays()
+        return in_store(world, "away"), begun()
 
-    assert run(work) == (["forget here lost"], [])
-
-
-def test_a_store_that_cannot_be_looked_through_does_not_stop_the_backup(world):
-    async def broken(repo, *more):
-        raise ResticError("no answer")
-
-    async def work():
-        await ready()
-        await one_of_mail(world)
-        world.snapshots = broken
-        return (await one_of_mail(world, at=NOON + timedelta(hours=6))).status
-
-    assert run(work) == "ok"
+    assert run(work) == ([], [])
 
 
-def test_a_domain_that_changes_hands_meanwhile_is_nobodys(world):
+def test_a_domain_that_changes_hands_meanwhile_is_given_to_nobody(world):
     async def work():
         await ready()
         team, _ = await a_team()
@@ -527,7 +567,22 @@ def test_a_domain_that_changes_hands_meanwhile_is_nobodys(world):
         world.backup = backup
         return [held[2] for held in await who_was_in((await one_of_mail(world)).id)]
 
-    assert run(work) == ["", ""]
+    # Not "", which is what a platform admin may bring back for whoever has it now.
+    assert run(work) == [CHANGED_HANDS, ""]
+
+
+def test_a_mailbox_goes_with_its_domain_to_another_team(world):
+    """In Platform admin only the domain is given to the other team, not each mailbox."""
+    async def work():
+        await ready()
+        team, _ = await a_team()
+        other, _ = await a_team("other", stack="blog")
+        await gives(team, "ana@shop.example", "mailbox")
+        await gives(other)
+        return other, (await who_was_in((await one_of_mail(world)).id))[0][2]
+
+    other, whose = run(work)
+    assert whose == other
 
 
 def test_a_mailbox_that_a_platform_admin_made_is_its_domains_team(world):

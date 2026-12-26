@@ -88,7 +88,7 @@ def mailcow(monkeypatch) -> FakeMailcow:
             MailcowMailbox(
                 username=address, name=m["name"], domain=address.split("@", 1)[1],
                 quota_bytes=m["quota_mb"] * 1024 * 1024, quota_used_bytes=m["used_mb"] * 1024 * 1024,
-                active=m.get("active", True),
+                active=m.get("active", True), off=not m.get("active", True),
             )
             for address, m in sorted(fake.mailboxes.items())
         ]

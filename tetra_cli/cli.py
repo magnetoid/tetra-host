@@ -3015,6 +3015,8 @@ def cmd_mail_restore(args: argparse.Namespace) -> int:
     answer = client.restore_mailbox(args.address, backup_id)
     print(c("✓", "32") + f" it has begun; see how it goes, and in which folder, with: tetra mail backups {args.address}")
     _print_made_password(args.address, answer)
+    if answer.get("note"):
+        print(f"  {answer['note']}")
     return 0
 
 

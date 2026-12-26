@@ -236,18 +236,21 @@ own backup, also while the plugin is off: one store for the whole mail server, 3
   those from when a mailbox was another team's than now: bringing those back would give one team another's mail.
 - When a backup of mail or of the panel fails, or its copy off the server is a day late, the webhooks of the
   platform's own team hear of it (`backup.failed`, `backup.copy_late`, with `kind` `mail` or `panel`). So do they when
-  Mailcow is gone for more than an hour. AI apps see when mail was backed up, and can't
-  bring any back.
+  Mailcow is still gone an hour after a backup was due. That isn't a watch on the mail server: it may be hours later.
+- A mailbox that went from one team to another while it was copied can't be brought back from that backup by anybody.
+- AI apps see when mail was backed up, and can't bring any back.
 - **Bringing a mailbox back needs Docker 26 or newer**, both the command and the engine. An older one can't open one
   folder of the mail alone, and opens all of it without a word, so the panel refuses. Backups work with an older one.
 - If a restore is interrupted, the files that it put into `/var/vmail/_restored` are removed when the panel starts
   again, or at the next backup of mail.
-- What a backup leaves in a store when the panel is stopped in the middle goes with the next backup of mail. One that
-  the panel's database doesn't know at all is left alone, as after a lost server it may be the newest mail there is.
+- What a backup leaves in a store when the panel is stopped in the middle goes with the next backup of mail. The panel
+  only looks for what this server began (`.mail-begun` in the folder of the backups): anything else that its database
+  doesn't know is left alone, as after a lost server it may be the newest mail there is.
 - **Erasing a customer's mail from backups** can't be done for one mailbox alone. It leaves this server after 3 days
   and the storage after 30, plus the 30 for which the storage keeps what was deleted. To be rid of it sooner, delete the
-  backups of mail that have it (`DELETE /api/v1/admin/backups/{id}`), which deletes everybody's mail in them. The ids
-  are in `GET /api/v1/mail/mailboxes/{address}/backups`, asked for each address as an admin of the platform's team.
+  backups of mail that have it (`DELETE /api/v1/admin/backups/{id}`), which deletes everybody's mail in them. Every
+  backup from the time when the mailbox was there has it. All of them are in `GET /api/v1/admin/backups`, under `mail`,
+  with their ids and times. If the storage doesn't answer, its copy goes with the next backup of mail.
 - Putting back the whole mail server is done by hand so far.
 
 **Not backed up:** managed databases (they have their own backups, see above), previews, folders of the server

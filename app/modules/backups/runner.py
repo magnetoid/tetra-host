@@ -41,8 +41,9 @@ from app.models.backup import (
 )
 from app.models.workspace import ENV_PREVIEW, KIND_APP
 from app.modules.backups import mail, panel
+from app.modules.backups.begun import begin, begun
 from app.modules.backups.items import BackupItem, items_of, stacks_in
-from app.modules.backups.owners import Owners, owners, platform_teams
+from app.modules.backups.owners import CHANGED_HANDS, Owners, owners, platform_teams
 from app.modules.backups.stores import (
     BackupsNotReady,
     Stores,
@@ -377,6 +378,8 @@ class BackupRunner:
             **({"here_id": made.id} if in_store is stores.here
                else {"away_id": made.id, "away_status": OK}),
         )
+        if backup.kind == MAIL:
+            await self.forget_strays()
         if copy and in_store is stores.here and stores.away is not None:
             return await self.copy_away(saved)
         return saved
@@ -431,6 +434,7 @@ class BackupRunner:
             source, inside = Mount(str(folder), SOURCE, True), mail.folders_inside(server, SOURCE)
             size = sum([await self.restic.size(m, moving=True) for m in (source, *inside)])
             store, note = await self._store_for(backup, stores, size, dumped=False)
+            tags = [*tags, begin(backup.id)]
             made, left_out = await self._until_whole(store, server, source, inside, tags, host)
         await self._write_down(backup.id, who, whose)
         return made, store, ". ".join(part for part in (note, _left_out(left_out)) if part)
@@ -484,45 +488,45 @@ class BackupRunner:
         try:
             await self.restic.forget(store, [snapshot.id])
         except PROBLEMS as exc:
-            logger.warning("a backup of mail that isn't needed goes with the next one: %s", exc)
+            logger.warning("a backup of mail that isn't needed is forgotten later: %s", exc)
 
     async def forget_strays(self) -> None:
-        """What the panel made and lost sight of, when it was stopped between two passes. It has
-        everybody's mail and would stay for good.
-
-        One of a backup that the panel doesn't know at all is left alone: after a server was lost
-        the panel's own database is older than the store, and the newest mail is what is needed."""
-        async with session_scope() as session:
-            store = await session.scalar(select(BackupStore).where(BackupStore.tenant_id == MAIL))
-            known = {
-                f"backup:{backup_id}": tuple(i for i in ids if i) for backup_id, *ids in (await session.execute(
-                    select(Backup.id, Backup.here_id, Backup.away_id).where(Backup.kind == MAIL)
-                )).all()
-            }
-        if store is None:
-            return
+        """What backups of mail left in the stores when the panel was stopped between two passes,
+        a pass couldn't be forgotten, or one was deleted while a store didn't answer."""
         try:
+            notes = begun()
+            if not notes:
+                return
             repos = await stores_of(MAIL)
-        except PROBLEMS as exc:
-            logger.warning("the stores of mail couldn't be looked through: %s", exc)
-            return
-        for repo, ready in ((repos.here, store.ready_here), (repos.away, store.ready_away)):
-            if repo is None or not ready:
-                continue
-            try:
-                stray = [
-                    made for made, tags in await self.restic.snapshots(repo)
-                    for tag in tags if tag in known and not made.startswith(known[tag])
-                ]
+            async with session_scope() as session:
+                store = await session.scalar(select(BackupStore).where(BackupStore.tenant_id == MAIL))
+                rows = {n.backup_id: await session.get(Backup, n.backup_id) for n in notes}
+            later = set()
+            for place in ("here", "away"):
+                repo = getattr(repos, place)
+                if repo is None or not getattr(store, f"ready_{place}"):
+                    continue
+                stray, there = [], await self.restic.snapshots(repo)
+                for note in notes:
+                    row = rows[note.backup_id]
+                    named = getattr(row, f"{place}_id") if row else ""
+                    found = [i for i, tags in there if note.tag in tags]
+                    if row and row.status == OK and not named:
+                        # A copy whose id wasn't written down is as good as one. It goes with its row.
+                        later |= {note} if found else set()
+                    else:
+                        stray += [i for i in found if not (named and i.startswith(named))]
                 if stray:
                     await self.restic.forget(repo, stray)
-            except PROBLEMS as exc:  # The next backup tries again.
-                logger.warning("a store of mail couldn't be looked through: %s", exc)
+            for note in set(notes) - later:
+                note.file.unlink(missing_ok=True)
+        except PROBLEMS as exc:  # The next backup tries again.
+            logger.warning("what a backup of mail left couldn't be forgotten: %s", exc)
 
     @staticmethod
     async def _write_down(backup_id: str, who: list[mail.HeldMailbox], before: Owners) -> None:
         """Who was in it, and whose they were then. The copy may have taken hours: one that
-        changed hands meanwhile is nobody's, so that no team gets another's mail."""
+        changed hands meanwhile is brought back by nobody, so that no team gets another's mail."""
         async with session_scope() as session:
             after = await owners(session)
             await session.execute(delete(BackupMailbox).where(BackupMailbox.backup_id == backup_id))
@@ -531,7 +535,7 @@ class BackupRunner:
                 session.add(BackupMailbox(
                     backup_id=backup_id, address=held.address,
                     domain=held.address.rpartition("@")[2],
-                    tenant_id=team if team == before.of(held.address) else "",
+                    tenant_id=team if team == before.of(held.address) else CHANGED_HANDS,
                     messages=held.messages, bytes=held.bytes, quota_bytes=held.quota_bytes,
                 ))
 

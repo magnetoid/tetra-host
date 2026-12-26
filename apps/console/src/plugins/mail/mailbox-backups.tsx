@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { useGoBack } from "@/components/ui/go-back"
 import { Select } from "@/components/ui/select"
 import { number } from "@/components/ui/totals"
-import type { MailboxBackup, MailboxBackups as Seen, MailboxRestore } from "@/contract/mail"
+import type { MailboxBackup, MailboxBackups as Seen, MailboxRestore, MailboxRestoreStarted } from "@/contract/mail"
 import { api, reasonOf } from "@/lib/api-client"
 import { formatDayTime } from "@/lib/format"
 
@@ -26,8 +26,8 @@ export function MailboxBackups({
   address: string
   deleted?: boolean
   send: Send
-  /** The mailbox was made again, with this password. */
-  onMade?: (password: string) => void
+  /** The mailbox was made again, with this password, and what else to know about it. */
+  onMade?: (password: string, note: string) => void
   /** Mail came back, or didn't: the mailbox isn't as it was. */
   onEnd?: () => void
   onClose: () => void
@@ -77,8 +77,8 @@ export function MailboxBackups({
     setProblem("")
     setSending(true)
     try {
-      const { password } = await send<{ password: string }>("POST", `${base}/restore`, { backup_id: backup.id })
-      if (password) onMade?.(password)
+      const { password, note } = await send<MailboxRestoreStarted>("POST", `${base}/restore`, { backup_id: backup.id })
+      if (password) onMade?.(password, note)
       else await read()
     } catch (error) {
       setProblem((error as Error).message)

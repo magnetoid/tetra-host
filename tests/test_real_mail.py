@@ -31,7 +31,7 @@ from app.cache import TTLCache
 from app.config import get_settings
 from app.db import close_db, init_db, session_scope
 from app.models import BackupMailbox, MailboxRestore, TenantResource
-from app.modules.backups import stores
+from app.modules.backups import begun, stores
 from app.modules.backups.mailboxes import Mailboxes
 from app.modules.backups.runner import BackupRunner
 from app.services.app_databases import found_database
@@ -621,7 +621,7 @@ async def _there_and_back(work: Path) -> None:
         (note := work / "note").mkdir()
         (note / "stray").write_text("a pass that nobody wrote down")
         for repo, good in ((repos.here, backup.here_id), (repos.away, backup.away_id)):
-            tag = [f"backup:{made.id}"]
+            tag = [begun.begin(made.id)]
             stray = (await runner.restic.backup(repo, Mount(str(note), SOURCE, True), tag, host="mail")).id
             assert {good, stray} <= {i for i, _ in await runner.restic.snapshots(repo)}
             await runner.forget_strays()

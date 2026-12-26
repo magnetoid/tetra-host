@@ -1,4 +1,4 @@
-"""Whose a mailbox is: of the team that it was given to, or else of its domain's."""
+"""Whose a mailbox is."""
 
 from dataclasses import dataclass
 
@@ -13,6 +13,9 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_MAILBOX,
 )
 
+# In a backup: it went from one team to another while it was copied, so it may have mail of both.
+CHANGED_HANDS = "changed-hands"
+
 
 @dataclass(frozen=True, slots=True)
 class Owners:
@@ -24,15 +27,18 @@ class Owners:
         return self.teams.get(address.lower().rpartition("@")[2], "")
 
     def of(self, address: str) -> str:
-        """A mailbox may be a team's although the domain isn't. One that a platform admin made in
-        a team's domain is that team's."""
+        """The team that has the domain has its mailboxes: a platform admin may have made one, or
+        given the domain to another team since. One may be a team's in the platform's domain, or in
+        one that is nobody's."""
         own, domains = self.teams.get(address.lower(), ""), self.of_domain(address)
-        return domains if domains and own in self.platform else own or domains
+        return domains if domains and domains not in self.platform else own or domains
 
     def changed(self, held: BackupMailbox) -> bool:
         """Whether it was another team's in that backup. The platform's own mail may follow a
         domain that it gave to a team."""
         now = self.of(held.address)
+        if held.tenant_id == CHANGED_HANDS:
+            return bool(now)
         return bool(now and held.tenant_id) and held.tenant_id not in {now, *self.platform}
 
 

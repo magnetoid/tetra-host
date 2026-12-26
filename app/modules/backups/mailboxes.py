@@ -9,7 +9,7 @@ import asyncio
 import logging
 import re
 import shlex
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -46,13 +46,11 @@ _NOT_READ = (
     "No mail was brought back: this backup couldn't be read from the storage. "
     "Ask the platform's admin."
 )
-# Between the request and the start of the work a mailbox may be made again, which takes seconds.
-_FORGOTTEN = timedelta(minutes=5)
 # As Dovecot answers: the format, the folder, and where it keeps its own notes.
 _WHERE = re.compile(rf"maildir:{mail.LIVE}/([^:]+?)/?(:.*)?")
 
 _tasks: set[asyncio.Task] = set()
-# Those of this process, which weren't cut off by a restart.
+# Those that this process works on, from the request to the end. What isn't here was cut off.
 _going: set[str] = set()
 
 
@@ -139,6 +137,18 @@ class Mailboxes:
         """``room`` is how many bytes the mailbox has left, and None when it has no limit."""
         if not is_address(address):
             raise BackupNotFound(backup_id)
+        restore_id = str(uuid4())
+        _going.add(restore_id)
+        try:
+            return await self._accept(restore_id, tenant_id, backup_id, address, room, everybody)
+        except BaseException:
+            _going.discard(restore_id)
+            raise
+
+    async def _accept(
+        self, restore_id: str, tenant_id: str, backup_id: str, address: str, room: int | None,
+        everybody: bool,
+    ) -> MailboxRestore:
         async with session_scope() as session:
             held = await self._in_backup(session, tenant_id, backup_id, address, everybody=everybody)
             if await session.scalar(
@@ -151,7 +161,7 @@ class Mailboxes:
             backup = await session.get(Backup, backup_id)
             assert backup is not None
             wanted = MailboxRestore(
-                id=str(uuid4()), backup_id=backup_id, tenant_id=tenant_id, address=address,
+                id=restore_id, backup_id=backup_id, tenant_id=tenant_id, address=address,
                 # Named once mail goes into it: only then is it known which name is free.
                 folder="", status=WAITING, created_at=self.runner.now(),
             )
@@ -177,10 +187,13 @@ class Mailboxes:
 
     async def withdraw(self, restore_id: str) -> None:
         """It was accepted, and then the mailbox for it couldn't be made."""
-        async with session_scope() as session:
-            wanted = await session.get(MailboxRestore, restore_id)
-            if wanted is not None and wanted.status == WAITING:
-                await session.delete(wanted)
+        try:
+            async with session_scope() as session:
+                wanted = await session.get(MailboxRestore, restore_id)
+                if wanted is not None and wanted.status == WAITING:
+                    await session.delete(wanted)
+        finally:
+            _going.discard(restore_id)
 
     async def _in_backup(
         self, session: AsyncSession, tenant_id: str, backup_id: str, address: str, *, everybody: bool
@@ -376,27 +389,23 @@ class Mailboxes:
     async def pick_up(self) -> int:
         """Each minute: what nobody works on, because the database refused at the wrong moment.
         Otherwise nothing more could be brought back to that mailbox until the panel restarts."""
-        before = self.runner.now() - _FORGOTTEN
-        if not await self._left(before):
+        if not await self._left():
             return 0
         async with ones_turn():
-            return await self.recover(before)
+            return await self.recover()
 
     @staticmethod
-    async def _left(before: datetime | None) -> list[MailboxRestore]:
+    async def _left() -> list[MailboxRestore]:
         async with session_scope() as session:
             left = list(await session.scalars(
                 select(MailboxRestore).where(MailboxRestore.status.in_([WAITING, RUNNING]))
                 .order_by(MailboxRestore.created_at)
             ))
-        return [
-            wanted for wanted in left if wanted.id not in _going
-            and (before is None or aware(wanted.created_at) <= before)
-        ]
+        return [wanted for wanted in left if wanted.id not in _going]
 
-    async def recover(self, before: datetime | None = None) -> int:
+    async def recover(self) -> int:
         """Whoever calls it has the turn. What ran ends as failed, and what only waited starts."""
-        left = await self._left(before)
+        left = await self._left()
         cut_off = [wanted for wanted in left if wanted.status == RUNNING]
         if cut_off:
             await self._tidy_after([wanted.address for wanted in cut_off])

@@ -123,7 +123,9 @@ export function mail(store: Store, method: string, parts: string[], query: (name
     const over = overPlan(m, 1, quota)
     if (over) return over
     m.mailboxes.push(mailbox(address, "", quota, 0, 0))
-    return makePassword()
+    const wished = Math.max(quota_bytes / MB, needs)
+    const note = quota < wished ? `Its size is ${gb(quota)} now instead of ${gb(wished)}, as your plan has no more left.` : ""
+    return { password: makePassword(), note }
   })
   if (backedUp) return backedUp
   const at = (pattern: string) => {

@@ -11,7 +11,7 @@ import { MailboxBackups } from "./mailbox-backups"
 import { ShownOnce } from "./shown-once"
 
 /** `after` is once its password was seen, while its mail still comes. */
-type Open = { address: string; password: string; after?: boolean } | null
+type Open = { address: string; password: string; note?: string; after?: boolean } | null
 
 /** Mailboxes that aren't there any more and are still in a backup. */
 export function DeletedMailboxes({ deleted, send, readAgain }: { deleted: DeletedMailbox[]; send: Send; readAgain: () => void }) {
@@ -37,16 +37,25 @@ export function DeletedMailboxes({ deleted, send, readAgain }: { deleted: Delete
       {open && !open.password && !open.after && (
         <MailboxBackups
           address={open.address} deleted send={send} onClose={close}
-          onMade={(password) => setOpen({ address: open.address, password })}
+          onMade={(password, note) => setOpen({ address: open.address, password, note })}
         />
       )}
       {open?.password && (
         <ShownOnce
-          title={`The new password of ${open.address}`} password={open.password}
+          title={`The new password of ${open.address}`} password={open.password} note={open.note}
           onClose={() => setOpen({ address: open.address, password: "", after: true })}
         />
       )}
-      {open?.after && <MailboxBackups address={open.address} send={send} onEnd={readAgain} onClose={close} />}
+      {open?.after && (
+        <MailboxBackups
+          address={open.address} send={send}
+          onClose={() => {
+            close()
+            // Its mail may have come while the password was still on the screen.
+            readAgain()
+          }}
+        />
+      )}
     </section>
   )
 }

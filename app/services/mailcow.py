@@ -83,6 +83,8 @@ class MailcowMailbox(BaseModel):
     quota_used_bytes: int = 0
     messages: int = 0
     active: bool = True
+    # It gets no mail either. Mailcow can also only stop people from signing in.
+    off: bool = False
 
     @property
     def percent_used(self) -> int:
@@ -152,6 +154,7 @@ def normalize_mailbox(raw: dict[str, Any]) -> MailcowMailbox:
         quota_used_bytes=int(raw.get("quota_used") or 0),
         messages=int(raw.get("messages") or 0),
         active=str(raw.get("active", "1")) in {"1", "true", "True"},
+        off=str(raw.get("active", "1")) in {"0", "false", "False"},
     )
 
 

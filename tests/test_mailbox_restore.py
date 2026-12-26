@@ -10,9 +10,10 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import MailboxRestore, Tenant, TenantResource
+from app.models import BackupMailbox, MailboxRestore, Tenant, TenantResource
 from app.modules.backups import mail, service
 from app.modules.backups.mailboxes import Mailboxes, import_script, names_script
+from app.modules.backups.owners import CHANGED_HANDS
 from app.modules.backups.restore import BackupNotFound
 from app.modules.backups.runner import GB
 from app.modules.backups.stores import BackupsNotReady
@@ -235,6 +236,18 @@ def test_platform_admins_do_not_put_one_teams_mail_into_anothers(world):
     assert run(seen) == ([], [])
 
 
+def test_mail_that_changed_hands_during_the_backup_is_given_to_nobody(world):
+    async def meanwhile(world, backup):
+        async with session_scope() as session:
+            held = await session.get(BackupMailbox, (backup, ANA))
+            held.tenant_id = CHANGED_HANDS
+
+    for team, everybody in (("acme", False), ("platform", True)):
+        with pytest.raises((BackupsNotReady, BackupNotFound)):
+            restored(world, tenant=team, everybody=everybody, before=meanwhile)
+    assert not world.asked
+
+
 def test_the_platforms_own_mail_can_follow_a_domain_that_it_gave_away(world):
     async def work():
         backup = await a_backup(world, "acme")
@@ -371,20 +384,24 @@ def test_a_restore_that_nobody_works_on_is_picked_up(world):
                     backup_id=backup, tenant_id="acme", address=f"{n}@shop.example", folder="",
                     status=status, created_at=NOON - timedelta(minutes=age),
                 )
-                for n, (status, age) in enumerate([("waiting", 10), ("running", 10), ("waiting", 1)])
+                for n, (status, age) in enumerate([("waiting", 10), ("running", 10)])
             ]
             session.add_all(rows)
         boxes = Mailboxes(world.runner)
         started = []
         boxes.begin = started.append
         world.now = NOON
+        # The mailbox for this one is still being made, so it must not start yet.
+        asked = await boxes.accept("acme", backup, ANA, None, everybody=False)
         await boxes.pick_up()
+        await boxes.withdraw(asked.id)
         async with session_scope() as session:
+            assert await session.get(MailboxRestore, asked.id) is None
             return started == [rows[0].id], [
                 (await session.get(MailboxRestore, row.id)).status for row in rows
             ]
 
-    assert run(work) == (True, ["waiting", "error", "waiting"])
+    assert run(work) == (True, ["waiting", "error"])
 
 
 def test_one_at_a_time_for_a_mailbox(world):

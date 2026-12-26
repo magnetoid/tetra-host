@@ -191,9 +191,12 @@ def test_a_mailbox_over_its_old_limit_gets_a_larger_one(client, people, mailcow)
 def test_a_mailbox_is_made_smaller_when_the_plan_has_less_left(client, people, mailcow):  # noqa: F811
     del mailcow.mailboxes[ANA]
     held(quota_bytes=900 * 1024 * MB, bytes=50 * MB)
-    assert restore(client, people.owner, GONE, "old").status_code == 202
+    answer = restore(client, people.owner, GONE, "old")
+    assert answer.status_code == 202
     [size] = made(mailcow)
     assert 55 <= size < 900 * 1024
+    # Nobody should find out when new mail is refused.
+    assert answer.json()["note"].startswith("Its size is 1 GB now instead of 900 GB")
 
 
 def test_mail_that_the_plan_has_no_room_for(client, people, started, mailcow):  # noqa: F811
@@ -250,7 +253,9 @@ def test_a_mailbox_that_a_platform_admin_brings_back_is_the_teams(client, people
         return await team_id("acme")
 
     # Acme's plan allows one mailbox, and Ana has it.
-    assert restore(client, people.platform, GONE, "old").status_code == 402
+    answer = restore(client, people.platform, GONE, "old")
+    assert answer.status_code == 409 and "in the plan of " in answer.json()["detail"]
+    assert "Your plan" not in answer.json()["detail"]
     del mailcow.mailboxes[ANA]
     assert restore(client, people.platform, GONE, "old").status_code == 202
     [row] = [r for r in rows(TenantResource) if r.external_id == GONE]
@@ -268,6 +273,17 @@ def test_a_domain_says_when_its_backups_are_late_or_only_here(client, people):
 
     seen = client.get(path, headers=people.member).json()
     assert (seen["late"], seen["last_away"]) == (True, False)
+    async def another():
+        async with session_scope() as session:
+            session.add(Backup(
+                id="now", tenant_id="mail", environment_id="", stack="", item="mail", kind="mail",
+                label="The mail server", trigger="scheduled", status="ok", here_id="n",
+                created_at=datetime.now(NIGHT.tzinfo) - timedelta(hours=1),
+            ))
+
+    # Without a mailbox of this domain, as it has none any more. Nothing is late then.
+    asyncio.run(another())
+    assert client.get(path, headers=people.member).json()["late"] is False
     asyncio.run(newest(created_at=datetime.now(NIGHT.tzinfo) - timedelta(hours=11), away_id="far"))
     seen = client.get(path, headers=people.member).json()
     assert (seen["late"], seen["last_away"]) == (False, True)

@@ -27,7 +27,7 @@ const folderOf = (at: string) =>
 
 /** `/mail/domains/{domain}/backups` and `/mail/mailboxes/{address}/backups|restore`, or null for any other address. */
 export function mailBackups(
-  store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date, makeAgain: (held: Held) => string | Answer,
+  store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date, makeAgain: (held: Held) => { password: string; note: string } | Answer,
 ): Answer | null {
   const [, kind, name = "", action] = parts
   const { mail: { mailboxes, domains }, backups: { confirmedAt, storage, mail } } = store
@@ -41,7 +41,7 @@ export function mailBackups(
       .filter((address) => address.endsWith(`@${wanted}`) && !mailboxes.some((m) => m.username === address))
     return ok({
       ...standing, last_at: holding[0]?.created_at ?? null, last_away: holding[0]?.away ?? false,
-      late: !!holding[0] && now.getTime() - Date.parse(holding[0].created_at) > 2 * mail.every * HOUR,
+      late: !!holding[0] && now.getTime() - Date.parse(mail.made.find((b) => b.status === "ok")!.created_at) > 2 * mail.every * HOUR,
       deleted: gone.sort().map((address) => ({ address, last_at: holding.find((b) => b.held.some((h) => h.address === address))!.created_at })),
     } satisfies MailBackups)
   }
@@ -77,14 +77,14 @@ export function mailBackups(
     if (restores.some((r) => r.status === "waiting" || r.status === "running")) return refuse(409, "Mail is being brought back to this mailbox already.")
     const there = mailboxes.find((m) => m.username === wanted)
     if (there && !there.active) return refuse(409, "This mailbox is switched off. Switch it on first.")
-    const password = there ? "" : makeAgain(from.held)
-    if (typeof password !== "string") return password
+    const made = there ? { password: "", note: "" } : makeAgain(from.held)
+    if ("status" in made) return made
     const restore = {
       address: wanted, id: `mr-${store.counter++}`, folder: "", status: "waiting" as const, error: "",
       messages: null, backup_at: from.b.created_at, created_at: now.toISOString(), finished_at: null,
     }
     mail.restores.unshift(restore)
-    return ok({ restore: shown(restore), password } satisfies MailboxRestoreStarted, 202)
+    return ok({ restore: shown(restore), ...made } satisfies MailboxRestoreStarted, 202)
   }
   return null
 }

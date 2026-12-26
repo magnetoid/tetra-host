@@ -25,10 +25,11 @@ from app.models.backup import (
     utc_now,
 )
 from app.modules.backups import mail
+from app.modules.backups.begun import write_down
 from app.modules.backups.items import items_of, stacks_in
 from app.modules.backups.nightly import start_work
 from app.modules.backups.restore import BackupNotFound
-from app.modules.backups.runner import BackupRunner, free_space, plan_of
+from app.modules.backups.runner import BackupRunner, aware, free_space, plan_of
 from app.modules.backups.stores import BackupsNotReady, ones_turn
 from app.services.docker_engine import DockerEngine, DockerEngineError
 
@@ -248,16 +249,20 @@ async def mail_state(session: AsyncSession, engine: DockerEngine) -> MailBackups
     )
 
 
-async def mail_is_late(session: AsyncSession, last: datetime | None, now: datetime) -> bool:
-    """Whether there should be a newer backup of mail than this one: two didn't come."""
+async def mail_is_late(session: AsyncSession, now: datetime) -> bool:
+    """Whether there should be a newer backup of the mail server: two didn't come."""
     storage = await session.get(BackupStorage, 1)
     hours = (storage and storage.mail_every_hours) or MAIL_EVERY_HOURS
-    return last is not None and now - last > timedelta(hours=2 * hours)
+    last = await session.scalar(
+        select(Backup.created_at).where(Backup.kind == MAIL, Backup.status == OK)
+        .order_by(Backup.created_at.desc()).limit(1)
+    )
+    return last is not None and now - aware(last) > timedelta(hours=2 * hours)
 
 
 async def of_the_mail(session: AsyncSession) -> list[Backup]:
     return list(await session.scalars(
-        select(Backup).where(Backup.kind == MAIL).order_by(Backup.created_at.desc()).limit(10)
+        select(Backup).where(Backup.kind == MAIL).order_by(Backup.created_at.desc())
     ))
 
 
@@ -311,9 +316,9 @@ async def delete_now(runner: BackupRunner, backup_id: str) -> Backup:
 async def _delete(runner: BackupRunner, backup_id: str) -> None:
     async with session_scope() as session:
         backup = await session.get(Backup, backup_id)
-    if backup is not None and backup.kind == MAIL:
-        async with ones_turn():  # Once its row is gone nobody would know what it left behind.
-            await runner.forget_strays()
+    of_mail = backup is not None and backup.kind == MAIL
+    if of_mail:  # Whatever a store has of it goes, also when it doesn't answer now.
+        write_down(f"backup:{backup_id}", backup_id)
     for place in ("here", "away"):
         async with session_scope() as session:
             backup = await session.get(Backup, backup_id)
@@ -323,3 +328,6 @@ async def _delete(runner: BackupRunner, backup_id: str) -> None:
         backup = await session.get(Backup, backup_id)
         if backup is not None and not (backup.here_id or backup.away_id):
             await session.delete(backup)
+    if of_mail:
+        async with ones_turn():
+            await runner.forget_strays()

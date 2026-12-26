@@ -20,7 +20,7 @@ import { ShownOnce } from "./shown-once"
 
 type Open =
   | { what: "size" | "password" | "apps" | "backups" | "delete"; mailbox: Mailbox }
-  | { what: "made"; title: string; password: string }
+  | { what: "made"; title: string; password: string; note?: string }
   | null
 
 const path = (username: string) => `/mail/mailboxes/${encodeURIComponent(username)}`
@@ -100,11 +100,11 @@ export function Mailboxes({
       {open?.what === "backups" && (
         <MailboxBackups
           address={open.mailbox.username} send={send} onEnd={readAgain} onClose={close}
-          onMade={(password) => setOpen({ what: "made", title: `The new password of ${open.mailbox.username}`, password })}
+          onMade={(password, note) => setOpen({ what: "made", title: `The new password of ${open.mailbox.username}`, password, note })}
         />
       )}
       {open?.what === "delete" && <DeleteMailbox mailbox={open.mailbox} lastBackup={detail.last_backup_at} send={send} onClose={close} />}
-      {open?.what === "made" && <ShownOnce title={open.title} password={open.password} onClose={close} />}
+      {open?.what === "made" && <ShownOnce title={open.title} password={open.password} note={open.note} onClose={close} />}
     </section>
   )
 }

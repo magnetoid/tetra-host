@@ -148,10 +148,24 @@ it("makes a deleted mailbox again, and shows its password once", async () => {
   const after = await screen.findByRole("dialog", { name: `Backups of ${gone}` })
   expect(await within(after).findByRole("status")).toHaveTextContent(/Waiting its turn|Bringing back/)
   expect(screen.queryByText(/made-once/)).not.toBeInTheDocument()
+  const rowOf = () => within(screen.getByRole("list", { name: "Mailboxes", hidden: true })).getByRole("listitem", { name: gone, hidden: true })
+  stage.store.mail.mailboxes.find((m) => m.username === gone)!.messages = 318
   await userEvent.click(within(after).getByRole("button", { name: "Close" }))
+  // Its mail came while the password was on the screen, so nobody saw it end.
+  await waitFor(() => expect(rowOf()).toHaveTextContent("318 messages"))
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Deleted mailboxes" })).not.toBeInTheDocument())
   expect(screen.queryByText(/made-once/)).not.toBeInTheDocument()
   expect(within(screen.getByRole("list", { name: "Mailboxes" })).getByRole("listitem", { name: gone })).toBeInTheDocument()
+})
+
+it("says when a mailbox came back smaller than it was", async () => {
+  const gone = `lena@${DOMAIN}`
+  stage.store.backups.mail.made.forEach((b) => b.held.forEach((h) => { if (h.address === gone) h.quota_bytes = 900 * 1024 ** 3 }))
+  await open()
+  await userEvent.click(screen.getByRole("button", { name: `Bring back ${gone}` }))
+  const dialog = within(await screen.findByRole("dialog", { name: `Bring back ${gone}` }))
+  await userEvent.click(await dialog.findByRole("button", { name: "Bring back" }))
+  expect(await screen.findByText(/^Its size is .* GB now instead of 900 GB, as your plan has no more left\.$/)).toBeInTheDocument()
 })
 
 it("says nothing of an earlier time when a mailbox was deleted since", async () => {
