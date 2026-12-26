@@ -2899,3 +2899,57 @@ def test_dns_says_when_cloudflare_cannot_be_asked(monkeypatch, capsys, command):
     assert main(command) == 0
     shown = capsys.readouterr()
     assert "Cloudflare: Token missing" in shown.err and "(none)" not in shown.out
+
+
+_PROXIED = {"id": "r1", "type": "A", "name": "app.acme.test", "content": "192.0.2.1", "ttl": 300,
+            "proxied": True, "priority": None, "use": None}
+_MX = {**_PROXIED, "id": "r2", "type": "MX", "name": "acme.test", "content": "mx1.test", "proxied": None, "priority": 5}
+_SRV = {**_MX, "id": "r3", "type": "SRV", "name": "_sip._tcp.acme.test", "content": "5 5060 sip.test"}
+
+
+def _seen(record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in {"id", "use"}}
+
+
+@pytest.mark.parametrize(("command", "sent"), [
+    ("r1 A app 192.0.2.9", {"ttl": 300, "proxied": True}),
+    ("r1 A app 192.0.2.9 --no-proxied --ttl 60", {"ttl": 60, "proxied": False}),
+    ("r1 TXT app hello", {"ttl": 300, "proxied": False}),
+    ("r1 MX app mx1.test", {"ttl": 300, "proxied": False, "priority": 10}),
+    ("r2 MX acme.test mx2.test", {"ttl": 300, "proxied": False, "priority": 5}),
+    ("r2 MX acme.test mx2.test --priority 20", {"ttl": 300, "proxied": False, "priority": 20}),
+])
+def test_dns_edit_keeps_what_was_not_given(monkeypatch, command, sent):
+    asked = _dns_panel(monkeypatch, records=[_PROXIED, _MX])
+    assert main(["dns", "edit", "z1", *command.split()]) == 0
+    record, kind, name, content = command.split()[:4]
+    was = _seen(_PROXIED if record == "r1" else _MX)
+    assert asked == [("PUT", f"/dns/zones/z1/records/{record}",
+                      {"type": kind, "name": name, "content": content, **sent, "was": was})]
+
+
+def test_dns_edit_takes_the_priority_written_in_an_srv_record(monkeypatch):
+    asked = _dns_panel(monkeypatch, records=[_SRV])
+    assert main(["dns", "edit", "z1", "r3", "SRV", "_sip._tcp", "5 5061 sip.test"]) == 0
+    assert asked.pop()[2]["priority"] == 5
+    assert main(["dns", "edit", "z1", "r3", "SRV", "_sip._tcp", "20 5 5061 sip.test"]) == 0
+    assert "priority" not in asked.pop()[2]
+
+
+def test_dns_edit_refuses_a_record_that_is_not_there(monkeypatch, capsys):
+    asked = _dns_panel(monkeypatch, records=[_MX])
+    assert main(["dns", "edit", "z1", "r1", "A", "app", "192.0.2.9"]) == 1
+    assert "no record r1" in capsys.readouterr().err
+    _dns_panel(monkeypatch, status="degraded", detail="Cloudflare is down")
+    assert main(["dns", "edit", "z1", "r1", "A", "app", "192.0.2.9"]) == 1
+    assert "Cloudflare is down" in capsys.readouterr().err
+    assert asked == []
+
+
+@pytest.mark.parametrize(("command", "priority"), [
+    ("MX acme.test mx1.test --priority 5", 5), ("MX acme.test mx1.test", 10), ("A app 192.0.2.1", None),
+])
+def test_dns_add_sends_a_priority(monkeypatch, command, priority):
+    asked = _dns_panel(monkeypatch)
+    assert main(["dns", "add", "z1", *command.split()]) == 0
+    assert asked[0][2].get("priority") == priority

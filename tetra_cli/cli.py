@@ -936,22 +936,45 @@ def cmd_dns_records(args: argparse.Namespace) -> int:
     return 0
 
 
+def _priority(kind: str, priority: int | None) -> int | None:
+    """An MX record has to have one."""
+    return 10 if priority is None and kind.upper() == "MX" else priority
+
+
 def cmd_dns_add(args: argparse.Namespace) -> int:
-    client_from_config().dns_add(args.zone, args.type, args.name, args.content, ttl=args.ttl, proxied=args.proxied)
+    client_from_config().dns_add(
+        args.zone, args.type, args.name, args.content, ttl=args.ttl, proxied=args.proxied,
+        priority=_priority(args.type, args.priority),
+    )
     print(c("✓", "32") + f" {args.type} {args.name} -> {args.content}")
     return 0
 
 
 def cmd_dns_edit(args: argparse.Namespace) -> int:
-    client_from_config().dns_update(
+    """The panel replaces the whole record, so what wasn't given is taken from it as it is now."""
+    client = client_from_config()
+    data = client.dns(zone=args.zone, refresh=True)
+    record = next((r for r in data.get("records", []) if r["id"] == args.record), None)
+    if record is None:
+        _say_not_connected(data, sys.stderr)
+        return die(f"no record {args.record} in this zone. See: tetra dns records {args.zone}")
+    kind = args.type.upper()
+    proxied, priority = args.proxied, args.priority
+    if proxied is None:
+        proxied = bool(record["proxied"]) and kind in {"A", "AAAA", "CNAME"}
+    # The content of an SRV record can begin with a priority: "10 5 5060 sip.example.com".
+    if priority is None and (kind == "MX" or (kind == "SRV" and len(args.content.split()) < 4)):
+        priority = record["priority"]
+    client.dns_update(
         args.zone,
         args.record,
         args.type,
         args.name,
         args.content,
-        ttl=args.ttl,
-        proxied=args.proxied,
-        priority=args.priority,
+        ttl=record["ttl"] if args.ttl is None else args.ttl,
+        proxied=proxied,
+        priority=_priority(kind, priority),
+        was={k: record[k] for k in ("type", "name", "content", "ttl", "proxied", "priority")},
     )
     print(c("✓", "32") + f" updated {args.type} {args.name} -> {args.content}")
     return 0
@@ -3132,15 +3155,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("content")
     sp.add_argument("--ttl", type=int, default=1)
     sp.add_argument("--proxied", action="store_true")
+    sp.add_argument("--priority", type=int, default=None, help="of an MX record (10 when left out) or SRV")
     sp.set_defaults(func=cmd_dns_add)
-    sp = dns.add_parser("edit", help="update a record")
+    sp = dns.add_parser("edit", help="update a record; what you don't give stays as it is")
     sp.add_argument("zone")
     sp.add_argument("record")
     sp.add_argument("type")
     sp.add_argument("name")
     sp.add_argument("content")
-    sp.add_argument("--ttl", type=int, default=1)
-    sp.add_argument("--proxied", action="store_true")
+    sp.add_argument("--ttl", type=int, default=None)
+    sp.add_argument("--proxied", action=argparse.BooleanOptionalAction, default=None)
     sp.add_argument("--priority", type=int, default=None)
     sp.set_defaults(func=cmd_dns_edit)
     sp = dns.add_parser("rm", help="delete a record")

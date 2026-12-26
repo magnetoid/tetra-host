@@ -327,17 +327,18 @@ class TetraClient:
         return self._request("GET", f"/apps/{project}/errors")
 
     # ── DNS ───────────────────────────────────────────────────────────────
-    def dns(self, zone: str | None = None) -> Any:
-        return self._request("GET", "/dns", params={"zone": zone} if zone else None)
+    def dns(self, zone: str | None = None, *, refresh: bool = False) -> Any:
+        params = {**({"zone": zone} if zone else {}), **({"refresh": "1"} if refresh else {})}
+        return self._request("GET", "/dns", params=params or None)
 
     def dns_add(
-        self, zone_id: str, record_type: str, name: str, content: str, ttl: int = 1, proxied: bool = False
+        self, zone_id: str, record_type: str, name: str, content: str, ttl: int = 1, proxied: bool = False,
+        priority: int | None = None,
     ) -> Any:
-        return self._request(
-            "POST",
-            f"/dns/zones/{zone_id}/records",
-            json_body={"type": record_type, "name": name, "content": content, "ttl": ttl, "proxied": proxied},
-        )
+        body = {"type": record_type, "name": name, "content": content, "ttl": ttl, "proxied": proxied}
+        if priority is not None:
+            body["priority"] = priority
+        return self._request("POST", f"/dns/zones/{zone_id}/records", json_body=body)
 
     def dns_update(
         self,
@@ -349,7 +350,9 @@ class TetraClient:
         ttl: int = 1,
         proxied: bool = False,
         priority: int | None = None,
+        was: dict[str, Any] | None = None,
     ) -> Any:
+        """With ``was``, the record as you read it, one that changed meanwhile is refused (409)."""
         body: dict[str, Any] = {
             "type": record_type,
             "name": name,
@@ -359,6 +362,8 @@ class TetraClient:
         }
         if priority is not None:
             body["priority"] = priority
+        if was is not None:
+            body["was"] = was
         return self._request("PUT", f"/dns/zones/{zone_id}/records/{record_id}", json_body=body)
 
     def dns_rm(self, zone_id: str, record_id: str) -> Any:
