@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 
 def extract_csrf_token(html: str) -> str:
     match = re.search(r'name="csrf_token" value="([^"]+)"', html)
@@ -53,3 +55,30 @@ def test_login_and_logout_flow(client):
     )
     assert logout_response.status_code == 303
     assert logout_response.headers["location"] == "/auth/login"
+
+
+@pytest.mark.parametrize(("next_url", "leads_to"), [
+    ("/projects?x=1", "/projects?x=1"),
+    ("/projects%3Fx=1", "/projects?x=1"),
+    ("//evil.example", "/dashboard"),
+    ("/%2Fevil.example", "/dashboard"),
+    ("/\\evil.example", "/dashboard"),
+    ("/%5Cevil.example", "/dashboard"),
+    # A browser leaves these out, and reads //evil.example.
+    ("/%09/evil.example", "/dashboard"),
+    ("/%0D%0A/evil.example", "/dashboard"),
+    ("https://evil.example", "/dashboard"),
+    ("", "/dashboard"),
+])
+def test_signing_in_leads_to_a_page_of_this_panel(client, next_url, leads_to):
+    answer = client.post(
+        "/auth/login",
+        data={
+            "email": "admin@example.com",
+            "password": "supersecurepassword",
+            "csrf_token": extract_csrf_token(client.get("/auth/login").text),
+            "next_url": next_url,
+        },
+        follow_redirects=False,
+    )
+    assert (answer.status_code, answer.headers["location"]) == (303, leads_to)

@@ -16,6 +16,15 @@ templates = build_templates()
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _page_here(next_url: str) -> str:
+    """Where signing in leads: a page of this panel, never another site. A browser reads `\\` as
+    `/`, leaves control characters out, and takes what follows `//` for a host."""
+    page = unquote(next_url)
+    if not page.startswith("/") or page[1:2] in ("/", "\\") or any(ord(char) < 32 for char in page):
+        return "/dashboard"
+    return page
+
+
 @router.get("/login")
 async def login_form(
     request: Request,
@@ -89,8 +98,7 @@ async def login(
     request.session["tenant_name"] = admin.tenant.name if admin.tenant else ""
     ensure_csrf_token(request)
 
-    destination = unquote(next_url) if next_url.startswith("/") else "/dashboard"
-    return RedirectResponse(destination, status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(_page_here(next_url), status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/logout")
