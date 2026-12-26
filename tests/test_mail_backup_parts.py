@@ -130,5 +130,6 @@ def test_messages_that_are_on_the_disk_and_not_in_the_backup():
         "/source", box, f"{box}/cur", f"{box}/cur/1.a:2,", f"{box}/cur/2.b:2,S", f"{box}/.Sent/cur/3.c:2,",
     ]
     # Ana's first three are there, under another name or in another folder. Two are not.
-    assert mail.absent(on_disk, in_backup) == 2
-    assert mail.absent(on_disk, on_disk) == 0
+    there, held = mail.messages_of(on_disk), mail.messages_of(in_backup)
+    assert (len(there), len(held)) == (5, 3)
+    assert there - held == {("shop.example", "ana", "4.d"), ("shop.example", "bob", "1.a")}

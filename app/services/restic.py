@@ -7,11 +7,12 @@ environment, never through an argument, where every user of the server could rea
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from app.services.docker_engine import DockerEngine, Mount
+from app.services.docker_engine import DockerEngine, DockerEngineError, Mount
 
 logger = logging.getLogger("tetra.backups")
 
@@ -37,6 +38,7 @@ _REASONS = {
 
 # How restic, du and find end what they say about a file that went away.
 _GONE = "no such file or directory"
+_FIND_GONE = re.compile(rf"^find: (.+): {_GONE}\s*$", re.IGNORECASE | re.MULTILINE)
 
 
 class ResticError(RuntimeError):
@@ -113,12 +115,16 @@ class Restic:
         if not all(mount.read_only for mount in every):
             raise ValueError("What is backed up must be mounted read only.")
         marks = [part for tag in tags for part in ("--tag", tag)]
+        # Looking first how much there is tells only how far it is, which nobody sees.
+        quick = ["--no-scan"] if moving else []
         try:
             out = await self._run(
-                repo, ["backup", "--json", "--host", host, *marks, source.target], mounts=every
+                repo, ["backup", "--json", *quick, "--host", host, *marks, source.target],
+                mounts=every,
             )
         except ResticError as exc:
             if not (moving and exc.code == _SOME_NOT_READ and _only_went_away(exc.err)):
+                await self._forget_failed(repo, exc)
                 raise
             out = exc.out
         made = _summary(out)
@@ -126,6 +132,13 @@ class Restic:
             id=str(made["snapshot_id"]), files=int(made.get("total_files_processed") or 0),
             bytes=int(made.get("total_bytes_processed") or 0), added=int(made.get("data_added") or 0),
         )
+
+    async def _forget_failed(self, repo: Repo, failed: ResticError) -> None:
+        """restic keeps a backup that lacks some files. Nobody would know of it or remove it."""
+        try:
+            await self.forget(repo, [str(_summary(failed.out)["snapshot_id"])])
+        except (ResticError, DockerEngineError) as exc:
+            logger.info("a backup that failed may still be in the store: %s", exc)
 
     async def copy(self, source: Repo, target: Repo, snapshot: str, tag: str) -> str:
         """Copy one backup. The copy gets an id of its own, so ``tag`` must be only on this one."""
@@ -163,11 +176,13 @@ class Restic:
 
     async def take_out(self, repo: Repo, snapshot: str, folder: str, target: Mount) -> None:
         """Put what was in ``folder`` of a backup into a folder of a volume. Nothing is deleted,
-        and nothing else of the volume is seen."""
+        and nothing else of the volume is seen. The folder must be there and empty."""
         if not target.folder:
             raise ValueError("Only a folder of a volume can be the target.")
         if not folder.startswith(f"{SOURCE}/") or {"", ".", ".."} & set(folder[1:].split("/")):
             raise ValueError("That isn't a folder of a backup.")
+        if await self.names_in(target):
+            raise ResticError("The folder for what is taken out isn't empty.")
         await self._run(
             repo, ["restore", f"{snapshot}:{folder}", "--target", target.target], mounts=[target]
         )
@@ -177,7 +192,8 @@ class Restic:
         return (await self._run(repo, ["ls", "--recursive", snapshot, folder])).splitlines()
 
     async def files_in(self, source: Mount) -> list[str]:
-        """Every file of a volume or folder, as a path below ``source.target``."""
+        """Every file of a volume or folder, as a path below ``source.target``. One that gets
+        another name meanwhile is named as it was."""
         try:
             out = await self._container(
                 [source.target, "-type", "f"], [source], {}, network=False, entrypoint="find"
@@ -185,7 +201,7 @@ class Restic:
         except ResticError as exc:
             if not _all_gone(exc.err):
                 raise
-            out = exc.out
+            return exc.out.splitlines() + _FIND_GONE.findall(exc.err)
         return out.splitlines()
 
     async def empty(self, target: Mount) -> None:
@@ -280,7 +296,7 @@ def _only_went_away(err: str) -> bool:
             continue
         if isinstance(said, dict) and said.get("message_type") == "error" and said.get("during") != "scan":
             problems.append(str((said.get("error") or {}).get("message") or ""))
-    return bool(problems) and all(problem.endswith(_GONE) for problem in problems)
+    return bool(problems) and all(problem.strip().endswith(_GONE) for problem in problems)
 
 
 def _summary(out: str) -> dict:

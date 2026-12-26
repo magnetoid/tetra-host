@@ -11,14 +11,20 @@ from app.db import session_scope
 from app.models import Environment, Tenant, WorkspaceApp
 from app.models.backup import (
     ERROR,
+    MAIL,
+    MAIL_EVERY_HOURS,
     OK,
     PANEL,
+    RUNNING,
+    WAITING,
     Backup,
     BackupPlan,
     BackupStorage,
     BackupStore,
+    MailboxRestore,
     utc_now,
 )
+from app.modules.backups import mail
 from app.modules.backups.items import items_of, stacks_in
 from app.modules.backups.nightly import start_work
 from app.modules.backups.restore import BackupNotFound
@@ -28,6 +34,7 @@ from app.services.docker_engine import DockerEngine, DockerEngineError
 
 NOT_SET_UP = "Backups aren't set up yet. Ask the platform's admin."
 _HISTORY = 200
+MAIL_HOURS = (6, 24)
 
 _tasks: set[asyncio.Task] = set()
 
@@ -69,9 +76,16 @@ class TeamBackups:
     away_bytes: int
 
 
-async def is_ready(session: AsyncSession) -> bool:
+async def standing(session: AsyncSession) -> tuple[bool, bool]:
+    """Whether backups are set up, and whether they also go off the server."""
     storage = await session.get(BackupStorage, 1)
-    return storage is not None and storage.recovery_confirmed_at is not None
+    if storage is None:
+        return False, False
+    return storage.recovery_confirmed_at is not None, bool(storage.bucket)
+
+
+async def is_ready(session: AsyncSession) -> bool:
+    return (await standing(session))[0]
 
 
 async def environment(session: AsyncSession, tenant_id: str | None, environment_id: str) -> Environment:
@@ -184,7 +198,7 @@ async def all_teams(session: AsyncSession) -> list[TeamBackups]:
     newest: dict[tuple[str, str, str], Backup] = {}
     # Only what is counted here is read: the table has a row for each item and night.
     for backup in await session.scalars(
-        select(Backup).where(Backup.tenant_id != "").order_by(Backup.created_at)
+        select(Backup).where(Backup.tenant_id.not_in(["", MAIL])).order_by(Backup.created_at)
     ):
         team = found.setdefault(backup.tenant_id, {"here": 0, "away": 0, "last": None})
         team["here"] += backup.added_bytes if backup.here_id else 0
@@ -211,6 +225,47 @@ async def of_the_panel(session: AsyncSession) -> list[Backup]:
     ))
 
 
+@dataclass(frozen=True, slots=True)
+class MailBackups:
+    found: bool | None  # None: Docker didn't answer.
+    problem: str
+    every_hours: int
+    backups: list[Backup]
+
+
+async def mail_state(session: AsyncSession, engine: DockerEngine) -> MailBackups:
+    found, problem = None, ""
+    try:
+        found = await mail.find(engine) is not None
+    except BackupsNotReady as exc:
+        found, problem = True, str(exc)
+    except DockerEngineError:
+        problem = "The server didn't answer, so it isn't known whether Mailcow is here."
+    storage = await session.get(BackupStorage, 1)
+    return MailBackups(
+        found, problem, (storage and storage.mail_every_hours) or MAIL_EVERY_HOURS,
+        await of_the_mail(session),
+    )
+
+
+async def of_the_mail(session: AsyncSession) -> list[Backup]:
+    return list(await session.scalars(
+        select(Backup).where(Backup.kind == MAIL).order_by(Backup.created_at.desc()).limit(10)
+    ))
+
+
+async def set_mail_hours(session: AsyncSession, hours: int) -> BackupStorage:
+    if hours not in MAIL_HOURS:
+        raise ValueError("Mail is backed up every 6 hours or once a day.")
+    storage = await session.get(BackupStorage, 1)
+    if storage is None:
+        storage = BackupStorage(id=1)
+        session.add(storage)
+    storage.mail_every_hours = hours
+    await session.flush()
+    return storage
+
+
 async def key_was_made(session: AsyncSession) -> bool:
     return bool(await session.scalar(
         select(func.count()).select_from(BackupStore).where(BackupStore.tenant_id == "")
@@ -228,7 +283,12 @@ async def delete_now(runner: BackupRunner, backup_id: str) -> Backup:
         backup = await session.get(Backup, backup_id)
         if backup is None:
             raise BackupNotFound(backup_id)
-        if backup.status not in {OK, ERROR} or backup.restore_status == "running":
+        used = await session.scalar(
+            select(MailboxRestore.id).where(
+                MailboxRestore.backup_id == backup_id, MailboxRestore.status.in_([WAITING, RUNNING])
+            ).limit(1)
+        )
+        if used or backup.status not in {OK, ERROR} or backup.restore_status == RUNNING:
             raise BackupsNotReady("This backup is in use. Delete it when that is done.")
         gone = utc_now() - timedelta(seconds=1)
         await session.execute(

@@ -279,6 +279,24 @@ def test_without_moving_a_missed_file_is_an_error():
         backup(moved(error_line(GONE)))
 
 
+def test_a_line_that_ends_oddly_is_understood():
+    assert backup_of_mail(moved(error_line(GONE + "\n"), "some plain text")).id == "abc123"
+
+
+def test_what_moves_is_not_walked_twice():
+    docker = moved(error_line(GONE))
+    backup_of_mail(docker)
+    assert "--no-scan" in docker.asked()
+
+
+def test_a_backup_that_failed_leaves_nothing_in_the_store():
+    docker = moved(error_line("open /source/x: permission denied"))
+    docker.answers.append((1, "", "the store is away"))
+    with pytest.raises(ResticError, match="Some files"):
+        backup(docker)
+    assert docker.asked() == ["forget", "abc123"]
+
+
 def test_other_ways_to_fail_stay_errors_for_what_moves():
     with pytest.raises(ResticError):
         backup_of_mail(Docker((1, json.dumps(SUMMARY), error_line(GONE))))
@@ -314,19 +332,32 @@ def test_the_files_of_a_volume_and_those_of_a_backup():
 
 def test_a_file_that_goes_away_while_they_are_listed_is_no_problem():
     docker = Docker((1, "/source/a/1\n", "find: /source/b: No such file or directory\n"))
-    assert run(docker.restic.files_in(SOURCE)) == ["/source/a/1"]
+    # It was there a moment ago, so it counts as one that is there.
+    assert run(docker.restic.files_in(SOURCE)) == ["/source/a/1", "/source/b"]
     with pytest.raises(ResticError):
         run(Docker((1, "/source/a/1\n", "find: /source/b: I/O error\n")).restic.files_in(SOURCE))
 
 
+NEW_DOCKER = (0, "1.45\n", "")
+
+
 def test_taking_a_folder_out_deletes_nothing():
-    docker = Docker()
+    docker = Docker(NEW_DOCKER, (0, "", ""), NEW_DOCKER)
     target = Mount("mail", "/target", folder="_restored/x")
     run(docker.restic.take_out(LOCAL, "abc123", "/source/vmail/shop.example/ana/Maildir", target))
     assert docker.asked() == [
         "restore", "abc123:/source/vmail/shop.example/ana/Maildir", "--target", "/target",
     ]
-    assert "type=volume,source=mail,target=/target,volume-subpath=_restored/x" in docker.calls[0][0]
+    assert "type=volume,source=mail,target=/target,volume-subpath=_restored/x" in docker.calls[-1][0]
+
+
+def test_nothing_is_written_when_the_folder_is_not_empty():
+    """An old Docker shows the whole volume instead of one folder, without a word."""
+    docker = Docker(NEW_DOCKER, (0, "shop.example\n", ""))
+    target = Mount("mail", "/target", folder="_restored/x")
+    with pytest.raises(ResticError, match="isn't empty"):
+        run(docker.restic.take_out(LOCAL, "abc123", "/source/vmail/a", target))
+    assert not any("restore" in argv for argv, _ in docker.calls)
 
 
 @pytest.mark.parametrize("folder", ["/source/vmail/../crypt", "/source//vmail", "vmail", "/source/./a"])

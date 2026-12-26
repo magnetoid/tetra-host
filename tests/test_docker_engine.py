@@ -365,10 +365,37 @@ def test_a_subfolder_of_a_volume_is_mounted_alone():
     )
 
 
-@pytest.mark.parametrize("folder", ["../x", "/x", "a/../../x", "a,b", "a/./b", "a//b", "."])
+@pytest.mark.parametrize("folder", ["../x", "/x", "a/../../x", "a,b", "a/./b", "a//b", ".", "a\n", " a", 'a"b'])
 def test_a_subfolder_never_leads_out(folder):
     with pytest.raises(ValueError):
         Mount("mail", "/target", folder=folder).as_option()
+
+
+@pytest.mark.parametrize(
+    ("said", "fine"), [("1.45", True), ("1.100", True), ("2.0", True), ("1.44", False), ("", False)]
+)
+def test_an_old_docker_never_gets_a_subfolder(said, fine):
+    """It would show the whole volume instead, without a word."""
+    calls = []
+
+    async def runner(argv, stdin, env):
+        calls.append(argv)
+        return (0, f"{said}\n" if argv[1] == "version" else "", "")
+
+    def once(folder):
+        return asyncio.run(_engine(runner).run_once(
+            "x", [], name="n", mounts=[Mount("mail", "/target", folder=folder)], env={}, network=False,
+        ))
+
+    if fine:
+        assert once("x")[0] == 0
+    else:
+        with pytest.raises(DockerEngineError, match="Docker 26"):
+            once("x")
+        assert not any(argv[1] == "run" for argv in calls)
+    calls.clear()
+    once("")
+    assert [argv[1] for argv in calls] == ["run"]
 
 
 def test_only_a_volume_has_subfolders():

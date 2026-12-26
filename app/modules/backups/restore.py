@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import session_scope
 from app.models import Deployment, WorkspaceApp
-from app.models.backup import BEFORE_RESTORE, ERROR, FILES, OK, PANEL, RUNNING, Backup
+from app.models.backup import BEFORE_RESTORE, ERROR, FILES, MAIL, OK, PANEL, RUNNING, Backup
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.models.workspace import KIND_APP
 from app.modules.backups.items import BackupItem
@@ -44,7 +44,7 @@ _going: set[str] = set()
 _stuck: dict[str, datetime] = {}
 _PATIENCE = timedelta(hours=1)
 # A restore may use more of the disk than a backup, but never all of it.
-_KEEP_FREE_GB = 5
+KEEP_FREE_GB = 5
 
 
 class BackupNotFound(LookupError):
@@ -85,7 +85,7 @@ class Restores:
     async def accept(self, tenant_id: str, backup_id: str, confirm: str) -> Backup:
         async with session_scope() as session:
             backup = await session.get(Backup, backup_id)
-            if backup is None or backup.tenant_id != tenant_id or backup.kind == PANEL:
+            if backup is None or backup.tenant_id != tenant_id or backup.kind in {PANEL, MAIL}:
                 raise BackupNotFound(backup_id)
             app = await app_of(session, backup)
             if app is None or not backup.environment_id:
@@ -182,7 +182,7 @@ class Restores:
         database also the file that it is read from."""
         needed = max(backup.size_bytes - before.size_bytes, 0)
         needed += backup.size_bytes if backup.kind != FILES else 0
-        keep = min(_KEEP_FREE_GB, get_settings().backup_keep_free_gb) * GB
+        keep = min(KEEP_FREE_GB, get_settings().backup_keep_free_gb) * GB
         missing = needed - (self.runner.free() - keep)
         if not needed or missing <= 0:
             return ""

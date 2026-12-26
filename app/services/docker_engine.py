@@ -234,7 +234,9 @@ class Mount:
         kind = "bind" if self.source.startswith("/") else "volume"
         option = f"type={kind},source={self.source},target={self.target}"
         if self.folder:
-            if kind == "bind" or {"", ".", ".."} & set(self.folder.split("/")):
+            # Docker drops whatever follows a line end, without an error.
+            plain = re.fullmatch(r"[A-Za-z0-9._/-]+", self.folder)
+            if kind == "bind" or not plain or {"", ".", ".."} & set(self.folder.split("/")):
                 raise ValueError("Only a folder within a volume can be mounted by itself.")
             option += f",volume-subpath={self.folder}"
         return f"{option},readonly" if self.read_only else option
@@ -755,6 +757,8 @@ class DockerEngine:
     ) -> tuple[int, str, str]:
         """Run a program in a container of its own, with little of the server's power, and answer
         its exit code, output and errors. ``env`` never shows in the list of processes."""
+        if any(mount.folder for mount in mounts):
+            await self._refuse_when_old()
         argv = [
             self.docker, "run", "--rm", "--name", name, "--cpus", "1", "--memory", "1g",
             "--network", "bridge" if network else "none",
@@ -773,6 +777,14 @@ class DockerEngine:
             # Stopping the docker command doesn't stop its container.
             await self._run([self.docker, "rm", "--force", name], None, None)
             raise
+
+    async def _refuse_when_old(self) -> None:
+        """Before version 26 Docker mounts the whole volume when only a folder of it is asked for,
+        and says nothing."""
+        said = (await self._docker("version", "--format", "{{.Server.APIVersion}}")).strip()
+        numbers = re.fullmatch(r"(\d+)\.(\d+)", said)
+        if numbers is None or (int(numbers[1]), int(numbers[2])) < (1, 45):
+            raise DockerEngineError(message="This needs Docker 26 or newer on the server.", code=503)
 
     async def remove_named(self, prefix: str) -> int:
         """Remove every container whose name starts like this, running or not."""

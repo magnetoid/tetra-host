@@ -344,4 +344,40 @@ Each of these needs the owner's yes at that time: the pull request, merging it, 
 
 ## Findings of the trial
 
-Written here in Task 1.
+Run on GitHub's machines with a real Mailcow 2026-05c and 2026-12a (Dovecot 2.3.21.1 in both), and read in the
+sources of restic 0.20.0, Dovecot and Mailcow. Where a task above says otherwise, this is what was built.
+
+**Copying**
+
+- restic says nothing of a message that is renamed between its listing of a folder and its look at the file, and ends
+  with 0. In one pass over a folder where 15,000 names changed all the time, up to 10,972 messages were absent. So the
+  number comes from comparing the names on the disk with those in the backup, not from restic's errors. The first
+  pass is kept until a later one has at least as much, three passes at most.
+- Its error lines are neither the number of messages nor of folders. With exit code 3 the backup is there, and is good
+  when every line is about a file that went away. If not, the panel now forgets that backup, since nobody would know
+  of it.
+- `du` and `find` end with 1 when a file goes away, and still answer.
+
+**Bringing back**
+
+- The command: `doveadm -o plugin/acl= -o plugin/quota= import -u ADDRESS -s maildir:FOLDER:INDEX=MEMORY:BROKENCHAR=^
+  "Restored 20 Dec" all`, then `doveadm quota recalc -u ADDRESS`. All 217 messages came back with their flags and
+  dates, encrypted ones and plain ones, in all folders. What was in the mailbox didn't change.
+- Without `plugin/quota=` Dovecot crashes halfway (134) when the mailbox gets full, with messages already in it, and
+  Mailcow writes people a warning at 80 percent. So the panel looks for room itself, twice: when asked and when the
+  turn comes.
+- Without `plugin/acl=` the sharing of today can become that of the backup. With it nothing changed.
+- Without `BROKENCHAR` a folder such as `example.com` doesn't come back. With it the folder is called `example^2ecom`,
+  and is renamed afterwards.
+- The import has no check for messages that are there already: into the same folder everything comes twice. So the name
+  is always new, and the numbers before and after are compared.
+- Messages are linked, not copied, when the folder is Dovecot's own. Files must not be removed while an import runs,
+  or the mailbox's size is counted wrong.
+- Deleting a mailbox puts its files into `/var/vmail/_garbage`. One that is made again with the same address gets the
+  old mail back from a backup.
+
+**Docker**
+
+- One folder of a volume needs Docker 26 or newer, both the command and the engine. An older engine shows the whole
+  volume and says nothing, so the panel asks for the version, and looks that the folder is empty before it writes.
+- A folder that isn't there ends with 127 and names a path of the server, which people don't get to read.

@@ -7,6 +7,7 @@ settings. The messages stay encrypted, so nobody who looks into the backup's fol
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 from app.modules.backups.stores import BackupsNotReady
 from app.services.app_databases import found_database
@@ -20,6 +21,9 @@ VOLUMES = {
     "rspamd": "rspamd-vol-1", "postfix": "postfix-vol-1",
 }
 DUMP = "dump.sql"
+# Where Mailcow's containers see the messages, and the folder beside them for what is brought back.
+LIVE = "/var/vmail"
+RESTORED = "_restored"
 # Its settings, certificates and, with ``.git``, which version it is.
 _INSTALLED = "mailcow"
 
@@ -105,16 +109,43 @@ async def mailboxes(engine: DockerEngine, server: MailServer) -> list[HeldMailbo
     return held
 
 
-def absent(on_disk: Iterable[str], in_backup: Iterable[str]) -> int:
-    """How many messages are on the disk but not in the backup, from the paths of both.
-
-    A message that is moved or marked as read gets another name at that moment, and restic leaves
-    it out without a word when that happens between its two looks."""
-    return len(_messages(on_disk) - _messages(in_backup))
+def staged(restore_id: str) -> str:
+    """The folder of one mailbox that is brought back, as Dovecot sees it."""
+    return f"{LIVE}/{RESTORED}/{UUID(restore_id)}"
 
 
-def _messages(paths: Iterable[str]) -> set[tuple[str, str, str]]:
-    """Whose each message is, and the part of its file's name that never changes."""
+def make_script(restore_id: str) -> str:
+    """Dovecot's own user has it, so that messages can be linked and needn't be copied. It fails
+    when the folder is there: then somebody else's mail may be in it."""
+    folder = staged(restore_id)
+    return (
+        f"install -d -o vmail -g vmail -m 700 {LIVE}/{RESTORED} && mkdir -m 700 {folder} && "
+        f"chown vmail:vmail {folder}"
+    )
+
+
+def count_script(restore_id: str) -> str:
+    return f"find {staged(restore_id)} -type f | grep -c -E '/(cur|new)/[^/]+$' || true"
+
+
+def remove_script(restore_id: str = "") -> str:
+    """One folder, or all of them. An import that is cut off goes on in the container, and files
+    that went away under it would be taken off the size of the live mailbox."""
+    folder = staged(restore_id) if restore_id else f"{LIVE}/{RESTORED}"
+    # The brackets keep the shell that runs this from being found by its own words.
+    return f"""running='doveadm.* [i]mport .*{folder}'
+pids=$(pgrep -f "$running") && kill $pids
+for n in $(seq 1 30); do
+  pgrep -f "$running" >/dev/null || break
+  sleep 1
+done
+if pgrep -f "$running" >/dev/null; then echo 'Dovecot is still importing.' >&2; exit 1; fi
+rm -rf {folder}"""
+
+
+def messages_of(paths: Iterable[str]) -> set[tuple[str, str, str]]:
+    """Whose each message is, and the part of its file's name that stays when it is read or put
+    into another folder. The same for paths on the disk and in a backup."""
     found = set()
     for path in paths:
         parts = path.split("/")  # "", source, vmail, domain, name, Maildir, …, cur, file

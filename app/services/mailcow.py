@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -19,6 +20,15 @@ _FAILURE_TYPES = {"danger", "error"}
 # co-located loopback instance). Cached at module scope so we don't leak a client
 # per request; only built when mailcow_verify_tls is false.
 _insecure_client: httpx.AsyncClient | None = None
+
+
+# Stricter than mail itself: an address goes into web addresses and to Dovecot's own program, where
+# a star, a question mark and a leading minus mean something else.
+_ADDRESS = re.compile(r"(?!-)[^@%?*#/\\\s\x00-\x1f\x7f]+@[^@%?*#/\\\s\x00-\x1f\x7f]+")
+
+
+def is_address(text: str) -> bool:
+    return _ADDRESS.fullmatch(text) is not None
 
 
 def _insecure_http_client() -> httpx.AsyncClient:
