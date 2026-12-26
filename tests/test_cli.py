@@ -520,6 +520,34 @@ def test_main_usage_renders_table(monkeypatch, capsys):
     assert "unknown/25" in out
 
 
+def test_main_usage_on_a_panel_that_doesnt_measure(monkeypatch, capsys):
+    """An older one, or Usage was switched off since: the plan still shows."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/usage":
+            return httpx.Response(200, json={"plan_key": "pro", "apps_used": 2, "apps_limit": 10})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["usage"]) == 0
+    out = capsys.readouterr().out
+    assert "2/10" in out and "measure" in out
+
+
+def test_main_usage_takes_only_a_name_for_an_account(monkeypatch, capsys):
+    asked = _mail_cli(monkeypatch, {})
+    assert main(["usage", "--account", ""]) != 0
+    assert asked == []
+    paths = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.raw_path)
+        return httpx.Response(404, json={"detail": "Account not found."})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    assert main(["usage", "--account", "../accounts/acme"]) != 0
+    assert paths == [b"/api/v1/admin/usage/..%2Faccounts%2Facme?period=7d"]
+
+
 def test_main_usage_of_an_account(monkeypatch, capsys):
     asked = _mail_cli(monkeypatch, {"GET /api/v1/admin/usage/harbor": MEASURED})
     assert main(["usage", "--account", "harbor"]) == 0

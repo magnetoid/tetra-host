@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from app.db import session_scope
 from app.models import PluginSwitch, UsageDay, UsageHour
@@ -138,6 +139,73 @@ def test_the_disk_is_measured_once_a_day_and_one_failure_stops_nobody(docker, mo
     assert asyncio.run(measuring.disk_is_due(NOON + timedelta(days=1))) is True
 
 
+def test_a_day_goes_on_where_it_stopped(docker, monkeypatch):
+    """One that can't be saved keeps nobody else waiting, and the volumes aren't all read again."""
+    acme = asyncio.run(team_id("acme"))
+
+    async def three_apps(_session):
+        return {"a": acme, "b": acme, "c": acme}
+
+    monkeypatch.setattr(measuring, "stack_owners", three_apps)
+    docker.volumes = {"a": ["a"], "b": ["b"], "c": ["c"]}
+    docker.sizes = {"a": 1, "b": 2, "c": 3}
+    keep, read, measure_ = measuring._keep_disk, [], docker.size_of_volumes
+
+    async def locked(team, day, stack, size):
+        if stack == "b" and read.count("b") == 1:
+            raise OperationalError("insert", {}, Exception("database is locked"))
+        await keep(team, day, stack, size)
+
+    async def noted(volumes, **more):
+        read.append(volumes[0])
+        return await measure_(volumes, **more)
+
+    monkeypatch.setattr(measuring, "_keep_disk", locked)
+    docker.size_of_volumes = noted
+    asyncio.run(measuring.measure_disk(docker, NOON))
+    assert read == ["a", "b", "c"]
+    asyncio.run(measuring.measure_disk(docker, NOON))
+    assert read == ["a", "b", "c", "b"]
+    assert {stack: row.disk for (team, stack), row in rows(UsageDay).items() if team == acme} == {"a": 1, "b": 2, "c": 3}
+
+
+def test_an_app_that_went_meanwhile_isnt_measured(docker, monkeypatch):
+    """Docker would make its volume again, empty."""
+    acme = asyncio.run(team_id("acme"))
+    there = {"a": acme, "b": acme}
+
+    async def owners(_session):
+        return dict(there)
+
+    monkeypatch.setattr(measuring, "stack_owners", owners)
+    docker.volumes = {"a": ["a"], "b": ["b"]}
+
+    async def size(volumes, **_more):
+        assert volumes == ["a"]
+        there.pop("b")
+        docker.volumes.pop("b")
+        return 1
+
+    docker.size_of_volumes = size
+    asyncio.run(measuring.measure_disk(docker, NOON))
+    assert set(rows(UsageDay)) == {("*", "*"), (acme, "a")}
+
+
+def test_a_round_that_misses_an_app_isnt_counted_for_its_team(docker):
+    docker.uses = {"shop": None}
+    assert measure(docker) == 0
+    assert rows(UsageHour) == {}
+
+
+def test_a_long_name_fits():
+    """A preview is called after its branch. Postgres refuses what is longer than its column."""
+    from app.models import PreviewEnv, TenantResource
+
+    room = min(table.__table__.c.stack.type.length for table in (UsageHour, UsageDay))
+    assert room >= PreviewEnv.__table__.c.preview_project.type.length
+    assert room >= TenantResource.__table__.c.external_id.type.length
+
+
 def test_old_numbers_go(docker):
     async def seed():
         async with session_scope() as session:
@@ -195,14 +263,41 @@ def test_what_docker_says_is_added_up_by_stack():
         {"ID": "a", "Name": "web", "CPUPerc": "150.00%", "MemUsage": "100MiB / 512MiB"},
         {"ID": "b", "Name": "db", "CPUPerc": "0.55%", "MemUsage": "1.5GiB / 2GiB"},
         {"ID": "c", "Name": "alone", "CPUPerc": "9%", "MemUsage": "1MiB / 2GiB"},
-        {"ID": "d", "Name": "starting", "CPUPerc": "--", "MemUsage": "-- / --"},
     ]
-    engine, _ = engine_that_answers(
-        (0, "a\tshop\nb\tshop\nc\t\nd\tnew\n", ""), (0, "\n".join(map(json.dumps, lines)), ""),
+    engine, asked = engine_that_answers(
+        (0, "a\tshop\nb\tshop\nc\t\n", ""), (0, "\n".join(map(json.dumps, lines)), ""),
     )
-    assert asyncio.run(engine.use_by_stack()) == {
-        "shop": Use(1506, 100 * 1024**2 + 1536 * 1024**2), "new": Use(0, 0),
-    }
+    assert asyncio.run(engine.use_by_stack()) == {"shop": Use(1506, 100 * 1024**2 + 1536 * 1024**2)}
+    assert len(asked) == 2
+
+
+def test_what_docker_couldnt_measure_is_asked_again_and_else_unknown():
+    slow = {"CPUPerc": "--", "MemUsage": "-- / --"}
+    first = [
+        {"ID": "a", "CPUPerc": "1%", "MemUsage": "1B / 2GiB"}, {"ID": "b", **slow},
+        # Without its id, Docker says under which it was asked.
+        {"ID": "", "Container": "c", **slow},
+    ]
+    engine, asked = engine_that_answers(
+        (0, "a\tshop\nb\tshop\nc\tother\ngone\tthird\n", ""), (0, "\n".join(map(json.dumps, first)), ""),
+        (0, "a\tshop\nb\tshop\nc\tother\n", ""),
+        (0, "\n".join(map(json.dumps, [{"ID": "b", "CPUPerc": "2%", "MemUsage": "3B / 2GiB"}, {"ID": "c", **slow}])), ""),
+    )
+    # What stopped meanwhile uses nothing.
+    assert asyncio.run(engine.use_by_stack()) == {"shop": Use(30, 4), "other": None}
+    assert asked[3][-2:] == ["b", "c"]
+
+
+def test_a_measuring_container_is_removed_before_the_data_it_reads():
+    asked = []
+
+    async def runner(argv, stdin=None, env=None):
+        asked.append(argv[1:])
+        return 0, "", ""
+
+    asyncio.run(DockerEngine(runner=runner).remove_stack("shop", volumes=True))
+    lines = [" ".join(a) for a in asked]
+    assert lines.index("rm --force tetra-size-shop") < next(i for i, a in enumerate(lines) if " down " in a)
 
 
 def test_a_volume_belongs_to_the_stack_that_made_it():

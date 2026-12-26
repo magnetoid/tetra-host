@@ -25,7 +25,7 @@ export function MeasuredUse({ use, heading = "h2" }: { use: Measured; heading?: 
   const { memory, cpu, disk, traffic, ai } = use
   return (
     <div className="@container grid grid-cols-[minmax(0,1fr)] gap-9">
-      <ul aria-label="Used" className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @5xl:grid-cols-5 @5xl:gap-4">
+      <ul aria-label="Used" className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @4xl:grid-cols-5">
         <Tile name="Memory" value={memory.average} say={size} by={memory.by} each={`Memory ${each}`}
           none="Not measured in this time" note={memory.most !== null && `on average, ${size(memory.most)} at most`} />
         <Tile name="Processor" value={cpu.average} say={cpus} by={cpu.by} each={`Processor ${each}`}
@@ -45,7 +45,7 @@ function Tile({ name, value, say, by, each, none, note }: {
   name: string; value: number | null; say: (value: number) => string; by: (number | null)[]; each: string; none: string; note: string | false
 }) {
   return (
-    <li className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-4 @2xl:p-5">
+    <li className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-4">
       <div className={SMALL}>{name}</div>
       {value === null ? <p className="mt-1 text-muted-foreground">{none}</p> : (
         <>

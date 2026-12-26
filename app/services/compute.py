@@ -56,9 +56,12 @@ def _split_pair(text: str) -> tuple[str, str]:
     return left.strip(), right.strip()
 
 
-def percent_and_memory(row: dict) -> tuple[float, float]:
-    """Processor in percent of one, and memory in bytes, of one row of ``docker stats``."""
+def percent_and_memory(row: dict) -> tuple[float, float] | None:
+    """Processor in percent of one, and memory in bytes, of one row of ``docker stats``. ``None``
+    when Docker had no time to measure it."""
     used, _ = _split_pair(row.get("MemUsage", ""))
+    if "--" in (used, row.get("CPUPerc")):
+        return None
     return _percent(row.get("CPUPerc", "")), parse_size_to_bytes(used)
 
 

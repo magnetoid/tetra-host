@@ -14,7 +14,7 @@ from sqlalchemy import delete, select
 from app.config import get_settings
 from app.db import session_scope
 from app.models.usage import ALL, UsageDay, UsageHour
-from app.services.docker_engine import DockerEngine, DockerEngineError, Use
+from app.services.docker_engine import MEASURER, DockerEngine, DockerEngineError, Use
 from app.services.plugin_state import PluginStateService
 from app.services.stack_names import stack_owners
 
@@ -26,7 +26,6 @@ DISK_FROM_HOUR = 4
 DISK_SECONDS = 900
 KEEP_HOURS = 90 * 24
 KEEP_DAYS = 366
-_MEASURER = "tetra-size-"
 
 _begun: datetime | None = None
 _rounds: dict[str, asyncio.Task] = {}
@@ -54,8 +53,13 @@ async def measure(engine: DockerEngine, at: datetime) -> int:
     if not owners:
         return 0
     running = {stack: use for stack, use in (await engine.use_by_stack()).items() if stack in owners}
+    # Docker couldn't measure all of a team's apps: this round isn't counted for it.
+    unknown = {owners[stack] for stack, use in running.items() if use is None}
+    if unknown:
+        logger.info("a round isn't counted for %d team(s): Docker was too slow", len(unknown))
+    running = {stack: use for stack, use in running.items() if use and owners[stack] not in unknown}
     # A team whose apps all stand still uses nothing, which is known.
-    teams = {team: Use(0, 0) for team in owners.values()}
+    teams = {team: Use(0, 0) for team in owners.values() if team not in unknown}
     for stack, use in running.items():
         so_far = teams[owners[stack]]
         teams[owners[stack]] = Use(so_far.cpu + use.cpu, so_far.memory + use.memory)
@@ -98,25 +102,36 @@ async def _keep_disk(team: str, day: int, stack: str, size: int) -> None:
         row.disk = size
 
 
+async def _measured_already(day: int) -> set[str]:
+    async with session_scope() as session:
+        rows = select(UsageDay.stack).where(UsageDay.at == day, UsageDay.disk.is_not(None))
+        return set(await session.scalars(rows))
+
+
+async def _size(engine: DockerEngine, stack: str, volumes: list[str]) -> int:
+    if not volumes:
+        return 0
+    async with asyncio.timeout(DISK_SECONDS):
+        return await engine.size_of_volumes(
+            volumes, name=f"{MEASURER}{stack}", image=get_settings().import_helper_image
+        )
+
+
 async def measure_disk(engine: DockerEngine, at: datetime) -> None:
-    """How large the volumes of each stack are, one stack at a time. What can't be measured stays
-    unknown until the next day. Then the numbers that are too old go."""
-    owners = await _measured_stacks()
-    volumes = await engine.volumes_by_stack()
-    await engine.remove_named(_MEASURER)
+    """How large the volumes of each stack are, one stack at a time. After a restart it goes on where
+    it was. What can't be measured stays unknown until the next day. Then the numbers that are too
+    old go."""
+    await engine.remove_named(MEASURER)
     day = _day(at)
-    for stack, team in sorted(owners.items()):
-        size = 0
-        if volumes.get(stack):
-            try:
-                async with asyncio.timeout(DISK_SECONDS):
-                    size = await engine.size_of_volumes(
-                        volumes[stack], name=f"{_MEASURER}{stack}", image=get_settings().import_helper_image
-                    )
-            except (DockerEngineError, TimeoutError) as exc:
-                logger.warning("the volumes of %s couldn't be measured: %s", stack, exc)
-                continue
-        await _keep_disk(team, day, stack, size)
+    for stack in sorted((await _measured_stacks()).keys() - await _measured_already(day)):
+        try:
+            # Asked for again each time: all of this can take hours, and apps go meanwhile.
+            team = (await _measured_stacks()).get(stack)
+            if team is not None:
+                volumes = (await engine.volumes_by_stack()).get(stack, [])
+                await _keep_disk(team, day, stack, await _size(engine, stack, volumes))
+        except Exception as exc:  # noqa: BLE001 — one mustn't keep the others waiting
+            logger.warning("the volumes of %s couldn't be measured: %s", stack, exc)
     await _keep_disk(ALL, day, ALL, 0)
     async with session_scope() as session:
         await session.execute(delete(UsageHour).where(UsageHour.at < _hour(at) - KEEP_HOURS))

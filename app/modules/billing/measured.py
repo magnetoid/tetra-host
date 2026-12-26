@@ -4,6 +4,8 @@
 """
 
 from collections import defaultdict
+from datetime import UTC, datetime
+from time import time
 
 from sqlalchemy import BigInteger, cast, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +21,8 @@ from app.services.plugin_state import PluginStateService
 
 PERIODS = ("24h", "7d", "30d")
 _DAY = 86_400
+# By then an app was measured at least once, in seconds.
+_NEW = 600
 
 
 class MemoryOut(Out):
@@ -94,6 +98,11 @@ class MeasuredUseOut(Out):
     removed: RemovedUseOut | None = None
 
 
+def _moment(at: datetime) -> float:
+    # SQLite gives the time without its zone.
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp()
+
+
 def _sum(values) -> int | None:
     known = [v for v in values if v is not None]
     return sum(known) if known else None
@@ -156,6 +165,9 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
             select(AppRequests.site_id).where(AppRequests.site_id.in_(sites)).distinct()
         )
     }
+    plugins = PluginStateService(session, get_settings())
+    if not await plugins.is_on("analytics", team):
+        counted = set()
     traffic = dict.fromkeys(counted, 0)
     traffic_by = [0] * span.count
     when = AppRequests.hour // (span.unit // 3600)
@@ -164,13 +176,13 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         .where(AppRequests.site_id.in_(sites), AppRequests.hour >= span.start // 3600)
         .group_by(AppRequests.site_id, when)
     ):
-        if at < ends:
+        if at < ends and sites[site] in counted:
             traffic[sites[site]] += int(size)
             traffic_by[at - span.first] += int(size)
 
     # AI, as it was charged.
     ai_by: list[int] | None = None
-    if await PluginStateService(session, get_settings()).is_on("ai", team):
+    if await plugins.is_on("ai", team):
         ai_by = [0] * span.count
         second = cast(func.floor(extract("epoch", AiUsageEvent.created_at) / span.unit), BigInteger)
         for at, charged in await session.execute(
@@ -187,11 +199,14 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
     projects: dict[str, ProjectUseOut] = {}
     for row in listed:
         stack = row.app.external_id
+        # One that was added since the last round isn't known yet, unlike one that stands still.
+        known = stack in memory or _moment(row.app.created_at) < time() - _NEW
         project = projects.setdefault(row.project.id, ProjectUseOut(slug=row.project.slug, name=row.project.name))
         project.services.append(ServiceUseOut(
             name=row.app.name, ref=stack, kind=row.app.kind, environment=row.environment.name,
-            memory=average(memory, stack), memory_most=most.get(stack, 0) if samples else None,
-            cpu=average(cpu, stack), disk=disk[stack][-1] if stack in disk else None,
+            memory=average(memory, stack) if known else None,
+            memory_most=most.get(stack, 0) if samples and known else None,
+            cpu=average(cpu, stack) if known else None, disk=disk[stack][-1] if stack in disk else None,
             traffic=traffic.get(stack) if row.app.kind == KIND_APP else None,
         ))
     for project in projects.values():

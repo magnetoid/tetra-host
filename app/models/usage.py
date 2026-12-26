@@ -17,8 +17,8 @@ class _Use:
 
     tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     # Hours, or days, since 1970 in UTC.
-    at: Mapped[int] = mapped_column(Integer, primary_key=True)
-    stack: Mapped[str] = mapped_column(String(63), primary_key=True)
+    at: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, index=True)
+    stack: Mapped[str] = mapped_column(String(255), primary_key=True)
     samples: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Thousandths of a processor.
     cpu: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)

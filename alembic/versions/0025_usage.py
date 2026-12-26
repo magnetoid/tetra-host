@@ -24,8 +24,8 @@ depends_on: str | Sequence[str] | None = None
 def _columns() -> list[sa.Column]:
     return [
         sa.Column("tenant_id", sa.String(36), primary_key=True),
-        sa.Column("at", sa.Integer(), primary_key=True, autoincrement=False),
-        sa.Column("stack", sa.String(63), primary_key=True),
+        sa.Column("at", sa.Integer(), primary_key=True, autoincrement=False, index=True),
+        sa.Column("stack", sa.String(255), primary_key=True),
         sa.Column("samples", sa.Integer(), nullable=False),
         sa.Column("cpu", sa.BigInteger(), nullable=False),
         sa.Column("memory", sa.BigInteger(), nullable=False),

@@ -30,9 +30,13 @@ async def api_console_usage(
     "/admin/usage/{slug}", response_model=MeasuredUseOut,
     dependencies=[Depends(require_platform_admin), Depends(require_plugin("usage", level="platform"))],
 )
-async def api_account_usage(slug: str, period: str = "7d", session: AsyncSession = DB_SESSION) -> MeasuredUseOut:
+async def api_account_usage(
+    slug: str, period: str = "7d", console: ConsoleService = Depends(get_console, scope="function"),
+    session: AsyncSession = DB_SESSION,
+) -> MeasuredUseOut:
     """The same, of any account."""
     team = await session.scalar(select(Tenant.id).where(Tenant.slug == slug))
     if team is None:
         raise HTTPException(status_code=404, detail="Account not found.")
+    await console.refresh_index()
     return await measured_use(session, team, period)

@@ -4,7 +4,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db import session_scope
 from app.models import (
@@ -16,6 +16,7 @@ from app.models import (
     PluginSwitch,
     UsageDay,
     UsageHour,
+    WorkspaceApp,
 )
 from app.modules.analytics import service as analytics
 from app.modules.mail.service import MailService
@@ -62,8 +63,13 @@ def acme(shop) -> str:  # noqa: F811
                 tenant_id=team, name="orders", engine="postgres", project="shop-db", environment_id=place,
             ))
 
-    shop.call("GET")  # Puts the app on record.
+    async def long_ago():
+        async with session_scope() as session:
+            await session.execute(update(WorkspaceApp).values(created_at=NOW - timedelta(days=30)))
+
     asyncio.run(database())
+    shop.call_api("GET", USAGE)  # Puts both on record.
+    asyncio.run(long_ago())
     add(
         use(UsageDay, team, DAY - 1, "*", 10, 1000, 10_000, 2000),
         use(UsageDay, team, DAY - 1, "shop", 10, 600, 6000, 900, disk=70),
@@ -138,6 +144,32 @@ def test_nobody_sees_another_teams_use(shop, acme):  # noqa: F811
 def test_ai_is_unknown_where_its_plugin_is_off(shop, acme):  # noqa: F811
     add(PluginSwitch(plugin_key="ai", tenant_id=acme, enabled=False))
     assert shop.call_api("GET", USAGE).json()["ai"] == {"total": None, "by": [None] * 7}
+
+
+def test_traffic_is_unknown_where_analytics_is_off(shop, acme):  # noqa: F811
+    add(PluginSwitch(plugin_key="analytics", tenant_id=acme, enabled=False))
+    seen = shop.call_api("GET", USAGE).json()
+    assert seen["traffic"] == {"total": None, "by": [None] * 7}
+    assert {s["traffic"] for s in seen["projects"][0]["services"]} == {None}
+    assert seen["removed"]["traffic"] is None
+
+
+def test_a_new_app_is_unknown_until_it_was_measured(shop, acme):  # noqa: F811
+    add(ManagedDatabase(tenant_id=acme, name="fresh", engine="postgres", project="fresh-db"))
+    shop.call_api("GET", USAGE)
+    fresh = next(
+        s for p in shop.call_api("GET", USAGE).json()["projects"] for s in p["services"] if s["ref"] == "fresh-db"
+    )
+    assert (fresh["memory"], fresh["memoryMost"], fresh["cpu"]) == (None, None, None)
+
+
+def test_platform_admins_see_an_app_that_no_project_has_yet(shop, acme):  # noqa: F811
+    add(
+        ManagedDatabase(tenant_id=acme, name="fresh", engine="postgres", project="fresh-db"),
+        use(UsageDay, acme, DAY, "fresh-db", 5, 5, 5, 5),
+    )
+    seen = shop.call_api("GET", "/admin/usage/acme", who=shop.people.platform).json()
+    assert "fresh-db" in {s["ref"] for p in seen["projects"] for s in p["services"]}
 
 
 def test_platform_admins_see_the_same_of_every_account(shop, acme):  # noqa: F811

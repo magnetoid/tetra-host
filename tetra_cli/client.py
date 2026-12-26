@@ -933,7 +933,7 @@ class TetraClient:
 
     def measured_usage(self, period: str = "7d", account: str = "") -> Any:
         """What was really used. With ``account``, of that account: platform admins only."""
-        path = f"/admin/usage/{account}" if account else "/console/usage"
+        path = f"/admin/usage/{quote(account, safe='')}" if account else "/console/usage"
         return self._request("GET", path, params={"period": period})
 
     # ── Mail (Phase 2) ────────────────────────────────────────────────────

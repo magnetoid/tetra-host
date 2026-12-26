@@ -5,6 +5,7 @@ import type { Store } from "./store"
 
 const MB = 1024 ** 2
 const HOUR = 3_600_000
+const UPS_AND_DOWNS = [0.4, 0.55, 0.3, 0.8, 0.65, 1, 0.7, 0.2, 0.5, 0, 0.6]
 
 type Runs = { slug: string; name: string; services: Pick<ServiceUse, "name" | "ref" | "kind" | "environment">[] }
 
@@ -38,7 +39,7 @@ export function teamsUse(store: Store, team: string, asked: string | null, now: 
     const at = new Date(now.getTime() - (points - 1 - i) * (hourly ? HOUR : 24 * HOUR)).toISOString()
     return hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10)
   })
-  const projects = projectsOf(store, team).map((project): ProjectUse => {
+  const projects = projectsOf(store, team).filter((p) => p.services.length > 0).map((project): ProjectUse => {
     const services = project.services.map((service, i): ServiceUse => {
       const weight = service.name.length + project.slug.length + i * 3
       const database = service.kind === "database"
@@ -54,17 +55,17 @@ export function teamsUse(store: Store, team: string, asked: string | null, now: 
   }).sort((a, b) => (b.memory ?? 0) - (a.memory ?? 0))
 
   const all = (key: "memory" | "cpu" | "disk" | "traffic") => add(projects.map((p) => p[key]))
-  /** A line around `middle`, or nothing where that isn't known. */
-  const around = (middle: number | null, swing: number) =>
-    dates.map((_, i) => (middle === null ? null : Math.round(middle * (1 + swing * (((i * 7) % 6) / 5 - 0.5)))))
+  /** A line around `middle`, or nothing where that isn't known. `from`: where in the ups and downs it starts. */
+  const around = (middle: number | null, swing: number, from = 0) =>
+    dates.map((_, i) => (middle === null ? null : Math.round(middle * (1 + swing * (UPS_AND_DOWNS[(i + from) % 11] - 0.5)))))
   const [memory, cpu, disk, traffic] = [all("memory"), all("cpu"), all("disk"), all("traffic")]
-  const ai = around(hourly ? 9_000 : 210_000, 0.8) as number[]
+  const ai = around(hourly ? 9_000 : 210_000, 0.8, 8) as number[]
   return {
     period, dates,
     memory: { average: memory, most: memory && Math.round(memory * 1.4), by: around(memory, 0.3) },
-    cpu: { average: cpu, by: around(cpu, 0.9) },
+    cpu: { average: cpu, by: around(cpu, 0.9, 3) },
     disk: { now: disk, missing: 0, by: hourly ? [] : dates.map((_, i) => disk && Math.round(disk * (0.9 + (0.1 * (i + 1)) / points))) },
-    traffic: { total: traffic, by: around(traffic && traffic / points, 0.8) },
+    traffic: { total: traffic, by: around(traffic && traffic / points, 0.8, 6) },
     ai: { total: add(ai), by: ai },
     projects, removed: null,
   }
