@@ -241,6 +241,13 @@ async def _loop(
         except Exception:  # noqa: BLE001 — what wasn't counted now is counted the next time
             logger.exception("the router's requests couldn't be counted")
         try:
+            from app.modules.mcp.connections import tidy
+
+            if any(minute.minute == 17 for minute in minutes):
+                await tidy(tick)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("old codes and tokens of AI apps couldn't be deleted")
+        try:
             for minute in minutes:
                 await delete_old_page_views(minute)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop

@@ -126,8 +126,8 @@ async def ai_app_person(session: AsyncSession, key: ApiToken | None) -> AdminUse
 
 
 def _refuse_changes_if_read_only(request: Request, key: ApiToken) -> None:
-    """Least privilege: a read-only token may not perform state changes."""
-    if key.scope == "read" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    """Least privilege: only a token that is known to allow changes may make them."""
+    if key.scope != "full" and request.method not in {"GET", "HEAD", "OPTIONS"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="This API token is read-only."
         )

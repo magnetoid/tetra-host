@@ -1,4 +1,5 @@
 from app.models.admin import AdminUser
+from app.models.ai_app import AiAppCode, AiAppToken
 from app.models.analytics import (
     AnalyticsSecret,
     AnalyticsSite,
@@ -54,6 +55,8 @@ __all__ = [
     "RouterLogPlace",
     "PageView",
     "AdminUser",
+    "AiAppCode",
+    "AiAppToken",
     "AiUsageEvent",
     "ApiToken",
     "AppEnvVar",

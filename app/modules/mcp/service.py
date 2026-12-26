@@ -1,5 +1,7 @@
 """The keys that a person makes for their AI apps, one for each."""
 
+from typing import Literal
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AdminUser, ApiToken
@@ -20,6 +22,14 @@ class AiAppError(Exception):
         self.status_code = status_code
 
 
+async def allowed(session: AsyncSession, scope: str, tenant_id: str) -> Literal["read", "full"]:
+    """What an AI app may do: the stricter of what its person and their team allow. A scope that
+    isn't known here only looks."""
+    if scope == "full" and (await plugin_settings(session, "mcp", tenant_id))["changes"] == "yes":
+        return "full"
+    return "read"
+
+
 class AiAppService:
     def __init__(self, session: AsyncSession, admin: AdminUser) -> None:
         self.session = session
@@ -33,7 +43,7 @@ class AiAppService:
         name = " ".join(name.split())
         if not name or len(name) > LONGEST_NAME:
             raise AiAppError(f"Enter a name of at most {LONGEST_NAME} characters.", 422)
-        if changes and (await plugin_settings(self.session, "mcp", self.admin.tenant_id))["changes"] != "yes":
+        if changes and await allowed(self.session, "full", self.admin.tenant_id) != "full":
             raise AiAppError("Your team lets AI apps only look.", 409)
         for key in await self.connected():
             if key.name.casefold() != name.casefold():
