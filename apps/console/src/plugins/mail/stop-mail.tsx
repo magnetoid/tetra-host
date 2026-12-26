@@ -33,11 +33,11 @@ export function StopMail({ domain }: { domain: string }) {
   return (
     <section aria-labelledby="stop-mail" className="rounded-lg border border-status-err/40 p-4">
       <h2 id="stop-mail" className="text-base font-semibold">Stop mail for this domain</h2>
-      <p className="mt-1 mb-3 text-muted-foreground">Deletes every mailbox, alias and message on {domain}. The domain itself stays.</p>
+      <p className="mt-1 mb-3 text-muted-foreground">Mail sent to {domain} is then refused, and its aliases are deleted. Delete its mailboxes first. The domain itself stays.</p>
       <Button variant="danger" onClick={() => setAsking(true)}>Stop mail for this domain</Button>
       <ConfirmDialog
         open={asking} danger title={`Stop mail for ${domain}?`}
-        text="Every mailbox and every message on it is deleted, and mail sent to it is refused. This can't be undone."
+        text="Mail sent to it is refused, and its aliases are deleted. This can't be undone."
         confirm="Stop mail" disabled={busy || typed.trim().toLowerCase() !== domain} onConfirm={stop}
         onClose={() => setAsking(false)}
       >

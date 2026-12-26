@@ -101,9 +101,9 @@ def mailcow(monkeypatch) -> FakeMailcow:
         return OK
 
     def delete_domain(domain):
+        if any(a.endswith(f"@{domain}") for a in fake.mailboxes):
+            raise ProviderAPIError(service="Mailcow", message=f"domain_not_empty {domain}", status_code=422)
         fake.domains.pop(domain, None)
-        for address in [a for a in fake.mailboxes if a.endswith(f"@{domain}")]:
-            del fake.mailboxes[address]
         return OK
 
     def create_mailbox(local_part, domain, *, password, name="", quota_mb=3072, force_pw_update=False):

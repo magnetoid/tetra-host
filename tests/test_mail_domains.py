@@ -220,6 +220,45 @@ def test_a_mailbox_made_without_an_answer_shows_its_password(client, mailcow, cl
     assert make("old").status_code == 502
 
 
+def test_mail_stops_only_when_the_mailboxes_are_gone(client, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    people = seed_people(client)
+    for name in ("acme.example", "shop.acme.example"):
+        mailcow.add_domain(name)
+        asyncio.run(_give("acme", mail=name))
+    for address in ("ann@acme.example", "bob@acme.example", "eve@shop.acme.example"):
+        mailcow.add_mailbox(address)
+
+    def stop():
+        return client.delete(f"{URL}/acme.example", headers=people.owner)
+
+    answer = stop()
+    assert (answer.status_code, answer.json()["detail"]) == (
+        409, "acme.example still has 2 mailboxes. Delete them first, then stop its mail.",
+    )
+    assert len(mailcow.mailboxes) == 3 and "acme.example" in mailcow.domains
+    assert client.delete("/api/v1/mail/mailboxes/bob@acme.example", headers=people.owner).status_code == 200
+    assert stop().json()["detail"] == "acme.example still has 1 mailbox. Delete it first, then stop its mail."
+    mailcow.mailboxes.clear()
+
+    async def refuses(self, domain):
+        raise ProviderAPIError(service="Mailcow", message=f"domain_not_empty {domain}", status_code=422)
+
+    # Mailcow counts meeting rooms too, which its list of mailboxes leaves out.
+    monkeypatch.setattr(MailcowClient, "delete_domain", refuses)
+    assert stop().json()["detail"] == "acme.example still has mailboxes. Delete them first, then stop its mail."
+    assert asyncio.run(_mail_rows("acme.example"))
+
+
+def test_stopped_mail_leaves_other_domains_alone(client, mailcow, cloudflare):  # noqa: F811
+    people = seed_people(client)
+    for name in ("acme.example", "shop.acme.example"):
+        mailcow.add_domain(name)
+        asyncio.run(_give("acme", mail=name))
+    mailcow.add_mailbox("eve@shop.acme.example")
+    assert client.delete(f"{URL}/acme.example", headers=people.owner).status_code == 200
+    assert set(mailcow.domains) == {"shop.acme.example"} and set(mailcow.mailboxes) == {"eve@shop.acme.example"}
+
+
 def test_platform_team_needs_nothing(client, mailcow, cloudflare):  # noqa: F811
     people = seed_people(client)
 

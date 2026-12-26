@@ -151,8 +151,11 @@ export function mail(store: Store, method: string, parts: string[], query: (name
   if (at("DELETE mail/domains/*")) {
     const name = parts[2].toLowerCase()
     if (!hasDomain(name)) return refuse(404, NOT_FOUND)
+    const left = m.mailboxes.filter((b) => b.domain === name).length
+    if (left) {
+      return refuse(409, `${name} still has ${left === 1 ? "1 mailbox. Delete it" : `${left} mailboxes. Delete them`} first, then stop its mail.`)
+    }
     m.domains = m.domains.filter((d) => d.name !== name)
-    m.mailboxes = m.mailboxes.filter((b) => b.domain !== name)
     m.aliases = m.aliases.filter((a) => a.domain !== name)
     return ok({ ok: true, message: `Mail domain ${name} deleted.` })
   }

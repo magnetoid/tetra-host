@@ -73,6 +73,14 @@ NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it i
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
 
+def _has_mailboxes(domain: str, what: str) -> ProviderAPIError:
+    them = "it" if what == "1 mailbox" else "them"
+    return ProviderAPIError(
+        service="Mailcow", status_code=409,
+        message=f"{domain} still has {what}. Delete {them} first, then stop its mail.",
+    )
+
+
 def _at(in_zone: list[CloudflareDNSRecord], rtype: str, name: str) -> list[str]:
     """What the zone has at this name, of this type."""
     return [
@@ -339,8 +347,19 @@ class MailService:
     ) -> None:
         self._require_actions()
         await self._ensure_domain_access(session, tenant_id, domain)
+        # Mailcow keeps a domain that has mailboxes, and deleting those is for a person to do.
+        left = sum(
+            m.domain.lower() == domain.lower() for m in await self.client.list_mailboxes(refresh=True)
+        )
+        if left:
+            raise _has_mailboxes(domain, "1 mailbox" if left == 1 else f"{left} mailboxes")
         logger.info("deleting mail domain %s (tenant %s)", domain, tenant_id)
-        await self.client.delete_domain(domain)
+        try:
+            await self.client.delete_domain(domain)
+        except ProviderAPIError as exc:
+            if "domain_not_empty" in exc.message:
+                raise _has_mailboxes(domain, "mailboxes") from exc
+            raise
         # Unregister the domain and its mailboxes ACROSS ALL TENANTS — the provider
         # object is gone globally (a platform-scope admin can delete another
         # tenant's domain; leaving the owner's rows behind would fake ownership of
