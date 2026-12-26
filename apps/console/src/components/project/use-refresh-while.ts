@@ -1,26 +1,26 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useContext, useEffect } from "react"
+import { useContext, useEffect, useEffectEvent } from "react"
 
 import { BesideMap } from "./beside-map"
 
 const LOOK_AGAIN = 3000
 const NOW_AND_THEN = 30_000
 
-/** Read the page again every so many milliseconds, or never for null. Waits while nobody can see the window. */
-export function useRefresh(every: number | null) {
-  const router = useRouter()
+/** Do something every so many milliseconds, or never for null. Waits while nobody can see the window. */
+export function useEvery(every: number | null, act: () => void) {
+  const now = useEffectEvent(act)
   useEffect(() => {
     if (every === null) return
     let timer: ReturnType<typeof setInterval> | undefined
     const begin = () => {
-      timer = setInterval(() => router.refresh(), every)
+      timer = setInterval(() => now(), every)
     }
     const change = () => {
       clearInterval(timer)
       if (document.hidden) return
-      router.refresh()
+      now()
       begin()
     }
     if (!document.hidden) begin()
@@ -29,7 +29,13 @@ export function useRefresh(every: number | null) {
       clearInterval(timer)
       document.removeEventListener("visibilitychange", change)
     }
-  }, [every, router])
+  }, [every])
+}
+
+/** Read the page again every so many milliseconds, or never for null. */
+export function useRefresh(every: number | null) {
+  const router = useRouter()
+  useEvery(every, () => router.refresh())
 }
 
 /** Read the page again every few seconds while something on it is still changing. */

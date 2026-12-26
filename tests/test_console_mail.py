@@ -196,3 +196,20 @@ def test_deleting_the_project_leaves_its_mail_to_the_team(shop, mailcow, cloudfl
 
     assert asyncio.run(project()) is None
     assert names(shop.call("GET", "/mail").json()["unlinked"]) == [FREE]
+
+
+def test_an_open_page_doesnt_ask_the_mail_server_each_time(shop, mailcow, cloudflare):  # noqa: F811
+    """It is read every half minute. What is changed asks the mail server itself."""
+    mailcow.add_domain(FREE)
+    own("acme", FREE)
+
+    def asked_anew() -> list[bool]:
+        found = [kwargs.get("refresh", False) for name, _, kwargs in mailcow.calls if name == "list_domains"]
+        mailcow.calls.clear()
+        return found
+
+    asked_anew()
+    shop.call("GET", "/mail")
+    assert asked_anew() == [False]
+    shop.call("POST", f"/mail/{FREE}/move")
+    assert asked_anew() == [True]

@@ -63,9 +63,10 @@ class ProjectMailService:
         self.team = console.team
         self.mail = MailService(console.request)
 
-    async def _all(self) -> list[MailcowDomain]:
+    async def _all(self, *, now: bool = True) -> list[MailcowDomain]:
+        """What the mail server has ``now``, or had at most half a minute ago."""
         try:
-            return await self.mail.client.list_domains(refresh=True)
+            return await self.mail.client.list_domains(refresh=now)
         except ProviderAPIError as exc:
             raise HTTPException(status_code=503, detail=SILENT) from exc
 
@@ -133,7 +134,8 @@ class ProjectMailService:
 
     async def listing(self, slug: str) -> ProjectMail:
         project = await self.console.find_project(slug)
-        everything = await self._all()
+        # An open page is read again and again.
+        everything = await self._all(now=False)
         domains, rows = await self._teams(everything)
         opening, for_mail, elsewhere = await self._opening(project.id)
         here, unlinked = [], []

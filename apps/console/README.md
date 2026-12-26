@@ -102,6 +102,9 @@ To add something to a plugin:
 2. Write the screen in `src/plugins/<plugin>/`.
 3. Name it in `src/plugins/<plugin>/index.ts`, under the same place and id.
 
+A page whose content changes by itself uses `StaysCurrent` (or `useStaysCurrent`), so that nobody has to reload it.
+Forms and settings don't.
+
 A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
 A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
 
