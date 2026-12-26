@@ -260,9 +260,15 @@ class AiResellerService:
     ) -> dict:
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
+        limit_reset = None
         if limit is not None:
             await self._within_the_teams_limit(session, tenant_id, limit)
-        return await self.client.update_key(key_hash, limit=limit, disabled=disabled)
+            # Older keys have no reset, so their limit is for good. A new limit is a month's.
+            now = await self.client.get_key(key_hash)
+            limit_reset = str(now.get("limit_reset") or "monthly")
+        return await self.client.update_key(
+            key_hash, limit=limit, limit_reset=limit_reset, disabled=disabled
+        )
 
     async def revoke_key_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, key_hash: str

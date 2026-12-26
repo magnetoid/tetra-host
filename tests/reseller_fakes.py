@@ -58,7 +58,7 @@ def providers(monkeypatch):
         state.made += 1
         key_hash = f"h{state.made}"
         data = {"hash": key_hash, "label": name, "name": name, "limit": limit, "usage": 0.0,
-                "usage_monthly": 0.0, "disabled": False}
+                "usage_monthly": 0.0, "disabled": False, "limit_reset": limit_reset}
         state.keys[key_hash] = data
         return {"key": f"sk-or-v1-secret-{state.made}", "data": dict(data)}
 
@@ -66,11 +66,13 @@ def providers(monkeypatch):
         refuse()
         return dict(state.keys[key_hash])
 
-    async def update_key(self, key_hash, *, limit=None, disabled=None, **_):
+    async def update_key(self, key_hash, *, limit=None, limit_reset=None, disabled=None):
         refuse()
         data = state.keys[key_hash]
         if limit is not None:
             data["limit"] = limit
+        if limit_reset is not None:
+            data["limit_reset"] = limit_reset
         if disabled is not None:
             data["disabled"] = disabled
         return dict(data)
