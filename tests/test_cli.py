@@ -2868,3 +2868,34 @@ def test_the_start_of_no_id_is_refused(monkeypatch, capsys):
     assert main(["jobs", "rm", "ffffffff"]) == 1
     assert "no job ffffffff" in capsys.readouterr().err
     assert asked == []
+
+
+# ── DNS ───────────────────────────────────────────────────────────────────
+
+
+def _dns_panel(monkeypatch, *, records=(), status="connected", detail="1 DNS zones") -> list:
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method != "GET":
+            asked.append((request.method, request.url.path.removeprefix("/api/v1"), json.loads(request.content)))
+            return httpx.Response(200, json={"message": "saved"})
+        return httpx.Response(200, json={
+            "providers": [{"name": "Cloudflare", "status": status, "detail": detail}],
+            "selected_zone": "z1", "zones": [], "records": list(records),
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return asked
+
+
+@pytest.mark.parametrize("command", [["dns", "zones"], ["dns", "records", "z1"]])
+def test_dns_says_when_cloudflare_cannot_be_asked(monkeypatch, capsys, command):
+    _dns_panel(monkeypatch, status="degraded", detail="Cloudflare: Invalid API token")
+    assert main(command) == 1
+    shown = capsys.readouterr()
+    assert "Invalid API token" in shown.err and "(none)" not in shown.out
+    _dns_panel(monkeypatch, status="not_configured", detail="Token missing")
+    assert main(command) == 0
+    shown = capsys.readouterr()
+    assert "Cloudflare: Token missing" in shown.err and "(none)" not in shown.out

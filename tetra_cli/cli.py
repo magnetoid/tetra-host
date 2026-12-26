@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, TextIO
 
 import httpx
 
@@ -907,8 +907,19 @@ def cmd_errors(args: argparse.Namespace) -> int:
     return 0
 
 
+def _say_not_connected(data: dict, file: TextIO | None = None) -> list[str]:
+    """Names the providers behind an answer that aren't connected. Returns the states of those."""
+    away = [p for p in data.get("providers", []) if p.get("status") != "connected"]
+    for p in away:
+        reason = p.get("detail", "") or p.get("status", "")
+        print(c(f"! {p.get('name', '')}: {reason}", "33"), file=file)
+    return [p.get("status", "") for p in away]
+
+
 def cmd_dns_zones(args: argparse.Namespace) -> int:
     data = client_from_config().dns()
+    if away := _say_not_connected(data, sys.stderr):
+        return int("degraded" in away)
     rows = [[z["id"], z["name"], status_color(z.get("status", "")), z.get("account_name", "")]
             for z in data.get("zones", [])]
     print_table(["ZONE ID", "NAME", "STATUS", "ACCOUNT"], rows)
@@ -917,6 +928,8 @@ def cmd_dns_zones(args: argparse.Namespace) -> int:
 
 def cmd_dns_records(args: argparse.Namespace) -> int:
     data = client_from_config().dns(zone=args.zone)
+    if away := _say_not_connected(data, sys.stderr):
+        return int("degraded" in away)
     rows = [[r["id"], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", "")), (r.get("use") or {}).get("label", "")]
             for r in data.get("records", [])]
     print_table(["RECORD", "TYPE", "NAME", "CONTENT", "TTL", "FOR"], rows)
@@ -2618,9 +2631,7 @@ def cmd_domains_check(args: argparse.Namespace) -> int:
 
 def cmd_domains_overview(args: argparse.Namespace) -> int:
     data = client_from_config().domains_overview()
-    for p in data.get("providers", []):
-        if p.get("status") != "connected":
-            print(c(f"! {p.get('name', '')}: {p.get('detail', '') or p.get('status', '')}", "33"))
+    _say_not_connected(data)
     domains = data.get("domains", [])
     if getattr(args, "json", False):
         print(json.dumps(domains, indent=2))
