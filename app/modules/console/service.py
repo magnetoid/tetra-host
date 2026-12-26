@@ -48,7 +48,7 @@ from app.modules.workspaces.references import Reference, ServiceReferences, find
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import app_logs, kept_data
 from app.services.app_origin import app_origin, origin_from
-from app.services.app_turns import one_at_a_time
+from app.services.app_turns import is_being_installed, one_at_a_time
 from app.services.audit import record
 from app.services.deployment_history import remove_app_data
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError
@@ -530,13 +530,14 @@ class ConsoleService:
                 ref = s.external_id
             status = "" if stacks is None else stacks.get(s.external_id, "")
             running = "running" if status.startswith("running") else "stopped"
-            state = "unknown" if stacks is None else running
+            new = is_being_installed(s.external_id)
+            state = "unknown" if stacks is None or (new and s.kind == KIND_DATABASE) else running
             ever_ran = not await self._never_ran(s)
             out.append(
                 view.ServiceOut(
                     id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
                     address=(addresses.get(s.external_id) or None) if ever_ran else None, ever_ran=ever_ran,
-                    deploying=s.external_id in deploying, crashing="restarting" in status,
+                    deploying=s.external_id in deploying or (new and s.kind == KIND_APP), crashing="restarting" in status,
                     live_since=live.get(s.external_id),
                 )
             )

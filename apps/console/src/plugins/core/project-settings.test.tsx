@@ -129,6 +129,13 @@ describe("database backups", () => {
     expect(screen.getByText("No database in this environment yet.")).toBeInTheDocument()
     expect(screen.queryByLabelText("Keep backups for")).not.toBeInTheDocument()
   })
+
+  it("ask for no time when none of the databases can be backed up", async () => {
+    await backend("/databases", { method: "POST", body: { name: "sessions", engine: "redis", environment_id: "field-notes:production" } })
+    await open("field-notes", "schedule")
+    expect(screen.getByText("Can't be backed up yet")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Back up every day at")).not.toBeInTheDocument()
+  })
 })
 
 describe("delete project", () => {

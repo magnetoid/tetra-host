@@ -51,3 +51,14 @@ def test_validity():
     assert not is_valid_cron("* * *")
     assert not is_valid_cron("* * * * abc")
     assert is_valid_cron("*/5 0-12 1,15 * 1-5")
+
+
+def test_a_range_of_weekdays_can_end_on_sunday():
+    monday = dt(2026, 7, 13, 9, 0)
+    sunday = dt(2026, 7, 12, 9, 0)
+    for spec in ("5-7", "1-7", "0-7", "6,7", "*/7", "*/2"):
+        assert cron_matches(f"0 9 * * {spec}", sunday), spec
+    for spec in ("1-5", "1-6", "2"):
+        assert not cron_matches(f"0 9 * * {spec}", sunday), spec
+    assert not cron_matches("0 9 * * 5-7", monday)
+    assert cron_matches("0 9 * * 1-7", monday)

@@ -18,6 +18,7 @@ from app.modules.console.view import Out, aware
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
 from app.services.uptime import APP_DOWN, UptimeService
+from app.services.web_address import is_web_address
 
 router = APIRouter(
     prefix="/api/v1/console/projects", tags=["api"], dependencies=[Depends(require_plugin("uptime"))]
@@ -79,6 +80,8 @@ def _clean(payload: CheckIn) -> tuple[str, str]:
     url = payload.url.strip()
     if not url.startswith(("https://", "http://")) or len(url) <= len("https://") or len(url) > 2048:
         raise HTTPException(status_code=422, detail="The address must start with https:// or http://.")
+    if not is_web_address(url):
+        raise HTTPException(status_code=422, detail="This address can't be read. Check how it is written.")
     name = " ".join(payload.name.split())[:120] or url.split("://", 1)[1].split("/", 1)[0]
     return name, url
 

@@ -128,6 +128,9 @@ systemctl restart tetra-host
   the service's writable `data/`), one folder per tenant and database. The scheduler starts
   them at each database's `backup_cron` (UTC, daily 03:00 by default) and keeps the newest
   `backup_keep` scheduled ones. Manual backups stay until deleted.
+- A restore first makes a backup of what is there (`before_restore`, kept until deleted) and changes nothing
+  when that fails. With Postgres the restore is one transaction: it works or the database stays as it was. MySQL
+  and MariaDB can't do that, so after a failed restore put the backup from before it back.
 - Backups live on the same disk as the databases. Copy `data/db-backups` off the host
   (rsync, restic or a bucket): the Backups plugin below covers apps and the panel, not managed
   databases yet.

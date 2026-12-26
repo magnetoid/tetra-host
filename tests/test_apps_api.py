@@ -1,16 +1,29 @@
 import asyncio
 import base64
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Deployment, Plan, Tenant, TenantResource
+from app.models import (
+    AdminUser,
+    Deployment,
+    Environment,
+    Plan,
+    Tenant,
+    TenantResource,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.apps.service import AppsService
 from app.modules.apps.upkeep import keep_installed_templates_up
 from app.modules.auth.service import AuthService
 from app.services.app_catalog import AppTemplate
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from tests.other_writer import somebody_else_saves
 
 
 @pytest.fixture(autouse=True)
@@ -382,6 +395,114 @@ def test_install_non_docker_error_releases_reservation(client, monkeypatch):
         f"Expected 0 TenantResource app rows after RuntimeError, got {row_count} — "
         "reservation leaked (Fix 1 not applied)"
     )
+
+
+@pytest.fixture
+def notes(client, monkeypatch):
+    """Installs "Notes" as "notes" into an environment. ``up`` is what Docker does meanwhile."""
+    asyncio.run(_seed_quota_tenant(max_apps=2))
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    compose = base64.b64encode(b"services:\n  web:\n    image: nginx\n").decode()
+
+    async def get_template(self, slug):
+        return AppTemplate(slug=slug, name="Notes", compose_b64=compose)
+
+    async def nothing(self, *_, **__):
+        return []
+
+    monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", get_template)
+    monkeypatch.setattr(DockerEngine, "list_stacks", nothing)
+    state = SimpleNamespace(up=None, down=[], during=[])
+
+    async def deploy_stack(self, project, compose_yaml, env=None):
+        await state.up()
+
+    async def remove_stack(self, project, *, volumes=False):
+        # Its name must not be free while something is left under it.
+        state.down.append((project, volumes, (await state.rows())["reserved"]))
+
+    monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+    monkeypatch.setattr(DockerEngine, "remove_stack", remove_stack)
+
+    async def rows() -> dict[str, int]:
+        async with session_scope() as session:
+            return {
+                "reserved": len(list(await session.scalars(select(TenantResource)))),
+                "placed": len(list(await session.scalars(select(WorkspaceApp)))),
+                "deployments": len(list(await session.scalars(select(Deployment)))),
+            }
+
+    async def environment() -> tuple[str, str]:
+        async with session_scope() as session:
+            team = await session.scalar(select(Tenant.id).where(Tenant.slug == "quota-t"))
+            project = WorkspaceProject(tenant_id=team, slug="desk", name="Desk")
+            session.add(project)
+            await session.flush()
+            env = Environment(tenant_id=team, project_id=project.id, slug="production", name="Production", kind="production")
+            session.add(env)
+            await session.flush()
+            return team, env.id
+
+    state.rows = rows
+    state.team, state.env = asyncio.run(environment())
+    state.apps = AppsService(SimpleNamespace(app=client.app))
+
+    async def install():
+        async with session_scope() as session:
+            return await state.apps.install_for_tenant(
+                session, state.team, slug="notes", environment_id=state.env
+            )
+
+    state.install = install
+    return state
+
+
+def test_others_can_save_while_an_app_is_installed(notes):
+    async def up():
+        await somebody_else_saves()
+        async with session_scope() as session:
+            notes.during.append([a.status for a in await notes.apps.list_installed_for_tenant(session, notes.team)])
+            for refused in (
+                notes.apps.remove_for_tenant(session, notes.team, "notes"),
+                notes.apps.control_for_tenant(session, notes.team, "notes", "stop"),
+                notes.apps.install_for_tenant(session, notes.team, slug="notes"),
+            ):
+                with pytest.raises(DockerEngineError) as error:
+                    await refused
+                notes.during.append((error.value.code, error.value.message))
+
+    notes.up = up
+    assert asyncio.run(notes.install())["project"] == "notes"
+    busy = "notes is being installed. Try again when that is done."
+    assert notes.during == [
+        ["starting"], (409, busy), (409, busy), (409, "The name 'notes' is taken. Choose another name."),
+    ]
+    assert notes.down == []
+    assert asyncio.run(notes.rows()) == {"reserved": 1, "placed": 1, "deployments": 1}
+
+
+@pytest.mark.parametrize("how", ["fails", "is cancelled"])
+def test_an_install_that_ends_early_leaves_nothing(notes, how):
+    async def go():
+        began = asyncio.Event()
+
+        async def up():
+            began.set()
+            if how == "fails":
+                raise DockerEngineError("no such image", 502)
+            await asyncio.Event().wait()
+
+        notes.up = up
+        task = asyncio.create_task(notes.install())
+        await asyncio.wait_for(began.wait(), 5)
+        if how == "is cancelled":
+            task.cancel()
+        with pytest.raises((DockerEngineError, asyncio.CancelledError)):
+            await task
+        return await notes.rows()
+
+    assert asyncio.run(go()) == {"reserved": 0, "placed": 0, "deployments": 0}
+    assert notes.down == [("notes", True, 1)]
 
 
 def test_git_deploy_duplicate_name_returns_409(client, monkeypatch):

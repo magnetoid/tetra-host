@@ -42,15 +42,13 @@ def cron_matches(expr: str, when: datetime) -> bool:
     if len(fields) != 5:
         return False
     minute, hour, dom, month, dow = fields
-    cron_dow = when.isoweekday() % 7  # Python: Mon=1..Sun=7 → cron: Sun=0..Sat=6
-    # Accept both 0 and 7 for Sunday by normalising 7→0 in the spec.
-    dow = dow.replace("7", "0") if cron_dow == 0 else dow
+    weekday = when.isoweekday()  # Mon=1..Sun=7, and cron also takes 0 for Sunday
     return (
         _match_field(minute, when.minute)
         and _match_field(hour, when.hour)
         and _match_field(dom, when.day)
         and _match_field(month, when.month)
-        and _match_field(dow, cron_dow)
+        and (_match_field(dow, weekday) or (weekday == 7 and _match_field(dow, 0)))
     )
 
 

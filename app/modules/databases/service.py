@@ -28,16 +28,18 @@ from app.models.database import (
     BACKUP_ERROR,
     BACKUP_OK,
     BACKUP_RUNNING,
+    TRIGGER_BEFORE_RESTORE,
     TRIGGER_MANUAL,
     TRIGGER_SCHEDULED,
     DatabaseBackup,
     ManagedDatabase,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.models.workspace import KIND_DATABASE, Environment
+from app.models.workspace import KIND_DATABASE, Environment, WorkspaceApp
 from app.modules.workspaces.service import WorkspaceService
 from app.services import db_engines
 from app.services.app_origin import app_origin
+from app.services.app_turns import being_installed, is_being_installed
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.cron import cron_matches, is_valid_cron
 from app.services.db_engines import ENGINES, EngineSpec, InvalidDatabaseSpec
@@ -47,6 +49,7 @@ from app.services.plugin_settings import plugin_settings
 from app.services.quota import QuotaService
 from app.services.secrets import decrypt, encrypt
 from app.services.tenant_network import tenant_network_name
+from app.services.undo import undo
 
 logger = logging.getLogger(__name__)
 
@@ -213,17 +216,13 @@ class DatabasesService:
             ).all()
         )
         status = await self._status_map() if rows else {}
-        return [
-            DatabaseView(db=row, status=status.get(row.project, "unknown"), spec=self.spec_for(row))
-            for row in rows
-        ]
+        return [self._view(row, status) for row in rows]
 
     async def view_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, database_id: str
     ) -> DatabaseView:
         db = await self.get_for_tenant(session, tenant_id, database_id)
-        status = await self._status_map()
-        return DatabaseView(db=db, status=status.get(db.project, "unknown"), spec=self.spec_for(db))
+        return self._view(db, await self._status_map())
 
     async def create_for_tenant(
         self,
@@ -278,23 +277,48 @@ class DatabasesService:
             cpu_millicores=allocation.cpu_millicores, mem_mb=allocation.mem_mb,
         )
         logger.info("creating %s database '%s' (tenant %s)", spec.key, name, tenant)
-        try:
-            await self.engine.ensure_network(network, labels={"tetra.tenant": tenant or "platform"})
-            await self.engine.deploy_stack(db.project, compose, {})
-        except Exception:
-            logger.exception("database '%s' failed to start; removing it", name)
+        with being_installed(db.project):
+            # Images can take minutes to come, and nobody else can save anything while this is open.
+            await session.commit()
             try:
-                await self.engine.remove_stack(db.project, volumes=True)
-            except DockerEngineError:
-                pass
-            raise
+                await self.engine.ensure_network(network, labels={"tetra.tenant": tenant or "platform"})
+                await self.engine.deploy_stack(db.project, compose, {})
+            except BaseException:  # Also that the request was cancelled.
+                logger.exception("database '%s' failed to start; removing it", name)
+                await undo(self._take_back(db))
+                raise
         return db
+
+    async def _take_back(self, db: ManagedDatabase) -> None:
+        try:
+            await self.engine.remove_stack(db.project, volumes=True)
+        except DockerEngineError as exc:
+            logger.warning("database '%s' didn't start and wasn't cleared: %s", db.name, exc)
+        async with session_scope() as session:
+            await session.execute(delete(ManagedDatabase).where(ManagedDatabase.id == db.id))
+            await session.execute(
+                delete(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == db.tenant_id, WorkspaceApp.external_id == db.project
+                )
+            )
+
+    @staticmethod
+    def _refuse_while_starting(db: ManagedDatabase) -> None:
+        if is_being_installed(db.project):
+            raise DockerEngineError(
+                message=f"'{db.name}' is still starting. Try again when it runs.", code=409
+            )
+
+    def _view(self, db: ManagedDatabase, stacks: dict[str, str]) -> DatabaseView:
+        status = "starting" if is_being_installed(db.project) else stacks.get(db.project, "unknown")
+        return DatabaseView(db=db, status=status, spec=self.spec_for(db))
 
     async def control_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, database_id: str, action: str
     ) -> ManagedDatabase:
         self._require_actions()
         db = await self.get_for_tenant(session, tenant_id, database_id)
+        self._refuse_while_starting(db)
         if action == "start":
             await self.engine.start_stack(db.project)
         elif action == "stop":
@@ -311,6 +335,7 @@ class DatabasesService:
         """Remove the database, its data volume and all of its backups."""
         self._require_actions()
         db = await self.get_for_tenant(session, tenant_id, database_id)
+        self._refuse_while_starting(db)
         if await self._busy(session, db.id):
             raise DockerEngineError(
                 message="A backup or restore is running; try again when it finishes.", code=409
@@ -463,6 +488,8 @@ class DatabasesService:
         time, days = time or now.time, days if days is not None else now.days
         if not 1 <= days <= 90:
             raise DockerEngineError(message="Keep backups for 1 to 90 days.", code=422)
+        if not any(db.supports_backup for db in now.databases):
+            raise DockerEngineError(message="There is no database here to back up yet.", code=409)
         hour, _, minute = time.partition(":")
         for db in await self._in_environment(session, tenant_id, environment_id):
             if self.spec_for(db).supports_backup:
@@ -511,24 +538,33 @@ class DatabasesService:
                 raise DockerEngineError(
                     message=f"{self.spec_for(db).label} backups are not supported yet.", code=422
                 )
+            self._refuse_while_starting(db)
             if await self._busy(session, db.id):
                 raise DockerEngineError(
                     message="A backup or restore is already running for this database.", code=409
                 )
-            backup = DatabaseBackup(database_id=db.id, tenant_id=db.tenant_id, trigger=trigger)
-            session.add(backup)
-            await session.flush()
-            stamp = _now().strftime("%Y%m%dT%H%M%SZ")
-            backup.filename = f"{db.tenant_id or 'platform'}/{db.id}/{stamp}-{backup.id[:8]}.sql.gz"
+            backup = await self._new_backup(session, db, trigger)
         _spawn(self._run_backup(backup.id))
         return backup
 
-    async def _run_backup(self, backup_id: str) -> None:
+    @staticmethod
+    async def _new_backup(
+        session: AsyncSession, db: ManagedDatabase, trigger: str
+    ) -> DatabaseBackup:
+        backup = DatabaseBackup(database_id=db.id, tenant_id=db.tenant_id, trigger=trigger)
+        session.add(backup)
+        await session.flush()
+        stamp = _now().strftime("%Y%m%dT%H%M%SZ")
+        backup.filename = f"{db.tenant_id or 'platform'}/{db.id}/{stamp}-{backup.id[:8]}.sql.gz"
+        return backup
+
+    async def _run_backup(self, backup_id: str) -> str:
+        """Returns what went wrong, or nothing."""
         async with session_scope() as session:
             backup = await session.get(DatabaseBackup, backup_id)
             db = await session.get(ManagedDatabase, backup.database_id) if backup else None
             if backup is None or db is None:
-                return
+                return "The backup is gone."
             project, spec = db.project, self.spec_for(db)
             path = _backup_root() / backup.filename
         status, error, size = BACKUP_OK, "", 0
@@ -551,6 +587,7 @@ class DatabasesService:
         await self._finish_backup(backup_id, status, error, size)
         if status == BACKUP_OK:
             await self._prune(backup_id)
+        return error
 
     async def _finish_backup(self, backup_id: str, status: str, error: str, size: int) -> None:
         async with session_scope() as session:
@@ -560,7 +597,7 @@ class DatabasesService:
                 backup.finished_at = _now()
 
     async def _prune(self, backup_id: str) -> None:
-        """Keep the newest ``backup_keep`` scheduled backups; manual ones are left alone."""
+        """Keep the newest ``backup_keep`` scheduled backups; the others are left alone."""
         async with session_scope() as session:
             backup = await session.get(DatabaseBackup, backup_id)
             db = await session.get(ManagedDatabase, backup.database_id) if backup else None
@@ -605,7 +642,8 @@ class DatabasesService:
     async def start_restore(
         self, tenant_id: str | None, database_id: str, backup_id: str
     ) -> DatabaseBackup:
-        """Replace the database's contents with a backup, in the background."""
+        """Replace the database's contents with a backup, in the background. What is there now is
+        backed up first."""
         self._require_actions()
         async with session_scope() as session:
             backup = await self._backup(session, tenant_id, database_id, backup_id)
@@ -618,10 +656,12 @@ class DatabasesService:
                     message="A backup or restore is already running for this database.", code=409
                 )
             backup.restore_status, backup.restore_error = BACKUP_RUNNING, ""
-        _spawn(self._run_restore(backup_id))
+            db = await session.get(ManagedDatabase, backup.database_id)
+            before = await self._new_backup(session, db, TRIGGER_BEFORE_RESTORE)
+        _spawn(self._run_restore(backup_id, before.id))
         return backup
 
-    async def _run_restore(self, backup_id: str) -> None:
+    async def _run_restore(self, backup_id: str, before_id: str) -> None:
         async with session_scope() as session:
             backup = await session.get(DatabaseBackup, backup_id)
             db = await session.get(ManagedDatabase, backup.database_id) if backup else None
@@ -630,9 +670,15 @@ class DatabasesService:
             project, spec = db.project, self.spec_for(db)
             path = _backup_root() / backup.filename
         status, error = BACKUP_OK, ""
+        prepared = path.with_name("restore.gz")
         try:
+            if failed := await self._run_backup(before_id):
+                raise DockerEngineError(
+                    f"The backup before the restore failed, so nothing was changed: {failed}"
+                )
+            await asyncio.to_thread(db_engines.write_restore, spec, path, prepared)
             await self.engine.exec_from_gzip(
-                project, db_engines.SERVICE, db_engines.restore_script(spec), str(path)
+                project, db_engines.SERVICE, db_engines.restore_script(spec), str(prepared)
             )
             logger.info("restore from backup %s finished", backup_id)
         except asyncio.CancelledError:
@@ -642,6 +688,8 @@ class DatabasesService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("restore from backup %s failed: %s", backup_id, exc)
             status, error = BACKUP_ERROR, str(exc)[:500]
+        finally:
+            prepared.unlink(missing_ok=True)
         await self._finish_restore(backup_id, status, error)
 
     async def _finish_restore(self, backup_id: str, status: str, error: str) -> None:
@@ -652,14 +700,15 @@ class DatabasesService:
                 backup.restored_at = _now()
 
 
-async def run_scheduled_backups(now: datetime) -> int:
-    """Start a backup for every database whose schedule matches ``now``. Returns how many."""
+async def run_scheduled_backups(*minutes: datetime) -> int:
+    """Start a backup, once, for every database whose schedule matches one of ``minutes``. Returns
+    how many."""
     async with session_scope() as session:
         due = [
             (db.tenant_id, db.id)
             for db in (await session.scalars(select(ManagedDatabase))).all()
             if db.backup_cron and ENGINES[db.engine].supports_backup
-            and cron_matches(db.backup_cron, now)
+            and any(cron_matches(db.backup_cron, minute) for minute in minutes)
         ]
     service = DatabasesService()
     started = 0
@@ -667,7 +716,7 @@ async def run_scheduled_backups(now: datetime) -> int:
         try:
             await service.start_backup(tenant_id, database_id, trigger=TRIGGER_SCHEDULED)
             started += 1
-        except DockerEngineError as exc:
+        except Exception as exc:  # noqa: BLE001 — the other databases still get theirs
             logger.warning("scheduled backup of database %s skipped: %s", database_id, exc)
     return started
 

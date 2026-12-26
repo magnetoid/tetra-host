@@ -19,6 +19,7 @@ BACKUP_ERROR = "error"
 
 TRIGGER_MANUAL = "manual"
 TRIGGER_SCHEDULED = "scheduled"
+TRIGGER_BEFORE_RESTORE = "before_restore"
 
 
 def utc_now() -> datetime:

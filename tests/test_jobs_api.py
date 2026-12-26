@@ -1,13 +1,15 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
+from sqlalchemy import select
 
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant
-from app.models.job import ScheduledJob
+from app.models.job import JobRun, ScheduledJob
 from app.modules.auth.service import AuthService
-from app.services.scheduler import run_due_jobs
+from app.services.scheduler import _execute, run_due_jobs
+from tests.other_writer import somebody_else_saves
 
 
 async def _seed() -> str:
@@ -109,3 +111,118 @@ def test_scheduler_fires_due_job_and_records_run(client):
     assert len(runs) == 1
     assert runs[0]["status"] == "ok"
     assert runs[0]["detail"] == "200"
+
+
+async def _add_jobs(*addresses: str) -> None:
+    async with session_scope() as session:
+        session.add_all([
+            ScheduledJob(tenant_id=f"team-{i}", name=f"job {i}", cron="* * * * *", url=url)
+            for i, url in enumerate(addresses)
+        ])
+
+
+async def _outcomes() -> dict[str, tuple[str, str]]:
+    """What each job says of its last run, by address."""
+    async with session_scope() as session:
+        jobs = {j.id: j for j in await session.scalars(select(ScheduledJob))}
+        ran = set(await session.scalars(select(JobRun.job_id)))
+        assert ran == {j.id for j in jobs.values() if j.last_run_at}
+        return {j.url: (j.last_status, j.last_detail) for j in jobs.values()}
+
+
+def test_others_can_save_while_jobs_wait_for_an_answer(client):
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await somebody_else_saves()
+        return httpx.Response(200)
+
+    async def go():
+        await _add_jobs("https://one.test/", "https://two.test/")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
+            assert await run_due_jobs(http, datetime(2026, 7, 10, 3, 4, tzinfo=UTC)) == 2
+        return await _outcomes()
+
+    assert asyncio.run(go()) == {"https://one.test/": ("ok", "200"), "https://two.test/": ("ok", "200")}
+
+
+def test_one_mistyped_address_doesnt_stop_the_other_jobs(client):
+    async def go():
+        await _add_jobs("https://one.test/", "https://typo.test:abc/", "https://two.test/")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as http:
+            assert await run_due_jobs(http, datetime(2026, 7, 10, 3, 4, tzinfo=UTC)) == 3
+        return await _outcomes()
+
+    assert asyncio.run(go()) == {
+        "https://one.test/": ("ok", "200"), "https://typo.test:abc/": ("error", "Invalid port: 'abc'"),
+        "https://two.test/": ("ok", "200"),
+    }
+
+
+def test_an_address_that_cant_be_read_is_refused(client):
+    asyncio.run(_seed())
+    headers = _login(client)
+    job = {"name": "tick", "cron": "* * * * *", "url": "https://shop.example:abc/"}
+    refused = client.post("/api/v1/jobs", headers=headers, json=job)
+    assert (refused.status_code, refused.json()["detail"]) == (422, "URL must be a full http(s) address.")
+    made = client.post("/api/v1/jobs", headers=headers, json={**job, "url": "https://shop.example/"}).json()
+    assert client.patch(f"/api/v1/jobs/{made['id']}", headers=headers, json={"url": "https://"}).status_code == 422
+
+
+def test_a_job_runs_once_however_many_minutes_are_made_up_for(client):
+    calls: list[str] = []
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        return httpx.Response(200)
+
+    async def go():
+        await _add_jobs("https://often.test/", "https://nightly.test/", "https://later.test/")
+        async with session_scope() as session:
+            for job in await session.scalars(select(ScheduledJob)):
+                job.cron = {"nightly": "0 3 * * *", "later": "0 4 * * *"}.get(job.url[8:].split(".")[0], job.cron)
+        minutes = [datetime(2026, 7, 10, 2, 59, tzinfo=UTC) + timedelta(minutes=n) for n in range(3)]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+            return await run_due_jobs(http, *minutes)
+
+    assert asyncio.run(go()) == 2
+    assert sorted(calls) == ["nightly.test", "often.test"]
+
+
+def test_a_job_that_still_waits_isnt_started_again(client):
+    calls: list[str] = []
+
+    async def go():
+        release = asyncio.Event()
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            calls.append(request.url.host)
+            if request.url.host == "slow.test":
+                await release.wait()
+            return httpx.Response(200)
+
+        await _add_jobs("https://slow.test/", "https://fast.test/")
+        now = datetime(2026, 7, 10, 3, 4, tzinfo=UTC)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
+            first = asyncio.create_task(run_due_jobs(http, now))
+            async with asyncio.timeout(5):
+                while (await _outcomes())["https://fast.test/"][0] != "ok":
+                    await asyncio.sleep(0.01)
+            assert await run_due_jobs(http, now + timedelta(minutes=1)) == 1
+            release.set()
+            await first
+            assert await run_due_jobs(http, now + timedelta(minutes=2)) == 2
+
+    asyncio.run(go())
+    assert sorted(calls) == ["fast.test"] * 3 + ["slow.test"] * 2
+
+
+def test_an_answer_without_an_end_counts_as_none(client):
+    async def drips(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(200)
+
+    async def go():
+        job = ScheduledJob(name="tick", url="https://slow.test/", method="GET")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(drips)) as http:
+            return (await _execute(http, job, 0.05))[:2]
+
+    assert asyncio.run(go()) == ("error", "No answer within 0.05 seconds.")
