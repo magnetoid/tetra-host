@@ -24,14 +24,13 @@ export function PlatformAdminsOnly() {
 
 /** For an address that no switched-on plugin answers. */
 export function SwitchedOff({ role }: { role: Role }) {
+  if (!canManagePlugins(role)) {
+    return <NotAvailable what="This page isn't available." back={{ href: "/projects", label: "Go to Projects" }} />
+  }
   return (
     <NotAvailable
       what="This page isn't available. Its plugin may be switched off."
-      back={
-        canManagePlugins(role)
-          ? { href: "/settings/plugins", label: "Go to Plugins" }
-          : { href: "/projects", label: "Go to Projects" }
-      }
+      back={{ href: "/settings/plugins", label: "Go to Plugins" }}
     />
   )
 }

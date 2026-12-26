@@ -1,6 +1,7 @@
 import type { AllAnalytics, Analytics, AtCloudflare } from "@/contract/analytics"
 import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
+import type { CardPlace } from "@/contract/map"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
 import type { AppAdded, AppDetail, Part, ProjectDetail, ProjectSummary, Service, Variables } from "@/contract/projects"
 import type { ActivityEvent } from "@/contract/team"
@@ -25,6 +26,7 @@ import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject, t
 import { account } from "./account"
 import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
+import { forgetPlaces, projectMap, savePlaces } from "./map"
 import { newcomers, team } from "./team"
 import { templates } from "./templates"
 
@@ -131,12 +133,12 @@ function opensAt(project: StoredProject, env: string, app: string): string | nul
 }
 
 function viewService(project: StoredProject, { env, ...service }: StoredService, now: Date): Service {
-  if (service.kind === "database") return { ...service, ref: service.id, address: null, deploying: false, liveSince: null }
+  if (service.kind === "database") return { ...service, ref: service.id, address: null, deploying: false, crashing: false, liveSince: null }
   const all = inApp(project, env, service.name)
   const live = liveVersions(all, now)[0]
   return {
     ...service, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null,
-    deploying: all.some((d) => isRunning(d, now)), liveSince: live ? viewDeployment(live, all, now).liveAt : null,
+    deploying: all.some((d) => isRunning(d, now)), crashing: service.crashing ?? false, liveSince: live ? viewDeployment(live, all, now).liveAt : null,
   }
 }
 
@@ -177,13 +179,22 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
     environments: project.environments.map(strip),
     environment: strip(environment),
     address: environment.address,
-    services: services
-      .filter((s) => s.kind !== "database" || isPluginOn(store, "databases"))
-      .map((s) => viewService(project, s, now)),
+    services: shownServices(store, project, envSlug, now),
     mainApp: services.some((s) => s.kind === "app") ? project.mainApp : null,
     live: live ? viewDeployment(live, all, now) : null,
     keptData: (project.kept ?? []).filter((k) => k.env === envSlug).map(({ env: _, ...k }) => k),
   } satisfies ProjectDetail)
+}
+
+const shownServices = (store: Store, project: StoredProject, env: string, now: Date) =>
+  project.services
+    .filter((s) => s.env === env && (s.kind !== "database" || isPluginOn(store, "databases")))
+    .map((s) => viewService(project, s, now))
+
+function mapAnswer(store: Store, project: StoredProject, method: string, env: string, given: { places?: CardPlace[]; others?: CardPlace[] }, now: Date): Answer {
+  if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
+  if (method === "GET") return projectMap(store, project, env, shownServices(store, project, env, now), now)
+  return method === "PUT" ? savePlaces(store, project, env, given.places ?? [], given.others ?? []) : forgetPlaces(store, project, env)
 }
 
 function start(
@@ -549,7 +560,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (store.offEverywhere.has("backups")) return refuse(404, "plugin_disabled")
     return adminBackups(store, method, parts.slice(2), data, now)
   }
-  const forStaff = platform(store, method, parts, query, data, now, usageOn)
+  const forStaff = platform(store, method, parts, query, data, now, usageOn, () => store.projects.map((p) => summary(p, now)))
   if (forStaff) return forStaff
   if (parts[0] === "console" && parts[1] === "ai-apps") {
     return isPluginOn(store, "mcp") ? aiApps(store, method, parts, data, now) : refuse(404, "plugin_disabled")
@@ -633,6 +644,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
       if (kept.project === project.slug) kept.project = null
     }
     return ok(null, 204)
+  }
+  if (["GET console/projects/*/map", "PUT console/projects/*/map/places", "DELETE console/projects/*/map/places"].some(at)) {
+    return mapAnswer(store, project, method, query("env") ?? "production", data, now)
   }
   if (at("GET console/projects/*/deployments")) {
     return ok(viewAll(project, query("env") ?? "production", query("app") ?? project.mainApp, now))

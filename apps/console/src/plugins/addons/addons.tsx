@@ -60,7 +60,7 @@ export function Addons({
       {!canBuy && (
         <p className="mb-4 max-w-[560px] text-muted-foreground">Plans and services can't be bought here yet. Ask the platform's team.</p>
       )}
-      <ul className="max-w-[720px] border-t border-border">
+      <ul className="border-t border-border">
         {zones.map((zone) => (
           <ZoneRow
             key={zone.id}

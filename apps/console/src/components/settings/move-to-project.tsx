@@ -48,7 +48,7 @@ export function MoveToProject({
 
   if (items.length === 0) return <p className="text-muted-foreground">Every one belongs to a project now.</p>
   return (
-    <ul aria-label={label} className="max-w-[720px] border-t border-border">
+    <ul aria-label={label} className="border-t border-border">
       {items.map((item) => (
         <li key={item.id} className="flex flex-col gap-2 border-b border-border py-3 sm:flex-row sm:items-center sm:gap-3">
           <div className="min-w-0 flex-1">

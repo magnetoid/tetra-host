@@ -29,7 +29,7 @@ function useChange() {
 export function BringDomainHere({ base, domains, canChange }: { base: string; domains: string[]; canChange: boolean }) {
   const { busy, change } = useChange()
   return (
-    <section aria-labelledby="dns-unlinked" className="max-w-[760px]">
+    <section aria-labelledby="dns-unlinked">
       <h2 id="dns-unlinked" className="text-base font-semibold">Domains in no project</h2>
       <p className="mt-1 mb-3 text-muted-foreground">Moving one here changes only where it is managed.</p>
       <ul aria-labelledby="dns-unlinked" className="border-t border-border">

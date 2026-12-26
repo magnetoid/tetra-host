@@ -28,7 +28,7 @@ export function ProjectHeader({
   return (
     <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-2">
       <title>{`${name}, ${tabs.find((t) => segmentOf(t) === tab)?.label ?? "Not available"} | Tetra`}</title>
-      <div className="mx-auto max-w-[1016px]">
+      <div>
         <div className="mb-3.5 flex flex-wrap items-center gap-3">
           <h1 className="max-w-full truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
           <LinkMenu

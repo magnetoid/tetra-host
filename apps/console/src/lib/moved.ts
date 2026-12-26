@@ -3,6 +3,7 @@ const MOVED: Record<string, string> = {
   "/projects/:project/settings/storage": "/projects/:project/storage",
   "/account/security": "/account/profile",
   "/account/api-keys": "/account/profile",
+  "/admin/teams": "/admin/accounts",
 }
 
 /** People have bookmarks, and mails hold links. */

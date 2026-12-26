@@ -34,6 +34,17 @@ The address comes from `X-Forwarded-For`, which nginx sets and the console passe
 
 A code from an authenticator app works once.
 
+## Accounts
+
+An account is one customer's: its people, projects, domains and mail. Its people are called a team, and "tenant" is only a word of the code. Platform admins see every account under Platform admin, Accounts (`/admin/accounts`), or with `tetra accounts list` and `tetra accounts show SLUG`.
+
+- **A new one**: New account, or `tetra accounts new NAME --owner EMAIL [--plan KEY]`. It answers with a link for its owner, who chooses their own name and password. The panel doesn't send it: you do. Without a plan it gets the one new accounts start on.
+- **The link** works once, for 14 days, and is shown only then: the panel keeps just its hash. When it is lost, make a new one on the account's page or with `tetra accounts owner-link SLUG EMAIL`; the one before stops working. A link that went to a wrong address is ended with Cancel the link, or `tetra accounts cancel-link SLUG EMAIL`. The CLI prints the link without the console's address, which it doesn't know.
+- **An owner who can't get in**: make somebody else in the account an owner on its page, or send a link to another email with `owner-link`. An email that belongs to somebody in any account, also somebody who was removed, can't be used for a link.
+- **Owners** make other owners themselves under Settings, Members, or with `tetra team role ID owner`. An account always keeps at least one.
+
+Making an account, links for its owners and changed roles are recorded in the platform's audit log and in that account's own Activity. Approving, rejecting, suspending, reactivating and another plan are only in the audit log. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
+
 ## Database migrations (Alembic)
 
 Schema changes are versioned with Alembic (`alembic.ini` + `alembic/`). The
@@ -262,6 +273,20 @@ Migration `0021_backups` adds the tables.
     where coalesce(t.is_platform_scope, 0) = 0 and d.git_url like 'https://github.com/%'"
   ```
 
+## A project's map
+
+Overview, once "Map" is chosen, shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page
+is, from the database and Docker:
+
+- A red card is an app whose newest deployment failed, or a service whose container keeps restarting.
+- The strips under a card are the volumes that its containers have mounted.
+- An arrow means that an app's variables hold a `${{service.field}}` reference to the other service. A database address
+  that was typed in by hand draws none.
+
+Where people put the cards is in `map_places`, for each environment and up to 500 of them. Removing a service, an
+environment or a project removes its places, and "Tidy up" those of one environment. Losing the table loses nothing else:
+the map arranges itself.
+
 ## The router and own domains
 
 - Visitors reach apps through one container, the router (`EDGE_CONTAINER`, default `tetra-caddy`), which
@@ -325,7 +350,7 @@ Migration `0021_backups` adds the tables.
   25 GB, business 200 and 200 GB. A plan with 0 of either has no mail. Lowering a limit takes
   nothing away; the team can't add more until it is under it.
 - A team starts on the free plan. A platform admin puts it on another under Platform admin,
-  Teams, Change plan, or with `tetra tenants plan SLUG PLAN`. When the team has more apps or
+  Accounts, Change plan, or with `tetra tenants plan SLUG PLAN`. When the team has more apps or
   mail than the new plan allows, that is said first and needs a second yes (`--even-if-over`).
   Apps it already has keep the memory and vCPU they were given.
 - `MAIL_WEBMAIL_URL` is the webmail address shown on the Mail tab. Empty hides the link.
@@ -347,7 +372,8 @@ Migration `0021_backups` adds the tables.
   panel. Use it in an emergency. It needs a restart. A name that doesn't exist is ignored, with a
   warning in the log.
 - What customers run goes on while a plugin is off. Only cron jobs and uptime checks pause.
-- Every plugin has a page under Settings, Plugins in the new console, with its switch, its settings and
+- Only platform admins see and change plugins (ADR 0020). For their own team, every plugin has a page under
+  Settings, Plugins, with its switch, its settings and
   where it is in the panel. `tetra plugins settings <key> [setting=value]` does the same. A plugin names
   its settings in its manifest (`settings` of `PluginMeta`), and what uses one asks
   `app/services/plugin_settings.py`. Each team has its own. Migration `0020_plugin_settings` adds the table,
@@ -388,8 +414,8 @@ Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: 
 `tetra mcp connect NAME`. The address must be reachable from the internet over HTTPS on port 443, because Claude
 connects from Anthropic's servers. Nothing has to be set up on the server beyond `BASE_URL`.
 
-- **Switch it off** for everybody under Platform → Plugins → AI apps, or with `PLUGINS_DISABLED=mcp`. An owner
-  switches it off for one team under Settings → Plugins. Every key stops at once and works again when it is on.
+- **Switch it off** for everybody under Platform admin → Plugins → AI apps, or with `PLUGINS_DISABLED=mcp`. Every
+  key stops at once and works again when it is on. An owner can't switch it off, only cut people off one by one.
 - **Cut one person off**: Settings → Members → Disconnect, or `tetra team disconnect-ai MEMBER_ID`. Removing the
   person from the team does it too.
 - **See what an AI app did**: Activity and the audit log say "through" and the app's name.

@@ -35,7 +35,7 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
     "/ai": "/settings/ai-access", "/jobs": "/settings/cron-jobs", "/marketplace": "/settings/add-ons",
     "/storage": "/settings/storage", "/team": "/settings/members", "/account": "/account/profile",
     "/databases": "/projects", "/dashboard": "/projects", "/deploys": "/projects", "/logs": "/projects",
-    "/tenants": "/admin/teams", "/apps": "/new/template", "/mail": "/domains", "/mail/mailboxes": "/domains",
+    "/tenants": "/admin/accounts", "/apps": "/new/template", "/mail": "/domains", "/mail/mailboxes": "/domains",
     "/dns/records": "/domains",
     // Nobody knows these, so their pages can't be found.
     "/databases/not-a-database": "/projects", "/apps/not-an-app/metrics": "/projects",

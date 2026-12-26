@@ -1,11 +1,16 @@
 import type { AuditEvent, AuditPage, Health, PlatformOverview, PlatformTeam, Staff, TeamChange, TeamState } from "@/contract/platform"
+import type { ProjectSummary } from "@/contract/projects"
 import type { Plan, TeamCredit } from "@/contract/usage"
 
+import { accounts, sampleAccounts, type SampleAccounts } from "./accounts"
 import { ok, refuse, type Answer } from "./answer"
 import type { Store } from "./store"
 
 export type SamplePlatform = {
   teams: PlatformTeam[]
+  /** The slug of the panel's own account, which can't be suspended. None in the sample. */
+  own: string
+  accounts: SampleAccounts
   plans: Plan[]
   credit: Record<string, Omit<TeamCredit, "tenant_id" | "tenant_name" | "tenant_slug">>
   /** Changes made as a platform admin. They belong to no team. */
@@ -33,6 +38,8 @@ export function samplePlatform(now: Date): SamplePlatform {
     actor_email: STAFF, action, target, details: "", created_at: new Date(now.getTime() - ago).toISOString(), team: "", through: "",
   })
   return {
+    own: "",
+    accounts: sampleAccounts(now),
     teams: [
       team("northlight", "Northlight Studio", "active", "pro"),
       team("harbor-cafe", "Harbor Cafe", "active", "starter"),
@@ -127,7 +134,7 @@ function tooSmall(plan: Plan): string | null {
 /** Platform admins' pages, except for Plugins. `usageOn`: whether Usage is on for the platform. */
 export function platform(
   store: Store, method: string, parts: string[], query: (name: string) => string | null,
-  data: Record<string, unknown>, now: Date, usageOn: boolean,
+  data: Record<string, unknown>, now: Date, usageOn: boolean, ownProjects: () => ProjectSummary[],
 ): Answer | null {
   const p = store.platform
   const path = `${method} ${parts.join("/")}`
@@ -140,6 +147,7 @@ export function platform(
   }
 
   if (path === "GET admin/overview") return ok(overview(store))
+  if (parts[0] === "admin" && parts[1] === "accounts") return accounts(store, method, parts, paged, data, now, note, ownProjects)
   if (path === "GET admin") {
     return ok({
       admins: [

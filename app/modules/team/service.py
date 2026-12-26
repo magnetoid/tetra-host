@@ -12,14 +12,15 @@ import logging
 import secrets
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AdminUser, TenantInvite
+from app.models import AdminUser, Tenant, TenantInvite
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_MCP
 from app.models.team import (
+    GIVABLE_ROLES,
     INVITABLE_ROLES,
     INVITE_ACCEPTED,
     INVITE_PENDING,
@@ -30,6 +31,8 @@ from app.services.api_tokens import ApiTokenService
 from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
+
+LAST_OWNER = "An account must keep at least one owner."
 
 
 class TeamError(Exception):
@@ -43,6 +46,18 @@ class TeamError(Exception):
 
 class InviteNotFound(TeamError, WrongSecret):
     """No such invite, or not any more. Counts as a guess."""
+
+
+async def one_at_a_time(session: AsyncSession, tenant_id: str) -> None:
+    """Whoever changes the owners of an account waits here for the one before to be done, so that
+    two owners who push each other out at the same moment don't both count two. It has to be a
+    write: SQLite has no other lock, and starts a transaction only with the first one."""
+    await session.execute(
+        update(Tenant)
+        .where(Tenant.id == tenant_id)
+        .values(name=Tenant.name, updated_at=Tenant.updated_at)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def _hash_token(raw: str) -> str:
@@ -75,14 +90,14 @@ class TeamService:
         return list(result.scalars().all())
 
     async def _active_owner_count(self, tenant_id: str) -> int:
-        result = await self.session.execute(
-            select(AdminUser).where(
+        count = await self.session.scalar(
+            select(func.count()).select_from(AdminUser).where(
                 AdminUser.tenant_id == tenant_id,
                 AdminUser.role == ROLE_OWNER,
                 AdminUser.is_active.is_(True),
             )
         )
-        return len(list(result.scalars().all()))
+        return count or 0
 
     async def member(self, tenant_id: str, member_id: str) -> AdminUser:
         result = await self.session.execute(
@@ -90,6 +105,8 @@ class TeamService:
                 AdminUser.id == member_id,
                 AdminUser.tenant_id == tenant_id,
             )
+            # As they are now, also when this request has read them before.
+            .execution_options(populate_existing=True)
         )
         member = result.scalar_one_or_none()
         if member is None:
@@ -99,12 +116,13 @@ class TeamService:
 
     # ── Invites ──────────────────────────────────────────────────────────
     async def create_invite(
-        self, tenant_id: str, inviter: AdminUser, email: str, role: str
+        self, tenant_id: str, inviter: AdminUser, email: str, role: str = "", *, as_owner: bool = False
     ) -> tuple[TenantInvite, str]:
         """Create a pending invite. Returns (invite, raw_token). The raw token
-        is shown to the inviter exactly once; only its hash is stored."""
-        role = (role or "").strip().lower()
-        if role not in INVITABLE_ROLES:
+        is shown to the inviter exactly once; only its hash is stored. ``as_owner`` is for
+        platform admins: a team invites admins and members."""
+        role = ROLE_OWNER if as_owner else (role or "").strip().lower()
+        if not as_owner and role not in INVITABLE_ROLES:
             raise TeamError("Role must be 'admin' or 'member'.")
 
         normalized = self.auth.normalize_email(email)
@@ -219,7 +237,8 @@ class TeamService:
         invite.status = INVITE_ACCEPTED
         invite.accepted_admin_id = admin.id
         invite.accepted_at = datetime.now(UTC)
-        await self.session.flush()
+        # Joining signs them in.
+        await self.auth.touch_last_login(admin)
         logger.info(
             "invite %s accepted: admin %s joined tenant %s", invite.id, admin.id, invite.tenant_id
         )
@@ -228,13 +247,17 @@ class TeamService:
     # ── Members ──────────────────────────────────────────────────────────
     async def change_role(self, tenant_id: str, member_id: str, role: str) -> AdminUser:
         role = (role or "").strip().lower()
-        if role not in INVITABLE_ROLES:
-            raise TeamError("Role must be 'admin' or 'member'.")
+        if role not in GIVABLE_ROLES:
+            raise TeamError("Role must be 'owner', 'admin' or 'member'.")
+        await one_at_a_time(self.session, tenant_id)
         member = await self.member(tenant_id, member_id)
+        if not member.is_active:
+            raise TeamError("Member not found.", status_code=404)
         if member.role == ROLE_PLATFORM_ADMIN:
             raise TeamError("Platform staff roles are managed separately.", status_code=403)
-        if member.role == ROLE_OWNER and await self._active_owner_count(tenant_id) <= 1:
-            raise TeamError("A tenant must keep at least one owner.")
+        stops_owning = member.role == ROLE_OWNER and role != ROLE_OWNER
+        if stops_owning and await self._active_owner_count(tenant_id) <= 1:
+            raise TeamError(LAST_OWNER)
         member.role = role
         await self.session.flush()
         logger.info("member %s role changed to %s (tenant %s)", member_id, role, tenant_id)
@@ -243,13 +266,14 @@ class TeamService:
     async def remove_member(
         self, tenant_id: str, member_id: str, acting_admin: AdminUser
     ) -> AdminUser:
+        await one_at_a_time(self.session, tenant_id)
         member = await self.member(tenant_id, member_id)
         if member.id == acting_admin.id:
             raise TeamError("You cannot remove yourself.")
         if member.role == ROLE_PLATFORM_ADMIN:
             raise TeamError("Platform staff are managed separately.", status_code=403)
         if member.role == ROLE_OWNER and await self._active_owner_count(tenant_id) <= 1:
-            raise TeamError("A tenant must keep at least one owner.")
+            raise TeamError(LAST_OWNER)
         # Deactivate rather than delete — preserves audit trail + resource authorship.
         member.is_active = False
         # So that they don't work again if the person comes back.

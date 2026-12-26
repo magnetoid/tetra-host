@@ -39,6 +39,19 @@ def _failure_message(payload: Any) -> str | None:
     return None
 
 
+def _rows(payload: Any) -> list[dict[str, Any]]:
+    """What a list answers. Mailcow says ``{}`` for an empty one, and refuses with status 200."""
+    if not payload and isinstance(payload, dict | list):
+        return []
+    failure = _failure_message(payload)
+    if failure or not isinstance(payload, list) or not all(isinstance(row, dict) for row in payload):
+        raise ProviderAPIError(
+            service="Mailcow", message=failure or "Mailcow gave an answer that makes no sense.",
+            status_code=502,
+        )
+    return payload
+
+
 class MailcowDomain(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -208,7 +221,7 @@ class MailcowClient:
                 url=f"{self.base_url}/api/v1/get/domain/all",
                 headers=self.headers(),
             )
-            return [normalize_domain(item) for item in payload]
+            return [normalize_domain(item) for item in _rows(payload)]
 
         if refresh:
             await self.cache.delete("mailcow:domains")
@@ -228,7 +241,7 @@ class MailcowClient:
                 url=f"{self.base_url}/api/v1/get/mailbox/all",
                 headers=self.headers(),
             )
-            return [normalize_mailbox(item) for item in payload]
+            return [normalize_mailbox(item) for item in _rows(payload)]
 
         if refresh:
             await self.cache.delete("mailcow:mailboxes")
@@ -252,7 +265,7 @@ class MailcowClient:
                 url=f"{self.base_url}/api/v1/get/alias/all",
                 headers=self.headers(),
             )
-            return [normalize_alias(item) for item in payload]
+            return [normalize_alias(item) for item in _rows(payload)]
 
         if refresh:
             await self.cache.delete("mailcow:aliases")

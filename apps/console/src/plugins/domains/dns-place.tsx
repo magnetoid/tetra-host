@@ -11,7 +11,7 @@ type Place = NonNullable<ProjectDns["open"]>
 export function DnsPlace({ place, project, hasMail }: { place: Place; project: string; hasMail: boolean }) {
   const { name, kept, active, nameServers, nameServersNow } = place
   return (
-    <Card aria-labelledby="dns-place" className="max-w-[760px]">
+    <Card aria-labelledby="dns-place">
       <div className="flex flex-wrap items-center gap-2.5">
         <h3 id="dns-place" className="text-base font-semibold">
           {{ cloudflare: "Kept at Cloudflare, managed here", elsewhere: "Kept elsewhere", unknown: "Can't tell where it is kept" }[kept]}

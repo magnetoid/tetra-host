@@ -94,7 +94,7 @@ export function segmentOf(item: Item): string {
   return item.id.slice(item.id.indexOf(".") + 1)
 }
 
-/** Owners and admins of a team may switch its plugins. */
+/** Plugins are the platform's: nobody else sees or switches them. */
 export function canManagePlugins(role: Role): boolean {
-  return role !== "member"
+  return role === "platform_admin"
 }

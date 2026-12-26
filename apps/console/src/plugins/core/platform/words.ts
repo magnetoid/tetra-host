@@ -8,3 +8,6 @@ export const STATE_TONE: Record<TeamState, BadgeTone> = { pending: "warn", activ
 export const PROVIDER: Record<Staff["providers"][number]["status"], string> = {
   connected: "Connected", not_configured: "Not set up",
 }
+
+/** "1 app", "3 apps" */
+export const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

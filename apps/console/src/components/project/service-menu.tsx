@@ -20,6 +20,37 @@ function actionsOf({ kind, origin, ref }: Service): string | null {
   return origin === "template" || origin === "imported" ? `/apps/${encodeURIComponent(ref)}` : null
 }
 
+/** What can be done with a service. `question` has to stay on the page while the menu that asked is gone. */
+export function useServiceActions(project: string, env: string, service: Service, leadsTo?: string) {
+  const { name } = service
+  const path = actionsOf(service)
+  const router = useRouter()
+  const { busy, start } = useDeploymentAction(project)
+  const [asking, setAsking] = useState(false)
+
+  async function run(action: keyof typeof PAST) {
+    try {
+      await api(`${path}/${action}`, { method: "POST" })
+      toast(`${name} is ${PAST[action]}.`)
+      router.refresh()
+    } catch (error) {
+      toast.error(reasonOf(error))
+    }
+  }
+
+  return {
+    busy,
+    /** Null for an app that isn't deployed from Git. */
+    deploy: service.origin === "git" ? () => void start("deploy", { env, app: name }, env) : null,
+    /** Null for an app from Git. */
+    run: path ? (action: keyof typeof PAST) => void run(action) : null,
+    remove: () => setAsking(true),
+    question: asking && (
+      <RemoveService project={project} env={env} service={service} leadsTo={leadsTo} onClose={() => setAsking(false)} />
+    ),
+  }
+}
+
 /** What can be done with a service, in its row and on an app's page. */
 export function ServiceMenu({ project, env, service, removable = true }: {
   project: string
@@ -28,20 +59,7 @@ export function ServiceMenu({ project, env, service, removable = true }: {
   removable?: boolean
 }) {
   const { name } = service
-  const actions = actionsOf(service)
-  const router = useRouter()
-  const { busy, start } = useDeploymentAction(project)
-  const [asking, setAsking] = useState(false)
-
-  async function run(action: keyof typeof PAST) {
-    try {
-      await api(`${actions}/${action}`, { method: "POST" })
-      toast(`${name} is ${PAST[action]}.`)
-      router.refresh()
-    } catch (error) {
-      toast.error(reasonOf(error))
-    }
-  }
+  const { busy, deploy, run, remove, question } = useServiceActions(project, env, service)
 
   return (
     <>
@@ -52,20 +70,16 @@ export function ServiceMenu({ project, env, service, removable = true }: {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {removable && service.origin === "git" && (
-            <DropdownMenuItem disabled={busy} onSelect={() => void start("deploy", { env, app: name }, env)}>Deploy</DropdownMenuItem>
-          )}
-          {actions && (["start", "stop", "restart"] as const).map((action) => (
-            <DropdownMenuItem key={action} onSelect={() => void run(action)}>
+          {removable && deploy && <DropdownMenuItem disabled={busy} onSelect={deploy}>Deploy</DropdownMenuItem>}
+          {run && (["start", "stop", "restart"] as const).map((action) => (
+            <DropdownMenuItem key={action} onSelect={() => run(action)}>
               {action[0].toUpperCase() + action.slice(1)}
             </DropdownMenuItem>
           ))}
-          {removable && (
-            <DropdownMenuItem onSelect={() => setAsking(true)}>Remove</DropdownMenuItem>
-          )}
+          {removable && <DropdownMenuItem onSelect={remove}>Remove</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
-      {asking && <RemoveService project={project} env={env} service={service} onClose={() => setAsking(false)} />}
+      {question}
     </>
   )
 }

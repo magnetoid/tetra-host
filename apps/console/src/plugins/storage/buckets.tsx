@@ -61,7 +61,7 @@ export function Buckets({ project, initial, canChange }: { project: string; init
       {buckets.length === 0 ? (
         <p className="text-muted-foreground">No buckets in this project yet.</p>
       ) : (
-        <ul aria-labelledby="storage-buckets" className="max-w-[720px] border-t border-border">
+        <ul aria-labelledby="storage-buckets" className="border-t border-border">
           {buckets.map((bucket) => (
             <li key={bucket.name} className="flex flex-col gap-2 border-b border-border py-3 sm:flex-row sm:items-start sm:gap-3">
               <div className="min-w-0 flex-1">
@@ -86,7 +86,7 @@ export function Buckets({ project, initial, canChange }: { project: string; init
       )}
 
       {unlinked.length > 0 && (
-        <section aria-labelledby="storage-unlinked" className="mt-8 max-w-[720px]">
+        <section aria-labelledby="storage-unlinked" className="mt-8">
           <h3 id="storage-unlinked" className="font-semibold">Buckets in no project</h3>
           <p className="mt-1 mb-3 text-muted-foreground">The team made these before buckets belonged to projects.</p>
           <ul className="border-t border-border">

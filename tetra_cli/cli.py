@@ -1478,6 +1478,82 @@ def cmd_tenants_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _owner_names(account: dict) -> str:
+    return ", ".join(o["email"] for o in account["owners"]) or "no owner yet"
+
+
+def _print_owner_link(link: dict) -> None:
+    print(f"  Send this link to {link['email']}:")
+    print("  " + c(link["accept_url"], "36"))
+    print("  It works once, for 14 days, and isn't shown again. Put your console's address in front of it.")
+
+
+def cmd_accounts_list(args: argparse.Namespace) -> int:
+    print_table(
+        ["ACCOUNT", "NAME", "OWNER", "PLAN", "STATE", "PEOPLE", "PROJECTS", "LAST SIGN-IN"],
+        [
+            [a["slug"], a["name"], _owner_names(a), a["plan_key"], status_color(a["status"]),
+             str(a["people"]), str(a["projects"]), _utc_minute(a["last_sign_in"])]
+            for a in client_from_config().accounts()
+        ],
+    )
+    return 0
+
+
+def cmd_accounts_show(args: argparse.Namespace) -> int:
+    account = client_from_config().account(args.slug)
+    print(c(account["name"], "1") + f"  {account['slug']}  {status_color(account['status'])}")
+    print(f"  owner: {_owner_names(account)}")
+    use = account["use"]
+    parts = []
+    for what in ("apps", "domains", "mailboxes"):
+        used, limit = use[what], use[f"{what}_limit"]
+        text = f"{what} {'unknown' if used is None else used}"
+        parts.append(text if limit is None or used is None else f"{text} of {limit}")
+    print(f"  plan {account['plan_name'] or 'none'}: " + ", ".join(parts))
+    print(c("people", "1"))
+    print_table(["NAME", "EMAIL", "ROLE", "SECOND STEP", "LAST SIGN-IN"], [
+        [p["name"], p["email"], p["role"], f"second step {'on' if p['second_step'] else 'off'}",
+         _utc_minute(p["last_sign_in"])]
+        for p in account["team"]
+    ])
+    if account["invites"]:
+        print(c("invited", "1"))
+        print_table(["EMAIL", "ROLE", "LINK WORKS"], [
+            [i["email"], i["role"], f"until {_utc_minute(i['expires_at'])}"] for i in account["invites"]
+        ])
+    if account["project_list"]:
+        print(c("projects", "1"))
+        print_table(["PROJECT", "ADDRESS", "STATE"], [
+            [p["name"], p["address"] or "", status_color(p["state"])] for p in account["project_list"]
+        ])
+    return 0
+
+
+def cmd_accounts_new(args: argparse.Namespace) -> int:
+    made = client_from_config().create_account(args.name, args.owner, args.plan)
+    print(c("✓", "32") + f" account {made['account']['slug']} made")
+    _print_owner_link(made["link"])
+    return 0
+
+
+def cmd_accounts_owner_link(args: argparse.Namespace) -> int:
+    _print_owner_link(client_from_config().account_owner_link(args.slug, args.email))
+    return 0
+
+
+def cmd_accounts_cancel_link(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    wanted = args.email.strip().lower()
+    invites = client.account(args.slug)["invites"]
+    invite = next((i for i in invites if i["email"] == wanted), None)
+    if invite is None:
+        return die(f"there is no link for {wanted} in {args.slug}")
+    client.account_cancel_link(args.slug, invite["id"])
+    print(c("✓", "32") + f" the link for {wanted} no longer works")
+    return 0
+
+
 IMPORT_BUSY = {"staging", "cutting_over", "rolling_back", "finalizing"}
 
 
@@ -1806,6 +1882,39 @@ def cmd_project_service(args: argparse.Namespace) -> int:
         print("  " + "  ".join(filter(None, (part["name"], part["state"], part["image"]))))
     if app["partsNote"]:
         print(f"  {app['partsNote']}")
+    return 0
+
+
+def _state_on_map(service: dict[str, Any]) -> str:
+    if service["deploying"]:
+        return "deploying"
+    if not service["everRan"]:
+        return "not live yet"
+    if service.get("crashing"):
+        return "keeps crashing"
+    return "live" if service["kind"] == "app" and service["state"] == "running" else service["state"]
+
+
+def cmd_project_map(args: argparse.Namespace) -> int:
+    """What the map on a project's Overview shows, in words."""
+    found = client_from_config().project_map(args.project, args.env)
+    names = {s["id"]: s["name"] for s in found["services"]}
+    for service in found["services"]:
+        what = "app" if service["kind"] == "app" else service["detail"]
+        print(f"{c(service['name'], '1')}  {what}, {_state_on_map(service)}")
+        for problem in found["problems"]:
+            if problem["service"] == service["id"]:
+                print(f"    problem: {problem['what']}")
+        for data in found["data"]:
+            if data["service"] == service["id"]:
+                print(f"    data: {', '.join(data['names'])}")
+        for arrow in found["arrows"]:
+            if arrow["source"] == service["id"] and arrow["target"] in names:
+                print(f"    uses {names[arrow['target']]} ({', '.join(arrow['variables'])})")
+    if not found["services"]:
+        print("No apps or databases here yet.")
+    if found["dataNote"]:
+        print(found["dataNote"])
     return 0
 
 
@@ -3520,7 +3629,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_jobs_rm)
 
     plugins = sub.add_parser(
-        "plugins", help="plugins: see which are on, switch them on or off"
+        "plugins", help="plugins: see which are on, switch them on or off (platform admins)"
     ).add_subparsers(dest="plugins_cmd", required=True)
     for name, text, func in (
         ("list", "list plugins and whether they are on", cmd_plugins_list),
@@ -3552,7 +3661,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_team_revoke)
     sp = team.add_parser("role", help="change a member's role")
     sp.add_argument("member_id")
-    sp.add_argument("role", choices=["member", "admin"])
+    sp.add_argument("role", choices=["member", "admin", "owner"])
     sp.set_defaults(func=cmd_team_role)
     sp = team.add_parser("remove", help="deactivate a member")
     sp.add_argument("member_id")
@@ -3654,6 +3763,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("plan_id", help="plan ID")
     sp.set_defaults(func=cmd_plans_archive)
 
+    accounts = sub.add_parser(
+        "accounts", help="every account on the platform, and new ones (platform admins)"
+    ).add_subparsers(dest="accounts_cmd", required=True)
+    accounts.add_parser("list", help="accounts with their owners").set_defaults(func=cmd_accounts_list)
+    sp = accounts.add_parser("show", help="one account: its people, projects and use of its plan")
+    sp.add_argument("slug", help="the account, as `tetra accounts list` shows it")
+    sp.set_defaults(func=cmd_accounts_show)
+    sp = accounts.add_parser("new", help="make an account, and a link for its owner")
+    sp.add_argument("name")
+    sp.add_argument("--owner", required=True, metavar="EMAIL", help="the owner's email")
+    sp.add_argument("--plan", default="", help="the plan's key, from `tetra plans list`")
+    sp.set_defaults(func=cmd_accounts_new)
+    sp = accounts.add_parser("owner-link", help="a new link for an owner; the one before stops working")
+    sp.add_argument("slug")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_accounts_owner_link)
+    sp = accounts.add_parser("cancel-link", help="end a link that wasn't used, such as one to a wrong address")
+    sp.add_argument("slug")
+    sp.add_argument("email")
+    sp.set_defaults(func=cmd_accounts_cancel_link)
+
     tenants = sub.add_parser("tenants", help="manage tenants (platform-admin)").add_subparsers(
         dest="tenants_cmd", required=True
     )
@@ -3743,6 +3873,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = projects.add_parser("storage", help="a project's file storage")
     sp.add_argument("project", help="its slug")
     sp.set_defaults(func=cmd_project_storage)
+    sp = projects.add_parser("map", help="how a project's services are and what uses what")
+    sp.add_argument("project", help="its slug")
+    sp.add_argument("--env", default="production")
+    sp.set_defaults(func=cmd_project_map)
     sp = projects.add_parser("security", help="what to put right in a project, the worst first")
     sp.add_argument("project", help="its slug")
     sp.set_defaults(func=cmd_project_security)

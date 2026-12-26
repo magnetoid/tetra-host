@@ -23,7 +23,7 @@ export async function MembersScreen() {
         <p className="mb-5 text-muted-foreground">
           Owners manage who is in the team. Owners and admins change projects, domains and settings. Members look and deploy.
         </p>
-        <MembersManager team={people} me={person.email} canManage={canManage} />
+        <MembersManager team={people} me={person.email} canManage={canManage} account={team.name} />
       </section>
       {sso && <SsoSettings config={sso} callback={callbackAddress(origin)} link={`${origin}/auth/sso/${team.slug}/login`} />}
     </>

@@ -6,6 +6,8 @@ import { expect, test } from "./start"
 const SCREENS = {
   Projects: "/projects",
   Overview: "/projects/harbor-cafe/overview",
+  "Overview as a map": "/projects/harbor-cafe/overview?view=map",
+  "A service beside the map": "/projects/harbor-cafe/overview?open=app:web",
   "An app": "/projects/harbor-cafe/apps/web/overview",
   "An app of many parts": "/projects/old-journal/apps/web/overview",
   Deployments: "/projects/field-notes/apps/web/deployments",
@@ -35,7 +37,8 @@ const SCREENS = {
   Plugins: "/settings/plugins",
   "A plugin": "/settings/plugins/analytics",
   "Platform overview": "/admin/overview",
-  "Platform teams": "/admin/teams",
+  "Platform accounts": "/admin/accounts",
+  "Platform account": "/admin/accounts/harbor-cafe",
   "Platform admins": "/admin/admins",
   "Platform plans": "/admin/plans",
   "Platform AI credits": "/admin/ai-credits",

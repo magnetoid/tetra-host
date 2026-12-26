@@ -51,9 +51,9 @@ it("says what an icon is when you rest on it, only while the menu is narrow", as
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Domains")
 })
 
-it("has an icon for every item of the menu", () => {
+it("has an icon for every item of both menus", () => {
   const spy = vi.spyOn(console, "error").mockImplementation(() => {})
-  for (const item of capabilities.items.menu) expect(iconFor(item.id), item.id).toBeTruthy()
+  for (const item of [...capabilities.items.menu, ...capabilities.items.admin_sections]) expect(iconFor(item.id), item.id).toBeTruthy()
   expect(spy).not.toHaveBeenCalled()
   spy.mockRestore()
 })

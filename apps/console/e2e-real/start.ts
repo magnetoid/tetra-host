@@ -42,6 +42,13 @@ export async function appsInFreePlan(request: APIRequestContext, count: number) 
   expect(answer.ok(), await answer.text()).toBe(true)
 }
 
+/** Switches a plugin for every team. Tests run one after another: put it back. */
+export async function switchEverywhere(request: APIRequestContext, plugin: string, enabled: boolean) {
+  const headers = { Authorization: `Bearer ${await tokenOf(request, PLATFORM_ADMIN)}` }
+  const answer = await request.put(`${API}/admin/plugins/${plugin}`, { headers, data: { enabled } })
+  expect(answer.ok(), await answer.text()).toBe(true)
+}
+
 export async function signIn(page: Page, email: string, password = PASSWORD) {
   if (!new URL(page.url(), "http://x").pathname.startsWith("/auth/")) await page.goto("/auth/login")
   await page.getByLabel("Email").fill(email)

@@ -26,6 +26,16 @@
     "request": null,
     "response": "object"
   },
+  "DELETE /api/v1/admin/accounts/{slug}/invites/{invite_id}": {
+    "operationId": "cancel_invite_api_v1_admin_accounts__slug__invites__invite_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:invite_id!",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "object"
+  },
   "DELETE /api/v1/admin/backups/{backup_id}": {
     "operationId": "delete_backup_api_v1_admin_backups__backup_id__delete",
     "parameters": [
@@ -128,6 +138,16 @@
       "header:authorization",
       "path:domain!",
       "path:slug!"
+    ],
+    "request": null,
+    "response": null
+  },
+  "DELETE /api/v1/console/projects/{slug}/map/places": {
+    "operationId": "api_console_tidy_map_api_v1_console_projects__slug__map_places_delete",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
     ],
     "request": null,
     "response": null
@@ -438,6 +458,25 @@
     ],
     "request": null,
     "response": "AdminResponse"
+  },
+  "GET /api/v1/admin/accounts": {
+    "operationId": "list_accounts_api_v1_admin_accounts_get",
+    "parameters": [
+      "header:authorization",
+      "query:limit",
+      "query:offset"
+    ],
+    "request": null,
+    "response": "list[AccountRow]"
+  },
+  "GET /api/v1/admin/accounts/{slug}": {
+    "operationId": "show_account_api_v1_admin_accounts__slug__get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": null,
+    "response": "AccountDetail"
   },
   "GET /api/v1/admin/backups": {
     "operationId": "all_backups_api_v1_admin_backups_get",
@@ -977,6 +1016,16 @@
     ],
     "request": null,
     "response": "ProjectMail"
+  },
+  "GET /api/v1/console/projects/{slug}/map": {
+    "operationId": "api_console_map_api_v1_console_projects__slug__map_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": null,
+    "response": "MapOut"
   },
   "GET /api/v1/console/projects/{slug}/security": {
     "operationId": "api_console_security_api_v1_console_projects__slug__security_get",
@@ -1939,6 +1988,33 @@
     "request": "CreateApiTokenRequest",
     "response": "ApiTokenCreated"
   },
+  "POST /api/v1/admin/accounts": {
+    "operationId": "create_account_api_v1_admin_accounts_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "NewAccount",
+    "response": "AccountMade"
+  },
+  "POST /api/v1/admin/accounts/{slug}/owner-link": {
+    "operationId": "make_owner_link_api_v1_admin_accounts__slug__owner_link_post",
+    "parameters": [
+      "header:authorization",
+      "path:slug!"
+    ],
+    "request": "NewOwner",
+    "response": "OwnerLink"
+  },
+  "POST /api/v1/admin/accounts/{slug}/people/{person_id}/role": {
+    "operationId": "change_role_api_v1_admin_accounts__slug__people__person_id__role_post",
+    "parameters": [
+      "header:authorization",
+      "path:person_id!",
+      "path:slug!"
+    ],
+    "request": "RoleIn",
+    "response": "AccountPerson"
+  },
   "POST /api/v1/admin/backups/panel": {
     "operationId": "back_up_panel_api_v1_admin_backups_panel_post",
     "parameters": [
@@ -2771,6 +2847,16 @@
     ],
     "request": "PricingRuleRequest",
     "response": "PricingRuleSummary"
+  },
+  "PUT /api/v1/console/projects/{slug}/map/places": {
+    "operationId": "api_console_arrange_map_api_v1_console_projects__slug__map_places_put",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:env"
+    ],
+    "request": "PlacesIn",
+    "response": null
   },
   "PUT /api/v1/console/projects/{slug}/variables": {
     "operationId": "api_console_set_variables_api_v1_console_projects__slug__variables_put",

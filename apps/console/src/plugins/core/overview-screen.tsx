@@ -1,23 +1,44 @@
+import { cookies } from "next/headers"
+
 import { AddApp } from "@/components/project/add-app"
 import { ServiceGroup, ServiceRows, type ServiceRow } from "@/components/project/service-group"
 import { ServiceMenu } from "@/components/project/service-menu"
-import { isWell, stateOf } from "@/components/project/service-state"
+import { isWell, labelOf } from "@/components/project/service-state"
 import { KeepRefreshing } from "@/components/project/use-refresh-while"
 import { Card } from "@/components/ui/card"
-import { segmentOf, type Capabilities, type Item } from "@/contract/plugins"
+import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { canChangeServices, getCapabilities, newServices } from "@/lib/capabilities"
-import { formatDay } from "@/lib/format"
-import { appLink, projectLink } from "@/lib/project-link"
+import { overviewView, VIEW_COOKIE } from "@/lib/overview-view"
 
 import type { ProjectScreenProps } from "../registry"
 import { KeptDataGroup } from "./kept-data"
+import { MapScreen } from "./map-screen"
+import { OverviewSwitch } from "./overview-switch"
+import { pageOf } from "./service-page"
 
-/** All the project's services and how each is doing, then what plugins say about the project. */
-export async function OverviewScreen({ project, cards, pluginServices }: ProjectScreenProps) {
+/** All the project's services and how each is doing, as a list or a map, then what plugins say about the project. */
+export async function OverviewScreen(props: ProjectScreenProps) {
+  const { project, searchParams, cards, pluginServices } = props
   const { slug, environment, services, mainApp, keptData } = project
-  const capabilities = await getCapabilities()
+  const [capabilities, remembered] = await Promise.all([getCapabilities(), cookies()])
   const production = environment.kind === "production"
+  const kept = keptData.length > 0 && (
+    <KeptDataGroup project={slug} kept={keptData} canDelete={capabilities.person.role !== "member"} />
+  )
+  // There is nothing to see on a map without services. What `open` names is shown beside one.
+  if (services.length > 0 && overviewView(searchParams.open ? "map" : searchParams.view, remembered.get(VIEW_COOKIE)?.value) === "map") {
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+        <MapScreen {...props} capabilities={capabilities} />
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+          {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
+          {kept && <Card className="pt-2">{kept}</Card>}
+          {production && mainApp && cards}
+        </div>
+      </div>
+    )
+  }
   const rows = (kind: Service["kind"]) =>
     services.filter((s) => s.kind === kind).map((s) => ({ id: s.id, ...rowOf(project, s, capabilities) }))
   const [apps, databases] = [rows("app"), rows("database")]
@@ -27,15 +48,16 @@ export async function OverviewScreen({ project, cards, pluginServices }: Project
       {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
       {(services.length > 0 || keptData.length > 0 || production) && (
         <Card aria-labelledby="services" role="region">
-          <h2 id="services" className="mb-3.5 text-base font-semibold">Services</h2>
+          <div className="mb-3.5 flex items-center justify-between gap-3">
+            <h2 id="services" className="text-base font-semibold">Services</h2>
+            {services.length > 0 && <OverviewSwitch project={slug} env={environment.slug} current="list" />}
+          </div>
           <div className="-mb-2">
             {apps.length > 0 && <ServiceGroup title="Apps"><ServiceRows rows={apps} /></ServiceGroup>}
             {databases.length > 0 && <ServiceGroup title="Databases"><ServiceRows rows={databases} /></ServiceGroup>}
             {/* Mail, DNS and storage belong to the project, not to one of its environments. */}
             {production && pluginServices}
-            {keptData.length > 0 && (
-              <KeptDataGroup project={slug} kept={keptData} canDelete={capabilities.person.role !== "member"} />
-            )}
+            {kept}
           </div>
         </Card>
       )}
@@ -65,19 +87,4 @@ function rowOf(project: ProjectDetail, service: Service, capabilities: Capabilit
       ? <ServiceMenu project={project.slug} env={project.environment.slug} service={service} />
       : null,
   }
-}
-
-function labelOf(service: Service): string {
-  if (service.deploying) return "Deploying now"
-  // Only an app from Git gets new versions, so only there the day says something.
-  if (isWell(service) && service.origin === "git" && service.liveSince) return `Live since ${formatDay(service.liveSince)}`
-  return stateOf(service)
-}
-
-/** A service whose kind has a page, from a plugin that is on, leads to it, and any other app to its own page. */
-function pageOf(project: ProjectDetail, service: Service, pages: Item[]): string | null {
-  const page = pages.find((item) => item.kind === service.kind)
-  const env = project.environment.slug
-  if (page) return projectLink(project.slug, `${segmentOf(page)}/${encodeURIComponent(service.ref)}`, { env })
-  return service.kind === "app" ? appLink(project.slug, service.name, "overview", { env }) : null
 }

@@ -16,7 +16,7 @@ import { dollarsOf } from "./numbers"
 
 export function CreditsManager({ teams }: { teams: TeamCredit[] }) {
   return (
-    <ul aria-label="Teams' credit" className="max-w-[760px] divide-y divide-border border-y border-border">
+    <ul aria-label="Teams' credit" className="divide-y divide-border border-y border-border">
       {teams.map((team) => <Row key={team.tenant_id} team={team} />)}
     </ul>
   )

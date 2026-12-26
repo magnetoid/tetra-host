@@ -7,7 +7,8 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Select } from "@/components/ui/select"
-import type { PlatformTeam, TeamPlanInput } from "@/contract/platform"
+import type { AccountRow } from "@/contract/accounts"
+import type { TeamPlanInput } from "@/contract/platform"
 import type { Plan } from "@/contract/usage"
 import { api, reasonOf } from "@/lib/api-client"
 import { ApiError } from "@/lib/errors"
@@ -16,33 +17,35 @@ const count = (n: number, one: string, many: string) => `${n === 0 ? "no" : n} $
 const about = (plan: Plan) =>
   `${plan.name}: ${count(plan.max_apps, "app", "apps")}, ${count(plan.max_mailboxes, "mailbox", "mailboxes")}`
 
-/** `plans`: those a team can be put on. */
-export function ChangePlan({ team, plans }: { team: PlatformTeam; plans: Plan[] }) {
+type Account = Pick<AccountRow, "slug" | "name" | "plan_key">
+
+/** `plans`: those an account can be put on. */
+export function ChangePlan({ account, plans }: { account: Account; plans: Plan[] }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button aria-label={`Change plan of ${team.name}`} onClick={() => setOpen(true)}>Change plan</Button>
-      {open && <Choice team={team} plans={plans} onClose={() => setOpen(false)} />}
+      <Button aria-label={`Change plan of ${account.name}`} onClick={() => setOpen(true)}>Change plan</Button>
+      {open && <Choice account={account} plans={plans} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function Choice({ team, plans, onClose }: { team: PlatformTeam; plans: Plan[]; onClose: () => void }) {
+function Choice({ account, plans, onClose }: { account: Account; plans: Plan[]; onClose: () => void }) {
   const router = useRouter()
   const id = useId()
-  const now = plans.some((plan) => plan.key === team.plan_key) ? team.plan_key : ""
+  const now = plans.some((plan) => plan.key === account.plan_key) ? account.plan_key : ""
   const [chosen, setChosen] = useState(now)
   const [busy, setBusy] = useState(false)
-  /** Why it wasn't changed. `over`: only because the team has more than the plan allows. */
+  /** Why it wasn't changed. `over`: only because the account has more than the plan allows. */
   const [problem, setProblem] = useState<{ text: string; over: boolean } | null>(null)
 
   async function send() {
     setBusy(true)
     try {
-      await api(`/tenants/${team.slug}/plan`, {
+      await api(`/tenants/${account.slug}/plan`, {
         method: "PUT", body: { plan_key: chosen, even_if_over: problem?.over ?? false } satisfies TeamPlanInput,
       })
-      toast(`${team.name} is on ${plans.find((plan) => plan.key === chosen)?.name} now`)
+      toast(`${account.name} is on ${plans.find((plan) => plan.key === chosen)?.name} now`)
       onClose()
       router.refresh()
     } catch (error) {
@@ -52,7 +55,7 @@ function Choice({ team, plans, onClose }: { team: PlatformTeam; plans: Plan[]; o
   }
 
   return (
-    <ConfirmDialog open title={`Change plan of ${team.name}`}
+    <ConfirmDialog open title={`Change plan of ${account.name}`}
       text="The new limits count at once. Apps it already has keep their memory and vCPU."
       confirm={problem?.over ? "Change anyway" : "Change plan"} disabled={busy || chosen === now}
       onConfirm={send} onClose={onClose}>

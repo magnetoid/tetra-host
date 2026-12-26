@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.modules.core.routes import router
 from app.plugins import Contributes, Item, PluginMeta
 
@@ -42,12 +43,12 @@ class CorePlugin:
             team_settings=(
                 Item("core.general", "General", 10),
                 Item("core.members", "Members", 20),
-                Item("core.plugins", "Plugins", 30),
+                Item("core.plugins", "Plugins", 30, roles=(ROLE_PLATFORM_ADMIN,)),
                 Item("core.notifications", "Notifications", 40),
             ),
             admin_sections=(
                 Item("core.overview", "Overview", 10),
-                Item("core.teams", "Teams", 20),
+                Item("core.accounts", "Accounts", 20),
                 Item("core.admins", "Admins", 30),
                 Item("core.audit-log", "Audit log", 60),
                 Item("core.plugins", "Plugins", 90),

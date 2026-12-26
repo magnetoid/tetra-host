@@ -27,15 +27,15 @@ test("signs in, and says why when the password is wrong", async ({ page, team })
 })
 
 test("opens the page that was asked for after signing in", async ({ page, team }) => {
-  await page.goto("/settings/plugins?from=mail")
+  await page.goto("/settings/members?from=mail")
   await signIn(page, team.owner)
-  await expect(page).toHaveURL("/settings/plugins?from=mail")
-  await expect(toggle(page, "Uptime")).toBeVisible()
+  await expect(page).toHaveURL("/settings/members?from=mail")
+  await expect(page.getByText(team.owner).first()).toBeVisible()
 })
 
-test("switches Analytics off for a team, and back on", async ({ page, team }) => {
+test("switches Analytics off for the admin's own team, and back on", async ({ page }) => {
   await page.goto("/settings/plugins")
-  await signIn(page, team.owner)
+  await signIn(page, PLATFORM_ADMIN)
   await expect(menu(page, "Analytics")).toBeVisible()
   expect((await ask(page, "/console/analytics")).status).toBe(200)
 
@@ -53,18 +53,18 @@ test("switches Analytics off for a team, and back on", async ({ page, team }) =>
   expect((await ask(page, "/console/analytics")).status).toBe(200)
 })
 
-test("Domains and Mail are part of the system and have no switch", async ({ page, team }) => {
+test("Domains and Mail are part of the system and have no switch", async ({ page }) => {
   await page.goto("/settings/plugins")
-  await signIn(page, team.owner)
+  await signIn(page, PLATFORM_ADMIN)
   await expect(toggle(page, "Uptime")).toBeVisible()
   await expect(toggle(page, "Domains")).toHaveCount(0)
   await expect(toggle(page, "Mail")).toHaveCount(0)
   await expect(menu(page, "Domains")).toBeVisible()
 })
 
-test("each plugin has a page with settings the server keeps", async ({ page, team }) => {
+test("each plugin has a page with settings the server keeps", async ({ page }) => {
   await page.goto("/settings/plugins")
-  await signIn(page, team.owner)
+  await signIn(page, PLATFORM_ADMIN)
   await page.getByRole("link", { name: "Analytics settings" }).click()
   await expect(page).toHaveURL("/settings/plugins/analytics")
   const addresses = page.getByLabel("Don't count visits from")
@@ -82,11 +82,15 @@ test("each plugin has a page with settings the server keeps", async ({ page, tea
   await expect(page.getByText(/changed the settings of/).first()).toBeVisible()
 })
 
-test("a member sees the switches but can't use them", async ({ page, team }) => {
+test("a team never sees plugins", async ({ page, team }) => {
   await page.goto("/settings/plugins")
-  await signIn(page, team.member)
-  await expect(page.getByText("Only owners and admins can change plugins.")).toBeVisible()
-  await expect(toggle(page, "Uptime")).toBeDisabled()
+  await signIn(page, team.owner)
+  await expect(page.getByText("This page isn't available.")).toBeVisible()
+  await expect(page.getByRole("switch")).toHaveCount(0)
+  await page.goto("/settings")
+  await expect(page).toHaveURL("/settings/general")
+  await expect(page.getByRole("link", { name: "Plugins" })).toHaveCount(0)
+  expect((await ask(page, "/plugins")).status).toBe(403)
   await page.goto("/admin/plugins")
   await expect(page.getByText("Only platform admins can open this page.")).toBeVisible()
 })
@@ -101,16 +105,16 @@ test("a plugin the platform switched off is gone for every team", async ({ page,
     .getByRole("button", { name: "Switch off" }).click()
   await expect(admin.getByText("Analytics is off. Its data is kept.")).toBeVisible()
   try {
-    await page.goto("/settings/plugins")
+    await page.goto("/projects")
     await signIn(page, team.owner)
-    await expect(toggle(page, "Uptime")).toBeVisible()
-    await expect(toggle(page, "Analytics")).toHaveCount(0)
+    await expect(menu(page, "Domains")).toBeVisible()
+    await expect(menu(page, "Analytics")).toHaveCount(0)
   } finally {
     await toggle(admin, "Analytics").click()
     await expect(admin.getByText("Analytics is on.")).toBeVisible()
   }
   await page.reload()
-  await expect(toggle(page, "Analytics")).toBeChecked()
+  await expect(menu(page, "Analytics")).toBeVisible()
   await elsewhere.close()
 })
 

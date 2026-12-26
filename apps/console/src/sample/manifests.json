@@ -230,7 +230,9 @@
           "label": "Plugins",
           "order": 30,
           "description": "",
-          "roles": [],
+          "roles": [
+            "platform_admin"
+          ],
           "for_git_apps": false,
           "kind": "",
           "in_project": ""
@@ -258,8 +260,8 @@
           "in_project": ""
         },
         {
-          "id": "core.teams",
-          "label": "Teams",
+          "id": "core.accounts",
+          "label": "Accounts",
           "order": 20,
           "description": "",
           "roles": [],

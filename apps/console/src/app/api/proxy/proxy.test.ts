@@ -37,7 +37,7 @@ describe("with a real backend", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
     const answer = await send(GET, "GET", "plugins")
     expect(answer.status).toBe(503)
-    expect(await answer.json()).toEqual({ detail: "The server didn't answer. Try again." })
+    expect(await answer.json()).toEqual({ detail: "The server didn't answer. Try again.", code: "no_answer" })
   })
 
   it("passes a 401 on, so the browser can lead to the sign-in", async () => {

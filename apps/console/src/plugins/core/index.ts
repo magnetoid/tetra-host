@@ -1,4 +1,4 @@
-import { Activity, FolderKanban, Settings } from "lucide-react"
+import { Activity, Blocks, Building2, FolderKanban, LayoutDashboard, ScrollText, Settings, UserCog } from "lucide-react"
 
 import type { Screens } from "../registry"
 import { ActivityScreen } from "./activity-screen"
@@ -14,10 +14,10 @@ import { MembersScreen } from "./members-screen"
 import { NotificationsScreen } from "./notifications-screen"
 import { NewProjectScreen } from "./new-project-screen"
 import { OverviewScreen } from "./overview-screen"
+import { AccountsScreen } from "./platform/accounts-screen"
 import { AdminsScreen } from "./platform/admins-screen"
 import { AuditScreen } from "./platform/audit-screen"
 import { PlatformOverviewScreen } from "./platform/overview-screen"
-import { TeamsScreen } from "./platform/teams-screen"
 import { PlatformPluginsScreen } from "./platform-plugins-screen"
 import { PluginsScreen } from "./plugins-screen"
 import { ProjectsScreen } from "./projects-screen"
@@ -29,7 +29,10 @@ import { TeamGeneral } from "./team-general"
 import { VariablesScreen } from "./variables-screen"
 import { VolumesSection } from "./volumes-section"
 
-export const icons = { "core.projects": FolderKanban, "core.activity": Activity, "core.settings": Settings }
+export const icons = {
+  "core.projects": FolderKanban, "core.activity": Activity, "core.settings": Settings,
+  "core.overview": LayoutDashboard, "core.accounts": Building2, "core.admins": UserCog, "core.audit-log": ScrollText, "core.plugins": Blocks,
+}
 
 export const screens: Screens = {
   menu: {
@@ -70,7 +73,7 @@ export const screens: Screens = {
   },
   admin_sections: {
     "core.overview": PlatformOverviewScreen,
-    "core.teams": TeamsScreen,
+    "core.accounts": AccountsScreen,
     "core.admins": AdminsScreen,
     "core.audit-log": AuditScreen,
     "core.plugins": PlatformPluginsScreen,

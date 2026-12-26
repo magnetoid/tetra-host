@@ -1,16 +1,20 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useRef, useState, useTransition } from "react"
+import { useContext, useRef, useState, useTransition } from "react"
 import { toast } from "sonner"
 
 import type { Deployment } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
+import { panelAddress } from "@/lib/panel-address"
 import { appLink } from "@/lib/project-link"
+
+import { BesideMap } from "./beside-map"
 
 /** Start something that makes a new deployment, then open it. A second click while one is open does nothing. */
 export function useDeploymentAction(project: string) {
   const router = useRouter()
+  const besideMap = useContext(BesideMap)
   const open = useRef(false)
   const [sending, setSending] = useState(false)
   // Stays busy until the new page is there, or a quick second click would start another one.
@@ -25,7 +29,9 @@ export function useDeploymentAction(project: string) {
         method: "POST",
         body,
       })
-      leave(() => router.push(appLink(project, app, "deployments", { env, id })))
+      const page = appLink(project, app, "deployments", { env, id })
+      const beside = besideMap && panelAddress(page, project)
+      leave(() => (beside ? router.push(beside, { scroll: false }) : router.push(page)))
     } catch (error) {
       toast.error(reasonOf(error))
     } finally {

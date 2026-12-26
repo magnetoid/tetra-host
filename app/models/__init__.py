@@ -25,6 +25,7 @@ from app.models.domain import Domain
 from app.models.import_run import ImportRun
 from app.models.job import JobRun, ScheduledJob
 from app.models.kept_data import KeptData
+from app.models.map_place import MapPlace
 from app.models.notification import NotificationChannel
 from app.models.plan import Plan
 from app.models.plugin_state import PluginSettings, PluginSwitch
@@ -60,6 +61,7 @@ __all__ = [
     "Domain",
     "ImportRun",
     "KeptData",
+    "MapPlace",
     "JobRun",
     "ManagedDatabase",
     "NotificationChannel",

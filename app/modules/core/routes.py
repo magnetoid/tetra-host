@@ -1,6 +1,7 @@
 """`/api/v1/meta/capabilities`, `/plugins` and `/admin/plugins`: what the panel is built from.
 
-The team is always the signed-in person's own, so no address names one.
+The team is always the signed-in person's own, so no address names one. Only platform admins see
+and change plugins, also those of their own team (ADR 0020).
 """
 
 from typing import Literal
@@ -12,7 +13,6 @@ from app.api.deps import (
     get_current_api_admin,
     get_plugin_state,
     require_platform_admin,
-    require_team_manager,
 )
 from app.models import AdminUser
 from app.plugins import Item
@@ -190,7 +190,7 @@ async def api_capabilities(
 
 @router.get("/plugins", response_model=list[PluginOut])
 async def api_plugins(
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     state: PluginStateService = Depends(get_plugin_state),
 ) -> list[PluginOut]:
     return _plugins_out(await state.for_team(current_admin.tenant_id))
@@ -200,7 +200,7 @@ async def api_plugins(
 async def api_switch_plugin(
     key: str,
     body: PluginSwitchIn,
-    current_admin: AdminUser = Depends(require_team_manager),
+    current_admin: AdminUser = Depends(require_platform_admin),
     state: PluginStateService = Depends(get_plugin_state),
 ) -> list[PluginOut]:
     """Switch a plugin for the signed-in person's team. Answers the list as it is now."""
@@ -216,7 +216,7 @@ async def _offered(state: PluginStateService, key: str, tenant_id: str) -> None:
 @router.get("/plugins/{key}/settings", response_model=dict[str, str])
 async def api_plugin_settings(
     key: str,
-    current_admin: AdminUser = Depends(get_current_api_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     state: PluginStateService = Depends(get_plugin_state),
 ) -> dict[str, str]:
     """What the team set for a plugin, by the setting's key. `/plugins` says which there are."""
@@ -228,7 +228,7 @@ async def api_plugin_settings(
 async def api_change_plugin_settings(
     key: str,
     changes: dict[str, str],
-    current_admin: AdminUser = Depends(require_team_manager),
+    current_admin: AdminUser = Depends(require_platform_admin),
     state: PluginStateService = Depends(get_plugin_state),
 ) -> dict[str, str]:
     """Set some of a plugin's settings for the signed-in person's team. Answers all of them."""

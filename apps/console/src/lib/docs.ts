@@ -41,7 +41,7 @@ export const DOCS: Doc[] = [
       { heading: "Services", lines: [
         "The Tetra Engine builds and runs apps with Docker.",
         "Mailcow handles mail, and Cloudflare handles DNS.",
-        "Every feature is a plugin that can be switched off for a team or for everybody.",
+        "Every feature is a plugin that a platform admin can switch off.",
       ] },
     ],
   },

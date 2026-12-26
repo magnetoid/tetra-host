@@ -47,6 +47,7 @@ from app.models.workspace import (
 )
 from app.services import kept_data
 from app.services.backup_schedule import adopt_environment_schedule
+from app.services.map_places import forget_places
 from app.services.project_links import unlink_project
 
 # Where sync puts a database that was not created into an environment.
@@ -217,6 +218,7 @@ class WorkspaceService:
         # Listed nowhere else, it couldn't be found again.
         if await kept_data.in_environments(self.session, [env.id for env in environments]):
             raise WorkspaceError("Delete the kept data of removed apps in this project first.", 409)
+        await forget_places(self.session, [env.id for env in environments])
         for env in environments:
             await self.session.delete(env)
         await unlink_project(self.session, project.id)
@@ -278,6 +280,7 @@ class WorkspaceService:
             raise WorkspaceError("Move the environment's apps before deleting it.", 409)
         if await kept_data.in_environments(self.session, [env.id]):
             raise WorkspaceError("Delete the kept data of removed apps in this environment first.", 409)
+        await forget_places(self.session, [env.id])
         await self.session.delete(env)
         self._audit(actor, "environment.delete", f"{env.tenant_id}/{env.project_id}/{env.slug}")
         await self.session.flush()
@@ -492,6 +495,7 @@ class WorkspaceService:
                 Environment.id.not_in(select(KeptData.environment_id)),
             )
         ):
+            await forget_places(self.session, [env.id])
             await self.session.delete(env)
         await self.session.flush()
 

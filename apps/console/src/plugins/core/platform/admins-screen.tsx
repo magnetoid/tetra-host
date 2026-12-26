@@ -12,7 +12,7 @@ export async function AdminsScreen() {
     <section>
       <h2 className="mb-1.5 text-base font-semibold">Admins</h2>
       <p className="mb-5 text-muted-foreground">People who can open Platform admin. They are set up on the server, not here.</p>
-      <ul aria-label="Platform admins" className="max-w-[760px] divide-y divide-border border-y border-border">
+      <ul aria-label="Platform admins" className="divide-y divide-border border-y border-border">
         {people.map((a) => (
           <li key={a.id} className="flex items-center gap-4 py-3">
             <Avatar name={a.full_name || a.email} />

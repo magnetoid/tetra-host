@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import AdminUser, Tenant
 from app.modules.auth.service import AuthService
+from app.services.plugin_settings import change_plugin_settings
 
 PASSWORD = "a-long-test-password"
 
@@ -35,6 +36,18 @@ async def _seed() -> None:
 async def team_id(slug: str) -> str:
     async with session_scope() as session:
         return str(await session.scalar(select(Tenant.id).where(Tenant.slug == slug)))
+
+
+def set_plugin(slug: str, plugin: str, **changes: str) -> None:
+    """What a team has set for a plugin. Only platform admins can, and over the API for their own team."""
+
+    async def save() -> None:
+        async with session_scope() as session:
+            actor = await session.scalar(select(AdminUser).where(AdminUser.tenant_id == await team_id(slug)))
+            assert actor is not None
+            await change_plugin_settings(session, actor, plugin, changes)
+
+    asyncio.run(save())
 
 
 def sign_in(client, email: str, password: str = PASSWORD) -> dict[str, str]:

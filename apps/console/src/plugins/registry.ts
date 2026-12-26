@@ -1,6 +1,7 @@
 import { Blocks, type LucideIcon } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 
+import type { PluginCards, ServiceRow } from "@/components/project/service-group"
 import type { DomainEntry } from "@/contract/domains"
 import type { Place, Role } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
@@ -31,6 +32,10 @@ export type ProjectScreenProps = {
   cards?: ReactNode
   /** On Overview: the groups of services that plugins add. */
   pluginServices?: ReactNode
+  /** Reads the same as cards of the map, one promise for each plugin. */
+  pluginCards?: () => Promise<PluginCards | null>[]
+  /** The pages of the service that is open beside the map. */
+  panel?: ReactNode
 }
 
 /** Anything on the page of one app. `cards` is for its Overview only. */
@@ -56,18 +61,30 @@ export type ServicePageProps = ProjectScreenProps & { id: string }
  */
 export type NewItemProps = { project?: string; env?: string; searchParams?: Record<string, string | undefined> }
 
-/** `rest` is what follows the section in the address: /settings/{section}/{rest}. */
+/** `rest` is what follows the section in the address: /settings/{section}/{rest}, or /admin/{section}/{rest}. */
 export type SettingsScreenProps = { rest?: string }
+
+/** What a plugin counts among a project's services. The list and the map on Overview show the same rows. */
+export type ServiceSource<T> = {
+  /** Where the panel reads them, for a project in production. */
+  path(project: ProjectDetail): string
+  rows(data: T, project: ProjectDetail): ServiceRow[]
+  /** What to show when there are none. */
+  none(project: ProjectDetail): ReactNode
+  icon: LucideIcon
+  /** Whether each is a card on the map too. */
+  onMap: boolean
+}
 
 /** A plugin's screens, by place and item id. */
 export type Screens = {
   menu?: Record<string, ComponentType<MenuScreenProps>>
   team_settings?: Record<string, ComponentType<SettingsScreenProps>>
-  admin_sections?: Record<string, ComponentType>
+  admin_sections?: Record<string, ComponentType<SettingsScreenProps>>
   account_sections?: Record<string, ComponentType>
   new_items?: Record<string, ComponentType<NewItemProps>>
   project_tabs?: Record<string, ComponentType<ProjectScreenProps>>
-  overview_services?: Record<string, ComponentType<ProjectScreenProps>>
+  overview_services?: Record<string, ServiceSource<unknown>>
   overview_cards?: Record<string, ComponentType<ProjectScreenProps>>
   project_settings?: Record<string, ComponentType<ProjectScreenProps>>
   app_tabs?: Record<string, ComponentType<AppScreenProps>>

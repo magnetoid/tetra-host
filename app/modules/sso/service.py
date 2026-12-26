@@ -235,7 +235,9 @@ class SSOService:
         if domains and email.split("@", 1)[1] not in domains:
             raise SSOError("Your email domain is not permitted for this workspace.", status_code=403)
 
-        return await self._provision(tenant, config, email, str((userinfo or {}).get("name") or ""))
+        admin = await self._provision(tenant, config, email, str((userinfo or {}).get("name") or ""))
+        await self.auth.touch_last_login(admin)
+        return admin
 
     async def _provision(
         self, tenant: Tenant, config: TenantSSOConfig, email: str, name: str

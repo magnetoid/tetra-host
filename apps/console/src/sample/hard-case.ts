@@ -19,7 +19,19 @@ export function addHardCase(store: Store, now: Date): void {
     ...structuredClone(model),
     slug: "hard-case",
     name: "northlight_spring_campaign_2027_landing_page",
-    services: ["web", long].map((name) => ({ ...model.services[0], id: name, name })),
+    services: [
+      ...["web", long].map((name) => ({ ...model.services[0], id: name, name })),
+      ...Array.from({ length: 90 }, (_, i) => ({
+        ...model.services[0], id: `part-${i}`, name: `part-${i}`, detail: "App from a template", origin: "template" as const,
+        ...(i === 0 && { state: "stopped" as const, crashing: true }),
+      })),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        ...model.services[0], id: `store-${i}`, name: `store-${i}`, kind: "database" as const, detail: "Postgres 17", origin: null,
+      })),
+    ],
+    variables: {
+      web: Array.from({ length: 10 }, (_, i) => ({ key: `STORE_${i}_URL`, value: `\${{store-${i}.url}}`, secret: false })),
+    },
     mainApp: long,
     deployments: [
       ...[50, 35, 20].map((m) => minutesAgo(m)),

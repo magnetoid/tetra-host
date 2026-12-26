@@ -35,7 +35,7 @@ function useChange() {
 export function BringMailHere({ project, domains, canChange }: { project: string; domains: ProjectMailDomain[]; canChange: boolean }) {
   const { busy, change } = useChange()
   return (
-    <section aria-labelledby="mail-unlinked" className="max-w-[760px]">
+    <section aria-labelledby="mail-unlinked">
       <h2 id="mail-unlinked" className="text-base font-semibold">Mail domains in no project</h2>
       <p className="mt-1 mb-3 text-muted-foreground">Moving one here changes only where it is managed. Mail goes on arriving.</p>
       <ul aria-labelledby="mail-unlinked" className="border-t border-border">

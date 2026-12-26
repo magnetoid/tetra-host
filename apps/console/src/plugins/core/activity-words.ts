@@ -42,6 +42,7 @@ const SAID: Record<string, string> = {
   "plugin.switch_on": "turned on {t}",
   "plugin.switch_off": "turned off {t}",
   "plugin.settings": "changed the settings of {t}",
+  "account.create": "made this account",
   "team.rename": "renamed the team",
   "team.invite": "invited {t}",
   "team.invite_cancel": "cancelled the invitation of {t}",

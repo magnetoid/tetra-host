@@ -8,7 +8,7 @@ import type { AppScreenProps, ProjectScreenProps } from "../registry"
 
 /** Settings open at the part people come for. */
 export function SettingsHome(): never {
-  redirect("/settings/plugins")
+  redirect("/settings/general")
 }
 
 export function ProjectSettingsHome({ project }: ProjectScreenProps): never {

@@ -4,12 +4,13 @@ import { useRouter } from "next/navigation"
 import { useCallback, useId, useRef, useState, type FormEvent } from "react"
 
 import { PlacePicker, type Place } from "@/components/project/place-picker"
+import { StartProblem } from "@/components/project/start-problem"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { Database, DatabaseEngine } from "@/contract/databases"
 import type { Environment } from "@/contract/projects"
-import { api, reasonOf } from "@/lib/api-client"
+import { api } from "@/lib/api-client"
 import { projectLink } from "@/lib/project-link"
 
 /** The backend's rule, said before sending. */
@@ -31,7 +32,7 @@ export function NewDatabaseForm({
   const [name, setName] = useState("")
   const [engine, setEngine] = useState(engines[0]?.key ?? "")
   const [version, setVersion] = useState(engines[0]?.default_version ?? "")
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const offered = engines.find((e) => e.key === engine)
   const nameIsBad = name !== "" && !NAME.test(name)
@@ -59,7 +60,7 @@ export function NewDatabaseForm({
         projectLink(place.project, `databases/${encodeURIComponent(made.id)}`, { env: place.environment.slug }),
       )
     } catch (error) {
-      setProblem(reasonOf(error))
+      setProblem(error)
     }
     sending.current = false
     setBusy(false)
@@ -99,7 +100,7 @@ export function NewDatabaseForm({
       {offered && !offered.supports_backup && (
         <p className="text-muted-foreground">{offered.label} can't be backed up yet.</p>
       )}
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      {problem !== null && <StartProblem error={problem} place={place} />}
       <div>
         <Button type="submit" variant="primary" disabled={busy || !place || !NAME.test(name)}>Create database</Button>
       </div>

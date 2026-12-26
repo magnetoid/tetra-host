@@ -70,6 +70,13 @@ it("shows whose invitation it is and joins the team", async () => {
   expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({ token: "sample-i-lee", full_name: "Lee", password: "a-long-password" })
 })
 
+it.each([["owner", "an owner"], ["admin", "an admin"], ["member", "a member"]])("says what an invitation makes you: %s", async (role, words) => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  answers(() => Response.json({ tenant_name: "Harbor Cafe", email: "olive@harbor.example", role }))
+  await invitation("a-token")
+  expect(screen.getByText(`You are invited as ${words}. Choose your name and a password.`)).toBeInTheDocument()
+})
+
 it.each([undefined, "used-already"])("says so when an invitation can't be used: %s", async (token) => {
   await invitation(token)
   expect(screen.getByRole("heading", { name: "This invitation can't be used" })).toBeInTheDocument()

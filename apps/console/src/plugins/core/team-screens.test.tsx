@@ -53,6 +53,27 @@ describe("Members", () => {
     await waitFor(() => expect(router.refresh).toHaveBeenCalled())
   })
 
+  it("lets an owner make another one after asking, and change that back", async () => {
+    const { unmount } = await settings("members")
+    const roles = () => screen.getAllByRole("combobox", { name: /^Role of/ }).map((e) => e.getAttribute("aria-label"))
+    // One's own role stays, and an invitation makes no owner.
+    expect(roles()).toEqual(["Role of Ada Lind", "Role of Jon Park"])
+    expect(within(screen.getByRole("combobox", { name: "Role" })).queryByRole("option", { name: "Owner" })).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Role of Ada Lind" }), "owner")
+    expect(api).not.toHaveBeenCalled()
+    const ask = within(screen.getByRole("alertdialog", { name: "Make Ada Lind an owner?" }))
+    expect(ask.getByText("Ada Lind can then do everything in Northlight Studio, also remove other owners.")).toBeInTheDocument()
+    await userEvent.click(ask.getByRole("button", { name: "Make owner" }))
+    expect(api).toHaveBeenCalledWith("/team/members/m-ada/role", { method: "POST", body: { role: "owner" } })
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+    unmount()
+
+    await settings("members")
+    expect(roles()).toEqual(["Role of Ada Lind", "Role of Jon Park"])
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Role of Ada Lind" }), "admin")
+    expect(api).toHaveBeenLastCalledWith("/team/members/m-ada/role", { method: "POST", body: { role: "admin" } })
+  })
+
   it("shows how many AI apps people have and disconnects them after asking", async () => {
     await settings("members")
     expect(screen.queryByRole("button", { name: "Disconnect the AI apps of Jon Park" })).not.toBeInTheDocument()
@@ -131,6 +152,12 @@ describe("General", () => {
 })
 
 describe("Activity pages", () => {
+  it("has words for an account that was made", async () => {
+    const event = { id: "e", actor: "sam@northlight.example", action: "account.create", target: "northlight", details: "", at: "2026-12-01T10:00:00Z", through: "" }
+    await renderServer(<ActivityList first={{ events: [event], more: false }} names={{}} teamSlug="northlight" />)
+    expect(screen.getByText("made this account")).toBeInTheDocument()
+  })
+
   it("shows older events on request", async () => {
     const page = await backend<Activity>("/console/activity?limit=20")
     await renderServer(<><ActivityList first={page} names={{}} teamSlug="northlight" /><Toaster /></>)

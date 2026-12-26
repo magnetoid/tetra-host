@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { Select } from "@/components/ui/select"
 import type { Environment, ProjectDetail } from "@/contract/projects"
@@ -33,6 +33,8 @@ export function PlacePicker({
   const [environments, setEnvironments] = useState(() => lasting(startEnvironments ?? []))
   const [chosen, setChosen] = useState(() => pick(lasting(startEnvironments ?? []), env)?.id ?? "")
   const [problem, setProblem] = useState<string | null>(null)
+  // Answers can come in another order than they were asked for.
+  const latest = useRef(project)
 
   useEffect(() => {
     const environment = environments.find((e) => e.id === chosen)
@@ -40,6 +42,7 @@ export function PlacePicker({
   }, [project, environments, chosen, onChange])
 
   async function choose(slug: string) {
+    latest.current = slug
     setProject(slug)
     setEnvironments([])
     setChosen("")
@@ -47,10 +50,11 @@ export function PlacePicker({
     if (!slug) return
     try {
       const found = lasting((await api<ProjectDetail>(`/console/projects/${encodeURIComponent(slug)}`)).environments)
+      if (latest.current !== slug) return
       setEnvironments(found)
       setChosen(pick(found)?.id ?? "")
     } catch (error) {
-      setProblem(reasonOf(error))
+      if (latest.current === slug) setProblem(reasonOf(error))
     }
   }
 

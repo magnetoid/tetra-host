@@ -13,6 +13,7 @@ from app.models import Deployment, Domain, ManagedDatabase, Plan, Tenant, Tenant
 from app.modules.deploys.service import DeploysService
 from tests.deploy_fakes import FIRST, GIT, SECOND, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
+from tests.test_plugin_guards import switch_off
 
 API = "/api/v1/console/projects"
 
@@ -73,7 +74,7 @@ def test_a_project_from_git_goes_live(client, shop):
         "address": "shop.apps.example", "mainApp": "shop", "keptData": [],
         "services": [
             {"kind": "app", "name": "shop", "ref": "shop", "detail": "App from Git", "state": "running",
-             "address": "shop.apps.example", "origin": "git", "everRan": True, "deploying": False,
+             "address": "shop.apps.example", "origin": "git", "everRan": True, "deploying": False, "crashing": False,
              "liveSince": live["liveAt"]}
         ],
     }
@@ -382,7 +383,7 @@ def test_old_rows_imports_databases_and_domains(client, shop):
     assert client.put(f"{API}/wiki/variables", headers=shop.people.owner, json=variable).status_code == 409
     data = client.get(f"{API}/databases", headers=shop.people.owner).json()
     assert (data["mainApp"], data["services"][0]["detail"]) == (None, "Postgres 16")
-    client.put("/api/v1/plugins/databases", headers=shop.people.owner, json={"enabled": False})
+    switch_off("databases", team="acme")
     assert client.get(f"{API}/databases", headers=shop.people.owner).json()["services"] == []
     # Switched off isn't gone.
     assert client.delete(f"{API}/databases", headers=shop.people.owner).json()["left"] == ["data"]

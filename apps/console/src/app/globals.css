@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* From here on there is room beside the menu. A panel beside something else, `data-narrow`, is laid out as on a phone. */
+@custom-variant wide {
+  @media (width >= 821px) {
+    &:not(:where([data-narrow] *)) {
+      @slot;
+    }
+  }
+}
+
 /* ── Design tokens ────────────────────────────────────────────────────────
    Neutral surfaces, ONE accent (#3d63f0, identical in both themes), status hues
    only for status. Light is the default; `data-theme="dark"` is opt-in (cookie,

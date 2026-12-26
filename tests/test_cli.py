@@ -1081,6 +1081,95 @@ def test_client_team_role_and_remove_paths():
     assert seen["DELETE"] == "/api/v1/team/members/m-1"
 
 
+def test_the_cli_makes_an_owner():
+    args = cli.build_parser().parse_args(["team", "role", "m-1", "owner"])
+    assert args.role == "owner"
+
+
+ACCOUNT = {
+    "slug": "harbor", "name": "Harbor Cafe", "status": "active", "plan_key": "small", "is_platform": False,
+    "owners": [{"name": "Ana", "email": "ana@harbor.example"}], "people": 2, "projects": 1,
+    "last_sign_in": "2026-12-24T14:05:00Z",
+}
+OWNER_LINK = {
+    "email": "ana@harbor.example", "accept_url": "/auth/accept-invite?token=raw", "expires_at": "2027-01-08T10:00:00Z",
+}
+
+
+def _accounts_answer(monkeypatch, answer, asked):
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        asked.append((request.method, request.url.path, body))
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+
+
+def test_accounts_list(monkeypatch, capsys):
+    asked = []
+    nobody = {**ACCOUNT, "slug": "blue", "name": "Blue", "owners": [], "plan_key": "", "last_sign_in": None}
+    _accounts_answer(monkeypatch, [ACCOUNT, nobody], asked)
+    assert main(["accounts", "list"]) == 0
+    assert asked == [("GET", "/api/v1/admin/accounts", None)]
+    out = capsys.readouterr().out
+    for text in ("harbor", "Harbor Cafe", "ana@harbor.example", "small", "active", "2026-12-24 14:05", "no owner yet", "never"):
+        assert text in out
+
+
+def test_accounts_show(monkeypatch, capsys):
+    asked = []
+    person = {"id": "p-1", "name": "Ana", "email": "ana@harbor.example", "role": "owner", "second_step": True, "last_sign_in": None}
+    _accounts_answer(monkeypatch, {
+        **ACCOUNT, "plan_name": "Small",
+        "team": [person, {**person, "name": "Max", "role": "member", "second_step": False}],
+        "invites": [{"id": "i-1", "email": "eva@harbor.example", "role": "owner", "expires_at": "2027-01-08T10:00:00Z"}],
+        "use": {"apps": 1, "apps_limit": 5, "domains": 2, "domains_limit": None, "mailboxes": None, "mailboxes_limit": 20},
+        "project_list": [{"slug": "shop", "name": "Shop", "address": "shop.harbor.example", "state": "live", "deployments": []}],
+    }, asked)
+    assert main(["accounts", "show", "harbor"]) == 0
+    assert asked == [("GET", "/api/v1/admin/accounts/harbor", None)]
+    out = capsys.readouterr().out
+    for text in (
+        "second step on", "second step off", "apps 1 of 5", "domains 2", "mailboxes unknown",
+        "eva@harbor.example", "until 2027-01-08", "Shop", "shop.harbor.example", "live",
+    ):
+        assert text in out
+    assert "domains 2 of" not in out
+
+
+def test_a_new_account_and_a_new_owner_link(monkeypatch, capsys):
+    asked = []
+    _accounts_answer(monkeypatch, {"account": ACCOUNT, "link": OWNER_LINK}, asked)
+    assert main(["accounts", "new", "Harbor Cafe", "--owner", "ana@harbor.example", "--plan", "small"]) == 0
+    once = "It works once, for 14 days, and isn't shown again. Put your console's address in front of it."
+    out = capsys.readouterr().out
+    assert "/auth/accept-invite?token=raw" in out and once in out
+    _accounts_answer(monkeypatch, OWNER_LINK, asked)
+    assert main(["accounts", "owner-link", "harbor", "ana@harbor.example"]) == 0
+    out = capsys.readouterr().out
+    assert "/auth/accept-invite?token=raw" in out and once in out
+    assert asked == [
+        ("POST", "/api/v1/admin/accounts",
+         {"name": "Harbor Cafe", "owner_email": "ana@harbor.example", "plan_key": "small"}),
+        ("POST", "/api/v1/admin/accounts/harbor/owner-link", {"email": "ana@harbor.example"}),
+    ]
+
+
+def test_a_link_to_a_wrong_address_is_cancelled(monkeypatch, capsys):
+    asked = []
+    link = {"id": "i-1", "email": "eva@harbor.example", "role": "owner", "expires_at": "2027-01-08T10:00:00Z"}
+    _accounts_answer(monkeypatch, {**ACCOUNT, "invites": [link]}, asked)
+    assert main(["accounts", "cancel-link", "harbor", "Eva@harbor.example"]) == 0
+    assert "eva@harbor.example" in capsys.readouterr().out
+    assert asked == [
+        ("GET", "/api/v1/admin/accounts/harbor", None),
+        ("DELETE", "/api/v1/admin/accounts/harbor/invites/i-1", None),
+    ]
+    assert main(["accounts", "cancel-link", "harbor", "ana@harbor.example"]) == 1
+    assert "no link" in capsys.readouterr().err
+    assert len(asked) == 3
+
+
 def test_client_sso_set_and_get_paths():
     seen = {}
 
@@ -1578,7 +1667,7 @@ def test_an_unknown_plugin_is_named(plugin_calls, capsys):
 
 
 def test_a_switched_off_plugin_gives_its_reason(monkeypatch, capsys):
-    reason = "Cron jobs is switched off. An owner or admin can switch it on in Settings, Plugins."
+    reason = "Cron jobs is switched off. A platform admin can switch it on."
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, json={"code": "plugin_disabled", "plugin": "cron", "detail": reason})
@@ -2592,3 +2681,35 @@ def test_a_panel_that_cant_be_reached_is_said_in_a_line(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(nobody))
     assert main(["whoami"]) == 1
     assert "the panel can't be reached" in capsys.readouterr().err
+
+
+def test_project_map_prints_cards_and_arrows(monkeypatch, capsys):
+    def service(n: int, name: str, kind: str, **more) -> dict:
+        return {"id": f"s{n}", "name": name, "kind": kind, "detail": "", "state": "running", "everRan": True,
+                "deploying": False, "crashing": False, **more}
+
+    def answer(request):
+        assert request.url.params["env"] == "staging"
+        if request.url.path == "/api/v1/console/projects/shop/map":
+            return httpx.Response(200, json={
+                "problems": [{"service": "s1", "what": "Build failed", "deployment": "d1"}],
+                "data": [{"service": "s1", "names": ["uploads"]}], "dataNote": "",
+                "arrows": [{"source": "s1", "target": "s2", "variables": ["DATABASE_URL"]}],
+                "places": [{"card": "service:s1", "x": 1, "y": 2}],
+            })
+        assert request.url.path == "/api/v1/console/projects/shop"
+        return httpx.Response(200, json={"services": [
+            service(1, "website", "app"), service(2, "main-db", "database", detail="Postgres 17"),
+            service(3, "worker", "app", crashing=True, state="stopped"),
+        ]})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(answer))
+    assert main(["project", "map", "shop", "--env", "staging"]) == 0
+    assert capsys.readouterr().out == (
+        "website  app, live\n"
+        "    problem: Build failed\n"
+        "    data: uploads\n"
+        "    uses main-db (DATABASE_URL)\n"
+        "main-db  Postgres 17, running\n"
+        "worker  app, keeps crashing\n"
+    )
