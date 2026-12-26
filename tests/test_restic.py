@@ -233,3 +233,118 @@ def test_a_volume_is_emptied_without_the_network():
     assert argv[argv.index("--network") + 1] == "none"
     assert argv[argv.index("--entrypoint") + 1] == "find"
     assert docker.asked() == ["/target", "-mindepth", "1", "-delete"]
+
+
+# ── What moves while it is copied, as mail does ──────────────────────────────
+
+GONE = "open /source/ana/cur/1:2,S: no such file or directory"
+
+
+def error_line(message, during="archival"):
+    return json.dumps({
+        "message_type": "error", "error": {"message": message}, "during": during, "item": "/source/x",
+    })
+
+
+def backup_of_mail(docker, repo=LOCAL):
+    return run(docker.restic.backup(repo, SOURCE, ["backup:b1"], moving=True))
+
+
+def moved(*lines):
+    end = json.dumps({"message_type": "exit_error", "code": 3, "message": "Warning: at least one"})
+    return Docker((3, json.dumps(SUMMARY), "\n".join([*lines, end])))
+
+
+def test_files_that_went_away_are_no_problem_for_what_moves():
+    assert backup_of_mail(moved(error_line(GONE), error_line(GONE))).id == "abc123"
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [error_line(GONE), error_line("open /source/ana/cur/2: permission denied")],
+        [error_line(GONE, during="scan")],
+        [],
+        ["not json"],
+    ],
+)
+def test_anything_else_that_was_not_read_is_an_error(lines):
+    with pytest.raises(ResticError) as failed:
+        backup_of_mail(moved(*lines))
+    assert failed.value.message == "Some files couldn't be read." and failed.value.code == 3
+
+
+def test_without_moving_a_missed_file_is_an_error():
+    with pytest.raises(ResticError):
+        backup(moved(error_line(GONE)))
+
+
+def test_other_ways_to_fail_stay_errors_for_what_moves():
+    with pytest.raises(ResticError):
+        backup_of_mail(Docker((1, json.dumps(SUMMARY), error_line(GONE))))
+
+
+def test_restic_does_not_talk_all_the_time():
+    docker = Docker((0, json.dumps(SUMMARY), ""))
+    backup(docker)
+    assert float(docker.calls[0][1]["RESTIC_PROGRESS_FPS"]) < 1
+
+
+def test_the_size_counts_although_a_file_went_away():
+    docker = Docker((1, "12\t/source\n", "du: /source/x: No such file or directory\n"))
+    assert run(docker.restic.size(SOURCE, moving=True)) == 12 * 1024
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(1, "", "du: No such file or directory"), (1, "12\t/source\n", "du: /source/x: Permission denied\n")],
+)
+def test_a_size_that_is_not_whole_is_an_error(answer):
+    with pytest.raises(ResticError):
+        run(Docker(answer).restic.size(SOURCE, moving=True))
+
+
+def test_the_files_of_a_volume_and_those_of_a_backup():
+    docker = Docker((0, "/source/a/1\n/source/b c/2\n", ""), (0, "/source\n/source/a\n/source/a/1\n", ""))
+    assert run(docker.restic.files_in(SOURCE)) == ["/source/a/1", "/source/b c/2"]
+    assert docker.asked()[:1] == ["/source"]
+    assert run(docker.restic.listed(LOCAL, "abc123", "/source")) == ["/source", "/source/a", "/source/a/1"]
+    assert docker.asked() == ["ls", "--recursive", "abc123", "/source"]
+
+
+def test_a_file_that_goes_away_while_they_are_listed_is_no_problem():
+    docker = Docker((1, "/source/a/1\n", "find: /source/b: No such file or directory\n"))
+    assert run(docker.restic.files_in(SOURCE)) == ["/source/a/1"]
+    with pytest.raises(ResticError):
+        run(Docker((1, "/source/a/1\n", "find: /source/b: I/O error\n")).restic.files_in(SOURCE))
+
+
+def test_taking_a_folder_out_deletes_nothing():
+    docker = Docker()
+    target = Mount("mail", "/target", folder="_restored/x")
+    run(docker.restic.take_out(LOCAL, "abc123", "/source/vmail/shop.example/ana/Maildir", target))
+    assert docker.asked() == [
+        "restore", "abc123:/source/vmail/shop.example/ana/Maildir", "--target", "/target",
+    ]
+    assert "type=volume,source=mail,target=/target,volume-subpath=_restored/x" in docker.calls[0][0]
+
+
+@pytest.mark.parametrize("folder", ["/source/vmail/../crypt", "/source//vmail", "vmail", "/source/./a"])
+def test_only_a_plain_folder_of_the_backup_is_taken_out(folder):
+    docker = Docker()
+    with pytest.raises(ValueError):
+        run(docker.restic.take_out(LOCAL, "abc123", folder, Mount("mail", "/target", folder="x")))
+    assert not docker.calls
+
+
+def test_taking_out_needs_a_subfolder_of_the_volume():
+    docker = Docker()
+    with pytest.raises(ValueError):
+        run(docker.restic.take_out(LOCAL, "abc123", "/source/a", Mount("mail", "/target")))
+    assert not docker.calls
+
+
+def test_what_a_failed_run_said_is_kept_without_its_secrets():
+    with pytest.raises(ResticError) as failed:
+        backup(Docker((1, f"out {PASSWORD}", f"err {PASSWORD}")))
+    assert (failed.value.out, failed.value.err) == ("out …", "err …")
