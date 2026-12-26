@@ -652,14 +652,15 @@ class DatabasesService:
                 backup.restored_at = _now()
 
 
-async def run_scheduled_backups(now: datetime) -> int:
-    """Start a backup for every database whose schedule matches ``now``. Returns how many."""
+async def run_scheduled_backups(*minutes: datetime) -> int:
+    """Start a backup, once, for every database whose schedule matches one of ``minutes``. Returns
+    how many."""
     async with session_scope() as session:
         due = [
             (db.tenant_id, db.id)
             for db in (await session.scalars(select(ManagedDatabase))).all()
             if db.backup_cron and ENGINES[db.engine].supports_backup
-            and cron_matches(db.backup_cron, now)
+            and any(cron_matches(db.backup_cron, minute) for minute in minutes)
         ]
     service = DatabasesService()
     started = 0
@@ -667,7 +668,7 @@ async def run_scheduled_backups(now: datetime) -> int:
         try:
             await service.start_backup(tenant_id, database_id, trigger=TRIGGER_SCHEDULED)
             started += 1
-        except DockerEngineError as exc:
+        except Exception as exc:  # noqa: BLE001 — the other databases still get theirs
             logger.warning("scheduled backup of database %s skipped: %s", database_id, exc)
     return started
 

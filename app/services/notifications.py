@@ -9,6 +9,7 @@ caught and recorded as ``last_status`` rather than raised. Each request is signe
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -123,7 +124,10 @@ class NotificationService:
         ok = False
         status_label = "unreachable"
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as client:
+            # The timeout of httpx is for each piece of the answer. One without an end needs one too.
+            async with asyncio.timeout(self._timeout * 3), httpx.AsyncClient(
+                transport=self._transport, timeout=self._timeout
+            ) as client:
                 resp = await client.post(channel.url, content=body, headers=headers)
             ok = 200 <= resp.status_code < 300
             status_label = "ok" if ok else f"http {resp.status_code}"

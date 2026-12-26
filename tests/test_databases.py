@@ -342,7 +342,9 @@ def test_schedule_update_and_scheduled_backups_prune(client, engine_fakes):
     assert updated.json()["backup_keep"] == 2
 
     async def scheduled_round(minute: int) -> None:
-        assert await run_scheduled_backups(datetime(2026, 11, 13, 3, 0, tzinfo=UTC)) == 1
+        # Also when the scheduler comes late, and then once.
+        minutes = [datetime(2026, 11, 13, 3, m, tzinfo=UTC) for m in range(minute + 1)]
+        assert await run_scheduled_backups(*minutes) == 1
         for _ in range(200):
             async with session_scope() as session:
                 running = await session.scalar(

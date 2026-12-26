@@ -38,6 +38,16 @@ def test_probe_classifies_up_down_and_unreachable():
     assert dead == UPTIME_DOWN
 
 
+def test_a_page_without_an_end_counts_as_down():
+    async def drips(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(200)
+
+    svc = UptimeService(None, transport=httpx.MockTransport(drips), timeout=0.01)
+    status, _, detail = asyncio.run(svc.probe("https://x"))
+    assert (status, detail) == (UPTIME_DOWN, "unreachable")
+
+
 def test_should_alert_transition_rules():
     s = UptimeService
     assert s._should_alert(UPTIME_UP, UPTIME_DOWN) is True

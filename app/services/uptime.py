@@ -99,7 +99,8 @@ class UptimeService:
         """Return (status, latency_ms, detail) for one probe. 2xx/3xx = up."""
         start = time.monotonic()
         try:
-            async with httpx.AsyncClient(
+            # The timeout of httpx is for each piece of the answer. A page without an end needs one.
+            async with asyncio.timeout(self._timeout * 3), httpx.AsyncClient(
                 transport=self._transport, timeout=self._timeout, follow_redirects=False
             ) as client:
                 resp = await client.get(url)
