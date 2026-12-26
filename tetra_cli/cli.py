@@ -5,8 +5,10 @@ import base64
 import getpass
 import json
 import os
+import re
 import socket
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -78,6 +80,25 @@ _PICTURES = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 def die(message: str) -> int:
     print(c("error: ", "1;31") + message, file=sys.stderr)
     return 1
+
+
+# An id is a UUID. Lists show its first 8 characters.
+_START_OF_ID = re.compile(r"[0-9a-f][0-9a-f-]{5,34}")
+
+
+def _only_id(rows: list[dict], start: str, what: str) -> str:
+    """The id of the one row that begins with ``start``."""
+    found = [row["id"] for row in rows if row["id"].startswith(start)]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise TetraError(f"more than one {what} starts with {start}. Type more of the id.")
+    raise TetraError(f"no {what} {start}")
+
+
+def _whole_id(wanted: str, what: str, rows: Callable[[], list[dict]]) -> str:
+    """The panel takes only whole ids. ``rows`` is asked only for the start of one."""
+    return _only_id(rows(), wanted, what) if _START_OF_ID.fullmatch(wanted) else wanted
 
 
 def client_from_config(require_auth: bool = True) -> TetraClient:
@@ -403,7 +424,9 @@ def cmd_jobs_create(args: argparse.Namespace) -> int:
 
 
 def cmd_jobs_move(args: argparse.Namespace) -> int:
-    r = client_from_config().jobs_move(args.job_id, args.project)
+    client = client_from_config()
+    wanted = _whole_id(args.job_id, "job", client.jobs_list)
+    r = client.jobs_move(wanted, args.project)
     name = r.get("name", args.job_id) if isinstance(r, dict) else args.job_id
     print(c("✓", "32") + f" job '{name}' is now in {args.project}")
     return 0
@@ -422,7 +445,9 @@ def _project_note(row: dict) -> str:
 
 
 def cmd_jobs_rm(args: argparse.Namespace) -> int:
-    client_from_config().jobs_delete(args.job_id)
+    client = client_from_config()
+    wanted = _whole_id(args.job_id, "job", client.jobs_list)
+    client.jobs_delete(wanted)
     print(c("✓", "32") + f" job {args.job_id} deleted")
     return 0
 
@@ -540,13 +565,17 @@ def cmd_team_invite(args: argparse.Namespace) -> int:
 
 
 def cmd_team_revoke(args: argparse.Namespace) -> int:
-    client_from_config().team_revoke(args.invite_id)
+    client = client_from_config()
+    wanted = _whole_id(args.invite_id, "invite", lambda: client.team()["invites"])
+    client.team_revoke(wanted)
     print(c("✓", "32") + f" invite {args.invite_id} revoked")
     return 0
 
 
 def cmd_team_role(args: argparse.Namespace) -> int:
-    r = client_from_config().team_role(args.member_id, args.role)
+    client = client_from_config()
+    wanted = _whole_id(args.member_id, "member", lambda: client.team()["members"])
+    r = client.team_role(wanted, args.role)
     if not isinstance(r, dict):
         return die("could not change role")
     print(c("✓", "32") + f" {r.get('email', args.member_id)} is now {c(r.get('role', ''), '36')}")
@@ -554,7 +583,9 @@ def cmd_team_role(args: argparse.Namespace) -> int:
 
 
 def cmd_team_remove(args: argparse.Namespace) -> int:
-    r = client_from_config().team_remove(args.member_id)
+    client = client_from_config()
+    wanted = _whole_id(args.member_id, "member", lambda: client.team()["members"])
+    r = client.team_remove(wanted)
     if not isinstance(r, dict):
         return die("could not remove member")
     print(c("✓", "32") + f" {r.get('email', args.member_id)} removed (deactivated)")
@@ -562,7 +593,9 @@ def cmd_team_remove(args: argparse.Namespace) -> int:
 
 
 def cmd_team_disconnect_ai(args: argparse.Namespace) -> int:
-    count = client_from_config().team_disconnect_ai(args.member_id).get("disconnected", 0)
+    client = client_from_config()
+    wanted = _whole_id(args.member_id, "member", lambda: client.team()["members"])
+    count = client.team_disconnect_ai(wanted).get("disconnected", 0)
     print(c("✓", "32") + f" disconnected {count} AI app{'' if count == 1 else 's'}")
     return 0
 
@@ -883,7 +916,7 @@ def cmd_dns_zones(args: argparse.Namespace) -> int:
 
 def cmd_dns_records(args: argparse.Namespace) -> int:
     data = client_from_config().dns(zone=args.zone)
-    rows = [[r["id"][:16], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", "")), (r.get("use") or {}).get("label", "")]
+    rows = [[r["id"], r["type"], r["name"], r.get("content", ""), str(r.get("ttl", "")), (r.get("use") or {}).get("label", "")]
             for r in data.get("records", [])]
     print_table(["RECORD", "TYPE", "NAME", "CONTENT", "TTL", "FOR"], rows)
     return 0
@@ -1164,10 +1197,7 @@ def cmd_db_backups(args: argparse.Namespace) -> int:
 
 
 def _backup_id(client, database_id: str, ref: str) -> str:
-    for b in client.db_backups(database_id):
-        if b["id"].startswith(ref):
-            return b["id"]
-    raise TetraError(f"no backup {ref}")
+    return _only_id(client.db_backups(database_id), ref, "backup")
 
 
 def cmd_db_backup(args: argparse.Namespace) -> int:
@@ -1606,7 +1636,9 @@ def cmd_import_list(args: argparse.Namespace) -> int:
 
 
 def cmd_import_show(args: argparse.Namespace) -> int:
-    run = client_from_config().import_run(args.run_id)
+    client = client_from_config()
+    wanted = _whole_id(args.run_id, "import", client.import_runs)
+    run = client.import_run(wanted)
     _print_import_run(run)
     if args.log and run.get("log"):
         print(c("\nLog", "1"))
@@ -1635,10 +1667,11 @@ def _cmd_import_action(action: str, args: argparse.Namespace) -> int:
         print(f"Refusing to {action} without --yes ({what}).")
         return 1
     client = client_from_config()
-    run = client.import_action(args.run_id, action)
-    print(c("✓", "32") + f" {action} started  id={run.get('id', args.run_id)}")
+    run_id = _whole_id(args.run_id, "import", client.import_runs)
+    run = client.import_action(run_id, action)
+    print(c("✓", "32") + f" {action} started  id={run.get('id', run_id)}")
     if args.follow:
-        run = _follow_import(client, args.run_id)
+        run = _follow_import(client, run_id)
         print()
         _print_import_run(run)
         # A failed finalize returns the run to "live" (not "failed"), so judge it by its goal.
@@ -2035,7 +2068,9 @@ def cmd_workspace_apps(args: argparse.Namespace) -> int:
 
 def cmd_workspace_move(args: argparse.Namespace) -> int:
     client = client_from_config()
-    a = client.move_app(_default_team(client, args.team), args.app_id, args.environment_id)
+    team = _default_team(client, args.team)
+    app_id = _whole_id(args.app_id, "service", lambda: client.team_apps(team))
+    a = client.move_app(team, app_id, args.environment_id)
     print(c("✓", "32") + f" {a['name']} is now in {a['project']['slug']}/{a['environment']['slug']}")
     return 0
 
@@ -2109,7 +2144,7 @@ def cmd_deploys_git(args: argparse.Namespace) -> int:
     deployment_id = start.get("deployment_id", "") if isinstance(start, dict) else ""
     if not deployment_id:
         return die("deploy did not start")
-    print(c(f"-- building {args.name} (deployment {deployment_id[:8]}) --", "90"))
+    print(c(f"-- building {args.name} (deployment {deployment_id}) --", "90"))
     # Follow the live SSE build-log stream (server-pushed; same shape as `tetra deploy`).
     for event, data in client.stream_deploy_logs(deployment_id):
         if event == "log":
@@ -2132,12 +2167,13 @@ def cmd_deploys_list(args: argparse.Namespace) -> int:
         print(c("no deployments", "90"))
         return 0
     src_label = {"git": "platform", "app": "app"}
+    # Whole ids: this is one page of many, so a start couldn't be looked up.
     for dep in rows:
         state = dep.get("status", "")
         tint = {"ready": "32", "error": "31", "building": "33"}.get(state, "90")
         source = dep.get("source", "git")
         print(
-            f"{c(dep.get('id', '')[:8], '1;36')}  {dep.get('project', '')}"
+            f"{c(dep.get('id', ''), '1;36')}  {dep.get('project', '')}"
             f"  @{dep.get('ref', '')}  [{c(state, tint)}]"
             f"  {c(src_label.get(source, source), '35')}  {c(dep.get('domain', ''), '90')}"
         )
@@ -2231,7 +2267,7 @@ def cmd_deploys_redeploy(args: argparse.Namespace) -> int:
     new_id = result.get("deployment_id", "") if isinstance(result, dict) else ""
     if not new_id:
         return die("deployment did not start")
-    print(c("✓", "32") + f" deploying {args.project} (deployment {new_id[:8]})")
+    print(c("✓", "32") + f" deploying {args.project} (deployment {new_id})")
     return 0
 
 
@@ -2263,7 +2299,7 @@ def cmd_deploys_rollback(args: argparse.Namespace) -> int:
     new_id = result.get("deployment_id", "") if isinstance(result, dict) else ""
     if not new_id:
         return die("rollback did not start")
-    print(c("✓", "32") + f" rollback started (deployment {new_id[:8]})")
+    print(c("✓", "32") + f" rollback started (deployment {new_id})")
     return 0
 
 
@@ -2351,7 +2387,9 @@ def cmd_tokens_create(args: argparse.Namespace) -> int:
 
 
 def cmd_tokens_revoke(args: argparse.Namespace) -> int:
-    client_from_config().revoke_token(args.token_id)
+    client = client_from_config()
+    wanted = _whole_id(args.token_id, "token", client.list_tokens)
+    client.revoke_token(wanted)
     print(c("✓", "32") + f" revoked token {args.token_id[:8]}")
     return 0
 
@@ -2415,13 +2453,17 @@ def cmd_notifications_create(args: argparse.Namespace) -> int:
 
 
 def cmd_notifications_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_notification(args.channel_id)
+    client = client_from_config()
+    wanted = _whole_id(args.channel_id, "channel", client.list_notifications)
+    client.delete_notification(wanted)
     print(c("✓", "32") + f" deleted channel {args.channel_id[:8]}")
     return 0
 
 
 def cmd_notifications_test(args: argparse.Namespace) -> int:
-    result = client_from_config().test_notification(args.channel_id)
+    client = client_from_config()
+    wanted = _whole_id(args.channel_id, "channel", client.list_notifications)
+    result = client.test_notification(wanted)
     ok = isinstance(result, dict) and result.get("ok")
     label = result.get("status", "") if isinstance(result, dict) else ""
     if ok:
@@ -2460,20 +2502,26 @@ def cmd_monitors_create(args: argparse.Namespace) -> int:
 
 
 def cmd_monitors_move(args: argparse.Namespace) -> int:
-    result = client_from_config().move_monitor(args.monitor_id, args.project)
+    client = client_from_config()
+    wanted = _whole_id(args.monitor_id, "monitor", client.list_monitors)
+    result = client.move_monitor(wanted, args.project)
     name = result.get("name", args.monitor_id) if isinstance(result, dict) else args.monitor_id
     print(c("✓", "32") + f" monitor '{name}' is now in {args.project}")
     return 0
 
 
 def cmd_monitors_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_monitor(args.monitor_id)
+    client = client_from_config()
+    wanted = _whole_id(args.monitor_id, "monitor", client.list_monitors)
+    client.delete_monitor(wanted)
     print(c("✓", "32") + f" deleted monitor {args.monitor_id[:8]}")
     return 0
 
 
 def cmd_monitors_check(args: argparse.Namespace) -> int:
-    result = client_from_config().check_monitor(args.monitor_id)
+    client = client_from_config()
+    wanted = _whole_id(args.monitor_id, "monitor", client.list_monitors)
+    result = client.check_monitor(wanted)
     status = result.get("status", "") if isinstance(result, dict) else ""
     detail = result.get("last_detail", "") if isinstance(result, dict) else ""
     print(f"{_uptime_dot(status)}  {c(detail, '90')}")
@@ -2538,9 +2586,12 @@ def _address_line(d: dict) -> str:
 def _find_domain(client: TetraClient, wanted: str) -> str:
     """The id of an address, from the address itself, its id, or the start of it."""
     name = wanted.strip().lower().rstrip(".")
-    for d in client.domains():
-        if name == d.get("hostname") or (len(name) >= 8 and d.get("id", "").startswith(name)):
+    domains = client.domains()
+    for d in domains:
+        if name in (d.get("hostname"), d.get("id")):
             return d["id"]
+    if len(name) >= 8 and any(d.get("id", "").startswith(name) for d in domains):
+        return _only_id(domains, name, "domain")
     raise TetraError(f"No domain '{wanted}'. See: tetra domains list")
 
 
@@ -2622,7 +2673,9 @@ def cmd_deploys_hook_list(args: argparse.Namespace) -> int:
 
 
 def cmd_deploys_hook_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_deploy_hook(args.hook_id)
+    client = client_from_config()
+    wanted = _whole_id(args.hook_id, "webhook", client.deploy_hooks)
+    client.delete_deploy_hook(wanted)
     print(c("✓", "32") + " removed webhook")
     return 0
 
@@ -2641,7 +2694,9 @@ def cmd_previews_list(args: argparse.Namespace) -> int:
 
 
 def cmd_previews_rm(args: argparse.Namespace) -> int:
-    client_from_config().delete_preview(args.preview_id)
+    client = client_from_config()
+    wanted = _whole_id(args.preview_id, "preview", client.previews)
+    client.delete_preview(wanted)
     print(c("✓", "32") + " preview torn down")
     return 0
 

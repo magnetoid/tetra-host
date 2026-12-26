@@ -2713,3 +2713,101 @@ def test_project_map_prints_cards_and_arrows(monkeypatch, capsys):
         "main-db  Postgres 17, running\n"
         "worker  app, keeps crashing\n"
     )
+
+
+# ── ids as the lists show them ────────────────────────────────────────────
+
+_ID = "ca7a7494-0b1e-4c55-9d5e-3f1d6b2a8c01"
+_ROW = {"id": _ID, "name": "nightly", "email": "a@x.test", "project": "shop", "hostname": "a.test"}
+_OTHER = {**_ROW, "id": "0f3c21aa-7d42-4b0a-8f1e-5a9c0e7b6d02"}
+_ID_LISTS = {
+    "/jobs": [_OTHER, _ROW],
+    "/team": {"members": [_OTHER, _ROW], "invites": [_OTHER, _ROW]},
+    "/account/tokens": [_OTHER, _ROW],
+    "/account/notifications": [_OTHER, _ROW],
+    "/account/monitors": [_OTHER, _ROW],
+    "/deploys": [_OTHER, _ROW],
+    "/deploy-hooks": [_OTHER, _ROW],
+    "/previews": [_OTHER, _ROW],
+    "/importers/runs": [_OTHER, _ROW],
+    "/domains": [_OTHER, _ROW],
+    "/dns": {"zones": [], "records": [{**_ROW, "id": _ID.replace("-", ""), "type": "A"}]},
+    "/teams": [{"id": "t1", "slug": "acme", "name": "Acme"}],
+    "/teams/acme/apps": [
+        {**row, "project": {"slug": "shop"}, "environment": {"slug": "production"}} for row in (_OTHER, _ROW)
+    ],
+}
+
+
+def _id_panel(monkeypatch, lists=_ID_LISTS) -> list[tuple[str, str]]:
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if request.method == "GET" and path in lists:
+            return httpx.Response(200, json=lists[path])
+        asked.append((request.method, path))
+        row = _ID_LISTS["/teams/acme/apps"][1] if path.startswith("/teams") else _ROW
+        return httpx.Response(200, json={**row, "ok": True, "deployment_id": "d-1"})
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return asked
+
+
+@pytest.mark.parametrize(("listing", "command", "call"), [
+    ("jobs list", "jobs rm ID", "DELETE /jobs/ID"),
+    ("jobs list", "jobs move ID --project shop", "POST /console/projects/shop/cron-jobs/ID/move"),
+    ("team list", "team revoke ID", "DELETE /team/invites/ID"),
+    ("team list", "team role ID member", "POST /team/members/ID/role"),
+    ("team list", "team remove ID", "DELETE /team/members/ID"),
+    ("team list", "team disconnect-ai ID", "DELETE /team/members/ID/ai-apps"),
+    ("tokens list", "tokens revoke ID", "DELETE /account/tokens/ID"),
+    ("notifications list", "notifications rm ID", "DELETE /account/notifications/ID"),
+    ("notifications list", "notifications test ID", "POST /account/notifications/ID/test"),
+    ("monitors list", "monitors rm ID", "DELETE /account/monitors/ID"),
+    ("monitors list", "monitors check ID", "POST /account/monitors/ID/check"),
+    ("monitors list", "monitors move ID --project shop", "POST /console/projects/shop/uptime/ID/move"),
+    ("deploys list", "deploys rollback ID", "POST /deploys/ID/rollback"),
+    ("deploys list", "deploys cancel ID", "POST /deploys/ID/cancel"),
+    ("deploys list", "ai explain ID", "GET /deploys/ID/explain"),
+    ("deploys hook list", "deploys hook rm ID", "DELETE /deploy-hooks/ID"),
+    ("previews list", "previews rm ID", "DELETE /previews/ID"),
+    ("import list", "import show ID", "GET /importers/runs/ID"),
+    ("import list", "import stage ID", "POST /importers/runs/ID/stage"),
+    ("import list", "import cutover ID --yes", "POST /importers/runs/ID/cutover"),
+    ("services", "workspace move ID e1", "POST /teams/acme/apps/ID/move"),
+    ("dns records z1", "dns rm z1 ID", "DELETE /dns/zones/z1/records/ID"),
+])
+def test_an_id_works_as_its_list_shows_it(monkeypatch, capsys, listing, command, call):
+    asked = _id_panel(monkeypatch)
+    assert main(listing.split()) == 0
+    shown = next(word for word in capsys.readouterr().out.split() if word.startswith("ca7a7494"))
+    main([shown if word == "ID" else word for word in command.split()])
+    whole = _ID.replace("-", "") if listing == "dns records z1" else _ID
+    assert asked == [tuple(call.replace("ID", whole).split(" "))]
+
+
+def test_the_start_of_two_ids_is_refused(monkeypatch, capsys):
+    rows = [_ROW, {**_ROW, "id": _ID[:-1] + "2"}]
+    asked = _id_panel(monkeypatch, {"/jobs": rows, "/domains": rows})
+    for command in (["jobs", "rm", _ID[:8]], ["domains", "rm", _ID[:8]]):
+        assert main(command) == 1
+        assert "more than one" in capsys.readouterr().err
+    assert asked == []
+    assert main(["jobs", "rm", _ID]) == 0
+    assert asked == [("DELETE", f"/jobs/{_ID}")]
+
+
+def test_the_start_of_two_backup_ids_is_refused(monkeypatch, capsys):
+    rows = [{**_BACKUP, "id": _ID}, {**_BACKUP, "id": _ID[:-1] + "2"}]
+    asked = _id_panel(monkeypatch, {"/databases": [_DB], "/databases/db-1/backups": rows})
+    assert main(["db", "restore", "blog-db", _ID[:8], "--yes"]) == 1
+    assert "more than one" in capsys.readouterr().err
+    assert asked == []
+
+
+def test_the_start_of_no_id_is_refused(monkeypatch, capsys):
+    asked = _id_panel(monkeypatch)
+    assert main(["jobs", "rm", "ffffffff"]) == 1
+    assert "no job ffffffff" in capsys.readouterr().err
+    assert asked == []
