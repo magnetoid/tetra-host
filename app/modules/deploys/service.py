@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 from fastapi import Request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -1324,6 +1324,29 @@ class DeploysService:
             await self.engine.remove_stack(preview_project, volumes=True)
         except DockerEngineError:
             pass
+
+    async def remove_previews(self, session: AsyncSession, previews: list[PreviewEnv]) -> None:
+        """Off the server and out of the project, and saved: who removes an app goes on with Docker,
+        and nobody else could save meanwhile. An app that is removed takes all of its own along:
+        without its push hook nothing else would ever stop them."""
+        if not previews:
+            return
+        self._require_actions()
+        # Before anything is written in this session: a deployment that is stopped writes too, and
+        # SQLite lets only one do so.
+        for preview in previews:
+            await stop_deployments(preview.tenant_id, preview.preview_project)
+            await self._remove_preview(preview.preview_project)
+        for preview in previews:
+            await forget_app(session, preview.tenant_id, preview.preview_project)
+            await session.execute(
+                delete(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == preview.tenant_id,
+                    WorkspaceApp.external_id == preview.preview_project,
+                )
+            )
+            await session.delete(preview)
+        await session.commit()
 
     async def teardown_preview_for_branch(
         self, tenant_id: str | None, project: str, branch: str
