@@ -146,6 +146,32 @@ def test_preview_cap_is_enforced(client, monkeypatch):
     asyncio.run(go())
 
 
+def test_branches_pushed_at_the_same_moment_count_each_other(client, monkeypatch):
+    async def fake_run(self, deployment_id, tenant_id, **kwargs):
+        return None
+
+    async def slowly(*args, **more):
+        await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr("app.modules.deploys.service.ensure_stack_name_free", slowly)
+    monkeypatch.setattr(get_settings(), "max_previews_per_project", 1)
+
+    async def go():
+        tenant_id = await _seed(slug="pz", email="o@pz.test")
+        pushed = (
+            _service().deploy_preview_for_tenant(
+                tenant_id, git_url="g", branch=branch, project="blog", port=3000
+            )
+            for branch in ("one", "two")
+        )
+        answers = await asyncio.gather(*pushed, return_exceptions=True)
+        assert sum(isinstance(answer, DockerEngineError) for answer in answers) == 1
+        assert len(await _preview_rows()) == 1
+
+    asyncio.run(go())
+
+
 def test_teardown_removes_stack_and_row(client, monkeypatch):
     async def fake_run(self, deployment_id, tenant_id, **kwargs):
         return None

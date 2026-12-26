@@ -6,10 +6,12 @@ The ``check_and_reserve`` method must be race-free: two concurrent installs for
 the same tenant must not both pass the ``max_apps`` check. Whoever counts the apps
 therefore waits first for the one before to commit (``wait_turn``).
 
-On **PostgreSQL** that is a *transaction-scoped advisory lock* keyed on the
-tenant_id.  ``pg_advisory_xact_lock`` blocks until the previous holder commits or
-rolls back, and the lock is automatically released at end-of-transaction — no
-manual unlock required.
+It is one turn for all tenants, because they share the names of their apps too.
+
+On **PostgreSQL** that is a *transaction-scoped advisory lock*.
+``pg_advisory_xact_lock`` blocks until the previous holder commits or rolls back,
+and the lock is automatically released at end-of-transaction — no manual unlock
+required.
 
 **SQLite** has only the write lock of the whole database, and takes it at the first
 write, not when something is read.  So the turn starts with a write that changes
@@ -27,6 +29,8 @@ from app.config import get_settings
 from app.models import Deployment, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.services.docker_engine import DockerEngineError
+from app.services.stack_names import name_holder, taken
 
 # The set of Deployment statuses that represent an in-flight (slot-consuming) build.
 _INFLIGHT_STATUSES = (STATUS_QUEUED, STATUS_BUILDING)
@@ -220,12 +224,11 @@ class QuotaService:
     # ------------------------------------------------------------------
 
     async def wait_turn(self) -> None:
-        """Wait until nobody else is adding or taking back an app of this tenant. Holds until
+        """Wait until nobody else is adding or taking back an app, of any tenant. Holds until
         the caller's transaction ends, so what is read after it stays true until then."""
         if self._session.get_bind().dialect.name == "postgresql":
             await self._session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext(:t))"),
-                {"t": self._tenant_id},
+                text("SELECT pg_advisory_xact_lock(hashtext('tetra-apps'))")
             )
             return
         await self._session.execute(
@@ -285,10 +288,11 @@ class QuotaService:
 
         Steps (all within the caller's session/transaction):
         1. Wait for the turn (``wait_turn``).
-        2. Read the current app count under the lock.
-        3. Resolve the tenant's plan max_apps.
-        4. If ``current + 1 > max_apps`` → raise ``QuotaExceeded``.
-        5. Else insert a TenantResource reservation row and flush it.
+        2. Check that the name is still free. Callers did that too, but before the lock.
+        3. Read the current app count under the lock.
+        4. Resolve the tenant's plan max_apps.
+        5. If ``current + 1 > max_apps`` → raise ``QuotaExceeded``.
+        6. Else insert a TenantResource reservation row and flush it.
 
         CPU/mem/disk limits are NOT enforced — the allocation is recorded for
         bookkeeping only, per the task spec.
@@ -297,21 +301,27 @@ class QuotaService:
         ------
         QuotaExceeded
             When adding one more app would exceed the plan's ``max_apps``.
+        DockerEngineError
+            409 when somebody else took the name in the meantime.
         """
         # Step 1: acquire lock first, before reading.
         await self.wait_turn()
 
-        # Step 2: re-read count under the lock.
+        # Step 2: two teams with one name would share one stack, address and volumes.
+        if await name_holder(self._session, project) is not None:
+            raise DockerEngineError(message=taken(project), code=409)
+
+        # Step 3: read the count under the lock.
         current_apps = await self._count_apps()
 
-        # Step 3+4: resolve plan limit and enforce — UNLESS this is the
+        # Step 4+5: resolve plan limit and enforce — UNLESS this is the
         # platform-scope operator tenant, which runs the platform and is exempt.
         if not await self._is_platform_scope():
             max_apps = await self._resolve_max_apps()
             if current_apps + 1 > max_apps:
                 raise QuotaExceeded(reason="apps", limit=max_apps, used=current_apps)
 
-        # Step 5: insert reservation (flushed, not yet committed — caller's tx).
+        # Step 6: insert reservation (flushed, not yet committed — caller's tx).
         reservation = TenantResource(
             tenant_id=self._tenant_id,
             provider=PROVIDER_DOCKER,

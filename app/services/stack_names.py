@@ -27,6 +27,10 @@ def is_reserved(project: str) -> bool:
     return project.endswith(_ROUTES)
 
 
+def taken(project: str) -> str:
+    return f"The name '{project}' is taken. Choose another name."
+
+
 async def stack_owner(session: AsyncSession, project: str) -> str | None:
     """The tenant id that already runs stack ``project`` (``""`` for platform scope), or
     ``None`` when the name is free."""

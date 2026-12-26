@@ -1241,6 +1241,8 @@ class DeploysService:
         settings = get_settings()
         async with session_scope() as session:
             await refuse_other_origins(session, tenant_id, project)
+            # The number of previews and the name are looked at below.
+            await QuotaService(session, tenant_id or "").wait_turn()
             preview = await session.scalar(
                 select(PreviewEnv).where(
                     PreviewEnv.tenant_id == (tenant_id or ""),

@@ -16,6 +16,9 @@ from app.models import AdminUser, Deployment, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
+from app.modules.deploys.service import DeploysService
+from app.services import placement
+from app.services.docker_engine import DockerEngineError
 from app.services.quota import Allocation, QuotaExceeded, QuotaService
 
 # ---------------------------------------------------------------------------
@@ -672,3 +675,32 @@ def test_apps_added_at_the_same_moment_count_each_other(monkeypatch):
         "NoneType", "QuotaExceeded", "QuotaExceeded",
     ]
     assert len(asyncio.run(_reserved())) == 1
+
+
+def test_two_teams_asking_for_one_name_at_the_same_moment_dont_both_get_it(monkeypatch):
+    acme, _ = asyncio.run(_seed())
+    other = asyncio.run(_seed_tenant_with_plan(max_apps=5, cpu=500, mem=512, disk=2048, key="other"))
+
+    async def go():
+        async def deploy(tenant_id):
+            return await DeploysService(None).start_deploy_for_tenant(
+                tenant_id, git_url="https://github.com/x/y", ref="main", name="same", port=3000
+            )
+
+        return await asyncio.gather(deploy(acme), deploy(other), return_exceptions=True)
+
+    async def no_build(self, *args, **more):
+        return None
+
+    async def both_look(*args, **more):
+        await look(*args, **more)
+        await asyncio.sleep(0.05)
+
+    look = placement.ensure_stack_name_free
+    monkeypatch.setattr("app.modules.deploys.service.ensure_stack_name_free", both_look)
+    monkeypatch.setattr(DeploysService, "_run_deploy", no_build)
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    (refused,) = [answer for answer in asyncio.run(go()) if not isinstance(answer, str)]
+    assert isinstance(refused, DockerEngineError) and refused.code == 409
+    assert str(refused) == "The name 'same' is taken. Choose another name."
+    assert asyncio.run(_reserved()) == ["same"]

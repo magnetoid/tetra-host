@@ -13,7 +13,7 @@ from app.models import Environment
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services import kept_data
 from app.services.docker_engine import DockerEngineError
-from app.services.stack_names import is_reserved, name_holder, stack_owner
+from app.services.stack_names import is_reserved, name_holder, stack_owner, taken
 
 
 async def placement_environment(
@@ -49,7 +49,3 @@ async def why_taken(session: AsyncSession, tenant_id: str | None, project: str) 
             "Delete that data first, or choose another name."
         )
     return taken(project)
-
-
-def taken(project: str) -> str:
-    return f"The name '{project}' is taken. Choose another name."
