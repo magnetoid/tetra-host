@@ -25,6 +25,7 @@ from app.models.tenant_resource import (
     TenantResource,
 )
 from app.modules.billing.credits import CreditService
+from app.modules.console.view import aware
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
@@ -105,7 +106,7 @@ class AiResellerService:
                     "completion_tokens": r.completion_tokens,
                     "cost_usd": r.cost_micro_usd / MICRO_USD_PER_USD,
                     "billed_usd": r.billed_micro_usd / MICRO_USD_PER_USD,
-                    "created_at": r.created_at.isoformat() if r.created_at else "",
+                    "created_at": aware(r.created_at).isoformat() if r.created_at else "",
                 }
                 for r in rows[:limit]
             ],
