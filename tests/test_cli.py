@@ -2953,3 +2953,31 @@ def test_dns_add_sends_a_priority(monkeypatch, command, priority):
     asked = _dns_panel(monkeypatch)
     assert main(["dns", "add", "z1", *command.split()]) == 0
     assert asked[0][2].get("priority") == priority
+
+
+# ── answers that aren't what was asked for ────────────────────────────────
+
+
+def test_login_at_an_address_that_moved_says_the_right_one(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(308, headers={"Location": "https://panel.test/api/v1/auth/login"})
+
+    monkeypatch.setattr(
+        "tetra_cli.cli.TetraClient", lambda url, token="": TetraClient(url, token, transport=httpx.MockTransport(handler))
+    )
+    assert main(["login", "--url", "http://panel.test", "--email", "a@b.c", "--password", "secretpass"]) == 1
+    said = capsys.readouterr().err
+    assert "https://panel.test " in said and "--url" in said and "/api/v1" not in said
+    # Never followed: it could lead to another host, and the password would go along.
+    assert asked == ["http://panel.test/api/v1/auth/login"]
+
+
+@pytest.mark.parametrize("location", ["", "/login"])
+def test_a_redirect_to_nowhere_in_particular_is_refused_too(location):
+    client = make_client(lambda request: httpx.Response(302, headers={"Location": location} if location else {}))
+    with pytest.raises(TetraError, match="(?i)address"):
+        client.me()

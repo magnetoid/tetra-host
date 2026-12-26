@@ -54,6 +54,8 @@ class TetraClient:
             )
         if response.status_code == 204:
             return None
+        if response.is_redirect:
+            raise self._moved(response)
         if response.status_code >= 400:
             detail: Any = response.text
             try:
@@ -69,6 +71,14 @@ class TetraClient:
             return response.json()
         except ValueError:
             return response.text
+
+    def _moved(self, response: httpx.Response) -> TetraError:
+        """Not followed: it can lead to another host, and the password or key would go along."""
+        to, api, _ = str(response.url.join(response.headers.get("Location", ""))).partition("/api/v1/")
+        text = f"{self.base} isn't the panel's address. Check it."
+        if api and to != self.base:
+            text = f"{self.base} leads to {to} now. Sign in there: tetra login --url {to}"
+        return TetraError(text, response.status_code)
 
     # ── Auth ──────────────────────────────────────────────────────────────
     def login(self, email: str, password: str, code: str | None = None) -> str:
