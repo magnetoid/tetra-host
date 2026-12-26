@@ -6,12 +6,11 @@ from app.models.audit import through
 from app.models.tenant_resource import (
     PROVIDER_CLOUDFLARE,
     PROVIDER_MAILCOW,
-    RESOURCE_TYPE_DNS_RECORD,
     RESOURCE_TYPE_DNS_ZONE,
     RESOURCE_TYPE_MAIL_DOMAIN,
     RESOURCE_TYPE_MAILBOX,
 )
-from app.services.cloudflare import CloudflareDNSRecord, CloudflareZone
+from app.services.cloudflare import CloudflareZone
 from app.services.mailcow import MailcowAlias, MailcowDomain, MailcowMailbox
 
 
@@ -97,25 +96,11 @@ class TenantResourceFilter:
         )
         return [alias for alias in aliases if alias.domain in mapped_domains]
 
-    async def filter_dns(
-        self,
-        zones: list[CloudflareZone],
-        records: list[CloudflareDNSRecord],
-        *,
-        selected_zone: str,
-    ) -> tuple[list[CloudflareZone], list[CloudflareDNSRecord], str]:
+    async def filter_zones(self, zones: list[CloudflareZone]) -> list[CloudflareZone]:
+        """The zones the team may see. Whoever reads their records asks here first."""
         if await self._fall_open():
-            return zones, records, selected_zone
-
-        mapped_zones = await self._mapped_values(provider=PROVIDER_CLOUDFLARE, resource_type=RESOURCE_TYPE_DNS_ZONE)
-        mapped_records = await self._mapped_values(provider=PROVIDER_CLOUDFLARE, resource_type=RESOURCE_TYPE_DNS_RECORD)
-
-        filtered_zones = [zone for zone in zones if zone.id in mapped_zones]
-        allowed_zone_ids = {zone.id for zone in filtered_zones}
-        normalized_selected_zone = selected_zone if selected_zone in allowed_zone_ids else (filtered_zones[0].id if filtered_zones else "")
-        filtered_records = [
-            record
-            for record in records
-            if record.id in mapped_records or (normalized_selected_zone and record.name.endswith(tuple(zone.name for zone in filtered_zones if zone.id == normalized_selected_zone)))
-        ]
-        return filtered_zones, filtered_records, normalized_selected_zone
+            return zones
+        mapped = await self._mapped_values(
+            provider=PROVIDER_CLOUDFLARE, resource_type=RESOURCE_TYPE_DNS_ZONE
+        )
+        return [zone for zone in zones if zone.id in mapped]

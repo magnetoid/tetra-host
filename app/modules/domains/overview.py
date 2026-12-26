@@ -184,9 +184,7 @@ class DomainsOverviewService:
         except ProviderAPIError as exc:
             logger.warning("domains overview: cloudflare unavailable: %s", exc)
             return [], ProviderState("Cloudflare", "degraded", str(exc))
-        zones, _, _ = await TenantResourceFilter(self.session, tenant_id).filter_dns(
-            zones, [], selected_zone=""
-        )
+        zones = await TenantResourceFilter(self.session, tenant_id).filter_zones(zones)
         return zones, ProviderState("Cloudflare", "connected", f"{len(zones)} zones")
 
     async def _mail(self, tenant_id: str | None) -> tuple[list[MailcowDomain], ProviderState]:
