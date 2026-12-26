@@ -66,6 +66,8 @@ def test_a_wrong_schedule_or_address_is_refused_in_plain_words(shop):  # noqa: F
     assert bad.json()["detail"] == "Write the schedule as five parts: minute, hour, day, month and weekday."
     bad = shop.call("POST", "/cron-jobs", {**NIGHTLY, "url": "shop.example/cron"})
     assert bad.status_code == 422 and bad.json()["detail"] == "The address must start with https:// or http://."
+    bad = shop.call("POST", "/cron-jobs", {**NIGHTLY, "url": "https://shop.example:abc"})
+    assert bad.status_code == 422 and bad.json()["detail"] == "This address can't be read. Check how it is written."
     bad = shop.call("POST", "/cron-jobs", {**NIGHTLY, "name": " "})
     assert bad.status_code == 422 and bad.json()["detail"] == "Give the job a name."
 

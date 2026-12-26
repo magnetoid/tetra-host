@@ -265,14 +265,13 @@ class AccountsService:
             raise AccountError("This account was rejected, so it can't get an owner.", 422)
         email = self._email(email)
         person = await self.auth.get_admin_by_email(email)
-        if person is not None and person.tenant_id == account.id:
+        here = person is not None and person.tenant_id == account.id
+        if here and person.is_active:
             raise AccountError(
-                "They are in this account already. Make them an owner in the list of people."
-                if person.is_active
-                else "They were removed from this account, so this email can't be used again.",
-                409,
+                "They are in this account already. Make them an owner in the list of people.", 409
             )
-        if await self._somebody(email):
+        # Somebody who was removed from this account comes back with the link.
+        if not here and await self._somebody(email):
             raise AccountError(TAKEN, 409)
         return await self._link(account, email)
 

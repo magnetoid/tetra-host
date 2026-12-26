@@ -137,7 +137,11 @@ def test_create_mail_domain_full_flow(client, monkeypatch):
         dns_created.append((zone_id, record_type, name, content, priority))
         return {"success": True}
 
+    async def fake_list_records(self, zone_id, refresh=False):
+        return []
+
     monkeypatch.setattr(CloudflareClient, "list_zones", fake_list_zones)
+    monkeypatch.setattr(CloudflareClient, "list_dns_records", fake_list_records)
     monkeypatch.setattr(CloudflareClient, "create_dns_record", fake_create_record)
 
     tenant_id = asyncio.run(_seed(slug="md1", email="o@md1.test", zones=("z1",)))

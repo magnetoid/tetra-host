@@ -1,4 +1,4 @@
-"""GitHub webhook helpers — HMAC signature verification + push-event parsing.
+"""GitHub webhook helpers — the address, HMAC signature verification + push-event parsing.
 
 Kept pure (no I/O) so the security-critical signature check is trivially unit-testable.
 """
@@ -6,8 +6,15 @@ Kept pure (no I/O) so the security-critical signature check is trivially unit-te
 import hashlib
 import hmac
 
+from app.config import get_settings
+
 _SHA256_PREFIX = "sha256="
 _BRANCH_PREFIX = "refs/heads/"
+
+
+def hook_url(hook_id: str) -> str:
+    """Where GitHub sends a push: the panel's public address, not the one this request came in on."""
+    return f"{get_settings().base_url.rstrip('/')}/api/v1/webhooks/github/{hook_id}"
 
 
 def sign(secret: str, body: bytes) -> str:

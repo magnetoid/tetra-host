@@ -1,15 +1,19 @@
 """Database engine specs for managed databases: image, compose, credentials, dump and restore.
 
-Pure functions over plain data, so every engine is unit-testable without Docker. Dump and
+Functions over plain data and files, so every engine is unit-testable without Docker. Dump and
 restore scripts run inside the database container (``sh -c``) and read credentials from the
 container's own environment, so passwords never appear on a command line.
 """
 
 from __future__ import annotations
 
+import gzip
 import re
 import secrets
+import shutil
+import zlib
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote
 
 import yaml
@@ -21,6 +25,7 @@ _NAME = re.compile(r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$")
 # Names other containers on the tenant network already answer to.
 _RESERVED_NAMES = {"app", "db", "localhost", "host", "gateway"}
 _VERSION = re.compile(r"^[0-9][0-9a-z.]{0,15}$")
+_NOT_WHOLE = "The backup isn't whole, so nothing was changed."
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +213,54 @@ def dump_script(spec: EngineSpec) -> str:
             '--routines --triggers --databases "$MARIADB_DATABASE"'
         )
     raise InvalidDatabaseSpec(f"{spec.label} backups are not supported yet.")
+
+
+# The dump drops only what it knows, and Postgres drops nothing that something newer depends on. So
+# everything goes first, public comes back as it is in a new database, and all of it is one
+# transaction: whatever goes wrong, the database stays as it was.
+_POSTGRES_BEFORE = r"""BEGIN;
+SET LOCAL client_min_messages = warning;
+DO $tetra$
+DECLARE it text;
+BEGIN
+  FOR it IN SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' LOOP
+    EXECUTE format('DROP EXTENSION IF EXISTS %I CASCADE', it);
+  END LOOP;
+  FOR it IN SELECT nspname FROM pg_namespace
+    WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP
+    EXECUTE format('DROP SCHEMA %I CASCADE', it);
+  END LOOP;
+END $tetra$;
+CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+COMMENT ON SCHEMA public IS 'standard public schema';
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+"""
+_POSTGRES_END = b"-- PostgreSQL database dump complete"
+
+
+def write_restore(spec: EngineSpec, backup: Path, target: Path) -> None:
+    """Write what ``restore_script`` reads to ``target``, packed like the backup.
+
+    The backup is read to its end first. psql takes a cut-off input for the end of it, so COMMIT is
+    the last thing it gets, and only when the dump is whole.
+    """
+    end = b""
+    try:
+        with gzip.open(backup, "rb") as dump:
+            while chunk := dump.read(1 << 20):
+                end = (end + chunk)[-1000:]
+    except (EOFError, gzip.BadGzipFile, zlib.error) as exc:
+        raise InvalidDatabaseSpec(_NOT_WHOLE) from exc
+    postgres = spec.key == "postgres"
+    if postgres and _POSTGRES_END not in end:
+        raise InvalidDatabaseSpec(_NOT_WHOLE)
+    with open(target, "wb") as out, open(backup, "rb") as packed:
+        # Packed files one after another unpack as one.
+        if postgres:
+            out.write(gzip.compress(_POSTGRES_BEFORE.encode()))
+        shutil.copyfileobj(packed, out)
+        if postgres:
+            out.write(gzip.compress(b"\nCOMMIT;\n"))
 
 
 def restore_script(spec: EngineSpec) -> str:

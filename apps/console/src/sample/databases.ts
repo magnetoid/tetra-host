@@ -141,6 +141,7 @@ export function databases(
     if (!found) return refuse(404, "Backup not found.")
     if (found.status !== "ok") return refuse(409, "Only a finished backup can be restored.")
     if (busy(db)) return refuse(409, BUSY)
+    db.backups.unshift({ ...backup(`b-${db.id}-before-${now.getTime()}`, now, "ok"), trigger: "before_restore" })
     Object.assign(found, { restore_status: "ok", restored_at: now.toISOString() })
     return ok(found, 202)
   }
@@ -223,6 +224,7 @@ function schedule(store: Store, method: string, query: (name: string) => string 
     const time = data.time === undefined ? undefined : String(data.time)
     if (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 90)) return refuse(422, "Keep backups for 1 to 90 days.")
     if (time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return refuse(422, "Enter a time such as 03:00.")
+    if (!backedUp.length) return refuse(409, "There is no database here to back up yet.")
     const now = view(here, backedUp)
     const [hour, minute] = (time ?? now.time).split(":").map(Number)
     for (const db of backedUp) Object.assign(db, { cron: `${minute} ${hour} * * *`, keep: days ?? now.days })

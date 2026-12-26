@@ -120,3 +120,89 @@ def test_invalid_token_preview_and_accept(client):
     assert client.get("/api/v1/auth/invite", params={"token": "nope"}).status_code == 404
     assert client.post("/api/v1/auth/accept-invite",
                        json={"token": "nope", "full_name": "x", "password": "xxxxxxxxxx"}).status_code == 404
+
+
+def _invited(client, owner, email: str, role: str) -> str:
+    made = client.post("/api/v1/team/invites", headers=owner, json={"email": email, "role": role})
+    assert made.status_code == 200, made.text
+    return made.json()["token"]
+
+
+def _accept(client, token: str, password: str):
+    return client.post("/api/v1/auth/accept-invite",
+                       json={"token": token, "full_name": "Mate Again", "password": password})
+
+
+def _removed_mate(client, owner) -> tuple[str, dict[str, str], dict[str, str]]:
+    """Somebody who was in the team: their id, their sign-in and their API key."""
+    joined = _accept(client, _invited(client, owner, "mate@acme.test", "admin"), "first-password").json()
+    signed_in = {"Authorization": f"Bearer {joined['token']}"}
+    key = client.post("/api/v1/account/tokens", headers=signed_in, json={"name": "ci"}).json()["token"]
+    mate = joined["admin"]["id"]
+    assert client.delete(f"/api/v1/team/members/{mate}", headers=owner).status_code == 200
+    return mate, signed_in, {"Authorization": f"Bearer {key}"}
+
+
+def test_somebody_who_was_removed_comes_back_with_an_invitation(client):
+    asyncio.run(_seed())
+    owner = _login(client, "owner@acme.test", "owner-password")
+    mate, signed_in, key = _removed_mate(client, owner)
+
+    link = _invited(client, owner, "mate@acme.test", "member")
+    # A password that is refused changes nothing.
+    assert _accept(client, link, "short").status_code == 422
+    assert client.post("/api/v1/auth/login",
+                       json={"email": "mate@acme.test", "password": "first-password"}).status_code == 401
+    back = _accept(client, link, "second-password")
+    assert back.status_code == 200, back.text
+    assert (back.json()["admin"]["id"], back.json()["admin"]["role"]) == (mate, "member")
+    now = {"Authorization": f"Bearer {back.json()['token']}"}
+    assert client.get("/api/v1/auth/me", headers=now).json()["full_name"] == "Mate Again"
+    _login(client, "mate@acme.test", "second-password")
+
+    # Nothing from before works again: not the password, not a sign-in, not a key, not the link.
+    assert client.post("/api/v1/auth/login",
+                       json={"email": "mate@acme.test", "password": "first-password"}).status_code == 401
+    for before in (signed_in, key):
+        assert client.get("/api/v1/auth/me", headers=before).status_code == 401
+    assert _accept(client, link, "third-password").status_code == 404
+
+
+def test_coming_back_does_not_go_round_the_second_step(client):
+    asyncio.run(_seed())
+    owner = _login(client, "owner@acme.test", "owner-password")
+    mate, _, _ = _removed_mate(client, owner)
+
+    async def with_second_step():
+        async with session_scope() as session:
+            person = await session.get(AdminUser, mate)
+            person.totp_secret, person.totp_enabled = "JBSWY3DPEHPK3PXP", True
+
+    asyncio.run(with_second_step())
+    back = _accept(client, _invited(client, owner, "mate@acme.test", "member"), "second-password")
+    assert (back.status_code, back.json()["token"]) == (200, "")
+    asked = client.post("/api/v1/auth/login", json={"email": "mate@acme.test", "password": "second-password"})
+    assert (asked.status_code, asked.json()["detail"]) == (401, "2fa_required")
+
+
+def test_a_link_changes_no_account_that_works_or_runs_the_panel(client):
+    asyncio.run(_seed())
+    owner = _login(client, "owner@acme.test", "owner-password")
+    mate, _, _ = _removed_mate(client, owner)
+    link = _invited(client, owner, "mate@acme.test", "member")
+
+    def change(**fields):
+        async def run():
+            async with session_scope() as session:
+                person = await session.get(AdminUser, mate)
+                for name, value in fields.items():
+                    setattr(person, name, value)
+        asyncio.run(run())
+
+    change(is_active=True)
+    assert _accept(client, link, "second-password").status_code == 409
+    change(is_active=False, role="platform_admin")
+    assert _accept(client, link, "second-password").status_code == 409
+    refused = client.post("/api/v1/team/invites", headers=owner,
+                          json={"email": "mate@acme.test", "role": "member"})
+    assert refused.status_code == 400

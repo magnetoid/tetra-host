@@ -9,6 +9,7 @@ report instead of failing the whole operation on a DNS hiccup.
 
 import asyncio
 import logging
+import re
 import secrets
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -29,7 +30,7 @@ from app.models.tenant_resource import (
 from app.modules.dns.service import DnsService
 from app.modules.domains import dns_lookup
 from app.modules.mail.records import compare
-from app.services.cloudflare import CloudflareZone
+from app.services.cloudflare import CloudflareDNSRecord, CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
     MailcowAlias,
@@ -49,6 +50,10 @@ logger = logging.getLogger(__name__)
 _APP_PW_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # no ambiguous 0/o/1/l
 
 
+# One "@", and nothing that means something else in the address of a request to Mailcow.
+_MAILBOX = re.compile(r"[^@%?#/\\\s\x00-\x1f\x7f]+@[^@%?#/\\\s\x00-\x1f\x7f]+")
+
+
 def generate_password() -> str:
     """A password the panel makes for a mailbox or an app: 5 groups of 4 unambiguous
     characters (e.g. xf29-kd81-…), about 100 bits, easy to read out."""
@@ -62,9 +67,39 @@ UNREADABLE = (
     "The DNS records of this domain couldn't be read, so nothing was added. "
     "Try again in a few minutes."
 )
+DIFFERENT = "A different record is there. Change it where you keep this domain's DNS."
+MAIL_ELSEWHERE = "This domain's mail goes to another server, so this wasn't added."
 NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
+
+def _has_mailboxes(domain: str, what: str) -> ProviderAPIError:
+    them = "it" if what == "1 mailbox" else "them"
+    return ProviderAPIError(
+        service="Mailcow", status_code=409,
+        message=f"{domain} still has {what}. Delete {them} first, then stop its mail.",
+    )
+
+
+def _at(in_zone: list[CloudflareDNSRecord], rtype: str, name: str) -> list[str]:
+    """What the zone has at this name, of this type."""
+    return [
+        r.content for r in in_zone if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
+    ]
+
+
+def _to_leave(checks: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """The records not to add, by (type, name), and why. A second SPF or DMARC would break
+    both. While mail goes to another server, our SPF and DMARC would have the mail that is
+    sent from there taken for spam; DKIM only adds a key."""
+    elsewhere = any(c["type"] == "MX" and c["state"] == "different" for c in checks)
+    leave = {}
+    for c in checks:
+        if c["state"] != "missing":
+            leave[c["type"], c["name"]] = "Already there." if c["state"] == "ok" else DIFFERENT
+        elif elsewhere and not c["wanted"].lower().startswith("v=dkim1"):
+            leave[c["type"], c["name"]] = MAIL_ELSEWHERE
+    return leave
 
 
 # One mail write at a time per team, so two at once can't both pass the plan's check.
@@ -175,7 +210,9 @@ class MailService:
     async def _ensure_mailbox_access(
         self, session: AsyncSession, tenant_id: str | None, username: str
     ) -> None:
-        if not await self._mailbox_accessible(session, tenant_id, username):
+        if not _MAILBOX.fullmatch(username) or not await self._mailbox_accessible(
+            session, tenant_id, username
+        ):
             # 404, not 403 — don't leak which mailboxes exist on the platform.
             raise ProviderAPIError(
                 service="Mailcow", message="Mailbox not found.", status_code=404
@@ -208,15 +245,20 @@ class MailService:
                 raise QuotaExceeded(reason=NO_MAIL, limit=0, used=0)
             quota_mb, max_mailboxes = usage.storage_mb_limit, usage.mailboxes_limit
         logger.info("provisioning mail domain %s (tenant %s)", domain, tenant_id)
-        await self.client.create_domain(
-            domain,
-            description=description,
-            quota_mb=quota_mb,
-            max_quota_mb=quota_mb,
-            # The per-mailbox default must never exceed the domain cap.
-            def_quota_mb=min(3072, max(1, quota_mb)),
-            max_mailboxes=max_mailboxes,
-        )
+        try:
+            await self.client.create_domain(
+                domain,
+                description=description,
+                quota_mb=quota_mb,
+                max_quota_mb=quota_mb,
+                # The per-mailbox default must never exceed the domain cap.
+                def_quota_mb=min(3072, max(1, quota_mb)),
+                max_mailboxes=max_mailboxes,
+            )
+        except ProviderAPIError as exc:
+            # It wasn't there a moment ago, so if it is now, it was made and the answer was lost.
+            if not exc.unsure or not await self._made_for_nobody(session, domain):
+                raise
 
         # Register ownership immediately so scoping applies from the first read.
         if tenant_id:
@@ -227,12 +269,20 @@ class MailService:
                     display_name=domain, project_id=project_id,
                 )
             )
-            await session.flush()
+            # Saved now: the rest takes seconds, in which nobody else could write.
+            try:
+                await session.commit()
+            except Exception:
+                # Nobody's in the panel, the domain would be stuck there. It is new and empty.
+                try:
+                    await self.client.delete_domain(domain)
+                except ProviderAPIError:
+                    logger.error("mail domain %s is in mailcow but belongs to no team", domain)
+                raise
 
         # Everything past the provider create is best-effort BY CONTRACT: the domain
         # exists and ownership is registered — no enrichment failure (of ANY kind,
-        # not just ProviderAPIError) may fail the request, or the ownership row
-        # would roll back and orphan the mailcow domain.
+        # not just ProviderAPIError) may fail the request.
         # DKIM: generate (may already exist — fine), then read the published key.
         dkim_name = dkim_txt = ""
         try:
@@ -278,13 +328,38 @@ class MailService:
             "dns_records": dns_records,
         }
 
+    async def _made_for_nobody(self, session: AsyncSession, domain: str) -> bool:
+        """Whether Mailcow has the domain and no team does."""
+        if not any(
+            d.domain_name.lower() == domain for d in await self.client.list_domains(refresh=True)
+        ):
+            return False
+        return await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.provider == PROVIDER_MAILCOW,
+                TenantResource.resource_type == RESOURCE_TYPE_MAIL_DOMAIN,
+                TenantResource.external_id == domain,
+            ).limit(1)
+        ) is None
+
     async def delete_domain_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> None:
         self._require_actions()
         await self._ensure_domain_access(session, tenant_id, domain)
+        # Mailcow keeps a domain that has mailboxes, and deleting those is for a person to do.
+        left = sum(
+            m.domain.lower() == domain.lower() for m in await self.client.list_mailboxes(refresh=True)
+        )
+        if left:
+            raise _has_mailboxes(domain, "1 mailbox" if left == 1 else f"{left} mailboxes")
         logger.info("deleting mail domain %s (tenant %s)", domain, tenant_id)
-        await self.client.delete_domain(domain)
+        try:
+            await self.client.delete_domain(domain)
+        except ProviderAPIError as exc:
+            if "domain_not_empty" in exc.message:
+                raise _has_mailboxes(domain, "mailboxes") from exc
+            raise
         # Unregister the domain and its mailboxes ACROSS ALL TENANTS — the provider
         # object is gone globally (a platform-scope admin can delete another
         # tenant's domain; leaving the owner's rows behind would fake ownership of
@@ -323,6 +398,10 @@ class MailService:
         except ProviderAPIError:
             logger.warning("couldn't raise mailcow caps on domain %s", domain)
 
+    async def _has_mailbox(self, username: str, *, refresh: bool = False) -> bool:
+        mailboxes = await self.client.list_mailboxes(refresh=refresh)
+        return any(m.username.lower() == username.lower() for m in mailboxes)
+
     async def create_mailbox_for_tenant(
         self,
         session: AsyncSession,
@@ -339,12 +418,18 @@ class MailService:
         async with _one_at_a_time(tenant_id):
             usage = await self.usage_for_tenant(session, tenant_id)
             QuotaService.check_mail(usage, add_mailboxes=1, add_storage_mb=quota_mb)
+            username = f"{local_part}@{domain}"
+            was_there = await self._has_mailbox(username)
             await self._make_room(domain, usage, add_storage_mb=quota_mb)
             logger.info("creating mailbox on domain %s (tenant %s)", domain, tenant_id)
-            await self.client.create_mailbox(
-                local_part, domain, password=password, name=name, quota_mb=quota_mb
-            )
-        username = f"{local_part}@{domain}"
+            try:
+                await self.client.create_mailbox(
+                    local_part, domain, password=password, name=name, quota_mb=quota_mb
+                )
+            except ProviderAPIError as exc:
+                # Made now, with this password, if it is there and wasn't before.
+                if not exc.unsure or was_there or not await self._has_mailbox(username, refresh=True):
+                    raise
         if tenant_id:
             session.add(
                 TenantResource(
@@ -626,11 +711,13 @@ class MailService:
         read, or it raises 409 UNREADABLE: public DNS can't say what is in the zone."""
         dkim_name, dkim_txt = await self._dkim(domain)
         planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
-        in_zone: list[Any] | None = None
+        in_zone: list[CloudflareDNSRecord] | None = None
         try:
             zone = await self.teams_zone(session, tenant_id, domain)
             if zone is not None:
-                in_zone = await DnsService(self.request).client.list_dns_records(zone.id)
+                in_zone = await DnsService(self.request).client.list_dns_records(
+                    zone.id, refresh=zone_only
+                )
         except ProviderAPIError:
             zone, in_zone = None, None
         if zone_only and in_zone is None:
@@ -639,10 +726,7 @@ class MailService:
         for rtype, name, wanted, _priority in planned:
             answers: list[str] | None
             if in_zone is not None:
-                answers = [
-                    r.content for r in in_zone
-                    if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
-                ]
+                answers = _at(in_zone, rtype, name)
             else:
                 try:
                     answers = await dns_lookup.look_up(rtype, name)
@@ -682,23 +766,17 @@ class MailService:
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> tuple[str, list[dict[str, str]]]:
         """Add the records the domain is missing to the team's own zone. A different record
-        already there is left as it is: a second SPF or DMARC would break both."""
+        already there is left as it is (see ``_to_leave``)."""
         domain = domain.strip().lower()
         await self._ensure_domain_access(session, tenant_id, domain)
         self._require_actions()
         if await self.teams_zone(session, tenant_id, domain) is None:
             raise ProviderAPIError(service="Cloudflare", message=NOT_KEPT_HERE, status_code=409)
         checks = await self.record_checks(session, tenant_id, domain, zone_only=True)
-        leave = {
-            (c["type"], c["name"]): (
-                "Already there." if c["state"] == "ok"
-                else "A different record is there. Change it where you keep this domain's DNS."
-            )
-            for c in checks if c["state"] != "missing"
-        }
         dkim_name, dkim_txt = await self._dkim(domain)
         return await self._provision_mail_dns(
-            session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt, leave=leave
+            session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt,
+            leave=_to_leave(checks),
         )
 
     async def teams_zone(
@@ -752,6 +830,7 @@ class MailService:
         """Create MX/SPF/DKIM/DMARC in the tenant's matching Cloudflare zone.
 
         ``leave`` names records not to create, by (type, name), with the reason reported.
+        Without it the zone is read first; if it can't be, nothing is created.
 
         Entirely best-effort: every outcome is reported per record ("created" /
         "failed" / "skipped") and never fails the domain creation itself.
@@ -773,10 +852,19 @@ class MailService:
             return skipped(f"Could not list zones: {exc}")
         if zone is None:
             return skipped("No matching Cloudflare zone.")
+        if leave is None:
+            try:
+                in_zone = await dns.client.list_dns_records(zone.id, refresh=True)
+            except ProviderAPIError:
+                return skipped(UNREADABLE)
+            leave = _to_leave([
+                compare(rtype, name, content, _at(in_zone, rtype, name))
+                for rtype, name, content, _prio in planned
+            ])
 
         report: list[dict[str, str]] = []
         for rtype, name, content, priority in planned:
-            if leave and (rtype, name) in leave:
+            if (rtype, name) in leave:
                 report.append(
                     {"name": name, "record_type": rtype, "status": "skipped",
                      "detail": leave[(rtype, name)]}

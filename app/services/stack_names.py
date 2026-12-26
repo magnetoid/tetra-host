@@ -15,6 +15,9 @@ from app.models import ManagedDatabase, PreviewEnv, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.services import kept_data
 
+# It is the first part of the app's address, and DNS allows no more.
+LONGEST_NAME = 63
+
 # Ends the name of the stack that carries an app's own addresses. No app can be called that.
 _ROUTES = "_domains"
 
@@ -25,6 +28,10 @@ def routes_stack(project: str) -> str:
 
 def is_reserved(project: str) -> bool:
     return project.endswith(_ROUTES)
+
+
+def taken(project: str) -> str:
+    return f"The name '{project}' is taken. Choose another name."
 
 
 async def stack_owner(session: AsyncSession, project: str) -> str | None:
@@ -47,6 +54,21 @@ async def stack_owner(session: AsyncSession, project: str) -> str | None:
         if owner is not None:
             return str(owner)
     return None
+
+
+async def stack_owners(session: AsyncSession) -> dict[str, str]:
+    """Every stack that belongs to a team, and the team's id."""
+    found: dict[str, str] = {}
+    for query in (
+        select(PreviewEnv.preview_project, PreviewEnv.tenant_id),
+        select(ManagedDatabase.project, ManagedDatabase.tenant_id),
+        select(TenantResource.external_id, TenantResource.tenant_id).where(
+            TenantResource.provider == PROVIDER_DOCKER,
+            TenantResource.resource_type == RESOURCE_TYPE_APP,
+        ),
+    ):
+        found |= {stack: team for stack, team in await session.execute(query) if stack and team}
+    return found
 
 
 async def name_holder(session: AsyncSession, project: str) -> str | None:

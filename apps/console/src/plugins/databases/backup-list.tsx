@@ -64,6 +64,9 @@ export function BackupList({
             <li key={backup.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-3">
               <div className="mr-auto min-w-0">
                 <div className="font-medium">{formatDayTime(backup.created_at)}</div>
+                {backup.trigger === "before_restore" && (
+                  <div className="text-[13px] text-muted-foreground">Made before a restore</div>
+                )}
                 {backup.status === "error" && backup.error && (
                   <div className="text-[13px] text-status-err wrap-anywhere">{backup.error}</div>
                 )}
@@ -88,7 +91,7 @@ export function BackupList({
       <ConfirmDialog
         open={restoring !== null}
         title={`Restore ${name} from ${restoring ? formatDayTime(restoring.created_at) : ""}?`}
-        text={`What is in ${name} now is replaced by this backup. This can't be undone.`}
+        text={`What is in ${name} now is replaced by this backup. It is backed up first, so you can go back.`}
         confirm="Restore"
         danger
         disabled={typed !== name}

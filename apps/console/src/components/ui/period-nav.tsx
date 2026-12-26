@@ -8,10 +8,10 @@ export function withPeriod(href: string, period: AnalyticsPeriod): string {
   return period === "7d" ? href : `${href}${href.includes("?") ? "&" : "?"}period=${period}`
 }
 
-export function PeriodNav({ href, period }: { href: string; period: AnalyticsPeriod }) {
+export function PeriodNav({ href, period, periods = PERIODS }: { href: string; period: AnalyticsPeriod; periods?: typeof PERIODS }) {
   return (
     <nav aria-label="Period" className="inline-flex rounded-lg border border-border p-0.5">
-      {PERIODS.map((p) => (
+      {periods.map((p) => (
         <Link
           key={p.value}
           href={withPeriod(href, p.value)}

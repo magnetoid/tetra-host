@@ -71,7 +71,7 @@ export function account(
     if (next.length < 10) return refuse(400, "Password must be at least 10 characters long.")
     if (next === a.password) return refuse(400, "New password must differ from the current one.")
     a.password = next
-    return ok({ ok: true })
+    return ok({ ok: true, token: "" })
   }
   if (path === "GET account/2fa") return ok({ enabled: a.twoFactor === "on", backup_codes_remaining: a.backupCodes })
   if (path === "POST account/2fa/setup") {

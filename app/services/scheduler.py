@@ -2,14 +2,16 @@
 
 A single asyncio task started in the app lifespan. Every minute it loads enabled jobs, matches
 them against the wall clock (UTC) with the dependency-free ``cron_matches``, makes the outbound
-HTTP call, and records a JobRun. Errors never kill the loop. Suited to a single-instance panel;
+HTTP call, and records a JobRun. Errors never kill the loop. What waits for addresses (cron jobs,
+uptime checks) runs beside the loop, and minutes that the loop was late for are made up for. Suited to a single-instance panel;
 a multi-instance deploy would move this to a leader/queue (documented follow-up).
 """
 
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
+from collections.abc import Callable, Collection, Coroutine
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import select
@@ -24,49 +26,79 @@ from app.services.plugin_state import PluginStateService
 
 logger = logging.getLogger("tetra.scheduler")
 
+JOBS_AT_ONCE = 10
+# After a longer pause than this many minutes, what was due before stays undone.
+CATCH_UP_MINUTES = 60
+
+# Jobs whose address is still waited for. They aren't started a second time meanwhile.
+_waiting: set[str] = set()
+
 
 async def _execute(http_client: httpx.AsyncClient, job: ScheduledJob, patience: float = 30.0) -> tuple[str, str, int]:
     start = time.monotonic()
     try:
-        resp = await http_client.request(job.method, job.url, timeout=patience)
+        # The timeout of httpx is for each piece of the answer. This one is for all of it.
+        async with asyncio.timeout(patience):
+            resp = await http_client.request(job.method, job.url, timeout=patience)
         duration = int((time.monotonic() - start) * 1000)
         if resp.status_code < 400:
             return JOB_STATUS_OK, str(resp.status_code), duration
         return JOB_STATUS_ERROR, f"HTTP {resp.status_code}"[:500], duration
-    except httpx.HTTPError as exc:
+    except (TimeoutError, httpx.TimeoutException):
+        return JOB_STATUS_ERROR, f"No answer within {patience:g} seconds.", int((time.monotonic() - start) * 1000)
+    except Exception as exc:  # noqa: BLE001 — a mistyped address raises many things
         return JOB_STATUS_ERROR, str(exc)[:500], int((time.monotonic() - start) * 1000)
 
 
-async def run_due_jobs(http_client: httpx.AsyncClient, now: datetime) -> int:
-    """Run every enabled job whose cron matches ``now``. Returns how many fired.
+async def run_due_jobs(http_client: httpx.AsyncClient, *minutes: datetime) -> int:
+    """Run every enabled job whose cron matches one of ``minutes``, once. Returns how many fired.
 
-    Jobs of teams that switched the plugin off stay as they are and don't catch up later.
+    Jobs of teams that switched the plugin off stay as they are and don't catch up later. No
+    session is open while an address is waited for: SQLite has one writer.
     """
     async with session_scope() as session:
         paused = await PluginStateService(session, get_settings()).paused("cron")
-        jobs = list(
-            (await session.scalars(select(ScheduledJob).where(ScheduledJob.enabled.is_(True)))).all()
-        )
+        jobs = await session.scalars(select(ScheduledJob).where(ScheduledJob.enabled.is_(True)))
         due = [
-            job for job in jobs if cron_matches(job.cron, now) and not paused.covers(job.tenant_id)
+            (job, float((await plugin_settings(session, "cron", job.tenant_id))["patience"]))
+            for job in jobs.all()
+            if any(cron_matches(job.cron, minute) for minute in minutes)
+            and not paused.covers(job.tenant_id)
         ]
-        for job in due:
-            status, detail, duration = await _execute(
-                http_client, job,
-                float((await plugin_settings(session, "cron", job.tenant_id))["patience"]),
+    due = [(job, patience) for job, patience in due if job.id not in _waiting]
+    _waiting.update(job.id for job, _ in due)
+    turns = asyncio.Semaphore(JOBS_AT_ONCE)
+
+    async def run(job: ScheduledJob, patience: float) -> None:
+        try:
+            async with turns:
+                await _record_run(job.id, minutes[-1], await _execute(http_client, job, patience))
+        except Exception:  # noqa: BLE001 — one team's job must never stop another's
+            logger.exception("scheduled job %s wasn't recorded", job.id)
+        finally:
+            _waiting.discard(job.id)
+
+    await asyncio.gather(*(run(*one) for one in due))
+    return len(due)
+
+
+async def _record_run(job_id: str, now: datetime, answer: tuple[str, str, int]) -> None:
+    status, detail, duration = answer
+    async with session_scope() as session:
+        job = await session.get(ScheduledJob, job_id)
+        if job is None:  # Removed while its address was waited for.
+            return
+        if status == JOB_STATUS_ERROR:
+            logger.warning("scheduled job %s (%s) failed: %s", job.id, job.name, detail)
+        session.add(
+            JobRun(
+                job_id=job.id, tenant_id=job.tenant_id, status=status,
+                detail=detail, duration_ms=duration,
             )
-            if status == JOB_STATUS_ERROR:
-                logger.warning("scheduled job %s (%s) failed: %s", job.id, job.name, detail)
-            session.add(
-                JobRun(
-                    job_id=job.id, tenant_id=job.tenant_id, status=status,
-                    detail=detail, duration_ms=duration,
-                )
-            )
-            job.last_run_at = now
-            job.last_status = status
-            job.last_detail = detail
-        return len(due)
+        )
+        job.last_run_at = now
+        job.last_status = status
+        job.last_detail = detail
 
 
 async def run_uptime_checks() -> int:
@@ -79,11 +111,11 @@ async def run_uptime_checks() -> int:
         return await UptimeService(session).run_all_due()
 
 
-async def run_database_backups(now: datetime) -> int:
+async def run_database_backups(*minutes: datetime) -> int:
     """Start scheduled managed-database backups (they run as background tasks)."""
     from app.modules.databases.service import run_scheduled_backups
 
-    return await run_scheduled_backups(now)
+    return await run_scheduled_backups(*minutes)
 
 
 async def delete_old_page_views(now: datetime) -> None:
@@ -94,20 +126,67 @@ async def delete_old_page_views(now: datetime) -> None:
         logger.info("deleted %d old page view(s)", await delete_old_views())
 
 
-async def scheduler_loop(app) -> None:
-    uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
-    try:
-        from app.modules.databases.service import mark_interrupted_operations
+def _this_minute() -> datetime:
+    return datetime.now(UTC).replace(second=0, microsecond=0)
 
-        await mark_interrupted_operations()
-    except Exception:  # noqa: BLE001 — recovery must never stop the scheduler
-        logger.exception("could not close interrupted database backups")
-    try:
-        from app.modules.backups.nightly import recover
 
-        recover()
+def _minutes_since(last: datetime, now: datetime) -> list[datetime]:
+    """Every minute after ``last`` up to ``now``: a tick can take longer than a minute, and what is
+    due once a day would be left out for that day."""
+    late = min(int((now - last).total_seconds()) // 60, CATCH_UP_MINUTES)
+    return [now - timedelta(minutes=n) for n in reversed(range(late))]
+
+
+async def _jobs_round(http_client: httpx.AsyncClient, minutes: list[datetime]) -> None:
+    try:
+        if fired := await run_due_jobs(http_client, *minutes):
+            logger.info("scheduler fired %d job(s) at %s", fired, minutes[-1].isoformat())
+    except Exception:  # noqa: BLE001 — the next minute has a round of its own
+        logger.exception("scheduler tick failed")
+
+
+async def _uptime_round() -> None:
+    try:
+        if checked := await run_uptime_checks():
+            logger.debug("uptime probed %d monitor(s)", checked)
     except Exception:  # noqa: BLE001 — as above
-        logger.exception("could not put interrupted backups right")
+        logger.exception("uptime check tick failed")
+
+
+async def _take_back(app, cut_off: Collection[str]) -> None:
+    from app.modules.apps.unfinished import take_back_unfinished
+
+    try:
+        await take_back_unfinished(app, cut_off)
+    except Exception:  # noqa: BLE001 — nobody waits for it
+        logger.exception("could not take back interrupted installs")
+
+
+async def scheduler_loop(app, cut_off: Collection[str] = ()) -> None:
+    beside: set[asyncio.Task] = set()
+
+    def start(round_: Coroutine[None, None, None]) -> asyncio.Task:
+        task = asyncio.create_task(round_)
+        beside.add(task)
+        task.add_done_callback(beside.discard)
+        return task
+
+    try:
+        await _loop(app, start, cut_off)
+    finally:
+        left = list(beside)
+        for task in left:
+            task.cancel()
+        await asyncio.gather(*left, return_exceptions=True)
+
+
+async def _loop(
+    app, start: Callable[[Coroutine[None, None, None]], asyncio.Task], cut_off: Collection[str]
+) -> None:
+    last = _this_minute()
+    uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
+    uptime_round: asyncio.Task | None = None
+    start(_take_back(app, cut_off))
     try:
         from app.modules.apps.upkeep import keep_installed_templates_up
 
@@ -127,15 +206,16 @@ async def scheduler_loop(app) -> None:
     while True:
         now = datetime.now(UTC)
         await asyncio.sleep(max(1.0, 60 - now.second - now.microsecond / 1_000_000))
-        tick = datetime.now(UTC).replace(second=0, microsecond=0)
+        tick = _this_minute()
+        minutes, last = _minutes_since(last, tick), tick
+        if not minutes:  # Awake a moment too early, or the clock was set back.
+            continue
+        start(_jobs_round(app.state.http_client, minutes))
+        # The next round waits for the end of this one.
+        if uptime_enabled and (uptime_round is None or uptime_round.done()):
+            uptime_round = start(_uptime_round())
         try:
-            fired = await run_due_jobs(app.state.http_client, tick)
-            if fired:
-                logger.info("scheduler fired %d job(s) at %s", fired, tick.isoformat())
-        except Exception:  # noqa: BLE001 — a scheduler error must never kill the loop
-            logger.exception("scheduler tick failed")
-        try:
-            backups = await run_database_backups(tick)
+            backups = await run_database_backups(*minutes)
             if backups:
                 logger.info("started %d scheduled database backup(s)", backups)
         except Exception:  # noqa: BLE001 — a backup error must never kill the loop
@@ -149,26 +229,59 @@ async def scheduler_loop(app) -> None:
         except Exception:  # noqa: BLE001 — as above
             logger.exception("backup tick failed")
         try:
+            from app.modules.billing.measuring import tick as measure_use
+
+            measure_use(tick)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("what apps use couldn't be measured")
+        try:
             from app.modules.analytics.counting import count_new
 
             await count_new()
         except Exception:  # noqa: BLE001 — what wasn't counted now is counted the next time
             logger.exception("the router's requests couldn't be counted")
         try:
-            await delete_old_page_views(tick)
+            for minute in minutes:
+                await delete_old_page_views(minute)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop
             logger.exception("old page views couldn't be deleted")
-        if uptime_enabled:
-            try:
-                checked = await run_uptime_checks()
-                if checked:
-                    logger.debug("uptime probed %d monitor(s) at %s", checked, tick.isoformat())
-            except Exception:  # noqa: BLE001 — uptime probing must never kill the loop
-                logger.exception("uptime check tick failed")
 
 
-def start_scheduler(app) -> None:
-    app.state._scheduler_task = asyncio.create_task(scheduler_loop(app))
+async def _find_what_was_cut_off() -> set[str]:
+    """Ends or picks up what the panel was doing when it stopped, and gives the installs that have to
+    be taken back. None of it waits for Docker."""
+    installs: set[str] = set()
+    try:
+        from app.modules.databases.service import mark_interrupted_operations
+
+        await mark_interrupted_operations()
+    except Exception:  # noqa: BLE001 — recovery must never stop the panel
+        logger.exception("could not close interrupted database backups")
+    try:
+        from app.modules.apps.unfinished import unfinished_installs
+
+        installs = await unfinished_installs()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not look for interrupted installs")
+    try:
+        from app.modules.importers.service import recover_interrupted
+
+        await recover_interrupted()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not end interrupted imports")
+    try:
+        from app.modules.backups.nightly import recover
+
+        recover()
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("could not put interrupted backups right")
+    return installs
+
+
+async def start_scheduler(app) -> None:
+    """Wait for this before the panel answers anybody: what somebody begins after it isn't taken for
+    something that was cut off."""
+    app.state._scheduler_task = asyncio.create_task(scheduler_loop(app, await _find_what_was_cut_off()))
 
 
 async def stop_scheduler(app) -> None:
@@ -180,5 +293,7 @@ async def stop_scheduler(app) -> None:
         except asyncio.CancelledError:
             pass
     from app.modules.backups.nightly import stop_work
+    from app.modules.billing.measuring import stop as stop_measuring
 
+    await stop_measuring()
     await stop_work()

@@ -14,7 +14,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Deployment, TenantResource
+from app.db import session_scope
+from app.models import Deployment, Environment, TenantResource, UnfinishedInstall
 from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP, WorkspaceApp
@@ -28,7 +29,12 @@ from app.services.app_catalog import (
     refused_templates,
     render_service_vars,
 )
-from app.services.app_turns import refuse_while_restored
+from app.services.app_turns import (
+    being_installed,
+    is_being_installed,
+    refuse_while_installed,
+    refuse_while_restored,
+)
 from app.services.compose_guard import why_refused
 from app.services.compute import ComputeSample, parse_compute_samples
 from app.services.deployment_history import forget_app, remove_app_data
@@ -39,6 +45,7 @@ from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
 from app.services.removals import data_is_gone
 from app.services.tenant_resources import TenantResourceFilter
+from app.services.undo import undo
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +134,10 @@ class AppsService:
             InstalledApp(
                 project=row.external_id,
                 name=row.display_name or row.external_id,
-                status=status_map.get(row.external_id, "unknown"),
+                status=(
+                    "starting" if is_being_installed(row.external_id)
+                    else status_map.get(row.external_id, "unknown")
+                ),
                 domain=f"{row.external_id}.{self.base_domain}" if self.base_domain else "",
             )
             for row in rows
@@ -157,6 +167,17 @@ class AppsService:
             )
 
         project = sanitize_project_name(name or slug)
+        if is_being_installed(project):
+            raise DockerEngineError(message=taken(project), code=409)
+        with being_installed(project):
+            return await self._install(
+                session, tenant_id, project, template, compose, domain=domain, placement=placement
+            )
+
+    async def _install(
+        self, session: AsyncSession, tenant_id: str | None, project: str, template: AppTemplate,
+        compose: str, *, domain: str | None, placement: Environment | None,
+    ) -> dict:
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
         # An app removed before the panel remembered what is left. Whose it was, nobody can say.
         if left := await self.engine.leftover_volumes(project, compose):
@@ -179,25 +200,54 @@ class AppsService:
         )
         env = render_service_vars(compose, domain=resolved_domain)
         await quota.check_and_reserve(project, allocation, template.name)
+        if placement is not None:
+            await WorkspaceService(session).place(
+                placement, project, kind=KIND_APP, name=project, domain=resolved_domain
+            )
+        reserved = await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.tenant_id == (tenant_id or ""),
+                TenantResource.provider == PROVIDER_DOCKER,
+                TenantResource.resource_type == RESOURCE_TYPE_APP,
+                TenantResource.external_id == project,
+            )
+        )
+        session.add(UnfinishedInstall(record_id=reserved, kind=KIND_APP))
+        # Images can take minutes to come, and nobody else can save anything while this is open.
+        await session.commit()
 
-        logger.info("installing app '%s' from template '%s' (tenant %s)", project, slug, tenant_id)
+        logger.info(
+            "installing app '%s' from template '%s' (tenant %s)", project, template.slug, tenant_id
+        )
         try:
             await self.engine.deploy_public_stack(project, compose, env)
-        except Exception:
-            # Release the reservation so a failed install leaves no orphan slot.
-            # Catch ALL exceptions (not just DockerEngineError) to prevent quota leaks
-            # from network errors, TimeoutError, OSError, etc.
+            try:
+                await self._record_install(session, tenant_id, project, template, resolved_domain, reserved)
+            except BaseException:
+                # What is open here would keep the undoing from saving.
+                await session.rollback()
+                raise
+        except BaseException:
+            # Release the reservation so a failed install leaves no orphan slot. Everything is
+            # caught (not just DockerEngineError), also that the request was cancelled.
             logger.exception("app install failed for '%s' — releasing quota reservation", project)
-            await quota.release(project)
-            await self._clear_failed_install(project)
+            await undo(self.take_back(tenant_id, project))
             raise
 
+        logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
+        return {"ok": True, "project": project, "domain": resolved_domain}
+
+    @staticmethod
+    async def _record_install(
+        session: AsyncSession, tenant_id: str | None, project: str, template: AppTemplate,
+        domain: str, reserved: str,
+    ) -> None:
+        """Record the install as a Deployment so it appears in the deployments history alongside
+        git deploys. builder="app" marks it as a marketplace/compose install (no git fields, no
+        rollback); the stack came up, so it's ready. Saved at once: until then it counts as
+        unfinished, and a restart would take it back."""
         await forget_app(session, tenant_id, project)
-        # Record the install as a Deployment so it appears in the deployments history
-        # alongside git deploys. builder="app" marks it as a marketplace/compose install
-        # (no git fields, no rollback); the stack came up, so it's ready.
-        port = int(template.port) if str(template.port).isdigit() else 0
-        live_line = f"✓ live at https://{resolved_domain}" if resolved_domain else "✓ running"
+        live_line = f"✓ live at https://{domain}" if domain else "✓ running"
         session.add(
             Deployment(
                 tenant_id=tenant_id or "",
@@ -205,19 +255,34 @@ class AppsService:
                 status=STATUS_READY,
                 builder=BUILDER_TEMPLATE,
                 image=template.slug,
-                domain=resolved_domain,
-                port=port,
+                domain=domain,
+                port=int(template.port) if str(template.port).isdigit() else 0,
                 log=f"→ installing {template.name}\n{live_line}",
             )
         )
-        await session.flush()
-        if placement is not None:
-            await WorkspaceService(session).place(
-                placement, project, kind=KIND_APP, name=project, domain=resolved_domain
-            )
+        await session.execute(delete(UnfinishedInstall).where(UnfinishedInstall.record_id == reserved))
+        await session.commit()
 
-        logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
-        return {"ok": True, "project": project, "domain": resolved_domain}
+    async def take_back(self, tenant_id: str | None, project: str) -> None:
+        """Off the server first: the name is only free once nothing is left under it."""
+        await self._clear_failed_install(project)
+        async with session_scope() as session:
+            await session.execute(
+                delete(UnfinishedInstall).where(
+                    UnfinishedInstall.record_id.in_(
+                        select(TenantResource.id).where(
+                            TenantResource.tenant_id == (tenant_id or ""),
+                            TenantResource.external_id == project,
+                        )
+                    )
+                )
+            )
+            await QuotaService(session, tenant_id or "").release(project)
+            await session.execute(
+                delete(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
+                )
+            )
 
     async def _clear_failed_install(self, project: str) -> None:
         """What it wrote was made with passwords that nobody will see again, and would be in the
@@ -233,6 +298,7 @@ class AppsService:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
         refuse_while_restored(sanitize_project_name(project))
+        refuse_while_installed(sanitize_project_name(project))
         logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
         if action == "start":
             return await self.engine.start_stack(project)
@@ -248,11 +314,15 @@ class AppsService:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
         refuse_while_restored(sanitize_project_name(project))
+        refuse_while_installed(sanitize_project_name(project))
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        from app.modules.deploys.service import stop_deployments
+        from app.modules.deploys.service import DeploysService, stop_deployments
 
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
+        deploys = DeploysService(self.request)
+        previews = await deploys.list_previews_for_tenant(session, tenant_id, clean_project)
+        await deploys.remove_previews(session, previews)
         environment_id = await self._environment_of(session, tenant_id, clean_project)
         had = await self.engine.stack_volumes(clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)
@@ -299,6 +369,7 @@ class AppsService:
         )
         if (found := await session.scalar(where)) is None:
             await WorkspaceService(session).sync()
+            await session.commit()  # Docker comes next, and nobody else could save meanwhile.
             found = await session.scalar(where)
         return found or ""
 

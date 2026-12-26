@@ -106,6 +106,8 @@ def test_chat_meters_and_debits_wallet(client, monkeypatch):
     assert round(body["balance_usd"], 4) == round(5.0 - 0.0026, 4)
 
     usage = client.get("/api/v1/ai/usage", headers=headers).json()
+    # With its zone: a browser takes a time without one for its own.
+    assert usage["events"][0]["created_at"].endswith("+00:00")
     assert usage["total_requests"] == 1
     assert round(usage["total_billed_usd"], 5) == 0.0026
     assert usage["by_model"][0]["model"] == "openai/gpt-4o-mini"

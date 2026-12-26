@@ -111,6 +111,7 @@ from app.api.contracts import (
     NotificationChannelSummary,
     NotificationTestResult,
     PasswordChangeRequest,
+    PasswordChangeResponse,
     PhotoRequest,
     PlanActivateRequest,
     PlanCreateRequest,
@@ -230,7 +231,7 @@ from app.services.cloudflare import CloudflareClient, count_bind_records
 from app.services.csv_cells import plain_cell
 from app.services.docker_engine import DockerEngineError
 from app.services.engine_apps import EngineAppNotFound
-from app.services.github_webhook import branch_from_ref, push_ref, verify_signature
+from app.services.github_webhook import branch_from_ref, hook_url, push_ref, verify_signature
 from app.services.hetzner import (
     DEFAULT_CLOUD_INIT,
     HetznerClient,
@@ -246,8 +247,15 @@ from app.services.quota import QuotaService
 from app.services.secrets import decrypt
 from app.services.sign_in_limits import SignInLimits, WrongSecret
 from app.services.uptime import UptimeService
+from app.services.web_address import is_web_address
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
+
+
+def _when(at: datetime | None) -> str:
+    """With its zone: a browser takes a time without one for its own."""
+    return aware(at).isoformat() if at else ""
+
 
 # Every route of a plugin names it. tests/test_plugin_guards.py fails for a route that is
 # neither listed there under a plugin nor under the core.
@@ -308,7 +316,7 @@ def _me_summary(admin: AdminUser) -> MeSummary:
     return MeSummary(
         **_admin_summary(admin).model_dump(),
         photo=admin.photo or "",
-        last_login_at=admin.last_login_at.isoformat() if admin.last_login_at else "",
+        last_login_at=_when(admin.last_login_at),
     )
 
 
@@ -357,7 +365,7 @@ async def _audit_event_summaries(
             action=event.action,
             target=event.target,
             details=event.details,
-            created_at=aware(event.created_at).isoformat() if event.created_at else "",
+            created_at=_when(event.created_at),
             team=names.get(event.tenant_id or "", ""),
             through=event.through,
         )
@@ -561,14 +569,15 @@ async def api_account_photo(
     return _me_summary(current_admin)
 
 
-@router.post("/account/password")
+@router.post("/account/password", response_model=PasswordChangeResponse)
 async def api_account_password(
     request: Request,
     payload: PasswordChangeRequest,
     current_admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
-) -> dict[str, bool]:
-    """Change the signed-in admin's own password (verifies the current one)."""
+) -> PasswordChangeResponse:
+    """Change the signed-in admin's own password (verifies the current one). Every other sign-in
+    ends; API keys stay."""
     try:
         await AuthService(session).change_password(
             current_admin,
@@ -578,7 +587,11 @@ async def api_account_password(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return {"ok": True}
+    # Not for an API key: a sign-in asks for the second step, which a key hasn't passed.
+    by_sign_in = getattr(request.state, "by_sign_in", False)
+    return PasswordChangeResponse(
+        token=create_api_token(request.state.settings, current_admin) if by_sign_in else ""
+    )
 
 
 @router.get("/dashboard", response_model=DashboardResponse)
@@ -666,7 +679,7 @@ async def api_dashboard(
         RecentDeployment(
             id=row.id, project=row.project, ref=row.ref, commit=(row.commit or "")[:7],
             status=row.status, domain=row.domain,
-            created_at=row.created_at.isoformat() if row.created_at else "",
+            created_at=_when(row.created_at),
         )
         for row in recent_rows
     ]
@@ -773,9 +786,9 @@ def _api_token_summary(row: ApiToken) -> ApiTokenSummary:
         name=row.name,
         scope=row.scope,
         prefix=row.prefix,
-        created_at=row.created_at.isoformat() if row.created_at else "",
-        last_used_at=row.last_used_at.isoformat() if row.last_used_at else "",
-        expires_at=row.expires_at.isoformat() if row.expires_at else "",
+        created_at=_when(row.created_at),
+        last_used_at=_when(row.last_used_at),
+        expires_at=_when(row.expires_at),
     )
 
 
@@ -909,8 +922,8 @@ def _notification_summary(channel) -> NotificationChannelSummary:
         url=channel.url,
         events=channel.events,
         enabled=channel.enabled,
-        created_at=channel.created_at.isoformat() if channel.created_at else "",
-        last_delivered_at=channel.last_delivered_at.isoformat() if channel.last_delivered_at else "",
+        created_at=_when(channel.created_at),
+        last_delivered_at=_when(channel.last_delivered_at),
         last_status=channel.last_status or "",
     )
 
@@ -936,9 +949,9 @@ async def api_create_notification(
 ) -> NotificationChannelCreated:
     """Register an outbound webhook. The signing ``secret`` is returned once."""
     url = body.url.strip()
-    if not url.startswith(("http://", "https://")):
+    if not is_web_address(url):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="URL must start with http:// or https://."
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a full address that starts with http:// or https://."
         )
     channel = await NotificationService(session).create(
         current_admin.tenant_id, name=body.name, url=url, events=body.events
@@ -993,10 +1006,10 @@ def _uptime_summary(monitor, projects: dict[str, str]) -> UptimeMonitorSummary:
         url=monitor.url,
         enabled=monitor.enabled,
         status=monitor.status,
-        last_checked_at=monitor.last_checked_at.isoformat() if monitor.last_checked_at else "",
+        last_checked_at=_when(monitor.last_checked_at),
         last_latency_ms=monitor.last_latency_ms,
         last_detail=monitor.last_detail or "",
-        created_at=monitor.created_at.isoformat() if monitor.created_at else "",
+        created_at=_when(monitor.created_at),
     )
 
 
@@ -1022,9 +1035,9 @@ async def api_create_monitor(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UptimeMonitorSummary:
     url = body.url.strip()
-    if not url.startswith(("http://", "https://")):
+    if not is_web_address(url):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="URL must start with http:// or https://."
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a full address that starts with http:// or https://."
         )
     project_id = await _project_of(session, current_admin, body.project)
     monitor = await UptimeService(session).create(
@@ -1977,11 +1990,11 @@ def _deployment_status(deployment) -> DeploymentStatus:
         git_url=without_password(deployment.git_url), ref=deployment.ref, builder=deployment.builder,
         image=deployment.image, commit=deployment.commit, port=deployment.port,
         domain=deployment.domain, log=deployment.log, error=deployment.error,
-        created_at=deployment.created_at.isoformat() if deployment.created_at else "",
+        created_at=_when(deployment.created_at),
         kind=deployment.kind, commit_message=deployment.commit_message,
         commit_author=deployment.commit_author, started_by=deployment.started_by,
         steps=deployment.steps or [],
-        live_at=deployment.live_at.isoformat() if deployment.live_at else "",
+        live_at=_when(deployment.live_at),
     )
 
 
@@ -2455,10 +2468,9 @@ async def api_create_deploy_hook(
         )
     except DockerEngineError as exc:
         raise _engine_exc_to_http(exc) from exc
-    base = str(request.base_url).rstrip("/")
     return DeployHookCreated(
         id=hook.id, project=hook.project, ref=hook.ref, secret=secret,
-        url=f"{base}/api/v1/webhooks/github/{hook.id}",
+        url=hook_url(hook.id),
     )
 
 
@@ -2539,6 +2551,12 @@ async def api_github_webhook(
     branch = branch_from_ref(push_ref(payload))
     if not branch:  # tag pushes and malformed refs
         return JSONResponse(status_code=200, content={"ok": True, "ignored": True})
+    # Only an active team can put something on the server. What it takes off is handled as before.
+    team = await session.get(Tenant, hook.tenant_id) if hook.tenant_id else None
+    if hook.tenant_id and not payload.get("deleted") and not (team and team.is_active):
+        return JSONResponse(
+            status_code=200, content={"ok": True, "ignored": True, "reason": "The team isn't active."}
+        )
 
     if branch == hook.ref:
         if payload.get("deleted"):
@@ -3189,7 +3207,7 @@ def _credit_balance_response(balance_micro: int, txns) -> CreditBalanceResponse:
         transactions=[
             CreditTransactionSummary(
                 kind=t.kind, amount_usd=t.delta_micro_usd / MICRO_USD_PER_USD,
-                reference=t.reference, created_at=t.created_at.isoformat() if t.created_at else "",
+                reference=t.reference, created_at=_when(t.created_at),
             )
             for t in txns
         ],
@@ -3257,7 +3275,7 @@ def _charge_summary(charge) -> ResellerChargeSummary:
         id=charge.id, tenant_id=charge.tenant_id, offering_key=charge.offering_key,
         provider=charge.provider, wholesale_cost_cents=charge.wholesale_cost_cents,
         resale_price_cents=charge.resale_price_cents, margin_cents=charge.margin_cents,
-        status=charge.status, created_at=charge.created_at.isoformat() if charge.created_at else "",
+        status=charge.status, created_at=_when(charge.created_at),
     )
 
 
@@ -3808,12 +3826,12 @@ async def api_usage(
     ) or 0
 
     # --- mail: counted in Mailcow, when Mailcow answers ---
-    mailboxes_used = mail_storage_used = 0
+    mailboxes_used = mail_storage_used = None
     try:
         mail = await MailService(request).usage_for_tenant(session, tenant_id)
         mailboxes_used, mail_storage_used = mail.mailboxes_used, mail.storage_mb_used
     except ProviderAPIError:
-        pass  # Mailcow silent: mail shows as unused rather than failing the page
+        pass  # Unknown, which isn't 0.
 
     return UsageResponse(
         plan_key=plan_key,
@@ -3925,7 +3943,7 @@ def _job_summary(job, projects: dict[str, str] | None = None) -> ScheduledJobSum
         project=(projects or {}).get(job.project_id or "", ""),
         id=job.id, name=job.name, cron=job.cron, url=job.url, method=job.method,
         enabled=job.enabled,
-        last_run_at=job.last_run_at.isoformat() if job.last_run_at else "",
+        last_run_at=_when(job.last_run_at),
         last_status=job.last_status, last_detail=job.last_detail,
     )
 
@@ -4007,7 +4025,7 @@ async def api_job_runs(
     items = [
         JobRunSummary(
             status=r.status, detail=r.detail, duration_ms=r.duration_ms,
-            started_at=r.started_at.isoformat() if r.started_at else "",
+            started_at=_when(r.started_at),
         )
         for r in runs
     ]
@@ -4022,8 +4040,8 @@ def _team_member_summary(m: AdminUser, ai_apps: int = 0) -> TeamMemberSummary:
         full_name=m.full_name,
         role=m.role,
         is_active=m.is_active,
-        last_login_at=m.last_login_at.isoformat() if m.last_login_at else "",
-        created_at=m.created_at.isoformat() if m.created_at else "",
+        last_login_at=_when(m.last_login_at),
+        created_at=_when(m.created_at),
         photo=m.photo or "",
         ai_apps=ai_apps,
     )
@@ -4035,8 +4053,8 @@ def _team_invite_summary(i) -> TeamInviteSummary:
         email=i.email,
         role=i.role,
         status=i.status,
-        created_at=i.created_at.isoformat() if i.created_at else "",
-        expires_at=i.expires_at.isoformat() if i.expires_at else "",
+        created_at=_when(i.created_at),
+        expires_at=_when(i.expires_at),
     )
 
 
@@ -4169,7 +4187,8 @@ async def api_accept_invite(
     payload: AcceptInviteRequest,
     session: AsyncSession = DB_SESSION,
 ) -> AuthResponse:
-    """Public — redeem an invite to create the teammate's login, then sign them in."""
+    """Public — redeem an invite to create the teammate's login, then sign them in. Somebody
+    who comes back and has a second step gets no token: they sign in with it."""
     try:
         async with SignInLimits.of(request).attempt():
             admin = await TeamService(session).accept_invite(
@@ -4177,7 +4196,7 @@ async def api_accept_invite(
             )
     except TeamError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    token = create_api_token(request.state.settings, admin)
+    token = "" if admin.totp_enabled else create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
 

@@ -1,5 +1,6 @@
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ConfigDict
@@ -102,8 +103,8 @@ class MailcowQuarantineItem(BaseModel):
 def normalize_domain(raw: dict[str, Any]) -> MailcowDomain:
     return MailcowDomain(
         domain_name=str(raw.get("domain_name") or raw.get("domain") or "unknown"),
-        mailboxes=int(raw.get("max_num_mboxes_for_domain") or raw.get("mboxes_in_domain") or 0),
-        aliases=int(raw.get("max_num_aliases_for_domain") or raw.get("aliases_in_domain") or 0),
+        mailboxes=int(raw.get("mboxes_in_domain") or 0),
+        aliases=int(raw.get("aliases_in_domain") or 0),
         quota_bytes=int(raw.get("maxquota") or raw.get("defquota") or 0),
         active=str(raw.get("active", "1")) in {"1", "true", "True"},
     )
@@ -293,6 +294,7 @@ class MailcowClient:
             url=f"{self.base_url}/api/v1/{path}",
             headers=self.headers(),
             json_body=body,
+            once=True,
         )
         failure = _failure_message(payload)
         if failure:
@@ -375,7 +377,7 @@ class MailcowClient:
             self.http_client,
             service="Mailcow",
             method="GET",
-            url=f"{self.base_url}/api/v1/get/dkim/{domain}",
+            url=f"{self.base_url}/api/v1/get/dkim/{quote(domain, safe='')}",
             headers=self.headers(),
         )
         return payload if isinstance(payload, dict) else {}
@@ -463,7 +465,7 @@ class MailcowClient:
             self.http_client,
             service="Mailcow",
             method="GET",
-            url=f"{self.base_url}/api/v1/get/app-passwd/all/{mailbox}",
+            url=f"{self.base_url}/api/v1/get/app-passwd/all/{quote(mailbox, safe='@')}",
             headers=self.headers(),
         )
         if not isinstance(payload, list):

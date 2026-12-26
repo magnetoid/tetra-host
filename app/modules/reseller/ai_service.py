@@ -6,6 +6,7 @@ is recorded as a ``TenantResource`` for management). Ownership is fail-closed (a
 only manage keys it provisioned → 404 otherwise). Writes gated by ``ENABLE_PROVIDER_ACTIONS``.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
@@ -24,11 +25,14 @@ from app.models.tenant_resource import (
     TenantResource,
 )
 from app.modules.billing.credits import CreditService
+from app.modules.console.view import aware
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
 from app.services.plugin_settings import plugin_settings
 from app.services.tenant_resources import TenantResourceFilter
+
+logger = logging.getLogger(__name__)
 
 # The metered AI-usage offering key (billing ledger + PricingRule override live under this).
 AI_USAGE_OFFERING = "ai.usage"
@@ -102,7 +106,7 @@ class AiResellerService:
                     "completion_tokens": r.completion_tokens,
                     "cost_usd": r.cost_micro_usd / MICRO_USD_PER_USD,
                     "billed_usd": r.billed_micro_usd / MICRO_USD_PER_USD,
-                    "created_at": r.created_at.isoformat() if r.created_at else "",
+                    "created_at": aware(r.created_at).isoformat() if r.created_at else "",
                 }
                 for r in rows[:limit]
             ],
@@ -260,16 +264,27 @@ class AiResellerService:
     ) -> dict:
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
+        limit_reset = None
         if limit is not None:
             await self._within_the_teams_limit(session, tenant_id, limit)
-        return await self.client.update_key(key_hash, limit=limit, disabled=disabled)
+            # Older keys have no reset, so their limit is for good. A new limit is a month's.
+            now = await self.client.get_key(key_hash)
+            limit_reset = str(now.get("limit_reset") or "monthly")
+        return await self.client.update_key(
+            key_hash, limit=limit, limit_reset=limit_reset, disabled=disabled
+        )
 
     async def revoke_key_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, key_hash: str
     ) -> None:
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
-        await self.client.delete_key(key_hash)
+        try:
+            await self.client.delete_key(key_hash)
+        except ProviderAPIError as exc:
+            if exc.status_code != 404:
+                raise
+            logger.info("OpenRouter key %s was already gone", key_hash)
         existing = await session.scalar(
             select(TenantResource).where(
                 TenantResource.tenant_id == tenant_id,

@@ -50,3 +50,8 @@ it("signs in here when single sign-on is started from the classic sign-in page",
   // The way back checks what this console noted when the sign-in started.
   expect(addresses(CLASSIC)["/classic/auth/sso/:slug/login"]).toBe("/auth/sso/:slug/login")
 })
+
+it("signs in here, because the classic sign-in page can't ask for the code of two-step sign-in", () => {
+  expect(addresses(CLASSIC)["/classic/auth/login"]).toBe("/auth/login")
+  expect(addresses()["/classic/auth/login"]).toBeUndefined()
+})

@@ -12,14 +12,18 @@ from app.models import (
     Deployment,
     Environment,
     ManagedDatabase,
+    PreviewEnv,
     TenantResource,
     WorkspaceApp,
     WorkspaceProject,
 )
 from app.models.database import DatabaseBackup
 from app.models.workspace import KIND_APP, KIND_DATABASE
-from app.services.docker_engine import DockerEngine
-from tests.deploy_fakes import host  # noqa: F401 (a fixture)
+from app.modules.deploys.service import DeploysService
+from app.modules.workspaces.service import WorkspaceService
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from tests.deploy_fakes import GIT, host, settled  # noqa: F401 (a fixture)
+from tests.other_writer import somebody_else_saves
 from tests.plugin_people import team_id
 from tests.test_console_projects import API, shop  # noqa: F401 (a fixture)
 
@@ -113,6 +117,73 @@ def test_git_app_is_stopped_and_forgotten(client, shop, removed):  # noqa: F811
     assert _count(Deployment, project="shop", removed_at=None) == 0
     detail = shop.call("GET").json()
     assert (detail["mainApp"], [s["name"] for s in detail["services"]]) == ("wiki", ["shop-db", "wiki"])
+
+
+async def _push_a_branch() -> None:
+    await DeploysService(None).deploy_preview_for_tenant(
+        await team_id("acme"), git_url=GIT, branch="menu", project="shop", port=3000
+    )
+    await settled()
+
+
+@pytest.mark.parametrize("way", ["console", "api"])
+def test_the_previews_of_an_app_go_with_it(client, shop, way):  # noqa: F811
+    place = asyncio.run(_place())
+    asyncio.run(_push_a_branch())
+    assert set(shop.host.images) == {"shop", "shop-git-menu"} and _count(PreviewEnv) == 1
+    if way == "console":
+        assert shop.call("DELETE", f"/services/{place.shop}", confirm="shop").status_code == 204
+    else:
+        assert client.delete("/api/v1/apps/shop", headers=shop.people.owner).status_code == 200
+    assert shop.host.images == {}
+    assert _count(PreviewEnv) == 0 and _count(WorkspaceApp, external_id="shop-git-menu") == 0
+    assert [e["kind"] for e in shop.call("GET").json()["environments"]] == ["production"]
+
+
+@pytest.fixture
+def previewed(client, shop, monkeypatch):  # noqa: F811
+    """Shop has two previews and is being deployed. Whatever Docker stops, somebody saves meanwhile."""
+    gone: list[str] = []
+
+    async def remove_stack(self, project, *, volumes=False):
+        await somebody_else_saves()
+        gone.append(project)
+        return {"ok": True}
+
+    async def add() -> str:
+        team = await team_id("acme")
+        async with session_scope() as session:
+            for branch in ("cart", "login"):
+                stack = f"shop-git-{branch}"
+                session.add_all([
+                    PreviewEnv(tenant_id=team, project="shop", branch=branch, preview_project=stack, domain=""),
+                    Deployment(tenant_id=team, project=stack, git_url="https://github.com/a/b", ref=branch, status="ready"),
+                ])
+            session.add(Deployment(tenant_id=team, project="shop", git_url="https://github.com/a/b", status="building"))
+            await session.flush()
+            await WorkspaceService(session).sync()
+            return await session.scalar(select(WorkspaceApp.id).where(WorkspaceApp.external_id == "shop"))
+
+    monkeypatch.setattr(DockerEngine, "remove_stack", remove_stack)
+    return SimpleNamespace(shop=asyncio.run(add()), gone=gone)
+
+
+def test_an_app_goes_with_its_previews_while_it_is_deployed(client, shop, previewed):  # noqa: F811
+    answer = shop.call("DELETE", f"/services/{previewed.shop}", confirm="shop")
+    assert answer.status_code == 204, answer.text
+    assert sorted(previewed.gone) == ["shop", "shop-git-cart", "shop-git-login"]
+    assert _count(PreviewEnv) == 0
+    assert _count(Deployment, status="building") == 0
+
+
+def test_previews_that_are_gone_stay_gone_when_the_app_cant_be_stopped(client, shop, previewed, monkeypatch):  # noqa: F811
+    async def stops_no_app(self, project, *, volumes=False):
+        if project == "shop":
+            raise DockerEngineError("Docker is not available", 503)
+
+    monkeypatch.setattr(DockerEngine, "remove_stack", stops_no_app)
+    assert shop.call("DELETE", f"/services/{previewed.shop}", confirm="shop").status_code == 503
+    assert _count(PreviewEnv) == 0 and _count(WorkspaceApp, id=previewed.shop) == 1
 
 
 def test_project_can_be_deleted_afterwards(client, shop, removed):  # noqa: F811

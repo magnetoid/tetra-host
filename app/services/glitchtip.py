@@ -81,6 +81,7 @@ class GlitchtipClient:
             url=f"{self.base_url}/api/0/teams/{self.org}/{team_slug}/projects/",
             headers=self.headers(),
             json_body={"name": name, "platform": "javascript"},
+            once=True,
         )
         return payload if isinstance(payload, dict) else {}
 

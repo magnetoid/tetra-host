@@ -151,8 +151,11 @@ export function mail(store: Store, method: string, parts: string[], query: (name
   if (at("DELETE mail/domains/*")) {
     const name = parts[2].toLowerCase()
     if (!hasDomain(name)) return refuse(404, NOT_FOUND)
+    const left = m.mailboxes.filter((b) => b.domain === name).length
+    if (left) {
+      return refuse(409, `${name} still has ${left === 1 ? "1 mailbox. Delete it" : `${left} mailboxes. Delete them`} first, then stop its mail.`)
+    }
     m.domains = m.domains.filter((d) => d.name !== name)
-    m.mailboxes = m.mailboxes.filter((b) => b.domain !== name)
     m.aliases = m.aliases.filter((a) => a.domain !== name)
     return ok({ ok: true, message: `Mail domain ${name} deleted.` })
   }
@@ -275,9 +278,14 @@ function addMissing(store: Store, domain: string) {
   if (!zone) {
     return { dns_zone: "", dns_records: wanted(domain).map(([type, name]) => ({ name, record_type: type, status: "skipped", detail: "No matching Cloudflare zone." })) }
   }
-  const report = records(store, domain).map((check) => {
+  const checks = records(store, domain)
+  const elsewhere = checks.some((c) => c.type === "MX" && c.state === "different")
+  const report = checks.map((check) => {
     if (check.state !== "missing") {
       return { name: check.name, record_type: check.type, status: "skipped", detail: check.state === "ok" ? "Already there." : "A different record is there. Change it where you keep this domain's DNS." }
+    }
+    if (elsewhere && !check.wanted.startsWith("v=DKIM1")) {
+      return { name: check.name, record_type: check.type, status: "skipped", detail: "This domain's mail goes to another server, so this wasn't added." }
     }
     zone.records.push({
       id: `r${++store.counter + 100}`, type: check.type, name: check.name, content: check.wanted, ttl: 1, proxied: null,

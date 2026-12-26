@@ -60,6 +60,13 @@ class PasswordChangeRequest(BaseModel):
     new_password: str
 
 
+class PasswordChangeResponse(BaseModel):
+    ok: bool = True
+    # A new password ends every sign-in. Whoever changed it signed in goes on with this one. Empty
+    # for an API key, which goes on by itself.
+    token: str = ""
+
+
 class ProviderSummary(BaseModel):
     name: str
     status: str
@@ -910,9 +917,10 @@ class UsageResponse(BaseModel):
     disk_mb_limit: int
     domains_used: int
     domains_limit: int
-    mailboxes_used: int = 0
+    # None when the mail server didn't answer.
+    mailboxes_used: int | None = None
     mailboxes_limit: int = 0
-    mail_storage_mb_used: int = 0
+    mail_storage_mb_used: int | None = None
     mail_storage_mb_limit: int = 0
     # Dimensions that are actively enforced (block the action when exceeded).
     enforced: list[str] = ["apps"]

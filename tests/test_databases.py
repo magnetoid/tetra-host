@@ -12,20 +12,31 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, AppEnvVar, Plan, Tenant, TenantResource
+from app.models import (
+    AdminUser,
+    AppEnvVar,
+    Environment,
+    Plan,
+    Tenant,
+    TenantResource,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.models.database import DatabaseBackup, ManagedDatabase
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.apps.unfinished import take_back_unfinished, unfinished_installs
 from app.modules.auth.service import AuthService
 from app.modules.databases.service import DatabasesService, run_scheduled_backups
 from app.services import db_engines
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.secrets import decrypt
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
+from tests.other_writer import somebody_else_saves
 
 # Before any fixture swaps it for a fake.
 REAL_LIST_STACKS = DockerEngine.list_stacks
 
-DUMP = b"-- dump\nCREATE TABLE posts (id int);\n"
+DUMP = b"-- dump\nCREATE TABLE posts (id int);\n--\n-- PostgreSQL database dump complete\n--\n\n"
 
 
 # ── pure helpers ──────────────────────────────────────────────────
@@ -73,6 +84,31 @@ def test_connection_url_escapes_the_password():
     assert url == "mysql://shop:a%2Fb%40c@shop:3306/shop"
     redis = db_engines.connection_url(db_engines.ENGINES["redis"], host="cache", creds={"password": "p"})
     assert redis == "redis://:p@cache:6379/0"
+
+
+def test_a_postgres_restore_is_all_or_nothing(tmp_path):
+    """Everything goes first, also what is newer than the backup, and only a whole dump is kept."""
+    backup, target = tmp_path / "b.sql.gz", tmp_path / "restore.gz"
+    backup.write_bytes(gzip.compress(DUMP))
+    db_engines.write_restore(db_engines.ENGINES["postgres"], backup, target)
+    before, after = gzip.decompress(target.read_bytes()).split(DUMP)
+    assert before.startswith(b"BEGIN;\n") and b"DROP SCHEMA %I CASCADE" in before
+    assert before.index(b"DROP SCHEMA") < before.index(b"CREATE SCHEMA public")
+    assert b"COMMIT" not in before and after.strip() == b"COMMIT;"
+
+    db_engines.write_restore(db_engines.ENGINES["mysql"], backup, target)
+    assert gzip.decompress(target.read_bytes()) == DUMP
+
+
+@pytest.mark.parametrize("cut", [
+    gzip.compress(DUMP)[:-12], gzip.compress(DUMP[:30]), b"not packed at all",
+], ids=["cut-off file", "cut-off dump", "not packed"])
+def test_a_backup_that_isnt_whole_isnt_restored(tmp_path, cut):
+    backup, target = tmp_path / "b.sql.gz", tmp_path / "restore.gz"
+    backup.write_bytes(cut)
+    with pytest.raises(db_engines.InvalidDatabaseSpec, match="isn't whole, so nothing was changed"):
+        db_engines.write_restore(db_engines.ENGINES["postgres"], backup, target)
+    assert not target.exists()
 
 
 def test_apply_tenant_network_keeps_the_default_network():
@@ -170,7 +206,10 @@ def engine_fakes(monkeypatch, tmp_path):
 
     async def exec_from_gzip(self, project, service, script, path):
         with gzip.open(path, "rb") as fh:
-            state["restored"].append((project, script, fh.read()))
+            data = fh.read()
+        async with session_scope() as session:
+            finished = await session.scalars(select(DatabaseBackup).where(DatabaseBackup.status == "ok"))
+            state["restored"].append((project, script, data, len(list(finished))))
 
     for name, fn in {
         "deploy_stack": deploy_stack, "remove_stack": remove_stack,
@@ -248,6 +287,154 @@ def test_create_connect_and_link(client, engine_fakes):
     assert foreign.status_code == 403
 
 
+async def _environment(tenant_id: str) -> str:
+    async with session_scope() as session:
+        project = WorkspaceProject(tenant_id=tenant_id, slug="shop", name="Shop")
+        session.add(project)
+        await session.flush()
+        env = Environment(tenant_id=tenant_id, project_id=project.id, slug="production", name="Production", kind="production")
+        session.add(env)
+        await session.flush()
+        return env.id
+
+
+async def _create(tenant_id: str, env: str) -> None:
+    async with session_scope() as session:
+        await DatabasesService().create_for_tenant(
+            session, tenant_id, name="shop-db", engine="postgres", environment_id=env
+        )
+
+
+async def _left() -> tuple[int, int]:
+    async with session_scope() as session:
+        return (
+            len(list(await session.scalars(select(ManagedDatabase)))),
+            len(list(await session.scalars(select(WorkspaceApp)))),
+        )
+
+
+def test_others_can_save_while_a_database_starts(client, engine_fakes, monkeypatch):
+    during: list = []
+
+    async def go():
+        tenant_id = await _seed("acme")
+        service = DatabasesService()
+
+        async def deploy_stack(self, project, compose, env=None):
+            await somebody_else_saves()
+            async with session_scope() as session:
+                [view] = await service.list_for_tenant(session, tenant_id)
+                during.append(view.status)
+                for refused in (
+                    service.delete_for_tenant(session, tenant_id, view.db.id),
+                    service.control_for_tenant(session, tenant_id, view.db.id, "stop"),
+                    service.start_backup(tenant_id, view.db.id),
+                ):
+                    with pytest.raises(DockerEngineError) as error:
+                        await refused
+                    during.append((error.value.code, error.value.message))
+
+        monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+        await _create(tenant_id, await _environment(tenant_id))
+        return await _left()
+
+    assert asyncio.run(go()) == (1, 1)
+    assert during == ["starting"] + [(409, "'shop-db' is still starting. Try again when it runs.")] * 3
+    assert engine_fakes["removed"] == []
+
+
+@pytest.mark.parametrize("how", ["fails", "is cancelled"])
+def test_a_database_that_doesnt_start_leaves_nothing(client, engine_fakes, monkeypatch, how):
+    async def go():
+        tenant_id = await _seed("acme")
+        env = await _environment(tenant_id)
+        began = asyncio.Event()
+
+        async def deploy_stack(self, project, compose, env=None):
+            began.set()
+            if how == "fails":
+                raise DockerEngineError("no such image", 502)
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+        task = asyncio.create_task(_create(tenant_id, env))
+        await asyncio.wait_for(began.wait(), 5)
+        if how == "is cancelled":
+            task.cancel()
+        with pytest.raises((DockerEngineError, asyncio.CancelledError)):
+            await task
+        return await _left()
+
+    assert asyncio.run(go()) == (0, 0)
+    [(project, volumes)] = engine_fakes["removed"]
+    assert project.startswith("tdb-") and volumes
+
+
+def test_a_database_cut_off_by_a_restart_is_taken_back(client, engine_fakes, monkeypatch):
+    async def deploy_stack(self, project, compose, env=None):
+        raise asyncio.CancelledError
+
+    async def killed(work):
+        work.close()
+
+    async def go():
+        tenant_id = await _seed("acme")
+        with pytest.raises(asyncio.CancelledError):
+            await _create(tenant_id, await _environment(tenant_id))
+        assert await _left() == (1, 1)
+        await take_back_unfinished(client.app, await unfinished_installs())
+        return await _left()
+
+    ran = DockerEngine.deploy_stack
+    monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+    monkeypatch.setattr("app.modules.databases.service.undo", killed)
+    assert asyncio.run(go()) == (0, 0)
+    assert engine_fakes["removed"]
+
+    async def one_that_runs():
+        async with session_scope() as session:
+            team = await session.scalar(select(Tenant.id).where(Tenant.slug == "acme"))
+            env = await session.scalar(select(WorkspaceProject.id))
+            env = await session.scalar(select(Environment.id).where(Environment.project_id == env))
+        await _create(team, env)
+        await take_back_unfinished(client.app, await unfinished_installs())
+        return await _left()
+
+    monkeypatch.setattr(DockerEngine, "deploy_stack", ran)
+    assert asyncio.run(one_that_runs()) == (1, 1)
+
+
+def test_a_restore_keeps_the_backup_it_restores(client, engine_fakes):
+    """The backup that is made before it doesn't clear old ones away. This one is over the number to keep."""
+    async def go():
+        tenant_id = await _seed("acme")
+        await _create(tenant_id, await _environment(tenant_id))
+        root = Path(get_settings().database_backup_dir)
+        async with session_scope() as session:
+            db = await session.scalar(select(ManagedDatabase))
+            db.backup_keep = 1
+            ids = []
+            for day in (1, 2, 3):
+                backup = DatabaseBackup(
+                    database_id=db.id, tenant_id=tenant_id, trigger="scheduled", status="ok",
+                    filename=f"{day}.sql.gz", created_at=datetime(2026, 12, 30 - day, tzinfo=UTC),
+                )
+                session.add(backup)
+                await session.flush()
+                ids.append(backup.id)
+                root.mkdir(parents=True, exist_ok=True)
+                (root / backup.filename).write_bytes(gzip.compress(b"-- PostgreSQL database dump complete\n"))
+            database_id = db.id
+        await DatabasesService().start_restore(tenant_id, database_id, ids[2])
+        while len(asyncio.all_tasks()) > 1:
+            await asyncio.sleep(0.02)
+        async with session_scope() as session:
+            kept = await session.get(DatabaseBackup, ids[2])
+            return kept and (kept.restore_status, kept.restore_error), (root / "3.sql.gz").exists()
+
+    assert asyncio.run(go()) == (("ok", ""), True)
+
+
 def test_databases_are_tenant_isolated(client, engine_fakes):
     asyncio.run(_seed("acme"))
     asyncio.run(_seed("rival"))
@@ -299,15 +486,33 @@ def test_backup_restore_and_delete(client, engine_fakes):
 
     restore = client.post(f"{base}/backups/{backup['id']}/restore", headers=h)
     assert restore.status_code == 202, restore.text
-    _wait(client, f"{base}/backups", h, lambda b: b[0]["restore_status"] == "ok")
-    (project, script, data), = engine_fakes["restored"]
-    assert data == DUMP and script.startswith("psql")
+    before, restored = _wait(client, f"{base}/backups", h, lambda b: b[-1]["restore_status"] == "ok")
+    assert restored["id"] == backup["id"] and before["trigger"] == "before_restore"
+    (project, script, data, finished), = engine_fakes["restored"]
+    assert DUMP in data and script.startswith("psql")
+    assert finished == 2, "what was there is backed up before it is replaced"
+    assert not list(Path(engine_fakes["backup_dir"]).rglob("restore.gz"))
 
     removed = client.delete(base, headers=h)
     assert removed.status_code == 200
     assert engine_fakes["removed"] == [(project, True)]
     assert not list(Path(engine_fakes["backup_dir"]).rglob("*.sql.gz"))
     assert client.get(base, headers=h).status_code == 404
+
+
+def test_nothing_is_restored_when_what_is_there_cant_be_backed_up(client, engine_fakes):
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    db = client.post("/api/v1/databases", json={"name": "blog-db", "engine": "mysql"}, headers=h).json()
+    url = f"/api/v1/databases/{db['id']}/backups"
+    client.post(url, headers=h)
+    [backup] = _wait(client, url, h, lambda b: b and b[0]["status"] == "ok")
+    engine_fakes["fail_dump"] = True
+    client.post(f"{url}/{backup['id']}/restore", headers=h)
+    before, restored = _wait(client, url, h, lambda b: b[-1]["restore_status"] not in ("", "running"))
+    assert before["status"] == "error" and restored["restore_status"] == "error"
+    assert restored["restore_error"].startswith("The backup before the restore failed, so nothing was changed: ")
+    assert engine_fakes["restored"] == []
 
 
 def test_failed_backup_is_recorded_and_redis_has_no_backups(client, engine_fakes):
@@ -342,7 +547,9 @@ def test_schedule_update_and_scheduled_backups_prune(client, engine_fakes):
     assert updated.json()["backup_keep"] == 2
 
     async def scheduled_round(minute: int) -> None:
-        assert await run_scheduled_backups(datetime(2026, 11, 13, 3, 0, tzinfo=UTC)) == 1
+        # Also when the scheduler comes late, and then once.
+        minutes = [datetime(2026, 11, 13, 3, m, tzinfo=UTC) for m in range(minute + 1)]
+        assert await run_scheduled_backups(*minutes) == 1
         for _ in range(200):
             async with session_scope() as session:
                 running = await session.scalar(

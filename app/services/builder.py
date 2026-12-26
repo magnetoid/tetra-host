@@ -9,12 +9,13 @@ repo, generates a build, and produces a local image via the Docker daemon. Comma
 
 import asyncio
 import base64
+import codecs
 import json
 import logging
 import os
 import re
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 
 from app.services.child_env import child_env
 
@@ -29,6 +30,11 @@ StreamRunner = Callable[[list[str], str | None, LineSink], Awaitable[tuple[int, 
 
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _WHOLE_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+# The log is kept in the database and saved again every second.
+MOST_OF_A_LINE = 4000
+
+_WEB_PORTS = (80, 8080, 3000)
 
 
 @dataclass(slots=True)
@@ -45,7 +51,7 @@ class BuildResult:
     image: str
     builder: str  # "dockerfile" | "nixpacks"
     commit: str = ""
-    port: int = 0  # detected from the image's EXPOSE, 0 if none
+    port: int = 0  # chosen from the image's EXPOSE, 0 if none
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +61,8 @@ class BuildOptions:
     folder: str = ""
     build_command: str = ""
     start_command: str = ""
+    # What the build may know. It stays readable in the image.
+    variables: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +106,28 @@ async def _default_runner(
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
 
+def _shown(line: str) -> str:
+    return line.rstrip("\r") if len(line) <= MOST_OF_A_LINE else f"{line[:MOST_OF_A_LINE]} (cut)"
+
+
+async def _lines(stream: asyncio.StreamReader) -> AsyncIterator[str]:
+    """Its lines as they come, long ones cut. Reading line by line with asyncio fails on one that
+    is longer than its buffer, such as a warning that quotes minified code."""
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    line = ""
+    while chunk := await stream.read(65536):
+        first, *more = decoder.decode(chunk).split("\n")
+        line += first
+        for following in more:
+            yield _shown(line)
+            line = following
+        # What will be cut anyway isn't collected.
+        line = line[: MOST_OF_A_LINE + 1]
+    line += decoder.decode(b"", final=True)
+    if line:
+        yield _shown(line)
+
+
 async def _default_stream_runner(
     argv: list[str], cwd: str | None, sink: LineSink
 ) -> tuple[int, str]:
@@ -117,12 +147,11 @@ async def _default_stream_runner(
     captured: list[str] = []
     assert proc.stdout is not None
     try:
-        async for raw in proc.stdout:
-            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        async for line in _lines(proc.stdout):
             captured.append(line)
             await sink(line)
         rc = await proc.wait()
-    except asyncio.CancelledError:
+    except BaseException:  # also when the sink fails: nobody would wait for the command
         await _kill(proc)
         raise
     return rc or 0, "\n".join(captured)
@@ -288,8 +317,11 @@ class Builder:
                         code=422,
                     )
 
-    async def detect_port(self, image: str) -> int:
-        """Read the first EXPOSE port from a built image (0 if none declared)."""
+    async def detect_port(self, image: str, wanted: Sequence[int] = ()) -> int:
+        """The EXPOSE port of a built image that gets the visitors (0 if none declared): the first
+        of ``wanted`` that it has, else a usual one for web servers. Docker lists them sorted as
+        text, so the first says nothing. 443 is the last choice: the router speaks plain HTTP.
+        2019 is where Caddy is administered, from inside only."""
         out = await self._exec([self.docker, "inspect", "--format", "{{json .Config.ExposedPorts}}", image])
         try:
             ports = json.loads(out.strip() or "null")
@@ -297,15 +329,21 @@ class Builder:
             return 0
         if not isinstance(ports, dict):
             return 0
+        exposed: list[int] = []
         for key in ports:
-            number = str(key).split("/")[0]
-            if number.isdigit():
-                return int(number)
-        return 0
+            number, _, protocol = str(key).partition("/")
+            if number.isdigit() and protocol in ("", "tcp"):
+                exposed.append(int(number))
+        if len(exposed) > 1:
+            exposed = [port for port in exposed if port != 2019]
+        for port in (*wanted, *_WEB_PORTS):
+            if port in exposed:
+                return port
+        return next((port for port in exposed if port != 443), exposed[0] if exposed else 0)
 
     async def build(
         self, src_dir: str, image: str, *, on_line: LineSink | None = None,
-        options: BuildOptions | None = None,
+        options: BuildOptions | None = None, wanted_ports: Sequence[int] = (),
     ) -> BuildResult:
         """Build ``src_dir`` into ``image`` — Dockerfile if present, else Nixpacks.
 
@@ -313,30 +351,38 @@ class Builder:
         can stream real build logs instead of freezing until the build finishes.
         """
         options = options or BuildOptions()
+        # One word each, so that no name is taken for an option of the command.
+        variables = [f"{name}={value}" for name, value in options.variables.items()]
         if await self._has_dockerfile(src_dir):
             if on_line is not None and (options.build_command or options.start_command):
                 await on_line(
                     "This app has a Dockerfile, so the build command and start command in "
                     "Settings aren't used."
                 )
-            await self._exec([self.docker, "build", "-t", image, src_dir], on_line=on_line)
+            await self._exec(
+                [self.docker, "build", "-t", image, *(f"--build-arg={v}" for v in variables), src_dir],
+                on_line=on_line,
+            )
             builder = "dockerfile"
         else:
-            argv = [self.nixpacks, "build", src_dir, "--name", image]
+            argv = [self.nixpacks, "build", src_dir, "--name", image, *(f"--env={v}" for v in variables)]
             if options.build_command:
                 argv.append(f"--build-cmd={options.build_command}")
             if options.start_command:
                 argv.append(f"--start-cmd={options.start_command}")
             await self._exec(argv, on_line=on_line)
             builder = "nixpacks"
-        return BuildResult(image=image, builder=builder, port=await self.detect_port(image))
+        return BuildResult(image=image, builder=builder, port=await self.detect_port(image, wanted_ports))
 
     async def build_from_git(
         self, git_url: str, ref: str, *, project: str, commit: str = "",
         options: BuildOptions | None = None, on_line: LineSink | None = None,
         on_source: SourceSink | None = None, panel_access: bool = False,
+        wanted_ports: Sequence[int] = (), build_id: str = "",
     ) -> BuildResult:
-        """Clone + build a git repo into an immutable ``tetra-<project>:<sha>`` image."""
+        """Clone + build a git repo into a ``tetra-<project>:<sha>-<build_id>`` image. Without the
+        id, building a commit again with other settings would replace the image that a rollback
+        goes back to."""
         logger.info("building project '%s' from %s@%s", project, git_url, ref)
         dest = f"{self.workdir}/{project}"
         await self._exec(["rm", "-rf", dest])
@@ -349,8 +395,10 @@ class Builder:
         if on_source is not None:
             await on_source(await self._describe(dest, sha))
         tag = sha[:12] if sha else "latest"
-        image = f"tetra-{project}:{tag}"
-        result = await self.build(src_dir, image, on_line=on_line, options=options)
+        image = f"tetra-{project}:{tag}" + (f"-{build_id}" if build_id else "")
+        result = await self.build(
+            src_dir, image, on_line=on_line, options=options, wanted_ports=wanted_ports
+        )
         result.commit = sha
         logger.info("built image %s via %s (commit %s)", result.image, result.builder, sha or "?")
         return result

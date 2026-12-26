@@ -142,7 +142,8 @@ function PasswordForm() {
     <form onSubmit={handleSubmit} className="rounded-lg border border-border bg-muted/40 p-6">
       <h2 className="text-lg font-medium">Change password</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Minimum 10 characters. You&apos;ll need your current password.
+        Minimum 10 characters. You&apos;ll need your current password. A new password signs you out on every other
+        device. Your API keys keep working until you end them.
       </p>
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">

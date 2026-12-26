@@ -72,6 +72,8 @@ logger = logging.getLogger(__name__)
 STAGE_PORT_OFFSET = 10000
 # Loopback ports handed to routed services (stage copies use these + STAGE_PORT_OFFSET).
 ROUTE_PORT_RANGE = range(9200, 9900)
+# How long Coolify's containers may take to serve again after a restart of the panel.
+RECOVERY_SECONDS = 600
 _UUID_RE = re.compile(r"^[a-z0-9]{6,64}$")
 
 ACTION_STAGE = "stage"
@@ -193,13 +195,13 @@ class CoolifyImporter:
         *,
         stage: bool,
     ) -> tuple[str, ImportPlan]:
-        project = run_like["project"]
+        project = _stage_name(run_like["project"]) if stage else run_like["project"]
         return build_stack(
             compose_text,
             env_text,
             source_project=run_like["source_project"],
             source_dir=run_like["source_dir"],
-            project=f"{project}-staging" if stage else project,
+            project=project,
             files_dir=self._files_dir(project),
             port_offset=STAGE_PORT_OFFSET if stage else 0,
             exclude=sorted(
@@ -502,6 +504,55 @@ class CoolifyImporter:
                 run.error = message[:1000]
                 await self._log(session, run, f"FAILED: {message}")
 
+    # ── After a restart of the panel ─────────────────────────────────────────
+
+    async def recover(self, run_ids: list[str]) -> None:
+        """End what a restart cut off, so that it can be asked for again. During a cutover the
+        site is down: Coolify's containers are started again."""
+        try:
+            async with asyncio.timeout(RECOVERY_SECONDS):
+                await self.host.stop_helpers()
+        except Exception:  # noqa: BLE001 — the site matters more
+            logger.exception("copies from before the restart couldn't be stopped")
+        for run_id in run_ids:
+            try:
+                async with self.session_factory() as session:
+                    run = await session.get(ImportRun, run_id)
+                    if run is not None:
+                        await self._end_cut_off(session, run)
+            except Exception:  # noqa: BLE001 — the others still get their turn
+                logger.exception("import %s couldn't be ended after a restart", run_id)
+
+    async def _end_cut_off(self, session: AsyncSession, run: ImportRun) -> None:
+        error = "The panel restarted before this was done. Start it again."
+        state = IMPORT_LIVE if run.state == IMPORT_FINALIZING else IMPORT_FAILED
+        if run.state == IMPORT_ROLLING_BACK:
+            # Either of the two may serve now. Called live, it could be finalized, which removes
+            # Coolify's containers.
+            await self._log(session, run, "the panel restarted during the rollback; going on with it")
+            try:
+                async with asyncio.timeout(RECOVERY_SECONDS):
+                    return await self._rollback(session, run)
+            except Exception as exc:  # noqa: BLE001 — whatever it was, somebody has to look
+                logger.exception("the rollback of import %s couldn't be ended", run.id)
+                why = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+                error = f"The panel restarted during the rollback, and it couldn't be ended. {why}"
+        if run.state == IMPORT_CUTTING_OVER:
+            await self._log(session, run, "the panel restarted during the cutover; restoring Coolify")
+            error = "The panel restarted during the cutover. Coolify serves the app again."
+            try:
+                async with asyncio.timeout(RECOVERY_SECONDS):
+                    await self._restore_source(session, run)
+            except Exception as exc:  # noqa: BLE001 — whatever it was, somebody has to look
+                logger.exception("Coolify couldn't be restored for import %s", run.id)
+                why = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+                error = (
+                    "The panel restarted during the cutover, and Coolify's containers don't serve "
+                    f"the app again. Start them by hand. {why}"
+                )
+        run.state, run.error = state, error[:1000]
+        await self._log(session, run, f"FAILED: {error}")
+
     async def _log(self, session: AsyncSession, run: ImportRun, message: str) -> None:
         run.log += f"[{_now()}] {message}\n"
         await session.commit()
@@ -588,16 +639,20 @@ class CoolifyImporter:
                 raise ImporterError(f"Source ports are still open after stop: {snap}", 504)
             await self.sleep(self.poll_seconds)
 
-    async def _prepare(self, session: AsyncSession, run: ImportRun) -> None:
-        """Tag images under engine-owned names and copy bind-mounted files."""
+    async def _tag_images(self, session: AsyncSession, run: ImportRun) -> None:
+        """Under names that the engine owns."""
         summary = run.summary
         for svc, ref in (summary.get("locally_built") or {}).items():
             target = summary["image_overrides"][svc]
             await self.host.tag_image(ref, target)
             await self._log(session, run, f"image {svc}: {ref} → {target}")
+
+    async def _copy_files(self, session: AsyncSession, run: ImportRun, project: str) -> None:
+        """The files and folders that the app mounts from its own folder."""
+        summary = run.summary
         binds = summary.get("binds") or []
         if binds:
-            await self.host.copy_files(summary["source_dir"], binds, summary["files_dir"])
+            await self.host.copy_files(summary["source_dir"], binds, self._files_dir(project))
             await self._log(session, run, f"copied files: {', '.join(binds)}")
 
     async def _stage(self, session: AsyncSession, run: ImportRun) -> None:
@@ -605,11 +660,12 @@ class CoolifyImporter:
         compose_text, env_text = self._secrets(run)
         stage_yaml, _ = self._build(summary, compose_text, env_text, stage=True)
         await self._ensure_still_free(session, run.tenant_id, summary["stage_project"])
-        await self._prepare(session, run)
+        await self._tag_images(session, run)
         try:
             await self.engine.remove_stack(summary["stage_project"])
         except DockerEngineError:
             pass
+        await self._copy_files(session, run, summary["stage_project"])
         for vol in summary["volumes"]:
             await self._log(session, run, f"copying {vol['source']} → {vol['stage_target']} (live copy)")
             await self.host.copy_volume(vol["source"], vol["stage_target"])
@@ -638,7 +694,7 @@ class CoolifyImporter:
         if not any(v.startswith("http:") for v in baseline.values()):
             raise ImporterError(f"The Coolify app is not serving HTTP right now: {baseline}", 409)
         await self._log(session, run, f"live answers before cutover: {baseline}")
-        await self._prepare(session, run)
+        await self._tag_images(session, run)
 
         source = summary["source_project"]
         stopped = False
@@ -647,6 +703,7 @@ class CoolifyImporter:
             await self.engine.stop_stack(source)
             stopped = True
             await self._wait_closed(run, baseline)
+            await self._copy_files(session, run, run.project)
             for vol in summary["volumes"]:
                 await self._log(session, run, f"copying {vol['source']} → {vol['target']}")
                 await self.host.copy_volume(vol["source"], vol["target"])
@@ -780,6 +837,21 @@ class CoolifyImporter:
             for vol in run.summary["volumes"]:
                 if vol.get("stage_target"):
                     await self.host.remove_volume(vol["stage_target"])
+            if run.summary.get("binds"):
+                await self.host.remove_dir(self.stacks_dir, run.summary["stage_project"])
             await self._log(session, run, "removed the trial copy")
         except DockerEngineError as exc:
             await self._log(session, run, f"could not remove the trial copy: {exc.message}")
+
+
+async def recover_interrupted(importer: CoolifyImporter | None = None) -> None:
+    """At startup. Coolify can take minutes to serve again, so that goes on beside the panel."""
+    importer = importer or CoolifyImporter()
+    if not importer.settings.enable_provider_actions:
+        return
+    async with importer.session_factory() as session:
+        cut_off = list(
+            await session.scalars(select(ImportRun.id).where(ImportRun.state.in_(IMPORT_BUSY_STATES)))
+        )
+    if cut_off:
+        spawn_background(importer.recover(cut_off))

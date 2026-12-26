@@ -27,6 +27,7 @@ from app.modules.auth.service import AuthService
 from app.modules.dns.service import DnsService
 from app.modules.mail.service import MailService
 from app.services.http import ProviderAPIError
+from app.services.password_mark import signed_in_since
 
 
 # ── Auth context ──────────────────────────────────────────────────────────
@@ -41,7 +42,7 @@ async def _optional_admin(request: Request, session: AsyncSession) -> AdminUser 
     if not admin_id:
         return None
     admin = await AuthService(session).get_admin_by_id(admin_id)
-    if admin is None or not admin.is_active:
+    if admin is None or not admin.is_active or not signed_in_since(admin, payload.get("password_mark")):
         return None
     return admin
 

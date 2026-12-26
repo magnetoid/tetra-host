@@ -4,9 +4,10 @@ import type { ReactNode } from "react"
 
 import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { MeasuredUse } from "@/components/usage/measured-use"
 import type { AccountDetail } from "@/contract/accounts"
 import type { ProjectSummary } from "@/contract/projects"
-import type { Plan } from "@/contract/usage"
+import type { MeasuredUse as Measured, Plan } from "@/contract/usage"
 import { api } from "@/lib/api-server"
 import { isNotFound } from "@/lib/errors"
 import { formatDay } from "@/lib/format"
@@ -24,7 +25,9 @@ const SMALL = "text-[13px] text-muted-foreground"
 
 /** One account: whose it is, what it uses, its people and its projects. */
 export async function AccountPage({ slug }: { slug: string }) {
-  const [account, plans] = await Promise.all([find(slug), answerTo<Plan[]>("/plans")])
+  const [account, plans, measured] = await Promise.all([
+    find(slug), answerTo<Plan[]>("/plans"), answerTo<Measured>(`/admin/usage/${encodeURIComponent(slug)}?period=30d`),
+  ])
   if (!account) {
     return (
       <section>
@@ -59,6 +62,7 @@ export async function AccountPage({ slug }: { slug: string }) {
       </header>
       <Part id="owner" title="Owner"><Owner account={account} /></Part>
       <Part id="use" title="Use"><Use account={account} /></Part>
+      {measured && <Part id="measured" title="Used in the last 30 days"><MeasuredUse use={measured} heading="h4" /></Part>}
       <Part id="people" title="People">
         {account.team.length > 0 ? <AccountPeople account={account} /> : <p className="text-muted-foreground">Nobody is in this account yet.</p>}
         {others.length > 0 && (

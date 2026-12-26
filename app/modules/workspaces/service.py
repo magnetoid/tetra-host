@@ -46,6 +46,7 @@ from app.models.workspace import (
     SERVICE_KINDS,
 )
 from app.services import kept_data
+from app.services.app_turns import is_being_installed
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.map_places import forget_places
 from app.services.project_links import unlink_project
@@ -436,6 +437,8 @@ class WorkspaceService:
             if app is not None:
                 app.name, app.domain, app.kind = stack, domain or app.domain, KIND_APP
                 continue
+            if is_being_installed(stack):
+                continue  # When it fails, its project would stay.
             # Nobody has put it anywhere yet, so it gets a project of its own.
             project = await self._ensure_project(tenant_id, stack, stack)
             env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
@@ -456,6 +459,8 @@ class WorkspaceService:
             live.add((db.tenant_id, db.project))
             env = envs.get(db.environment_id or "")
             if env is None or env.tenant_id != db.tenant_id:
+                if is_being_installed(db.project):
+                    continue
                 project = await self._ensure_project(db.tenant_id, DATABASES_PROJECT, "Databases")
                 env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
                 # Filed here, it belongs here: its backup schedule is this environment's.

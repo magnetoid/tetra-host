@@ -14,7 +14,7 @@ import pytest
 
 from app.cache import TTLCache
 from app.services.http import ProviderAPIError
-from app.services.mailcow import MailcowClient, normalize_alias
+from app.services.mailcow import MailcowClient, normalize_alias, normalize_domain
 
 
 def _client(handler, *, base_url="https://mail.test", api_key="k") -> MailcowClient:
@@ -144,6 +144,15 @@ def test_delete_mailbox_posts_json_array():
 
 
 # ── aliases ─────────────────────────────────────────────────────────────────
+
+
+def test_a_domains_counts_are_what_it_has_not_what_it_may_have():
+    limits = {"domain_name": "acme.test", "max_num_mboxes_for_domain": 25, "max_num_aliases_for_domain": 400}
+    for none in (0, "0"):
+        domain = normalize_domain({**limits, "mboxes_in_domain": none, "aliases_in_domain": none})
+        assert (domain.mailboxes, domain.aliases) == (0, 0)
+    domain = normalize_domain({**limits, "mboxes_in_domain": "3", "aliases_in_domain": 7})
+    assert (domain.mailboxes, domain.aliases) == (3, 7)
 
 
 def test_list_aliases_normalizes_and_caches():
@@ -366,6 +375,23 @@ def test_list_and_delete_app_passwords():
 
 
 # ── quarantine ──────────────────────────────────────────────────────────────
+
+
+def test_names_in_addresses_are_quoted():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(200, json=[])
+
+    asyncio.run(_client(handler).list_app_passwords("a+b@acme.test"))
+    asyncio.run(_client(handler).list_app_passwords("victim%40rival.test?x@acme.test"))
+    asyncio.run(_client(handler).get_dkim("rival.test?x.acme.test"))
+    assert seen == [
+        "/api/v1/get/app-passwd/all/a%2Bb@acme.test",
+        "/api/v1/get/app-passwd/all/victim%2540rival.test%3Fx@acme.test",
+        "/api/v1/get/dkim/rival.test%3Fx.acme.test",
+    ]
 
 
 def test_list_quarantine_normalizes():

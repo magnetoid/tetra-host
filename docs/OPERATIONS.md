@@ -14,9 +14,12 @@
 
 ## Admin access
 
-- Bootstrap admin credentials come from `ADMIN_BOOTSTRAP_*` during initial creation.
+- Bootstrap admin credentials come from `ADMIN_BOOTSTRAP_*` during initial creation. Later starts
+  make no admin from them while there is a platform admin who can sign in.
 - To create the first admin or recover an environment, run `scripts/bootstrap-admin.sh`.
 - Rotate passwords by updating the local admin record through the application code path before production handoff.
+- A new password signs the person out everywhere else: sign-ins carry a mark of the password
+  (`app/services/password_mark.py`). API keys and AI apps go on until somebody ends them.
 
 ### Wrong passwords and codes
 
@@ -128,6 +131,15 @@ systemctl restart tetra-host
   the service's writable `data/`), one folder per tenant and database. The scheduler starts
   them at each database's `backup_cron` (UTC, daily 03:00 by default) and keeps the newest
   `backup_keep` scheduled ones. Manual backups stay until deleted.
+- A template or database that is being installed is recorded before Docker is done (`unfinished_installs`,
+  migration `0026_unfinished_installs`). When the panel is killed meanwhile, the next start takes it back with its
+  volumes, and tries every minute until Docker answers. Nobody can use it until then. One that was cut off more than
+  a day before that start is kept, and shows in its project like any other.
+- Errors: since 26 December 2026 each app has a GlitchTip project of its own, named after the app and its team.
+  An app that sent crashes before needs the new address from its Errors card. Older projects stay in GlitchTip.
+- A restore first makes a backup of what is there (`before_restore`, kept until deleted) and changes nothing
+  when that fails. With Postgres the restore is one transaction: it works or the database stays as it was. MySQL
+  and MariaDB can't do that, so after a failed restore put the backup from before it back.
 - Backups live on the same disk as the databases. Copy `data/db-backups` off the host
   (rsync, restic or a bucket): the Backups plugin below covers apps and the panel, not managed
   databases yet.
@@ -236,6 +248,10 @@ Migration `0021_backups` adds the tables.
   deployment fails with the reason in its log.
 - An app that listens on no port, such as a pure worker, fails this check. Deploy such an app as
   part of one that answers, or don't move it to this version yet.
+- Variables reach the running app only. Those marked for the build (`tetra deploys env set APP KEY VALUE
+  --build-time`) are given to the build too: `--build-arg` for a Dockerfile, which has to name them with
+  `ARG`, `--env` for Nixpacks. They stay readable in the image, so secret variables and those with a
+  `${{service.field}}` reference are left out, which the deployment's log says.
 - For a moment both versions run, so a server needs memory for one more app than it hosts.
 - Changes of the database schema must work with the version before, which keeps running meanwhile.
 - Stopping the panel doesn't wait for a deployment. At the next start, one that was already replacing
@@ -407,6 +423,27 @@ install.
 - **Switch it off** for everybody or one team like any plugin. Then nothing is counted.
 - Migrations `0018_analytics` and `0019_router_requests` add the tables. The line that sites had before
   (`/static/count.js`) does nothing any more and can be removed from them.
+
+## Usage
+
+What apps and databases really use, measured by the panel (`app/modules/billing/measuring.py`). There is nothing to
+install.
+
+- **Memory and processor**: every five minutes one `docker stats` for all containers, added up by stack. Only stacks
+  that belong to a team are kept, and nothing is kept about a team that has Usage off. When Docker can't measure
+  one of a team's containers, not even when asked again, that round isn't counted for the team, and the log says so.
+- **Disk**: once a day after 04:00 UTC, the volumes of one stack after another, by a container called
+  `tetra-size-<stack>` (`IMPORT_HELPER_IMAGE`) that can only read them, without a network. A stack that takes longer
+  than 15 minutes stays unknown that day. After a restart it goes on with the stacks that have no size yet. Images and folders of the server aren't in it.
+- **Traffic** is what Analytics counted, so with Analytics off it is unknown. **AI** is what the team was charged.
+- **What is kept**: sums per hour for 90 days (`usage_hours`) and per day for a year (`usage_days`), added by
+  migration `0025_usage`. What an app used stays when the app is removed, and is shown as "Removed since".
+- **Traffic of removed apps** is copied to `usage_removed_traffic` when Analytics forgets an app, so the team's
+  total stays. It goes as old counts do, with Analytics' own setting.
+- `None` is unknown and never shown as 0. An app that didn't run used 0, and one
+  that was just added is unknown until its first round.
+- Numbers start with the first round after the update; there is none from before. Hours and days are in UTC.
+- CLI: `tetra usage [--period 24h|7d|30d]`, and `--account <slug>` for platform admins.
 
 ## AI apps (MCP)
 

@@ -34,13 +34,16 @@ from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
 from app.models.tenant import Tenant
 from app.models.tenant_resource import TenantResource
+from app.models.unfinished_install import UnfinishedInstall
 from app.models.uptime import UptimeChange, UptimeMonitor
+from app.models.usage import RemovedTraffic, UsageDay, UsageHour
 from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 
 __all__ = [
     "AnalyticsSecret",
     "AnalyticsSite",
     "AppRequests",
+    "RemovedTraffic",
     "RouterLogPlace",
     "PageView",
     "AdminUser",
@@ -77,8 +80,11 @@ __all__ = [
     "TenantInvite",
     "TenantResource",
     "TenantSSOConfig",
+    "UnfinishedInstall",
     "UptimeChange",
     "UptimeMonitor",
+    "UsageDay",
+    "UsageHour",
     "WorkspaceApp",
     "WorkspaceProject",
 ]

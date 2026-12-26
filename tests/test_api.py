@@ -284,7 +284,8 @@ def test_api_provider_data_is_filtered_by_tenant(client, monkeypatch):
         return zones
 
     async def fake_list_dns_records(self, zone_id: str, refresh: bool = False):
-        return records if zone_id == "zone-acme" else []
+        # A zone holds only names of its own.
+        return [record for record in records if record.id == zone_id.replace("zone", "rec")]
 
     monkeypatch.setattr("app.services.mailcow.MailcowClient.list_domains", fake_list_domains)
     monkeypatch.setattr("app.services.mailcow.MailcowClient.list_mailboxes", fake_list_mailboxes)
@@ -307,12 +308,13 @@ def test_api_provider_data_is_filtered_by_tenant(client, monkeypatch):
     assert [domain["domain_name"] for domain in mail_response.json()["domains"]] == ["acme.test"]
     assert [mailbox["username"] for mailbox in mail_response.json()["mailboxes"]] == ["owner@acme.test"]
 
-    dns_response = client.get("/api/v1/dns", headers=headers)
-    assert dns_response.status_code == 200
-    payload = dns_response.json()
-    assert [zone["id"] for zone in payload["zones"]] == ["zone-acme"]
-    assert payload["selected_zone"] == "zone-acme"
-    assert [record["name"] for record in payload["records"]] == ["app.acme.test"]
+    for asked in ("/api/v1/dns", "/api/v1/dns?zone=zone-other"):
+        dns_response = client.get(asked, headers=headers)
+        assert dns_response.status_code == 200
+        payload = dns_response.json()
+        assert [zone["id"] for zone in payload["zones"]] == ["zone-acme"]
+        assert payload["selected_zone"] == "zone-acme"
+        assert [record["name"] for record in payload["records"]] == ["app.acme.test"]
 
     dashboard_response = client.get("/api/v1/dashboard", headers=headers)
     assert dashboard_response.status_code == 200

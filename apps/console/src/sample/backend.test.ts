@@ -383,6 +383,12 @@ describe("databases and templates", () => {
     expect(call("POST", "/databases/db-harbor/backups/b-harbor-3/restore").status).toBe(202)
   })
 
+  it("backs a database up before it restores one", () => {
+    call("POST", "/databases/db-harbor/backups/b-harbor-3/restore")
+    const [before] = call("GET", "/databases/db-harbor/backups").body as { trigger: string; status: string }[]
+    expect(before).toMatchObject({ trigger: "before_restore", status: "ok" })
+  })
+
   it("keeps the connection details out of the database's own answer", () => {
     expect(JSON.stringify(call("GET", "/databases/db-harbor").body)).not.toContain("sample-harbor-password")
     expect((call("GET", "/databases/db-harbor/connection").body as { password: string }).password).toBe("sample-harbor-password")
@@ -397,6 +403,12 @@ describe("databases and templates", () => {
     expect(schedule.databases.map((d) => [d.name, d.supports_backup])).toEqual([
       ["cache", false], ["comments", true], ["database", true],
     ])
+  })
+
+  it("refuses a schedule where there is nothing to back up", () => {
+    expect(call("PATCH", "/databases/schedule?environment_id=field-notes:production", { time: "04:30" })).toMatchObject({
+      status: 409, body: { detail: "There is no database here to back up yet." },
+    })
   })
 
   it("gives a database added or moved in the environment's schedule", () => {
@@ -482,6 +494,9 @@ describe("mail", () => {
     expect(call("GET", "/mail/domains/oldshop.example/setup").body).toEqual({ allowed: false, reason: "Add this domain under Domains first." } satisfies MailSetup)
     expect(call("GET", "/mail/domains/harborcafe.example/setup").body).toEqual({ allowed: false, reason: "This domain already has mail set up." })
     expect(call("POST", "/mail/domains", { domain: "oldshop.example" }).status).toBe(403)
+    expect(call("DELETE", "/mail/domains/harborcafe.example").body)
+      .toEqual({ detail: "harborcafe.example still has 1 mailbox. Delete it first, then stop its mail." })
+    expect(call("DELETE", "/mail/mailboxes/hello@harborcafe.example").status).toBe(200)
     expect(call("DELETE", "/mail/domains/harborcafe.example").status).toBe(200)
     expect(call("POST", "/mail/domains", { domain: "harborcafe.example" }).status).toBe(200)
     expect(detail("harborcafe.example").mailboxes).toEqual([])

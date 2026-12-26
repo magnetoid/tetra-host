@@ -16,6 +16,7 @@ from app.api.routes import require_platform_admin
 from app.db.session import DB_SESSION
 from app.models.admin import AdminUser
 from app.models.import_run import ImportRun
+from app.modules.console.view import aware
 from app.modules.importers.coolify_source import CoolifyClient
 from app.modules.importers.service import CoolifyImporter, ImporterError, spawn_background
 
@@ -54,8 +55,8 @@ def _summary(run: ImportRun) -> ImportRunSummary:
         state=run.state,
         error=run.error,
         created_by=run.created_by,
-        created_at=run.created_at.isoformat(),
-        updated_at=run.updated_at.isoformat(),
+        created_at=aware(run.created_at).isoformat(),
+        updated_at=aware(run.updated_at).isoformat(),
     )
 
 

@@ -179,7 +179,9 @@ class Storage:
                 status_code=422, detail=f"Type the bucket's name, {label}, to delete it."
             )
         try:
-            await self.service.delete_bucket_for_tenant(self.session, self.team, row.external_id)
+            await self.service.delete_bucket_for_tenant(
+                self.session, self.team, row.external_id, with_files=True
+            )
         except ResellerError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except ProviderAPIError as exc:

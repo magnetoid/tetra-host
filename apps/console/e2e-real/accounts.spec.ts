@@ -102,7 +102,7 @@ test("a platform admin makes an account and its owner starts in it", async ({ pa
   const owners = page.getByRole("region", { name: "Owner", exact: true })
   await expect(owners.getByText("Ana New")).toBeVisible()
   await expect(owners.getByText("Max New")).toBeVisible()
-  await expect(page.getByRole("region", { name: "Use" })).toContainText("Mailboxes")
+  await expect(page.getByRole("region", { name: "Use", exact: true })).toContainText("Mailboxes")
 })
 
 test.describe("single sign-on", () => {

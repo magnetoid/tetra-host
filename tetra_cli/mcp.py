@@ -55,6 +55,11 @@ def _without_addresses(channels: list[dict]) -> list[dict]:
     ]
 
 
+def _without_logs(deployments: list[dict]) -> list[dict]:
+    """Build logs are long. ``get_deployment`` has the one that is asked for."""
+    return [{k: v for k, v in row.items() if k not in {"log", "steps"}} for row in deployments]
+
+
 def _set_env_var(client: TetraClient, a: dict) -> dict:
     # The panel answers with all of the app's variables, also those nobody marked as secret.
     client.deploy_env_set(
@@ -74,10 +79,11 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_deployments",
-        "description": "Recent native deployments (builds) with status, ref, image and domain.",
+        "description": "Recent native deployments (builds) with status, ref, image and domain. "
+                       "get_deployment has the build log of one.",
         "inputSchema": _schema(),
         "write": False,
-        "handler": lambda c, a: c.native_deploys(),
+        "handler": lambda c, a: _without_logs(c.native_deploys()),
     },
     {
         "name": "get_deployment",
@@ -431,10 +437,20 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "usage",
-        "description": "The tenant's plan usage/quota summary (apps, cpu, memory, disk).",
+        "description": "What the plan allows, and how much of it is given to apps. For real use, see measured_usage.",
         "inputSchema": _schema(),
         "write": False,
         "handler": lambda c, a: c.usage(),
+    },
+    {
+        "name": "measured_usage",
+        "description": "What the apps and databases really used, by project: memory and disk in bytes, processor in "
+                       "thousandths of one, traffic in bytes, AI in millionths of a dollar. null is unknown, not 0.",
+        "inputSchema": _schema({
+            "period": {"type": "string", "enum": ["24h", "7d", "30d"], "description": "7d when left out"},
+        }),
+        "write": False,
+        "handler": lambda c, a: c.measured_usage(period=a.get("period") or "7d"),
     },
     # ── Writes (need --allow-writes AND confirm=true) ──────────────────────
     {

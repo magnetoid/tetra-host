@@ -33,7 +33,7 @@ def test_create_key_posts_name_and_limit():
         assert request.method == "POST" and request.url.path == "/api/v1/keys"
         assert request.headers["Authorization"] == "Bearer mgmt"
         body = json.loads(request.content)
-        assert body == {"name": "acme", "limit": 25.0, "limitReset": "monthly"}
+        assert body == {"name": "acme", "limit": 25.0, "limit_reset": "monthly"}
         return httpx.Response(200, json={
             "key": "sk-or-v1-secret", "data": {"hash": "h123", "label": "acme", "limit": 25}})
 
@@ -48,6 +48,19 @@ def test_list_models_reads_data_array():
 
     models = asyncio.run(_client(handler).list_models())
     assert models[0]["id"] == "openai/gpt-5"
+
+
+def test_a_changed_limit_starts_again_each_month():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "PATCH" and request.url.path == "/api/v1/keys/h123"
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"data": {}})
+
+    asyncio.run(_client(handler).update_key("h123", limit=5.0, limit_reset="monthly"))
+    asyncio.run(_client(handler).update_key("h123", disabled=True))
+    assert seen == [{"limit": 5.0, "limit_reset": "monthly"}, {"disabled": True}]
 
 
 def test_delete_key_hits_hash_path():

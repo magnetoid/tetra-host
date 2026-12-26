@@ -1,16 +1,34 @@
 import asyncio
 import base64
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Deployment, Plan, Tenant, TenantResource
+from app.models import (
+    AdminUser,
+    Deployment,
+    Environment,
+    Plan,
+    Tenant,
+    TenantResource,
+    UnfinishedInstall,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.apps.service import AppsService
+from app.modules.apps.unfinished import take_back_unfinished, unfinished_installs
 from app.modules.apps.upkeep import keep_installed_templates_up
 from app.modules.auth.service import AuthService
+from app.modules.workspaces.service import WorkspaceService
 from app.services.app_catalog import AppTemplate
+from app.services.app_turns import is_being_installed
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from tests.other_writer import somebody_else_saves
 
 
 @pytest.fixture(autouse=True)
@@ -382,6 +400,252 @@ def test_install_non_docker_error_releases_reservation(client, monkeypatch):
         f"Expected 0 TenantResource app rows after RuntimeError, got {row_count} — "
         "reservation leaked (Fix 1 not applied)"
     )
+
+
+@pytest.fixture
+def notes(client, monkeypatch):
+    """Installs "Notes" as "notes" into an environment. ``up`` is what Docker does meanwhile."""
+    asyncio.run(_seed_quota_tenant(max_apps=2))
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    compose = base64.b64encode(b"services:\n  web:\n    image: nginx\n").decode()
+
+    async def get_template(self, slug):
+        return AppTemplate(slug=slug, name="Notes", compose_b64=compose)
+
+    async def nothing(self, *_, **__):
+        return []
+
+    monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", get_template)
+    monkeypatch.setattr(DockerEngine, "list_stacks", nothing)
+    state = SimpleNamespace(up=None, down=[], during=[])
+
+    async def deploy_stack(self, project, compose_yaml, env=None):
+        await state.up()
+
+    async def remove_stack(self, project, *, volumes=False):
+        # Its name must not be free while something is left under it.
+        state.down.append((project, volumes, (await state.rows())["reserved"]))
+
+    monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+    monkeypatch.setattr(DockerEngine, "remove_stack", remove_stack)
+
+    async def rows() -> dict[str, int]:
+        async with session_scope() as session:
+            return {
+                "reserved": len(list(await session.scalars(select(TenantResource)))),
+                "placed": len(list(await session.scalars(select(WorkspaceApp)))),
+                "deployments": len(list(await session.scalars(select(Deployment)))),
+            }
+
+    async def environment() -> tuple[str, str]:
+        async with session_scope() as session:
+            team = await session.scalar(select(Tenant.id).where(Tenant.slug == "quota-t"))
+            project = WorkspaceProject(tenant_id=team, slug="desk", name="Desk")
+            session.add(project)
+            await session.flush()
+            env = Environment(tenant_id=team, project_id=project.id, slug="production", name="Production", kind="production")
+            session.add(env)
+            await session.flush()
+            return team, env.id
+
+    state.rows = rows
+    state.team, state.env = asyncio.run(environment())
+    state.apps = AppsService(SimpleNamespace(app=client.app))
+
+    async def install():
+        async with session_scope() as session:
+            return await state.apps.install_for_tenant(
+                session, state.team, slug="notes", environment_id=state.env
+            )
+
+    state.install = install
+    return state
+
+
+async def _nothing() -> None:
+    pass
+
+
+def test_others_can_save_while_an_app_is_installed(notes):
+    async def up():
+        await somebody_else_saves()
+        async with session_scope() as session:
+            notes.during.append([a.status for a in await notes.apps.list_installed_for_tenant(session, notes.team)])
+            for refused in (
+                notes.apps.remove_for_tenant(session, notes.team, "notes"),
+                notes.apps.control_for_tenant(session, notes.team, "notes", "stop"),
+                notes.apps.install_for_tenant(session, notes.team, slug="notes"),
+            ):
+                with pytest.raises(DockerEngineError) as error:
+                    await refused
+                notes.during.append((error.value.code, error.value.message))
+
+    notes.up = up
+    assert asyncio.run(notes.install())["project"] == "notes"
+    busy = "notes is being installed. Try again when that is done."
+    assert notes.during == [
+        ["starting"], (409, busy), (409, busy), (409, "The name 'notes' is taken. Choose another name."),
+    ]
+    assert notes.down == []
+    assert asyncio.run(notes.rows()) == {"reserved": 1, "placed": 1, "deployments": 1}
+
+
+@pytest.mark.parametrize("how", ["fails", "is cancelled"])
+def test_an_install_that_ends_early_leaves_nothing(notes, how):
+    async def go():
+        began = asyncio.Event()
+
+        async def up():
+            began.set()
+            if how == "fails":
+                raise DockerEngineError("no such image", 502)
+            await asyncio.Event().wait()
+
+        notes.up = up
+        task = asyncio.create_task(notes.install())
+        await asyncio.wait_for(began.wait(), 5)
+        if how == "is cancelled":
+            task.cancel()
+        with pytest.raises((DockerEngineError, asyncio.CancelledError)):
+            await task
+        return await notes.rows()
+
+    assert asyncio.run(go()) == {"reserved": 0, "placed": 0, "deployments": 0}
+    assert notes.down == [("notes", True, 1)]
+
+
+async def _restarted(app) -> None:
+    await take_back_unfinished(app, await unfinished_installs())
+
+
+async def _killed(work) -> None:
+    """The panel is killed, so nothing is taken back."""
+    work.close()
+
+
+def _cut_off(notes, monkeypatch) -> None:
+    async def up():
+        raise asyncio.CancelledError
+
+    notes.up = up
+    monkeypatch.setattr("app.modules.apps.service.undo", _killed)
+
+    async def go():
+        with pytest.raises(asyncio.CancelledError):
+            await notes.install()
+
+    asyncio.run(go())
+    assert asyncio.run(notes.rows()) == {"reserved": 1, "placed": 1, "deployments": 0}
+
+
+def test_an_install_cut_off_by_a_restart_is_taken_back(client, notes, monkeypatch):
+    _cut_off(notes, monkeypatch)
+    asyncio.run(_restarted(client.app))
+    assert asyncio.run(notes.rows()) == {"reserved": 0, "placed": 0, "deployments": 0}
+    assert ("notes", True, 1) in notes.down
+    # Once is enough, and what is installed later under the name is left alone.
+    notes.down.clear()
+    notes.up = _nothing
+    asyncio.run(notes.install())
+    asyncio.run(_restarted(client.app))
+    assert asyncio.run(notes.rows()) == {"reserved": 1, "placed": 1, "deployments": 1} and notes.down == []
+
+
+def test_an_install_begun_after_the_start_is_left_alone(client, notes, monkeypatch):
+    before = asyncio.run(unfinished_installs())
+    _cut_off(notes, monkeypatch)  # Still being installed, as far as the database says.
+    notes.down.clear()
+    asyncio.run(take_back_unfinished(client.app, before))
+    assert asyncio.run(notes.rows())["reserved"] == 1 and notes.down == []
+
+
+def test_an_app_somebody_removed_and_added_again_is_left_alone(client, notes, monkeypatch):
+    _cut_off(notes, monkeypatch)
+
+    async def another():
+        async with session_scope() as session:
+            old = await session.scalar(select(TenantResource))
+            await session.delete(old)
+            session.add(TenantResource(
+                tenant_id=notes.team, provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP,
+                external_id="notes", display_name="from Git",
+            ))
+        await _restarted(client.app)
+        return await notes.rows()
+
+    assert asyncio.run(another())["reserved"] == 1
+    assert notes.down == []
+
+
+def test_nobody_can_use_what_docker_couldnt_clear_yet(client, notes, monkeypatch):
+    """Otherwise it would go, with what people put into it, at the next restart."""
+    _cut_off(notes, monkeypatch)
+    clear, tries = DockerEngine.remove_stack, []
+
+    async def no_docker(self, project, *, volumes=False):
+        tries.append(project)
+        raise DockerEngineError("Docker is not available", 503)
+
+    async def go():
+        work = asyncio.create_task(_restarted(client.app))
+        while len(tries) < 3:
+            await asyncio.sleep(0.01)
+        assert is_being_installed("notes") and (await notes.rows())["reserved"] == 1
+        monkeypatch.setattr(DockerEngine, "remove_stack", clear)
+        await asyncio.wait_for(work, 5)
+        assert not is_being_installed("notes")
+        return await notes.rows()
+
+    monkeypatch.setattr(DockerEngine, "remove_stack", no_docker)
+    monkeypatch.setattr("app.modules.apps.unfinished.AGAIN_SECONDS", 0.01)
+    assert asyncio.run(go())["reserved"] == 0
+
+
+def test_an_install_cut_off_long_ago_is_kept(client, notes, monkeypatch):
+    """A panel of before ran meanwhile, and doesn't know the mark: somebody may use the app."""
+    _cut_off(notes, monkeypatch)
+    notes.down.clear()
+
+    async def go():
+        async with session_scope() as session:
+            await session.execute(
+                update(UnfinishedInstall).values(created_at=datetime.now(UTC) - timedelta(days=2))
+            )
+        await _restarted(client.app)
+        return await notes.rows(), await unfinished_installs()
+
+    rows, marked = asyncio.run(go())
+    assert rows["reserved"] == 1 and notes.down == [] and marked == set()
+
+
+def test_an_install_that_cant_be_recorded_is_taken_back(notes, monkeypatch):
+    async def full(*_):
+        raise OSError("disk full")
+
+    notes.up = _nothing
+    monkeypatch.setattr("app.modules.apps.service.forget_app", full)
+    with pytest.raises(OSError):
+        asyncio.run(notes.install())
+    assert asyncio.run(notes.rows()) == {"reserved": 0, "placed": 0, "deployments": 0}
+
+
+def test_an_install_gets_no_project_before_it_runs(notes):
+    """Anybody who opens the console meanwhile would make one, and it would stay after a failure."""
+    notes.env = None
+
+    async def up():
+        async with session_scope() as session:
+            await WorkspaceService(session).sync()
+        raise DockerEngineError("no such image", 502)
+
+    async def projects() -> list[str]:
+        with pytest.raises(DockerEngineError):
+            await notes.install()
+        async with session_scope() as session:
+            return list(await session.scalars(select(WorkspaceProject.slug)))
+
+    notes.up = up
+    assert asyncio.run(projects()) == ["desk"]
 
 
 def test_git_deploy_duplicate_name_returns_409(client, monkeypatch):

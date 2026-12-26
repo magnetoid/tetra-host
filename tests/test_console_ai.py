@@ -133,3 +133,22 @@ def test_openrouter_is_asked_about_every_key_at_once(shop, providers, monkeypatc
     monkeypatch.setattr(OpenRouterClient, "get_key", slow)
     assert len(shop.call("GET", "/ai-access").json()["keys"]) == 3
     assert asking["most"] == 3
+
+
+def test_a_key_made_without_a_reset_gets_one_with_a_new_limit(shop, providers):  # noqa: F811
+    """Those made before the reset was sent right would stop for good at their limit."""
+    shop.call("POST", "/ai-access", CHAT)
+    providers.keys["h1"]["limit_reset"] = None
+    assert shop.call("PATCH", "/ai-access/h1", {"limit": 50}).status_code == 200
+    assert providers.keys["h1"]["limit_reset"] == "monthly"
+    # A team can have chosen another one through the API.
+    providers.keys["h1"]["limit_reset"] = "weekly"
+    assert shop.call("PATCH", "/ai-access/h1", {"limit": 60}).status_code == 200
+    assert providers.keys["h1"]["limit_reset"] == "weekly"
+
+
+def test_a_key_already_gone_at_openrouter_can_be_revoked(shop, providers):  # noqa: F811
+    shop.call("POST", "/ai-access", CHAT)
+    providers.keys.clear()
+    assert shop.call("DELETE", "/ai-access/h1").status_code == 204
+    assert shop.call("GET", "/ai-access").json()["keys"] == []

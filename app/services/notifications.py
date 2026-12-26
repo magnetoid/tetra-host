@@ -9,6 +9,7 @@ caught and recorded as ``last_status`` rather than raised. Each request is signe
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -18,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import NotificationChannel
@@ -108,10 +109,9 @@ class NotificationService:
         wanted = {e.strip() for e in channel.events.split(",") if e.strip()}
         return event_type in wanted
 
-    async def deliver(
+    async def _post(
         self, channel: NotificationChannel, event_type: str, payload: dict[str, Any]
     ) -> tuple[bool, str]:
-        """POST one signed event to one channel; record + return (ok, status_label)."""
         body = json.dumps(
             {"event": event_type, "data": payload}, separators=(",", ":"), sort_keys=True
         ).encode("utf-8")
@@ -124,25 +124,44 @@ class NotificationService:
         ok = False
         status_label = "unreachable"
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=self._timeout) as client:
+            # The timeout of httpx is for each piece of the answer. One without an end needs one too.
+            async with asyncio.timeout(self._timeout * 3), httpx.AsyncClient(
+                transport=self._transport, timeout=self._timeout
+            ) as client:
                 resp = await client.post(channel.url, content=body, headers=headers)
             ok = 200 <= resp.status_code < 300
             status_label = "ok" if ok else f"http {resp.status_code}"
-        except (httpx.HTTPError, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 — a mistyped address raises many things
             logger.warning("notification delivery to channel %s failed: %s", channel.id, exc)
-        channel.last_delivered_at = datetime.now(UTC)
-        channel.last_status = status_label
-        await self.session.flush()
+        return ok, status_label
+
+    async def _keep(self, channel: NotificationChannel, status_label: str) -> None:
+        # Nothing happens when somebody has removed the channel meanwhile.
+        await self.session.execute(
+            update(NotificationChannel)
+            .where(NotificationChannel.id == channel.id)
+            .values(last_delivered_at=datetime.now(UTC), last_status=status_label)
+        )
+
+    async def deliver(
+        self, channel: NotificationChannel, event_type: str, payload: dict[str, Any]
+    ) -> tuple[bool, str]:
+        """POST one signed event to one channel; record + return (ok, status_label)."""
+        ok, status_label = await self._post(channel, event_type, payload)
+        await self._keep(channel, status_label)
         return ok, status_label
 
     async def dispatch(self, tenant_id: str, event_type: str, payload: dict[str, Any]) -> int:
         """Deliver ``event_type`` to every subscribed channel. Returns attempts made.
 
-        Best-effort: individual delivery failures are recorded, never raised.
+        Best-effort: individual delivery failures are recorded, never raised. What the session
+        holds is saved first: nobody else could save anything while an endpoint is waited for.
         """
         channels = [
             c for c in await self.list_for_tenant(tenant_id) if self._subscribed(c, event_type)
         ]
-        for channel in channels:
-            await self.deliver(channel, event_type, payload)
+        await self.session.commit()
+        said = [(c, (await self._post(c, event_type, payload))[1]) for c in channels]
+        for channel, status_label in said:
+            await self._keep(channel, status_label)
         return len(channels)

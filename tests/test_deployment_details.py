@@ -1,21 +1,27 @@
 """What is kept about a deployment, and how one ends."""
 
 import asyncio
+import json
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Deployment, TenantResource
+from app.models import AppEnvVar, Deployment, TenantResource
 from app.modules.apps.service import AppsService
 from app.modules.deploys import service as deploys
 from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import DeploysService, health_copy_name, leave_deployments
 from app.modules.deploys.steps import StepLog
+from app.services.builder import Builder
 from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.secrets import encrypt
 from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
+
+BUILD_FROM_GIT = Builder.build_from_git  # before ``host`` puts its own in place
 
 
 def steps_of(row) -> list[tuple[str, str]]:
@@ -100,6 +106,95 @@ def test_a_rollback_is_checked_and_says_what_it_is(client, host):  # noqa: F811
     run(client, scenario)
 
 
+@pytest.fixture
+def real_builder(monkeypatch, host):  # noqa: F811
+    """The panel's own builder, whose commands do nothing. ``exposed`` are the ports of its images."""
+    state = SimpleNamespace(exposed=["3000/tcp"])
+
+    async def run_command(argv, cwd, env=None):
+        if "rev-parse" in argv:
+            return 0, f"{host.next}\n", ""
+        if "inspect" in argv:
+            return 0, json.dumps({port: {} for port in state.exposed}), ""
+        return 0, "", ""
+
+    async def stream(argv, cwd, sink):
+        return 0, ""
+
+    monkeypatch.setattr(Builder, "build_from_git", BUILD_FROM_GIT)
+    monkeypatch.setattr("app.services.builder._default_runner", run_command)
+    monkeypatch.setattr("app.services.builder._default_stream_runner", stream)
+    return state
+
+
+def test_a_rollback_starts_what_was_built_then(client, host, real_builder):  # noqa: F811
+    """Also when the same commit was built again since, with other settings."""
+
+    async def scenario(team):
+        first = await first_deploy(team)
+        service = DeploysService(None)
+        second = await service.deploy_again(team, "blog")
+        await settled()
+        good, other = (await deployment(first)).image, (await deployment(second)).image
+        assert good != other
+        assert good.startswith(f"tetra-blog:{FIRST[:12]}")
+        assert other in host.images["blog"]
+        await service.rollback_for_tenant(team, first)
+        await settled()
+        assert good in host.images["blog"]
+
+    run(client, scenario)
+
+
+def test_an_app_stays_on_its_port(client, host, real_builder):  # noqa: F811
+    """A push only knows the port its hook was made with."""
+
+    async def scenario(team):
+        real_builder.exposed = ["80/tcp", "8080/tcp", "9000/tcp"]
+        service = DeploysService(None)
+        first = await service.start_deploy_for_tenant(team, git_url=GIT, ref="main", name="blog", port=9000)
+        await settled()
+        pushed = await service.redeploy_for_tenant(team, git_url=GIT, ref="main", project="blog", port=8080)
+        await settled()
+        assert [(await deployment(i)).port for i in (first, pushed)] == [9000, 9000]
+
+    run(client, scenario)
+
+
+def test_the_build_gets_only_what_is_marked_for_it(client, host):  # noqa: F811
+    async def scenario(team):
+        service = DeploysService(None)
+        async with session_scope() as session:
+            for key, value, more in (
+                ("NEXT_PUBLIC_API_URL", "https://api.example", {"is_build_time": True}),
+                ("LOG_LEVEL", "a-runtime-value", {}),
+                ("NPM_TOKEN", "a-secret-value", {"is_build_time": True, "is_secret": True}),
+                ("NIXPACKS_CONFIG_FILE", "/opt/tetra-host/.env", {"is_build_time": True}),
+            ):
+                await service.set_env_for_tenant(session, team, "blog", key=key, value=value, **more)
+        row = await deployment(await first_deploy(team))
+        await service.deploy_preview_for_tenant(team, git_url=GIT, branch="menu", project="blog", port=3000)
+        await settled()
+        assert [b.options.variables for b in host.built] == [{"NEXT_PUBLIC_API_URL": "https://api.example"}] * 2
+        assert "the build gets NEXT_PUBLIC_API_URL" in row.log
+        assert "the build doesn't get NIXPACKS_CONFIG_FILE, NPM_TOKEN" in row.log
+        assert not [v for v in ("api.example", "a-runtime-value", "a-secret-value", "/opt") if v in row.log]
+        # The app itself has all of them, as before.
+        assert "a-secret-value" in host.images["blog"]
+
+        async with session_scope() as session:
+            session.add(
+                AppEnvVar(
+                    tenant_id=team, project="shop", key="DATABASE_URL",
+                    value=encrypt("${{shop-db.url}}"), is_build_time=True,
+                )
+            )
+        filled_in = {"DATABASE_URL": "postgres://shop:a-password@shop-db/shop"}
+        assert await service.build_variables(team, "shop", filled_in) == ({}, ["DATABASE_URL"])
+
+    run(client, scenario)
+
+
 def test_deploying_again(client, host):  # noqa: F811
     async def scenario(team):
         await first_deploy(team)
@@ -169,6 +264,76 @@ def test_a_failed_first_deployment_can_be_tried_again(client, host):  # noqa: F8
 
             apps = (await session.scalars(select(TenantResource.external_id))).all()
             assert apps == ["blog"]
+
+    run(client, scenario)
+
+
+def test_a_name_too_long_for_an_address_is_refused(client, host):  # noqa: F811
+    async def scenario(team):
+        with pytest.raises(DockerEngineError, match="at most 63 characters") as refused:
+            await first_deploy(team, "a" * 64)
+        assert refused.value.code == 422 and await apps_on_record() == []
+        await first_deploy(team, "a" * 63)
+        assert await apps_on_record() == ["a" * 63]
+
+    run(client, scenario)
+
+
+async def apps_on_record() -> list[str]:
+    async with session_scope() as session:
+        return list(await session.scalars(select(TenantResource.external_id)))
+
+
+async def pushed_while_the_first_one_builds(host, team) -> tuple[str, str]:  # noqa: F811
+    """The first deployment of an app, which won't build, and a second one that waits for it."""
+    host.unbuildable, host.gate = {FIRST}, asyncio.Event()
+    service = DeploysService(None)
+    began = asyncio.create_task(building(host))
+    await asyncio.sleep(0)
+    one = await service.start_deploy_for_tenant(team, git_url=GIT, ref="main", name="blog", port=3000)
+    await began
+    host.next = SECOND
+    two = await service.redeploy_for_tenant(team, git_url=GIT, ref="main", project="blog", port=3000)
+    return one, two
+
+
+@pytest.mark.parametrize("both_fail", [False, True])
+def test_a_push_while_the_first_deployment_fails(client, host, both_fail):  # noqa: F811
+    async def scenario(team):
+        one, two = await pushed_while_the_first_one_builds(host, team)
+        if both_fail:
+            host.unbuildable.add(SECOND)
+        host.gate.set()
+        await settled()
+        assert (await deployment(one)).status == "error"
+        assert (await deployment(two)).status == ("error" if both_fail else "ready")
+        # Without its record a running app is out of its team's reach, and its name is free.
+        assert await apps_on_record() == ([] if both_fail else ["blog"])
+
+    run(client, scenario)
+
+
+def test_the_last_of_several_first_deployments_gives_the_place_back(client, host):  # noqa: F811
+    async def scenario(team):
+        one, two = await pushed_while_the_first_one_builds(host, team)
+        service = DeploysService(None)
+        assert await service.cancel_for_tenant(team, two) == "cancelled"
+        assert await apps_on_record() == ["blog"]
+        assert await service.cancel_for_tenant(team, one) == "cancelled"
+        assert await apps_on_record() == []
+
+    run(client, scenario)
+
+
+def test_a_deployment_cancelled_before_its_first_step_gives_the_place_back(client, host):  # noqa: F811
+    async def scenario(team):
+        service = DeploysService(None)
+        deployment_id = await service.start_deploy_for_tenant(
+            team, git_url=GIT, ref="main", name="blog", port=3000
+        )
+        deploys._deploy_tasks[deployment_id].cancel()
+        assert await service.cancel_for_tenant(team, deployment_id) == "cancelled"
+        assert host.built == [] and await apps_on_record() == []
 
     run(client, scenario)
 
@@ -410,6 +575,4 @@ def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
 
 
 def _request():
-    from types import SimpleNamespace
-
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))

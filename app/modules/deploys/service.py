@@ -8,17 +8,20 @@ ENABLE_PROVIDER_ACTIONS.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from secrets import token_hex
 from typing import TYPE_CHECKING
 
 import yaml
 from fastapi import Request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -56,6 +59,7 @@ from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
 from app.services.registry import ImageRegistry, is_registry_qualified
 from app.services.secrets import decrypt, encrypt
+from app.services.stack_names import LONGEST_NAME
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
 
 if TYPE_CHECKING:
@@ -63,6 +67,10 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+_VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Nixpacks runs on the server, would read the file this names and show it in its errors.
+_NOT_FOR_BUILDS = {"NIXPACKS_CONFIG_FILE"}
 
 _TERMINAL_STATES = {STATUS_READY, STATUS_ERROR, STATUS_CANCELLED}
 
@@ -167,6 +175,27 @@ async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -
     ) is not None
 
 
+async def give_place_back(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+    """A deployment has ended without going live. The last one of an app that never was live gives
+    the app's place in the plan back, and with it its record and its name. While another one is
+    still to come they stay: that one may go live."""
+    quota = QuotaService(session, tenant_id or "")
+    await quota.wait_turn()
+    still_to_come = await session.scalar(
+        select(Deployment.id)
+        .where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+            Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)), Deployment.removed_at.is_(None),
+        )
+        .limit(1)
+    )
+    if still_to_come or await was_live(session, tenant_id, project):
+        return
+    # A preview has no place in the plan.
+    if await DeploysService._preview(session, tenant_id, project) is None:
+        await quota.release(project)
+
+
 def _mark_cancelled(deployment: Deployment, reason: str) -> None:
     deployment.status = STATUS_CANCELLED
     deployment.error = "Cancelled by user."
@@ -192,17 +221,21 @@ async def stream_deploy_log_events(
     *,
     poll_interval: float = 1.0,
     max_seconds: float = 900.0,
+    ping_every: float = 15.0,
 ) -> AsyncIterator[str]:
     """Poll a native deployment via ``fetch`` and emit incremental SSE events.
 
     The Deployment row carries a growing newline-joined log, so each poll diffs by line
     count and emits new lines + status transitions, terminating on a terminal status,
     client disconnect, or the safety timeout. ``fetch`` returns ``(status, log)`` or
-    ``None`` when the deployment is missing/not owned by the caller.
+    ``None`` when the deployment is missing/not owned by the caller. After ``ping_every``
+    seconds without news it sends a comment, which readers skip, so that nobody on the way
+    takes the connection for a dead one.
     """
     sent_lines = 0
     last_status: str | None = None
     elapsed = 0.0
+    quiet = 0.0
     while True:
         if await request.is_disconnected():
             return
@@ -213,25 +246,36 @@ async def stream_deploy_log_events(
         status_value, log_text = current
         if status_value != last_status:
             last_status = status_value
+            quiet = 0.0
             yield _sse_event("status", {"status": status_value})
         lines = log_text.split("\n") if log_text else []
         if len(lines) > sent_lines:
             for line in lines[sent_lines:]:
                 yield _sse_event("log", line)
             sent_lines = len(lines)
+            quiet = 0.0
         if status_value in _TERMINAL_STATES:
             yield _sse_event("done", {"status": status_value})
             return
+        if quiet >= ping_every:
+            quiet = 0.0
+            yield ": ping\n\n"
         await asyncio.sleep(poll_interval)
         elapsed += poll_interval
+        quiet += poll_interval
         if elapsed >= max_seconds:
             yield _sse_event("done", {"status": status_value, "timeout": True})
             return
 
 
 def preview_project_name(project: str, branch: str) -> str:
-    """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``."""
-    return sanitize_project_name(f"{project}-git-{branch}")
+    """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``.
+    One too long for an address is cut, and a hash keeps two such branches apart."""
+    name = sanitize_project_name(f"{project}-git-{branch}")
+    if len(name) <= LONGEST_NAME:
+        return name
+    end = hashlib.sha256(f"{project}\0{branch}".encode()).hexdigest()[:8]
+    return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}"
 
 
 def compose_for_image(image: str, port: int, env: dict[str, str] | None = None) -> str:
@@ -342,8 +386,7 @@ class DeploysService:
         )
         _spawn_background(
             self._run_deploy(
-                deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
-                release_on_failure=True,
+                deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port
             ),
             deployment_id=deployment_id, cancellable=True,
         )
@@ -381,15 +424,10 @@ class DeploysService:
 
     async def _run_deploy(
         self, deployment_id: str, tenant_id: str | None, *, git_url: str, ref: str, project: str,
-        port: int, env_project: str | None = None, release_on_failure: bool = False,
-        commit: str = "",
+        port: int, env_project: str | None = None, commit: str = "",
     ) -> None:
         """``env_project`` lets preview stacks inherit the PARENT app's env vars and settings
-        while building/running under their own project name (stack, subdomain, limits).
-
-        ``release_on_failure`` is set only for an app's first deploy, whose quota
-        reservation is its app record: releasing it after a failed *redeploy* would drop
-        a still-running app from the panel."""
+        while building/running under their own project name (stack, subdomain, limits)."""
         log: list[str] = []
         steps = StepLog(log=log)
 
@@ -409,10 +447,21 @@ class DeploysService:
                 # reference fails the deploy before a build is spent on it.
                 env = await self.env_map_for_deploy(tenant_id, env_project or project)
                 async with session_scope() as session:
-                    config = await AppSettingsService(session).get(tenant_id, env_project or project)
+                    settings = AppSettingsService(session)
+                    config = await settings.get(tenant_id, env_project or project)
+                    # A push only knows the port its hook was made with, so the app's own is first.
+                    live_port = await settings.live_port(tenant_id, env_project or project)
                     # Whose app it is counts, not who started it: its team reads what is built.
                     owner = await session.get(Tenant, tenant_id) if tenant_id else None
                     platform = owner is not None and owner.is_platform_scope
+                variables, left_out = await self.build_variables(tenant_id, env_project or project, env)
+                if variables:
+                    log.append(f"→ the build gets {', '.join(variables)} (can be read in the image)")
+                if left_out:
+                    log.append(
+                        f"! the build doesn't get {', '.join(left_out)}: secret variables and database "
+                        "details would stay readable in the image, and some names aren't allowed"
+                    )
                 await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
                 async def on_source(source: Source) -> None:
@@ -436,8 +485,10 @@ class DeploysService:
                         await save()
 
                 build = await self.builder.build_from_git(
-                    git_url, ref, project=project, commit=commit, options=config.build,
+                    git_url, ref, project=project, commit=commit,
+                    options=replace(config.build, variables=variables),
                     on_line=_on_build_line, on_source=on_source, panel_access=platform,
+                    wanted_ports=[p for p in (live_port, port) if p], build_id=deployment_id[:8],
                 )
                 # Point of no return: from here the new version is pushed and started, so a
                 # cancel now could leave a half-started stack. Stop accepting cancels.
@@ -485,7 +536,7 @@ class DeploysService:
             steps.fail()
             log.append("✗ cancelled — the running version was left as it was")
             await save(status=STATUS_CANCELLED, error="Cancelled by user.")
-            await self._release_reservation(tenant_id, project, release_on_failure)
+            await self._release_reservation(tenant_id, project)
             raise
         except AppRemoved:
             steps.fail()
@@ -496,8 +547,7 @@ class DeploysService:
             steps.fail()
             log.append(f"✗ {exc}")
             await save(status=STATUS_ERROR, error=str(exc)[:500])
-            # Release the first deploy's reservation so no orphan slot is left.
-            await self._release_reservation(tenant_id, project, release_on_failure)
+            await self._release_reservation(tenant_id, project)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
@@ -510,7 +560,7 @@ class DeploysService:
             steps.fail()
             log.append(f"✗ unexpected: {exc}")
             await save(status=STATUS_ERROR, error=str(exc)[:500])
-            await self._release_reservation(tenant_id, project, release_on_failure)
+            await self._release_reservation(tenant_id, project)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
@@ -606,7 +656,6 @@ class DeploysService:
             log, steps = [*row.log.split("\n"), "→ the panel restarted here, going on"], StepLog.saved(row.steps)
             preview = await self._preview(session, tenant_id, project)
             env_project = preview.project if preview else project
-            first = preview is None and not await was_live(session, tenant_id, project)
         try:
             async with one_at_a_time(project):
                 env = await self.env_map_for_deploy(tenant_id, env_project)
@@ -632,16 +681,14 @@ class DeploysService:
                 deployment_id, log, steps=steps.view(), error=error,
                 status=STATUS_CANCELLED if removed else STATUS_ERROR,
             )
-            await self._release_reservation(tenant_id, project, first)
+            await self._release_reservation(tenant_id, project)
 
-    async def _release_reservation(
-        self, tenant_id: str | None, project: str, release: bool
-    ) -> None:
-        if not release or _leaving:
+    async def _release_reservation(self, tenant_id: str | None, project: str) -> None:
+        if _leaving:
             return
         # _run_deploy runs after the request session is closed, so open a fresh scope.
         async with session_scope() as session:
-            await QuotaService(session, tenant_id or "").release(project)
+            await give_place_back(session, tenant_id, project)
 
     async def cancel_for_tenant(
         self, tenant_id: str | None, deployment_id: str, *, wait_seconds: float = 10.0
@@ -668,6 +715,7 @@ class DeploysService:
                 _mark_cancelled(
                     deployment, "no build was running (the panel restarted mid-deploy)"
                 )
+                await give_place_back(session, tenant_id, deployment.project)
                 return STATUS_CANCELLED
         if deployment_id not in _cancellable:
             raise DockerEngineError(
@@ -685,6 +733,7 @@ class DeploysService:
             if task.done() and deployment.status not in _TERMINAL_STATES:
                 # Cancelled before its first step ran, so _run_deploy never saw it.
                 _mark_cancelled(deployment, "before the build started")
+                await give_place_back(session, tenant_id, deployment.project)
             return deployment.status
 
     async def _prune_old_images(self, tenant_id: str | None, project: str) -> None:
@@ -935,6 +984,25 @@ class DeploysService:
             except ServiceReferenceError as exc:
                 raise DockerEngineError(message=exc.message, code=422) from exc
 
+    async def build_variables(
+        self, tenant_id: str | None, project: str, env: dict[str, str]
+    ) -> tuple[dict[str, str], list[str]]:
+        """Those of ``env`` that are marked for the build, and the names of the marked ones that it
+        doesn't get: what a build is given can be read in the image afterwards."""
+        from app.modules.workspaces.references import find_references
+
+        async with session_scope() as session:
+            marked = [
+                row for row in await self.list_env_for_tenant(session, tenant_id, project)
+                if row.is_build_time and row.key in env
+            ]
+        left_out = [
+            row.key for row in marked
+            if row.is_secret or find_references(decrypt(row.value))
+            or row.key in _NOT_FOR_BUILDS or not _VARIABLE_NAME.fullmatch(row.key)
+        ]
+        return {row.key: env[row.key] for row in marked if row.key not in left_out}, left_out
+
     async def redeploy_for_tenant(
         self, tenant_id: str | None, *, git_url: str, ref: str, project: str, port: int,
         commit: str = "", kind: str = KIND_DEPLOYMENT, started_by: str = "",
@@ -947,6 +1015,8 @@ class DeploysService:
         """
         self._require_actions()
         async with session_scope() as session:
+            # A first deployment that fails right now would take the app's record along.
+            await QuotaService(session, tenant_id or "").wait_turn()
             existing = await session.scalar(
                 select(TenantResource).where(
                     TenantResource.tenant_id == (tenant_id or ""),
@@ -1065,7 +1135,7 @@ class DeploysService:
         _spawn_background(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
-                commit=commit, release_on_failure=True,
+                commit=commit,
             ),
             deployment_id=deployment_id, cancellable=True,
         )
@@ -1236,11 +1306,11 @@ class DeploysService:
         resource limits. Returns ``(deployment_id, preview_domain)``.
         """
         self._require_actions()
-        stack = preview_project_name(project, branch)
-        domain = f"{stack}.{self.base_domain}" if self.base_domain else ""
         settings = get_settings()
         async with session_scope() as session:
             await refuse_other_origins(session, tenant_id, project)
+            # The number of previews and the name are looked at below.
+            await QuotaService(session, tenant_id or "").wait_turn()
             preview = await session.scalar(
                 select(PreviewEnv).where(
                     PreviewEnv.tenant_id == (tenant_id or ""),
@@ -1248,6 +1318,9 @@ class DeploysService:
                     PreviewEnv.branch == branch,
                 )
             )
+            # One that is there already keeps its name, also if it would get another one today.
+            stack = preview.preview_project if preview else preview_project_name(project, branch)
+            domain = f"{stack}.{self.base_domain}" if self.base_domain else ""
             if preview is None:
                 count = await session.scalar(
                     select(func.count())
@@ -1295,6 +1368,29 @@ class DeploysService:
             await self.engine.remove_stack(preview_project, volumes=True)
         except DockerEngineError:
             pass
+
+    async def remove_previews(self, session: AsyncSession, previews: list[PreviewEnv]) -> None:
+        """Off the server and out of the project, and saved: who removes an app goes on with Docker,
+        and nobody else could save meanwhile. An app that is removed takes all of its own along:
+        without its push hook nothing else would ever stop them."""
+        if not previews:
+            return
+        self._require_actions()
+        # Before anything is written in this session: a deployment that is stopped writes too, and
+        # SQLite lets only one do so.
+        for preview in previews:
+            await stop_deployments(preview.tenant_id, preview.preview_project)
+            await self._remove_preview(preview.preview_project)
+        for preview in previews:
+            await forget_app(session, preview.tenant_id, preview.preview_project)
+            await session.execute(
+                delete(WorkspaceApp).where(
+                    WorkspaceApp.tenant_id == preview.tenant_id,
+                    WorkspaceApp.external_id == preview.preview_project,
+                )
+            )
+            await session.delete(preview)
+        await session.commit()
 
     async def teardown_preview_for_branch(
         self, tenant_id: str | None, project: str, branch: str

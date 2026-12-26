@@ -38,9 +38,10 @@ def test_create_list_delete(client):
 
 def test_rejects_non_http_url(client):
     headers = _headers(client)
-    assert client.post(
-        "/api/v1/account/monitors", headers=headers, json={"name": "x", "url": "tcp://nope"}
-    ).status_code == 400
+    for path in ("monitors", "notifications"):
+        for url in ("tcp://nope", "https://shop.example:abc"):
+            refused = client.post(f"/api/v1/account/{path}", headers=headers, json={"name": "x", "url": url})
+            assert refused.status_code == 400, (path, url)
 
 
 def test_manual_check_updates_status(client):

@@ -8,11 +8,21 @@ from app.modules.auth.schemas import LoginFormData
 from app.modules.auth.service import AuthService, CodeNeeded
 from app.routes import ensure_csrf_token, get_current_admin
 from app.routes.deps import get_auth_service, verify_csrf_token
+from app.services.password_mark import password_mark
 from app.services.sign_in_limits import SignInLimits, TooManyAttempts, WrongSecret
 from app.templating import build_templates
 
 templates = build_templates()
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _page_here(next_url: str) -> str:
+    """Where signing in leads: a page of this panel, never another site. A browser reads `\\` as
+    `/`, leaves control characters out, and takes what follows `//` for a host."""
+    page = unquote(next_url)
+    if not page.startswith("/") or page[1:2] in ("/", "\\") or any(ord(char) < 32 for char in page):
+        return "/dashboard"
+    return page
 
 
 @router.get("/login")
@@ -79,6 +89,7 @@ async def login(
 
     request.session.clear()
     request.session["admin_user_id"] = admin.id
+    request.session["password_mark"] = password_mark(admin)
     request.session["admin_email"] = admin.email
     request.session["admin_name"] = admin.full_name
     request.session["role"] = admin.role
@@ -87,8 +98,7 @@ async def login(
     request.session["tenant_name"] = admin.tenant.name if admin.tenant else ""
     ensure_csrf_token(request)
 
-    destination = unquote(next_url) if next_url.startswith("/") else "/dashboard"
-    return RedirectResponse(destination, status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(_page_here(next_url), status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/logout")

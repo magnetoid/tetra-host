@@ -33,7 +33,7 @@ def host(monkeypatch):
         ],
     )
 
-    async def build(self, git_url, ref, *, project, commit="", options=None, on_line=None, on_source=None, panel_access=False):
+    async def build(self, git_url, ref, *, project, commit="", options=None, on_line=None, on_source=None, panel_access=False, **_):
         sha = commit or state.next
         state.built.append(SimpleNamespace(
             url=git_url, ref=ref, project=project, commit=sha, options=options,

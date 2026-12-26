@@ -49,7 +49,10 @@ export function PasswordForm() {
       {field("current", "Current password", "current-password")}
       {field("next", "New password", "new-password")}
       {field("again", "New password again", "new-password")}
-      <p className="-mt-2 text-[13px] text-muted-foreground">At least 10 characters.</p>
+      <p className="-mt-2 text-[13px] text-muted-foreground">
+        At least 10 characters. A new password signs you out on every other device. Your API keys keep working until you
+        end them.
+      </p>
       {problem && <p role="alert" className="text-status-err">{problem}</p>}
       <div>
         <Button type="submit" variant="primary" disabled={busy || !typed.current || !typed.next || !typed.again}>
