@@ -358,6 +358,33 @@ is in New, App from Git and in an app's settings, Git; in a terminal `tetra depl
   app's Git settings shows both fingerprints, and an owner or admin of the team says whether the new one is right.
   Removing the team's last key for that host forgets its identity.
 
+### Volumes of apps from Git
+
+An app from Git keeps nothing that it writes, unless one of its folders is a volume. Its team says which: in the
+console under the app's settings, Volumes, or with `tetra apps volumes APP add uploads /app/uploads`. The rows are in
+the table `app_volumes`; Docker calls the volume `<app>_<name>`. Installed and imported apps bring volumes of their
+own, which the panel only lists.
+
+- A change applies at the next deploy or rollback. A rollback starts the earlier version with today's volumes.
+- The first deploy with a new volume copies what the app has in that folder now, with owners and rights. The app is
+  stopped from then until the new version runs: it could go on writing past the copy otherwise. How long depends
+  on the files.
+- The files are on the disk twice until the new version runs. The deploy refuses to start copying, and stops while it
+  does, when less than 2 GB would stay free on Docker's disk.
+- A volume that some version has had is never filled or cleared again. Files that are in the folder by then stay
+  behind in the old container, and the log says so.
+- A folder that only the image has comes from the image. The volume belongs to the user that the image runs as.
+- The new version is tried beside the old one with empty volumes of its own. After the swap it gets the real ones and
+  is checked again. If it doesn't answer then, the last version that worked is put back. What the failed one has
+  changed in the files stays changed: only a backup brings them back.
+- Detaching leaves the files on the server, but they are no longer backed up. A detached volume can be attached
+  again, also at another folder, or deleted with its files once no running version has it.
+- A preview gets the same volumes, empty, and they go with it.
+- Removing an app keeps its volumes unless "Also delete its data" is ticked. See Kept data.
+- Containers named `tetra-fill-…` do the copying. One that a killed panel left goes at its next start.
+- `another app` or `this app` in "already belongs to …" means that Docker has a volume of that name with another label.
+  Look with `docker volume inspect` before you delete or rename anything.
+
 ## A project's map
 
 Overview, once "Map" is chosen, shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page

@@ -140,6 +140,23 @@ def test_the_data_of_a_database_isnt_copied_through_another_service_either():
     assert [i.key for i in found] == ["database:db", "files:shop_conf"]
 
 
+def test_a_detached_volume_of_an_app_from_git_isnt_copied_until_it_is_attached_again():
+    import yaml
+
+    from app.modules.deploys.service import compose_for_image
+    from app.services.app_volumes import Volume
+
+    def items(attached: bool) -> list[str]:
+        compose = yaml.safe_load(
+            compose_for_image("shop:1", 3000, volumes=[Volume("uploads", "/app/uploads", attached=attached)])
+        )
+        kept = [("volume", f"shop_{m['source']}", m["target"]) for m in compose["services"]["app"].get("volumes", [])]
+        return [i.key for i in look(container("app", "shop:1", *kept))]
+
+    # The key is the same as before, so a backup from then can be restored.
+    assert items(True) == ["files:shop_uploads"] and items(False) == []
+
+
 def test_an_app_without_containers_or_data_has_nothing():
     assert look() == [] and look(container("web", "shop:1")) == []
 
