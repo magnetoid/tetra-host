@@ -15,6 +15,8 @@ from app.services.docker_engine import DockerEngineError
 _locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _restored: set[str] = set()
 _installed: set[str] = set()
+_still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+_filled: set[str] = set()
 
 
 @asynccontextmanager
@@ -24,6 +26,38 @@ async def one_at_a_time(stack: str) -> AsyncIterator[None]:
         lock = _locks[stack] = asyncio.Lock()
     async with lock:
         yield
+
+
+@asynccontextmanager
+async def standing_still(stack: str) -> AsyncIterator[None]:
+    """For who stops or pauses an app to read its files, and wakes it again: a backup, or a
+    deployment that copies them. A turn of its own, because a restore makes a backup while it has
+    the other one. Who needs both takes this one last."""
+    lock = _still.get(stack)
+    if lock is None:
+        lock = _still[stack] = asyncio.Lock()
+    async with lock:
+        yield
+
+
+def stands_still(stack: str) -> bool:
+    lock = _still.get(stack)
+    return lock is not None and lock.locked()
+
+
+@contextmanager
+def being_filled(stack: str) -> Iterator[None]:
+    """Its files are copied into a volume, and what starts it now would write past the copy."""
+    _filled.add(stack)
+    try:
+        yield
+    finally:
+        _filled.discard(stack)
+
+
+def refuse_while_filled(stack: str) -> None:
+    if stack in _filled:
+        raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
 
 
 @asynccontextmanager

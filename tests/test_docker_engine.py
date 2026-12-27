@@ -572,6 +572,19 @@ def test_a_folder_that_isnt_there_brings_nothing():
     assert docker.lines("rm --force --volumes helper")
 
 
+@pytest.mark.parametrize("halves, there", [
+    ((0, "", 0, ""), True), ((1, "write /dev/stdout: broken pipe", 0, ""), True),
+    ((1, "Error response from daemon: Could not find the file /x in container old", 0, ""), False),
+])
+def test_whether_a_folder_is_there(halves, there):
+    docker = Docker()
+    docker.halves = halves
+    assert asyncio.run(docker.engine().has_folder("old", "/x")) is there
+    docker.halves = (1, "not a directory", 0, "")
+    with pytest.raises(DockerEngineError):
+        asyncio.run(docker.engine().has_folder("old", "/x"))
+
+
 @pytest.mark.parametrize("halves", [(1, "not a directory", 0, ""), (0, "", 1, "no space left"), (1, "x", 1, "y")])
 def test_a_failed_half_fails_the_whole(halves):
     docker = Docker(create="helper\n")

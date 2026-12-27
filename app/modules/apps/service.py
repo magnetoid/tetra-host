@@ -32,6 +32,7 @@ from app.services.app_catalog import (
 from app.services.app_turns import (
     being_installed,
     is_being_installed,
+    refuse_while_filled,
     refuse_while_installed,
     refuse_while_restored,
 )
@@ -299,6 +300,7 @@ class AppsService:
         await self._ensure_app_access(session, tenant_id, project)
         refuse_while_restored(sanitize_project_name(project))
         refuse_while_installed(sanitize_project_name(project))
+        refuse_while_filled(sanitize_project_name(project))
         logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
         if action == "start":
             return await self.engine.start_stack(project)

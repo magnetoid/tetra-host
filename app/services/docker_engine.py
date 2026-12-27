@@ -827,6 +827,17 @@ class DockerEngine:
             raise DockerEngineError(message=f"The files of {folder} couldn't be copied: {detail}", code=502)
         return True
 
+    async def has_folder(self, container: str, folder: str) -> bool:
+        """Looked at without stopping it. The first byte is enough."""
+        wrote, why, _, _ = await self._joined(
+            [self.docker, "cp", f"{container}:{folder}/.", "-"], ["head", "-c", "1"], lambda: True
+        )
+        if wrote != 0 and "could not find the file" in why.lower():
+            return False
+        if wrote != 0 and "not a directory" in why.lower():
+            raise DockerEngineError(message=f"{folder} is a file in the app, not a folder.", code=409)
+        return True
+
     async def bring_from_image(
         self, image: str, folder: str, volume: str, *, enough_room: Callable[[], bool]
     ) -> bool:

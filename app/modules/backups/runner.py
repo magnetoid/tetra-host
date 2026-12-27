@@ -53,6 +53,7 @@ from app.modules.backups.stores import (
     stores_of,
 )
 from app.services.app_databases import note_about
+from app.services.app_turns import standing_still
 from app.services.docker_engine import DockerEngine, DockerEngineError, Mount
 from app.services.notifications import BACKUP_COPY_LATE, BACKUP_FAILED, NotificationService
 from app.services.plugin_state import PluginStateService
@@ -609,16 +610,22 @@ class BackupRunner:
         if backup.stack not in plan.paused:
             yield
             return
-        # Written down first: after a restart of the panel the app must go on.
-        await self.save(backup.id, step=PAUSED)
-        try:
-            await self.engine.pause_stack(backup.stack)
-            yield
-        finally:
-            if await self.go_on(backup.stack):
-                await self.save(backup.id, step="")
+        async with standing_still(backup.stack):
+            # Written down first: after a restart of the panel the app must go on.
+            await self.save(backup.id, step=PAUSED)
+            try:
+                await self.engine.pause_stack(backup.stack)
+                yield
+            finally:
+                if await self._unpause(backup.stack):
+                    await self.save(backup.id, step="")
 
     async def go_on(self, stack: str) -> bool:
+        """Not while a deployment copies the app's files."""
+        async with standing_still(stack):
+            return await self._unpause(stack)
+
+    async def _unpause(self, stack: str) -> bool:
         try:
             await self.engine.unpause_stack(stack)
         except DockerEngineError as exc:

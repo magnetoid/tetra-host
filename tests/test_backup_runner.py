@@ -27,6 +27,7 @@ from app.models.backup import BackupPlan, BackupStorage
 from app.models.plugin_state import PluginSwitch
 from app.modules.backups import runner as runner_module
 from app.modules.backups.runner import GB, NO_ROOM_HERE, STILL, aware
+from app.services.app_turns import standing_still
 from app.services.docker_engine import DockerEngineError
 from app.services.restic import ResticError
 
@@ -469,3 +470,42 @@ def test_one_made_by_hand_stays_a_month_whatever_the_plan_says(world):
         return await one(item=FILES_KEY)
 
     assert aware(run(work).away_until) == world.now + timedelta(days=30)
+
+
+def test_a_backup_waits_until_the_app_is_deployed(world):
+    """A deployment may be copying the app's files, or have it stopped."""
+    async def work():
+        await ready(storage=False)
+        tenant, environment = await a_team()
+        async with session_scope() as session:
+            plan = BackupPlan.default(environment, tenant)
+            plan.paused = ["shop"]
+            session.add(plan)
+        await world.runner.enqueue(tenant, environment, "manual")
+        async with standing_still("shop"):
+            task = asyncio.create_task(work_all(world))
+            await asyncio.sleep(0.5)
+            before = list(world.said)
+        await task
+        return before
+
+    assert "compose -p shop pause" not in run(work)
+    assert "compose -p shop pause" in world.said
+
+
+@pytest.mark.parametrize("how", ["wake", "recover"])
+def test_waking_a_cut_off_backup_after_a_restart_waits_too(world, how):
+    async def work():
+        await ready(storage=False)
+        await world.runner.enqueue(*await a_team(), "manual")
+        backup = await one(item=FILES_KEY)
+        await change(backup.id, step="paused", status="running" if how == "recover" else "ok")
+        async with standing_still("shop"):
+            task = asyncio.create_task(getattr(world.runner, how)())
+            await asyncio.sleep(0.5)
+            before = [s for s in world.said if "unpause" in s]
+        await task
+        return before
+
+    assert run(work) == []
+    assert "compose -p shop unpause" in world.said
