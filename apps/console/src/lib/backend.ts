@@ -3,8 +3,19 @@ import { UnreachableError } from "./errors"
 
 const TIME_LIMIT_MS = 30_000
 
+const baseUrl = () => (process.env.BACKEND_API_BASE_URL || "http://127.0.0.1:8088/api/v1").replace(/\/+$/, "")
+
+/** Whether the backend answers at all, asked of what it has for monitors. */
+export async function backendAnswers(): Promise<boolean> {
+  try {
+    const headers = { "X-Forwarded-Proto": "https" }
+    return (await fetch(new URL("/health", baseUrl()), { headers, cache: "no-store", signal: AbortSignal.timeout(3000) })).ok
+  } catch {
+    return false
+  }
+}
+
 async function ask(path: string, init: ApiInit, accept: string, token?: string, forwardedFor?: string | null): Promise<{ status: number; text: string }> {
-  const base = (process.env.BACKEND_API_BASE_URL || "http://127.0.0.1:8088/api/v1").replace(/\/+$/, "")
   // In production the backend sends plain http to https. Nothing between here and there says
   // that the person did come over https.
   const headers: Record<string, string> = { Accept: accept, "X-Forwarded-Proto": "https" }
@@ -12,7 +23,7 @@ async function ask(path: string, init: ApiInit, accept: string, token?: string, 
   if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor
   if (init.body !== undefined) headers["Content-Type"] = "application/json"
   try {
-    const response = await fetch(new URL(base + path), {
+    const response = await fetch(new URL(baseUrl() + path), {
       method: init.method ?? "GET",
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),

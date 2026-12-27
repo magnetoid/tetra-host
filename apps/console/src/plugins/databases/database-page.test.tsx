@@ -171,8 +171,8 @@ it("says when a backup was restored", async () => {
 it("stays current", async () => {
   vi.useFakeTimers({ now })
   await open("harbor-cafe", "db-harbor")
-  act(() => void vi.advanceTimersByTime(29_000))
+  await act(() => vi.advanceTimersByTimeAsync(29_000))
   expect(router.refresh).not.toHaveBeenCalled()
-  act(() => void vi.advanceTimersByTime(1000))
+  await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(router.refresh).toHaveBeenCalledTimes(1)
 })

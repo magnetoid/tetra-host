@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useRef } from "react"
 
 import { StatusDot } from "@/components/project/status-dot"
@@ -34,12 +35,16 @@ export function DeploymentList({
   useStaysCurrent(deployments.some((d) => d.id !== current.id && isRunning(d)))
 
   // Without its id in the address, the page would jump to a newer deployment when it is read again.
+  // Through the router: it reads the page at the address that it knows, and scrolls when the two differ.
+  const router = useRouter()
+  const path = usePathname()
+  const params = useSearchParams().toString()
   useEffect(() => {
-    const address = new URL(location.href)
-    if (address.searchParams.get("id") === current.id) return
-    address.searchParams.set("id", current.id)
-    history.replaceState(null, "", address)
-  }, [current.id])
+    const address = new URLSearchParams(params)
+    if (address.get("id") === current.id) return
+    address.set("id", current.id)
+    router.replace(`${path}?${address}`, { scroll: false })
+  }, [router, path, params, current.id])
 
   function showDetail() {
     if (matchMedia("(max-width: 820px)").matches) detail.current?.scrollIntoView()

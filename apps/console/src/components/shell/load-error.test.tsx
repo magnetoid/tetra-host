@@ -16,16 +16,16 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
-const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
-it("tries again by itself, but not while nobody looks", () => {
+it("tries again by itself, but not while nobody looks", async () => {
   const retry = vi.fn()
   render(<LoadError error={new Error("down")} unstable_retry={retry} />)
   expect(screen.getByText(/It tries again by itself\.$/)).toBeInTheDocument()
-  pass(10_000)
+  await pass(10_000)
   expect(retry).toHaveBeenCalledTimes(1)
   hidden = true
   act(() => void document.dispatchEvent(new Event("visibilitychange")))
-  pass(60_000)
+  await pass(60_000)
   expect(retry).toHaveBeenCalledTimes(1)
 })

@@ -57,18 +57,18 @@ it("says when nothing was deployed or something is on its way", () => {
   expect(row("Harbor Cafe")).toHaveTextContent("Deploying now")
 })
 
-it("stays current, and keeps up while something is on its way", () => {
+it("stays current, and keeps up while something is on its way", async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   const { unmount } = open()
-  act(() => vi.advanceTimersByTime(29_000))
+  await act(() => vi.advanceTimersByTimeAsync(29_000))
   expect(router.refresh).not.toHaveBeenCalled()
-  act(() => vi.advanceTimersByTime(1000))
+  await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(router.refresh).toHaveBeenCalledTimes(1)
   unmount()
   projects[0].deployments.unshift({ ...projects[0].deployments[0], id: "new", status: "building", liveAt: null })
   open()
-  act(() => vi.advanceTimersByTime(3000))
+  await act(() => vi.advanceTimersByTimeAsync(3000))
   expect(router.refresh).toHaveBeenCalledTimes(2)
 })
 

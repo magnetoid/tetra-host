@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from app.db import session_scope
 from app.models import Domain, Tenant, TenantResource, WorkspaceProject
 from app.models.domain import DOMAIN_VERIFIED
+from app.modules.mail.api import SILENT
 from tests.deploy_fakes import host  # noqa: F401
 from tests.mail_fakes import cloudflare, mailcow  # noqa: F401
 from tests.plugin_people import team_id
@@ -213,3 +214,10 @@ def test_an_open_page_doesnt_ask_the_mail_server_each_time(shop, mailcow, cloudf
     assert asked_anew() == [False]
     shop.call("POST", f"/mail/{FREE}/move")
     assert asked_anew() == [True]
+
+
+def test_an_open_page_doesnt_wait_long_for_the_mail_server(shop, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("app.modules.mail.project_api.PATIENCE", 0.05)
+    mailcow.delay = 0.5
+    answer = shop.call("GET", "/mail")
+    assert (answer.status_code, answer.json()["detail"]) == (503, SILENT)

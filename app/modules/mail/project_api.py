@@ -5,6 +5,8 @@ any other domain of the team can be put into a project by hand. Mailboxes and fo
 their domain, and are changed through ``/api/v1/mail``.
 """
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +28,8 @@ from app.services.mailcow import MailcowDomain
 from app.services.tenant_resources import TenantResourceFilter
 
 NOT_FOUND = "Mail domain not found."
+# Seconds an open page waits for the mail server. All of Overview waits with it.
+PATIENCE = 8
 
 router = APIRouter(prefix="/api/v1/console/projects", tags=["api"])
 
@@ -66,8 +70,9 @@ class ProjectMailService:
     async def _all(self, *, now: bool = True) -> list[MailcowDomain]:
         """What the mail server has ``now``, or had at most half a minute ago."""
         try:
-            return await self.mail.client.list_domains(refresh=now)
-        except ProviderAPIError as exc:
+            async with asyncio.timeout(None if now else PATIENCE):
+                return await self.mail.client.list_domains(refresh=now)
+        except (ProviderAPIError, TimeoutError) as exc:
             raise HTTPException(status_code=503, detail=SILENT) from exc
 
     async def _teams(

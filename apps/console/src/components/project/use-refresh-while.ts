@@ -1,35 +1,51 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useContext, useEffect, useEffectEvent } from "react"
+import { useContext, useEffect, useEffectEvent, useTransition } from "react"
+
+import { mayReadAgain } from "@/lib/may-read-again"
 
 import { BesideMap } from "./beside-map"
 
 const LOOK_AGAIN = 3000
 const NOW_AND_THEN = 30_000
 
-/** Do something every so many milliseconds, or never for null. Waits while nobody can see the window. */
-export function useEvery(every: number | null, act: () => void) {
-  const now = useEffectEvent(act)
+/**
+ * Read something again every so many milliseconds, or never for null. Waits while nobody can see the window, while the
+ * panel doesn't answer, and for the last reading to be done: a new one would throw away what that one brings.
+ */
+export function useEvery(every: number | null, read: () => void | Promise<void>) {
+  const [reading, start] = useTransition()
+  const now = useEffectEvent(() => start(read))
   useEffect(() => {
-    if (every === null) return
+    if (every === null || reading) return
+    let over = false
+    let asking = false
+    const look = async () => {
+      if (asking) return
+      asking = true
+      const may = await mayReadAgain()
+      asking = false
+      if (may && !over && !document.hidden) now()
+    }
     let timer: ReturnType<typeof setInterval> | undefined
     const begin = () => {
-      timer = setInterval(() => now(), every)
+      timer = setInterval(look, every)
     }
     const change = () => {
       clearInterval(timer)
       if (document.hidden) return
-      now()
+      void look()
       begin()
     }
     if (!document.hidden) begin()
     document.addEventListener("visibilitychange", change)
     return () => {
+      over = true
       clearInterval(timer)
       document.removeEventListener("visibilitychange", change)
     }
-  }, [every])
+  }, [every, reading])
 }
 
 /** Read the page again every so many milliseconds, or never for null. */
