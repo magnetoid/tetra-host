@@ -10,6 +10,7 @@ from app.models import (
     AppEnvVar,
     AppRequests,
     AppSettings,
+    AppVolume,
     DeployHook,
     Deployment,
     Domain,
@@ -36,13 +37,14 @@ async def forget_app(session: AsyncSession, tenant_id: str | None, project: str)
 
 
 async def remove_app_data(session: AsyncSession, tenant_id: str | None, project: str) -> None:
-    """The app was removed. Besides its history, its variables, push hooks, domains and
-    visitor counts go, or the next app of this name would get the old secrets, visitors and
+    """The app was removed. Besides its history, its variables, push hooks, volumes'
+    names, domains and visitor counts go, or the next app of this name would get the old secrets, visitors and
     numbers, and be deployed from the old repository. Domains with a route need ``DomainsService.remove_app`` before this."""
     read_from = await repositories_of(session, tenant_id or "", project)
     await forget_app(session, tenant_id, project)
     await _delete_all(session, AppEnvVar, tenant_id, project)
     await _delete_all(session, DeployHook, tenant_id, project)
+    await _delete_all(session, AppVolume, tenant_id, project)
     await _delete_all(session, Domain, tenant_id, project)
     sites = select(AnalyticsSite.id).where(
         AnalyticsSite.tenant_id == (tenant_id or ""), AnalyticsSite.project == project

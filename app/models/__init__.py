@@ -10,6 +10,7 @@ from app.models.analytics import (
 from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
 from app.models.app_settings import AppSettings
+from app.models.app_volume import AppVolume
 from app.models.audit import AuditEvent
 from app.models.backup import (
     Backup,
@@ -63,6 +64,7 @@ __all__ = [
     "ApiToken",
     "AppEnvVar",
     "AppSettings",
+    "AppVolume",
     "AuditEvent",
     "Backup",
     "BackupMailbox",
