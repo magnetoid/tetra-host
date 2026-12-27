@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import load_ssh_private_key
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import session_scope
 from app.models import DeployKey
@@ -143,6 +143,9 @@ def test_a_new_key_waits_until_a_check_passes_with_it(git):
     still = check(git)
     assert still.readable and still.key.waiting.public_key == new.public_key
     assert still.key.in_use.public_key == old.public_key
+    # And says so: whoever thinks that the new one passed removes the old one at the Git host.
+    assert still.reason == "old_key"
+    assert still.message == "The panel can read it with the old key. The Git host doesn't know the new one yet."
     git.knows = {new.public_key}
     after = check(git).key
     assert (after.in_use.public_key, after.waiting) == (new.public_key, None)
@@ -166,6 +169,12 @@ def test_a_key_the_host_forgot_isnt_in_the_way_of_a_repository_that_became_publi
     pasted(git)
     git.knows, git.open = set(), True
     assert check(git).readable and access(git) is None
+
+
+def test_without_a_key_nobody_is_told_about_one(git):
+    assert check(git).message == "The panel can't read this repository. Check the address. A private one needs a deploy key."
+    make(git)
+    assert check(git).message == "This repository doesn't know the panel's key."
 
 
 def test_the_web_address_of_another_host_asks_for_the_ssh_one(git):
@@ -201,6 +210,29 @@ def test_a_changed_host_is_accepted_only_by_its_fingerprint(git):
     assert check(git, OWN).readable
 
 
+def test_a_host_that_is_itself_again_has_nothing_to_accept(git):
+    """Accepting what was seen for a moment would trust whoever stood in between."""
+    pasted(git, OWN)
+    git.identity = TWO
+    assert check(git, OWN).key.offered_host_fingerprint
+    git.identity = ONE
+    assert check(git, OWN).key.offered_host_fingerprint == ""
+    refused(lambda: do(git, lambda keys: keys.accept_host(TEAM, OWN, fingerprint(TWO))), 409)
+    assert access(git, OWN).host_key == ONE
+
+
+def test_the_teams_next_repository_there_expects_the_same_host(git):
+    pasted(git, OWN)
+    git.identity = TWO
+    for address, reason in (
+        ("git@git.example.com:acme/api.git", HOST_CHANGED), ("ssh://git@git.example.com:2222/acme/api", NO_ACCESS),
+    ):
+        make(git, address)
+        assert check(git, address).reason == reason
+    make(git, OWN, OTHER)
+    assert check(git, OWN, OTHER).reason == NO_ACCESS
+
+
 def test_a_new_key_doesnt_accept_a_changed_host(git):
     pasted(git, OWN)
     git.identity = TWO
@@ -228,15 +260,69 @@ def test_a_key_that_cant_be_decrypted_says_so(git, monkeypatch):
     pasted(git)
     monkeypatch.setattr(secrets, "decrypt", lambda token: "")
     refused(lambda: access(git), 409, "The key can't be read any more. Make a new one.")
-    refused(lambda: check(git), 409, "The key can't be read any more. Make a new one.")
+    found = check(git)
+    assert (found.readable, found.reason) == (False, "key_lost")
+    assert found.message == "The key can't be read any more. Make a new one." and found.key.in_use
+    git.open = True
+    assert check(git).readable and access(git) is None
 
 
 def test_a_new_key_helps_when_the_old_one_cant_be_decrypted(git, monkeypatch):
     pasted(git)
     old, real = rows()[0].private_key, secrets.decrypt
     monkeypatch.setattr(secrets, "decrypt", lambda token: "" if token == old else real(token))
-    git.knows.add(make(git).waiting.public_key)
+    new = make(git).waiting
+    # Not pasted yet. "Make a new one" would throw away the one that somebody is about to paste.
+    assert (check(git).reason, check(git).message) == (NO_ACCESS, "This repository doesn't know the panel's key.")
+    git.knows.add(new.public_key)
     assert check(git).readable and access(git)
+
+
+def test_work_that_waits_for_a_slow_host_holds_no_connection(client):
+    """The panel has 15 for everybody."""
+    async def count(session):
+        return await session.scalar(select(func.count()).select_from(DeployKey))
+
+    async def run():
+        asked, go = asyncio.Event(), asyncio.Event()
+
+        class Slow:
+            async def readable(self, git_url, **more):
+                asked.set()
+                await go.wait()
+                return Read(False, NO_ANSWER)
+
+        async def one(work):
+            async with session_scope() as session:
+                await count(session)  # as the check who is signed in does
+                await work(DeployKeys(session, Slow()))
+
+        waiting = [asyncio.create_task(one(work)) for _ in range(10) for work in (
+            lambda keys: keys.check(TEAM, SHOP), lambda keys: keys.make(TEAM, SHOP))]
+        try:
+            await asked.wait()
+            await asyncio.sleep(0.5)
+            async with asyncio.timeout(5), session_scope() as session:
+                await count(session)
+        finally:
+            go.set()
+            await asyncio.gather(*waiting, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+def test_a_new_key_made_right_after_a_check_leaves_the_one_that_passed(git):
+    git.knows.add(make(git).waiting.public_key)
+
+    async def run():
+        async with session_scope() as first:
+            assert (await DeployKeys(first, git).check(TEAM, SHOP)).readable
+            async with session_scope() as second:  # before the first request has ended
+                await DeployKeys(second, git).make(TEAM, SHOP)
+
+    asyncio.run(run())
+    key = get(git)
+    assert key.in_use.public_key in git.knows and key.waiting.public_key not in git.knows
 
 
 def test_another_team_sees_and_uses_nothing(git):

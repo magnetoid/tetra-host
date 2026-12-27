@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_api_admin, require_team_manager
+from app.api.deps import get_current_api_admin, only_asks, require_team_manager
 from app.config import get_settings
 from app.db import DB_SESSION
 from app.models import AdminUser, Tenant
@@ -44,7 +44,8 @@ class RepositoryKeyOut(BaseModel):
 
 class RepositoryCheckOut(BaseModel):
     readable: bool
-    # "", no_access, host_changed, not_public or no_answer
+    # "", no_access, host_changed, not_public, no_answer, key_lost, or old_key: it can be read, but
+    # not with the new key yet
     reason: str
     message: str
     key: RepositoryKeyOut
@@ -120,6 +121,7 @@ async def api_remove_repository_key(
 
 
 @router.post("/check", response_model=RepositoryCheckOut)
+@only_asks
 async def api_check_repository(
     payload: RepositoryIn,
     session: AsyncSession = DB_SESSION,

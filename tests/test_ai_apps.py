@@ -29,6 +29,7 @@ from app.models.audit import AuditEvent, through
 from app.modules.mcp import address
 from app.modules.mcp.address import _address_inside
 from app.services.build_diagnostics import anthropic_diagnoser
+from app.services.builder import Read
 from app.services.docker_engine import DockerEngine
 from app.services.error_diagnostics import anthropic_error_diagnoser
 from tetra_cli.mcp import _TOOLS
@@ -245,6 +246,19 @@ def test_the_limit_per_minute_counts_questions_and_not_what_a_tool_asks(client, 
 
 
 # ── What it may do ─────────────────────────────────────────────────────────
+
+
+def test_an_app_that_only_looks_may_ask_whether_a_repository_can_be_read(client, people, monkeypatch):
+    """A question, although it is a POST. Making a key is a change."""
+    async def readable(self, git_url, **more):
+        return Read(True)
+
+    monkeypatch.setattr("app.services.builder.Builder.readable", readable)
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
+    secret = connect(client, people.owner)["secret"]
+    ok, said = call(client, secret, "check_repository", repository="github.com/acme/shop")
+    assert ok and "The panel can read it." in said
+    assert not call(client, secret, "make_deploy_key", repository="github.com/acme/shop", confirm=True)[0]
 
 
 def test_an_app_that_only_looks_is_not_even_shown_the_rest(client, people):

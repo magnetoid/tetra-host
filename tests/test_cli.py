@@ -3239,6 +3239,23 @@ def test_key_check(monkeypatch, capsys):
     assert "The panel can read it." in capsys.readouterr().out
 
 
+def test_key_check_warns_when_only_the_old_key_works(monkeypatch, capsys):
+    message = "The panel can read it with the old key. The Git host doesn't know the new one yet."
+    _keys_panel(monkeypatch, check={"readable": True, "reason": "old_key", "message": message, "key": _KEY})
+    assert main(["deploys", "key", "check", "github.com/acme/shop"]) == 0
+    out = capsys.readouterr().out
+    assert f"! {message}" in out and "✓" not in out and "Keep the old one at the Git host" in out
+
+
+def test_key_check_of_a_key_that_is_lost_leads_to_a_new_one(monkeypatch, capsys):
+    key = {**_KEY, "in_use": _KEY["waiting"], "waiting": None}
+    _keys_panel(monkeypatch, check={
+        "readable": False, "reason": "key_lost", "message": "The key can't be read any more. Make a new one.", "key": key,
+    })
+    assert main(["deploys", "key", "check", "github.com/acme/shop"]) == 1
+    assert "tetra deploys key make github.com/acme/shop" in capsys.readouterr().err
+
+
 def test_key_check_exits_1_when_it_cant_be_read(monkeypatch, capsys):
     calls = _keys_panel(monkeypatch, check={
         "readable": False, "reason": "no_access", "message": "This repository doesn't know the panel's key.",
@@ -3274,18 +3291,26 @@ def test_key_accept_host(monkeypatch, capsys):
     assert calls == [("POST", "/repositories/host", {"repository": "git@git.example.com:a/b", "fingerprint": "SHA256:now"})]
 
 
-def test_a_failed_deploy_of_a_private_repository_leads_to_the_key(monkeypatch, capsys):
+@pytest.mark.parametrize(("error", "key", "command"), [
+    ("This repository is private, or its address is wrong.", {}, "make"),
+    # Making another one would throw away the one that was pasted.
+    ("This repository is private, or its address is wrong.", _KEY, "check"),
+    ("The Git host isn't the one it was. Check its fingerprint before you go on.", {}, "check"),
+])
+def test_a_failed_deploy_of_a_private_repository_leads_to_the_key(monkeypatch, capsys, error, key, command):
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/repositories/key"):
+            return httpx.Response(200, json=key)
         if request.method == "POST":
             return httpx.Response(200, json={"deployment_id": "dep-1"})
         if request.url.path.endswith("/logs/stream"):
             return httpx.Response(200, text='event: done\ndata: {"status": "error"}\n\n')
         return httpx.Response(200, json={
-            "id": "dep-1", "status": "error", "log": "",
-            "error": "This repository is private, or its address is wrong.",
+            "id": "dep-1", "status": "error", "log": "", "error": error,
         })
 
     monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
     monkeypatch.setattr("tetra_cli.cli.time.sleep", lambda seconds: None)
     assert main(["deploys", "git", "github.com/acme/shop", "--name", "shop"]) == 1
-    assert "tetra deploys key make github.com/acme/shop" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"tetra deploys key {command} github.com/acme/shop" in err and err.count("tetra deploys key") == 1

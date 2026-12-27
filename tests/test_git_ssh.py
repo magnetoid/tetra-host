@@ -1,9 +1,13 @@
 """Git reads a private repository with a key that is there for one call."""
 
 import asyncio
+import contextlib
+import os
 import shlex
+import signal
 import stat
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -137,13 +141,35 @@ def test_a_host_that_isnt_public_is_never_asked(internet):
     assert not seen and list(internet.iterdir()) == []
 
 
-@pytest.mark.parametrize("address", ["git@inside.example.com:acme/shop.git", "ssh://git@github.com/acme/shop"])
+@pytest.mark.parametrize("address", ["git@inside.example.com:acme/shop.git", "ssh://git@git.example.com/acme/shop"])
 def test_an_ssh_address_without_a_key_connects_nowhere(address):
     builder, seen = git()
     with pytest.raises(BuildError) as refused:
         asyncio.run(builder.clone(address, "main", "/d"))
     assert refused.value.message == UNKNOWN
     assert asyncio.run(builder.readable(address)).reason == "no_access"
+    assert not seen
+
+
+@pytest.mark.parametrize("address", ["git@github.com:Acme/shop.git", "ssh://git@github.com/acme/shop"])
+def test_the_ssh_address_of_a_public_repository_works_without_a_key(address):
+    """It is what the big hosts show under Clone, SSH, and they give the same code to anybody over https."""
+    builder, seen = git()
+    assert asyncio.run(builder.readable(address)).ok
+    assert asyncio.run(builder.clone(address, "main", "/d")) == SHA
+    assert all("https://github.com/acme/shop.git" in call.argv for call in seen[:2])
+    assert not asked(seen)
+
+
+def test_a_server_without_ssh_says_so(monkeypatch):
+    """Its shell writes "ssh: not found", which must not read as a key that the repository doesn't know."""
+    monkeypatch.setattr("app.services.builder.shutil.which", lambda name: None)
+    builder, seen = git()
+    for work in (builder.readable("x", access=access()), builder.clone("x", "main", "/d", access=access())):
+        with pytest.raises(BuildError) as failed:
+            asyncio.run(work)
+        assert failed.value.code == 503
+        assert failed.value.message == "This server can't read private repositories yet: ssh isn't installed on it."
     assert not seen
 
 
@@ -190,6 +216,8 @@ CHANGED = f"{'@' * 59}\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!   
     ("git@github.com: Permission denied (publickey).", "no_access", UNKNOWN),
     ("ERROR: Repository not found.\nfatal: Could not read from remote repository.", "no_access", UNKNOWN),
     ("remote: The project you were looking for could not be found or you don't have permission", "no_access", UNKNOWN),
+    ("fatal: repository 'https://git.example.com/a/b/' not found", "no_access", UNKNOWN),
+    ("fatal: '/srv/shop.git' does not appear to be a git repository", "no_access", UNKNOWN),
     ("Host key verification failed.", "host_changed", OTHER_HOST),
     (CHANGED, "host_changed", OTHER_HOST),
     ("ssh: connect to host x port 22: Connection timed out", "no_answer", None),
@@ -213,6 +241,58 @@ def test_a_web_address_is_checked_without_a_key(said, reason):
         return 128, "", said
 
     assert asyncio.run(Builder(runner=run).readable("https://github.com/acme/shop")).reason == reason
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_a_branch_that_isnt_there_isnt_a_key_problem(private):
+    said = "warning: Could not find remote branch main to clone.\nfatal: Remote branch main not found in upstream origin"
+    builder, _ = git(answer=(128, "", said))
+
+    async def run(argv, cwd, env=None):
+        return (128, "", said)
+
+    builder = builder if private else Builder(runner=run)
+    with pytest.raises(BuildError) as failed:
+        asyncio.run(builder.clone("https://github.com/acme/shop", "main", "/d", access=access() if private else None))
+    assert failed.value.message.startswith("There is no branch 'main' in this repository.")
+    assert "key" not in failed.value.message
+
+
+def test_a_deploy_from_a_changed_host_says_where_to_look():
+    for address, more in (("git@git.example.com:a/b", " Check access in the app's Git settings to see it."), ("github.com/a/b", "")):
+        builder, _ = git(answer=(128, "", CHANGED))
+        with pytest.raises(BuildError) as failed:
+            asyncio.run(builder.clone("x", "main", "/d", access=access(address)))
+        assert failed.value.message.startswith(f"{OTHER_HOST}{more} (")
+
+
+def test_a_command_ends_together_with_what_it_started(tmp_path):
+    """git's helper holds git's output open, and would go on after git alone is killed. A check that
+    took too long and a deploy that somebody cancelled end this way."""
+    helper, program = tmp_path / "helper", tmp_path / "git"
+    program.write_text(f"#!/bin/sh\nsleep 90 &\necho $! > {helper}.new && mv {helper}.new {helper}\nwait\n")
+    program.chmod(0o755)
+
+    async def stopped() -> bool:
+        look = asyncio.create_task(Builder(git_bin=str(program)).readable("https://github.com/acme/shop"))
+        while not helper.exists() and not look.done():
+            await asyncio.sleep(0.05)
+        look.cancel()
+        done, _ = await asyncio.wait({look}, timeout=8)
+        return bool(done)
+
+    try:
+        assert asyncio.run(stopped())
+        for _ in range(80):
+            try:
+                os.kill(int(helper.read_text()), 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        raise AssertionError("the helper still runs")
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(int(helper.read_text()), signal.SIGKILL)
 
 
 def test_a_check_doesnt_wait_for_ever(monkeypatch):

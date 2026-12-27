@@ -31,7 +31,16 @@ from app.services.repository import Repository, add_key_url, repository_of
 
 READABLE = "The panel can read it."
 UNREADABLE_KEY = "The key can't be read any more. Make a new one."
-MESSAGES = {**WHY_NOT, "": READABLE, NO_ANSWER: "The Git host didn't answer. Try again in a moment."}
+# More answers of a check, beside those of ``Builder.readable``.
+OLD_KEY, KEY_LOST = "old_key", "key_lost"
+MESSAGES = {
+    **WHY_NOT,
+    "": READABLE,
+    NO_ANSWER: "The Git host didn't answer. Try again in a moment.",
+    OLD_KEY: "The panel can read it with the old key. The Git host doesn't know the new one yet.",
+    KEY_LOST: UNREADABLE_KEY,
+}
+NO_KEY = "The panel can't read this repository. Check the address. A private one needs a deploy key."
 
 
 class KeyProblem(Exception):
@@ -73,6 +82,7 @@ class KeyView:
 @dataclass(frozen=True, slots=True)
 class Check:
     readable: bool
+    # Empty, or what stands in the way. ``OLD_KEY`` comes with a repository that can be read.
     reason: str
     message: str
     key: KeyView
@@ -114,6 +124,16 @@ class DeployKeys:
         )
         return {row.state: row for row in found}
 
+    async def _known_host(self, tenant_id: str, repository: Repository) -> str:
+        """The identity this team already expects from the host, from its key for another repository."""
+        there = repository.key.split("/", 1)[0] + "/"
+        return await self.session.scalar(
+            select(DeployKey.host_key)
+            .where(DeployKey.tenant_id == tenant_id, DeployKey.host_key != "",
+                   DeployKey.repository.startswith(there, autoescape=True))
+            .limit(1)
+        ) or ""
+
     async def _view(self, tenant_id: str, repository: Repository | None) -> KeyView:
         if repository is None:
             return KeyView()
@@ -141,6 +161,7 @@ class DeployKeys:
                 "git@git.example.com:acme/shop.git.",
                 422,
             )
+        await self.session.commit()  # as in ``check``
         async with one_at_a_time(f"deploy-keys:{tenant_id}"):
             rows = await self._rows(tenant_id, repository)
             known = next(iter(rows.values()), None)
@@ -156,10 +177,10 @@ class DeployKeys:
                 public_key=key.public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode(),
                 private_key=secrets.encrypt(private),
                 # A new key says nothing about who the host is.
-                host_key=known.host_key if known else "",
+                host_key=known.host_key if known else await self._known_host(tenant_id, repository),
                 offered_host_key=known.offered_host_key if known else "",
             ))
-            await self.session.flush()
+            await self.session.commit()  # before the next one's turn, who must see it
             return await self._view(tenant_id, repository)
 
     async def remove(self, tenant_id: str, address: str) -> None:
@@ -205,34 +226,59 @@ class DeployKeys:
         A waiting key that the host knows takes the place of the one in use.
         """
         repository = repository_of(address)
+        # Nothing of the database is held while git talks to a host, or while this waits for its
+        # turn: a few checks of a slow host would take all the connections that the panel has.
+        await self.session.commit()
         async with one_at_a_time(f"deploy-keys:{tenant_id}"):
-            rows = await self._rows(tenant_id, repository) if repository else {}
-            tries = [
-                (rows[state].id, rows[state].private_key, rows[state].host_key)
-                for state in (WAITING, IN_USE) if state in rows
-            ]
-            # Nothing of the database is held while git talks to a host.
-            await self.session.commit()
-            for row_id, token, host_key in tries:
-                access = self._access(repository, token, host_key)
-                read = await self.git.readable(access.repository.ssh_url, access=access)
-                if read.reason == HOST_CHANGED:
-                    await self._host_changed(tenant_id, access)
-                elif read.host_key and not host_key and repository.host not in HOST_KEYS:
-                    await self._set_host(tenant_id, repository, host_key=read.host_key)
-                if read.ok:
-                    await self._passed(row_id)
-                if read.ok or read.reason != NO_ACCESS:
-                    return await self._answer(tenant_id, repository, read)
-            read = await self.git.readable(address, panel_access=panel_access)
-            if read.ok and IN_USE in rows:
-                # The host forgot the key and needs none: a deploy mustn't go on offering it.
-                await self.session.execute(delete(DeployKey).where(DeployKey.id == rows[IN_USE].id))
-            return await self._answer(tenant_id, repository, read)
+            read, message = await self._look(tenant_id, repository, address, panel_access)
+            await self.session.commit()  # before the next one's turn, who must see it
+            return Check(read.ok, read.reason, message or MESSAGES.get(read.reason, read.reason),
+                         await self._view(tenant_id, repository))
 
-    async def _answer(self, tenant_id: str, repository: Repository | None, read: Read) -> Check:
-        return Check(read.ok, read.reason, MESSAGES.get(read.reason, read.reason),
-                     await self._view(tenant_id, repository))
+    async def _look(
+        self, tenant_id: str, repository: Repository | None, address: str, panel_access: bool
+    ) -> tuple[Read, str]:
+        """What the host says, and words of its own if the usual ones for it don't fit."""
+        rows = await self._rows(tenant_id, repository) if repository else {}
+        tries = [
+            (state, rows[state].id, rows[state].private_key, rows[state].host_key)
+            for state in (WAITING, IN_USE) if state in rows
+        ]
+        await self.session.commit()
+        refused, lost = False, False
+        for state, row_id, token, host_key in tries:
+            try:
+                access = self._access(repository, token, host_key)
+            except KeyProblem:
+                lost = True
+                continue
+            read = await self.git.readable(access.repository.ssh_url, access=access)
+            await self._heard(tenant_id, access, read)
+            if read.ok:
+                await self._passed(row_id)
+                return (Read(True, OLD_KEY) if refused and state == IN_USE else read), ""
+            if read.reason != NO_ACCESS:
+                return read, ""
+            refused = True
+        read = await self.git.readable(address, panel_access=panel_access)
+        if read.ok and IN_USE in rows:
+            # The host forgot the key and needs none: a deploy mustn't go on offering it.
+            await self.session.execute(delete(DeployKey).where(DeployKey.id == rows[IN_USE].id))
+        if read.reason == NO_ACCESS and not refused:
+            return (Read(False, KEY_LOST), "") if lost else (read, NO_KEY)
+        return read, ""
+
+    async def _heard(self, tenant_id: str, access: GitAccess, read: Read) -> None:
+        """Keeps who the host said it is, if that isn't one the panel comes with."""
+        if access.repository.host in HOST_KEYS:
+            return
+        if read.reason == HOST_CHANGED:
+            await self._host_changed(tenant_id, access)
+        elif read.host_key and not access.host_key:
+            await self._set_host(tenant_id, access.repository, host_key=read.host_key)
+        elif read.ok or read.reason == NO_ACCESS:
+            # It showed the identity it had to: another one that was seen before isn't on offer any more.
+            await self._set_host(tenant_id, access.repository, offered_host_key="")
 
     async def _set_host(self, tenant_id: str, repository: Repository, **values: str) -> None:
         await self.session.execute(
@@ -244,8 +290,6 @@ class DeployKeys:
     async def _host_changed(self, tenant_id: str, access: GitAccess) -> None:
         """Keeps who the host says it is now. It is asked without a key: nobody knows yet who it is."""
         repository = access.repository
-        if repository.host in HOST_KEYS:
-            return
         seen = await self.git.readable(repository.ssh_url, access=GitAccess(repository, "", ""))
         if seen.host_key and seen.reason != HOST_CHANGED:
             await self._set_host(tenant_id, repository, offered_host_key=seen.host_key)

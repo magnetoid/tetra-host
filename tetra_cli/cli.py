@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import contextlib
 import getpass
 import json
 import os
@@ -2307,7 +2308,15 @@ def cmd_deploys_git(args: argparse.Namespace) -> int:
     cancelled = status["status"] == "cancelled"
     error = status.get("error") or ""
     code = die(error or ("the deployment was cancelled" if cancelled else "build failed"))
-    if "repository is private" in error or "panel's key" in error:
+    private = "repository is private" in error or "panel's key" in error
+    # Making a key throws away one that waits, which may be pasted at the Git host already.
+    waits = None
+    if private:
+        with contextlib.suppress(TetraError):
+            waits = (client.repository_key(args.git_url) or {}).get("waiting")
+    if waits or "Git host isn't the one it was" in error:
+        print(c(f"next: tetra deploys key check {args.git_url}", "90"), file=sys.stderr)
+    elif private:
         print(c(f"a private repository needs a deploy key: tetra deploys key make {args.git_url}", "90"),
               file=sys.stderr)
     return code
@@ -2490,6 +2499,10 @@ def cmd_deploys_key_make(args: argparse.Namespace) -> int:
 
 def cmd_deploys_key_check(args: argparse.Namespace) -> int:
     found = client_from_config().check_repository(args.repository)
+    if found.get("reason") == "old_key":
+        print(c("! ", "33") + found.get("message", ""))
+        print("  Keep the old one at the Git host until a check passes with the new one.")
+        return 0
     if found.get("readable"):
         print(c("✓ ", "32") + found.get("message", ""))
         return 0
@@ -2500,9 +2513,10 @@ def cmd_deploys_key_check(args: argparse.Namespace) -> int:
         print(f"  it is now: {key['offered_host_fingerprint']}", file=sys.stderr)
         print("  If the host's own pages show the new one: "
               f"tetra deploys key accept-host {args.repository} {key['offered_host_fingerprint']}", file=sys.stderr)
-    elif found.get("reason") == "no_access" and not key.get("in_use") and not key.get("waiting"):
-        print(c(f"  a private repository needs a deploy key: tetra deploys key make {args.repository}", "90"),
-              file=sys.stderr)
+    elif found.get("reason") == "key_lost" or (
+        found.get("reason") == "no_access" and not key.get("in_use") and not key.get("waiting")
+    ):
+        print(f"  tetra deploys key make {args.repository}", file=sys.stderr)
     return code
 
 
