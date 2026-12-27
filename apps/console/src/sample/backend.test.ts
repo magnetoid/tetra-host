@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Address, DnsAnswer, DomainsOverview, ProjectAddresses } from "@/contract/domains"
 import type { ProjectMapData } from "@/contract/map"
-import type { MailboxChanged, MailDomainDetail, MailSetup } from "@/contract/mail"
+import type { MailBackups, MailboxBackups, MailboxChanged, MailboxRestoreStarted, MailDomainDetail, MailSetup } from "@/contract/mail"
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
 import type { AppDetail, Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
@@ -520,6 +520,56 @@ describe("mail", () => {
     expect((call("GET", "/mail/quarantine?domain=harborcafe.example").body as unknown[]).length).toBe(0)
     call("POST", "/mail/quarantine/actions", { ids: [1], action: "release" })
     expect((call("GET", "/mail/quarantine").body as unknown[]).length).toBe(1)
+  })
+})
+
+describe("backups of mail", () => {
+  const seen = (address: string) => call("GET", `/mail/mailboxes/${address}/backups`).body as MailboxBackups
+  const deleted = () => (call("GET", "/mail/domains/northlight.example/backups").body as MailBackups).deleted.map((d) => d.address)
+
+  it("brings a mailbox back step by step, each time into a folder of its own", () => {
+    const restore = () => call("POST", "/mail/mailboxes/sam@northlight.example/restore", { backup_id: "bk-mail-2" })
+    const first = restore()
+    expect(first).toMatchObject({ status: 202, body: { password: "", restore: { status: "waiting", messages: null } } })
+    expect(restore().status).toBe(409)
+    expect(["waiting", "running", "ok"].map(() => seen("sam@northlight.example").restores[0].status)).toEqual(["waiting", "running", "ok"])
+    expect(seen("sam@northlight.example").restores[0].messages).toBe(760)
+    // Which name is free is only known once mail goes into it.
+    expect((first.body as MailboxRestoreStarted).restore.folder).toBe("")
+    const { folder } = seen("sam@northlight.example").restores[0]
+    expect(folder).toMatch(/^Restored \d+ \w+$/)
+    expect((restore().body as MailboxRestoreStarted).restore.folder).toBe("")
+    seen("sam@northlight.example")
+    expect(seen("sam@northlight.example").restores[0].folder).toBe(`${folder} 2`)
+  })
+
+  it("refuses to make a mailbox again when the plan has no room for its mail, or its address is an alias", () => {
+    const again = () => call("POST", "/mail/mailboxes/lena@northlight.example/restore", { backup_id: "bk-mail-1" })
+    const held = store.backups.mail.made.flatMap((b) => b.held.filter((h) => h.address === "lena@northlight.example"))
+    const { bytes } = held[0]
+    held.forEach((h) => { h.bytes = 900 * 1024 ** 3 })
+    expect(again()).toMatchObject({ status: 409, body: { detail: expect.stringContaining("your plan has") } })
+    held.forEach((h) => { h.bytes = bytes })
+    store.mail.aliases[0].address = "lena@northlight.example"
+    expect(again()).toMatchObject({ status: 409, body: { detail: expect.stringContaining("is an alias now") } })
+    expect(store.mail.mailboxes.some((m) => m.username === "lena@northlight.example")).toBe(false)
+  })
+
+  it("lists a deleted mailbox until it is made again", () => {
+    expect(deleted()).toEqual(["lena@northlight.example"])
+    call("DELETE", "/mail/mailboxes/sam@northlight.example")
+    expect(deleted()).toEqual(["lena@northlight.example", "sam@northlight.example"])
+    const made = call("POST", "/mail/mailboxes/lena@northlight.example/restore", { backup_id: "bk-mail-1" }).body as MailboxRestoreStarted
+    expect(made.password).toMatch(/^smpl-/)
+    expect(deleted()).toEqual(["sam@northlight.example"])
+    expect(call("GET", "/mail/mailboxes/ann@elsewhere.example/backups").status).toBe(404)
+  })
+
+  it("backs up all mail, as often as was chosen", () => {
+    expect(call("PUT", "/admin/backups/mail", { every_hours: 5 }).status).toBe(422)
+    expect(call("PUT", "/admin/backups/mail", { every_hours: 24 }).body).toMatchObject({ found: true, every_hours: 24 })
+    expect(call("POST", "/admin/backups/mail")).toMatchObject({ status: 202, body: { kind: "mail" } })
+    expect(seen("sam@northlight.example").backups).toHaveLength(4)
   })
 })
 

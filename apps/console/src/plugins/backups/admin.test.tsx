@@ -2,6 +2,7 @@ import { cleanup, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
+import { formatDayTime } from "@/lib/format"
 import { forgetBackups } from "@/sample/backups"
 import { openAdmin, setStage, stage } from "@/test/admin"
 
@@ -105,4 +106,56 @@ it("backs up the panel itself", async () => {
   await userEvent.click(panel.getByRole("button", { name: "Back up now" }))
   expect(client).toHaveBeenCalledWith("/admin/backups/panel", { method: "POST" })
   expect(await screen.findByText("The backup of the panel has started.")).toBeInTheDocument()
+})
+
+it("says what is not protected, at the top", async () => {
+  forgetBackups(stage.store)
+  await openAdmin("backups")
+  expect(screen.getByText("Nothing is protected yet: no app, no mail and not the panel.")).toBeInTheDocument()
+  cleanup()
+  setStage(client, server)
+  Object.assign(stage.store.backups.storage, { connected: false, bucket: "" })
+  await openAdmin("backups")
+  expect(screen.getByText("Everything is lost together with this server until a storage is connected.")).toBeInTheDocument()
+  cleanup()
+  setStage(client, server)
+  await openAdmin("backups")
+  expect(screen.queryByText(/Nothing is protected yet|Everything is lost together/)).not.toBeInTheDocument()
+})
+
+it("backs up the mail server, now and as often as was chosen", async () => {
+  await openAdmin("backups")
+  const mail = within(screen.getByRole("region", { name: "The mail server" }))
+  expect(mail.getByText("4 messages came or were moved meanwhile. They are in the next backup.")).toBeInTheDocument()
+  expect(mail.getByRole("combobox", { name: "How often mail is backed up" })).toHaveDisplayValue("Every 6 hours")
+  await userEvent.selectOptions(mail.getByRole("combobox"), "Once a day")
+  expect(client).toHaveBeenCalledWith("/admin/backups/mail", { method: "PUT", body: { every_hours: 24 } })
+  await userEvent.click(mail.getByRole("button", { name: "Back up now" }))
+  expect(client).toHaveBeenCalledWith("/admin/backups/mail", { method: "POST", body: undefined })
+  expect(await screen.findByText("The backup of the mail server has started.")).toBeInTheDocument()
+})
+
+it("says when the last good backup of mail was, after one that failed", async () => {
+  const [last, good] = stage.store.backups.mail.made
+  Object.assign(last, { status: "error", error: "The disk is full." })
+  await openAdmin("backups")
+  expect(screen.getByText(`The last good one is from ${formatDayTime(good.created_at)}.`)).toBeInTheDocument()
+  cleanup()
+  stage.store.backups.mail.made = [last]
+  await openAdmin("backups")
+  expect(screen.getByText("None of the last ones was good.")).toBeInTheDocument()
+})
+
+it("says when the mail server isn't here, or can't be backed up", async () => {
+  const mail = { found: false as boolean | null, problem: "", every_hours: 6, backups: [] }
+  stage.answer = (path, body) => (path === "/admin/backups" ? { ...(body as object), mail } : body)
+  await openAdmin("backups")
+  const card = () => within(screen.getByRole("region", { name: "The mail server" }))
+  expect(card().getByText("Mailcow isn't on this server, so the panel doesn't back up its mail.")).toBeInTheDocument()
+  expect(card().queryByRole("button")).not.toBeInTheDocument()
+  cleanup()
+  Object.assign(mail, { found: null, problem: "The server didn't answer, so it isn't known whether Mailcow is here." })
+  await openAdmin("backups")
+  expect(card().getByText("Not backed up yet")).toBeInTheDocument()
+  expect(card().getByRole("status")).toHaveTextContent("it isn't known whether Mailcow is here")
 })

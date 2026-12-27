@@ -100,12 +100,13 @@ def test_everything_counts_and_only_pages_are_kept_by_themselves(router):
 
 
 def test_a_page_is_kept_without_what_leads_to_a_person(router):
-    router.serves("/menu?email=ada@new.example", Referer="https://www.google.com/search?q=ada")
+    router.serves("/menu?email=zoe@new.example", Referer="https://www.google.com/search?q=zoe")
     count(router)
     (view,) = kept()
     assert (view.at, view.path, view.referrer) == (int(NOON), "/menu", "google.com")
     everything = " ".join(str(v) for v in vars(view).values())
-    assert not any(word in everything for word in ("203.0.113", "Firefox", "ada", "172.18"))
+    # No word made only of the letters a to f: the visitor's mark holds one by chance now and then.
+    assert not any(word in everything for word in ("203.0.113", "Firefox", "zoe", "172.18"))
 
 
 @pytest.mark.parametrize("hit", [

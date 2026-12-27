@@ -1,11 +1,11 @@
 """the panel sends email: its setup, its outbox, and links for a new password
 
 Revision ID: 0030_panel_email
-Revises: 0026_unfinished_installs
+Revises: 0027_mail_backups
 Create Date: 2026-12-27
 
-Three new tables and one column. 0027 to 0029 belong to work that isn't merged yet: whoever merges
-this after them points ``down_revision`` at the newest one.
+Three new tables and one column. 0028 and 0029 belong to work that isn't merged yet: whoever merges
+one of them after this points its ``down_revision`` here, or this one at it.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0030_panel_email"
-down_revision: str | None = "0026_unfinished_installs"
+down_revision: str | None = "0027_mail_backups"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.db import close_db, init_db, session_scope
 from app.models import Environment, Tenant, WorkspaceApp, WorkspaceProject
 from app.models.backup import Backup, BackupStorage, BackupStore
+from app.modules.backups import mail
 from app.modules.backups.runner import DUMP, GB, BackupRunner
 from app.services.docker_engine import DockerEngine
 from app.services.restic import Snapshot
@@ -44,6 +45,8 @@ class World:
         self.names = ["photo.jpg"]
         self.dumped = b"select 1;"
         self.count = 0
+        # What each store has: by place, the id and tags of each backup.
+        self.held = {"here": [], "away": []}
         # How often the database says that it isn't ready yet.
         self.asleep = 0
         self.engine = DockerEngine(runner=self._docker, pipe_runner=self._pipe)
@@ -95,18 +98,31 @@ class World:
     async def init(self, repo, *, like=None):
         self._say(f"init {place(repo)}{' like here' if like else ''}")
 
-    async def backup(self, repo, source, tags, *, host="tetra", inside=None):
+    async def backup(self, repo, source, tags, *, host="tetra", inside=None, moving=False):
         assert source.read_only
         self._say(f"backup {place(repo)} {source.source.rsplit('/', 1)[-1]}")
         self.count += 1
+        self.held[place(repo)].append((f"snap-{self.count}", tags))
         return Snapshot(id=f"snap-{self.count}", files=2, bytes=self.bytes, added=10)
 
     async def copy(self, source, target, snapshot, tag):
         self._say(f"copy {snapshot}")
+        self.held["away"] += [(f"far-{snapshot}", tags) for i, tags in self.held["here"] if i == snapshot]
         return f"far-{snapshot}"
 
     async def forget(self, repo, snapshots):
         self._say(f"forget {place(repo)} {' '.join(sorted(snapshots))}")
+        self.held[place(repo)] = [held for held in self.held[place(repo)] if held[0] not in snapshots]
+
+    async def snapshots(self, repo):
+        self._say_only(f"look {place(repo)}")
+        return list(self.held[place(repo)])
+
+    def _say_only(self, what):
+        """Fails when it is to, and isn't written down."""
+        for part, problem in self.broken.items():
+            if part in what:
+                raise problem
 
     async def tidy(self, repo):
         self._say(f"tidy {place(repo)}")
@@ -122,11 +138,59 @@ class World:
     async def empty(self, target):
         self._say(f"empty {target.source}")
 
-    async def size(self, source):
+    async def size(self, source, *, moving=False):
         return self.bytes
 
     async def names_in(self, source):
         return self.names
+
+
+class MailWorld(World):
+    """A server with a Mailcow. ``absent`` says how many messages each pass leaves out."""
+
+    def __init__(self):
+        self.mailcow = {"post": "/opt/post"}
+        self.volumes = list(mail.VOLUMES.values())
+        self.who = {"ana@shop.example": (206, 5000, 100_000), "bob@other.example": (0, 0, 0)}
+        self.absent = []
+        # Or: how many of five messages each pass has.
+        self.holds = []
+        self.mail_problem = ""
+        self.searched = 0
+        self.docker_api = "1.45"
+        super().__init__()
+
+    async def _docker(self, argv, stdin, env):
+        told = " ".join(argv)
+        if argv[1] == "ps" and f"service={mail.DOVECOT}" in told:
+            self.searched += 1
+            lines = [json.dumps({"stack": s, "folder": f}) for s, f in self.mailcow.items()]
+            return 0, "\n".join(lines), ""
+        if argv[1] == "version":
+            return 0, f"{self.docker_api}\n", ""
+        if argv[1:3] == ["volume", "ls"] and "project=post" in told:
+            return 0, "\n".join(json.dumps({"volume": v, "name": f"post_{v}"}) for v in self.volumes), ""
+        if "exec" in argv and argv[-4].endswith("-mailcow"):
+            return await self.in_mailcow(argv[-4], argv[-1])
+        return await super()._docker(argv, stdin, env)
+
+    async def in_mailcow(self, service, script):
+        if self.mail_problem:
+            return 1, "", self.mail_problem
+        if service == mail.MYSQL_SERVICE:
+            rows = ("\t".join([address, *map(str, held)]) for address, held in self.who.items())
+            return 0, "\n".join(rows), ""
+        self.said.append(f"{service}: {script}")
+        return 0, "", ""
+
+    async def files_in(self, source):
+        assert source.read_only and source.source == "post_vmail-vol-1"
+        left_out = 4 if self.holds else self.absent.pop(0) if self.absent else 0
+        return [f"{source.target}/shop.example/ana/Maildir/cur/{n}.x:2," for n in range(left_out + 1)]
+
+    async def listed(self, repo, snapshot, folder):
+        held = self.holds.pop(0) if self.holds else 1
+        return [f"{folder}/shop.example/ana/Maildir/cur/{n}.x:2,S" for n in range(held)]
 
 
 def place(repo):

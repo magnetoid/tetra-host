@@ -609,7 +609,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return domains(store, method, parts, query, data, now)
   }
   if (parts[0] === "mail") {
-    return mail(store, method, parts, query, data)
+    return mail(store, method, parts, query, data, now)
   }
   if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2])
   if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {

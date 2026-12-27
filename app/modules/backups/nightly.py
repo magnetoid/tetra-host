@@ -10,6 +10,7 @@ import httpx
 from app.config import get_settings
 from app.db import session_scope
 from app.models.backup import BackupStorage, utc_now
+from app.modules.backups.mailboxes import Mailboxes
 from app.modules.backups.restore import Restores
 from app.modules.backups.runner import BackupRunner, aware
 from app.modules.backups.setup import check_storage
@@ -30,7 +31,8 @@ async def tick(now: datetime, client: httpx.AsyncClient) -> int:
     if not get_settings().enable_provider_actions:
         return 0
     runner = BackupRunner()
-    queued = int(await runner.run_due_panel(now)) + await runner.run_due(now)
+    queued = int(await runner.run_due_panel(now)) + int(await runner.run_due_mail(now))
+    queued += await runner.run_due(now)
     start_work(client, now=now)
     return queued
 
@@ -64,6 +66,7 @@ async def _recover() -> bool:
         async with ones_turn():
             await runner.recover()
             await Restores(runner).recover()
+            await Mailboxes(runner).recover()
     except Exception:  # noqa: BLE001 — Docker may be down, and the panel must go on anyway
         logger.exception("what was cut off couldn't be put right")
         return False
@@ -78,6 +81,7 @@ async def _work(client: httpx.AsyncClient | None, now: datetime | None) -> None:
     runner = BackupRunner()
     try:
         await runner.wake()
+        await Mailboxes(runner).pick_up()
         while await runner.work():
             pass
         await runner.tell(utc_now())

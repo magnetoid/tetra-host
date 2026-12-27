@@ -6,7 +6,7 @@ export type Backup = {
   app: string
   item: string
   label: string
-  /** "files", "panel", or the kind of database. */
+  /** "files", "panel", "mail", or the kind of database. */
   kind: string
   trigger: string
   status: "waiting" | "running" | "ok" | "error"
@@ -64,6 +64,9 @@ export type TeamBackups = {
   away_bytes: number
 }
 
+/** Of all mail, the newest first. `found` is null when Docker didn't answer. */
+export type MailServerBackups = { found: boolean | null; problem: string; every_hours: number; backups: Backup[] }
+
 export type AdminBackups = {
   recovery_key_made: boolean
   recovery_key_confirmed_at: string | null
@@ -71,6 +74,7 @@ export type AdminBackups = {
   teams: TeamBackups[]
   /** The panel's own, the newest first. */
   panel: Backup[]
+  mail: MailServerBackups
   free_bytes: number
   keep_free_bytes: number
 }

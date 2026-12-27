@@ -10,7 +10,14 @@ from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
 from app.models.app_settings import AppSettings
 from app.models.audit import AuditEvent
-from app.models.backup import Backup, BackupPlan, BackupStorage, BackupStore
+from app.models.backup import (
+    Backup,
+    BackupMailbox,
+    BackupPlan,
+    BackupStorage,
+    BackupStore,
+    MailboxRestore,
+)
 from app.models.billing import (
     AiUsageEvent,
     CreditTransaction,
@@ -54,6 +61,7 @@ __all__ = [
     "AppSettings",
     "AuditEvent",
     "Backup",
+    "BackupMailbox",
     "BackupPlan",
     "BackupStorage",
     "BackupStore",
@@ -65,6 +73,7 @@ __all__ = [
     "Domain",
     "ImportRun",
     "KeptData",
+    "MailboxRestore",
     "MapPlace",
     "JobRun",
     "ManagedDatabase",
