@@ -7,7 +7,7 @@ call of git that needs it (``GitAccess``), and only for deploys of the team that
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -262,3 +262,53 @@ class DeployKeys:
             row.state = IN_USE
         row.checked_at = utc_now()
         await self.session.flush()
+
+
+UNUSED_DAYS = 7
+
+
+async def repositories_of(session: AsyncSession, tenant_id: str, project: str | None = None) -> set[str]:
+    """The repositories that the team's apps are deployed from, or one of its apps."""
+    from app.models import AppSettings, DeployHook, Deployment
+
+    found: set[str] = set()
+    for column, more in (
+        (AppSettings.repository, AppSettings), (DeployHook.git_url, DeployHook), (Deployment.git_url, Deployment),
+    ):
+        asked = select(column).where(more.tenant_id == tenant_id).distinct()
+        if project is not None:
+            asked = asked.where(more.project == project)
+        if more is Deployment:
+            asked = asked.where(Deployment.removed_at.is_(None))
+        for address in await session.scalars(asked):
+            if repository := repository_of(address or ""):
+                found.add(repository.key)
+    return found
+
+
+async def drop_keys_without_an_app(session: AsyncSession, tenant_id: str, repositories: set[str]) -> None:
+    """An app was removed. A key that only it used would stay able to read the repository for ever."""
+    if gone := repositories - await repositories_of(session, tenant_id):
+        await session.execute(
+            delete(DeployKey).where(DeployKey.tenant_id == tenant_id, DeployKey.repository.in_(gone))
+        )
+
+
+async def drop_unused(now: datetime) -> int:
+    """Keys that were made or checked and then never deployed with."""
+    from app.db import session_scope
+
+    old = now - timedelta(days=UNUSED_DAYS)
+    dropped = 0
+    async with session_scope() as session:
+        rows = list(await session.scalars(select(DeployKey).where(DeployKey.made_at < old)))
+        used: dict[str, set[str]] = {}
+        for row in rows:
+            if row.checked_at and _utc(row.checked_at) >= old:
+                continue
+            if row.tenant_id not in used:
+                used[row.tenant_id] = await repositories_of(session, row.tenant_id)
+            if row.repository not in used[row.tenant_id]:
+                await session.delete(row)
+                dropped += 1
+    return dropped

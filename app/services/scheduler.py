@@ -126,6 +126,15 @@ async def delete_old_page_views(now: datetime) -> None:
         logger.info("deleted %d old page view(s)", await delete_old_views())
 
 
+async def drop_unused_deploy_keys(now: datetime) -> None:
+    """Once an hour."""
+    if now.minute == 41:
+        from app.services.deploy_keys import drop_unused
+
+        if dropped := await drop_unused(now):
+            logger.info("removed %d deploy key(s) that no app uses", dropped)
+
+
 def _this_minute() -> datetime:
     return datetime.now(UTC).replace(second=0, microsecond=0)
 
@@ -245,6 +254,11 @@ async def _loop(
                 await delete_old_page_views(minute)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop
             logger.exception("old page views couldn't be deleted")
+        try:
+            for minute in minutes:
+                await drop_unused_deploy_keys(minute)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("unused deploy keys couldn't be removed")
 
 
 async def _find_what_was_cut_off() -> set[str]:

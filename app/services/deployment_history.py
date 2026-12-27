@@ -17,6 +17,7 @@ from app.models import (
     RemovedTraffic,
 )
 from app.models.deployment import utc_now
+from app.services.deploy_keys import drop_keys_without_an_app, repositories_of
 
 
 async def forget_app(session: AsyncSession, tenant_id: str | None, project: str) -> None:
@@ -38,6 +39,7 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
     """The app was removed. Besides its history, its variables, push hooks, domains and
     visitor counts go, or the next app of this name would get the old secrets, visitors and
     numbers, and be deployed from the old repository. Domains with a route need ``DomainsService.remove_app`` before this."""
+    read_from = await repositories_of(session, tenant_id or "", project)
     await forget_app(session, tenant_id, project)
     await _delete_all(session, AppEnvVar, tenant_id, project)
     await _delete_all(session, DeployHook, tenant_id, project)
@@ -55,6 +57,8 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
     await session.execute(delete(PageView).where(PageView.site_id.in_(sites)))
     await session.execute(delete(AppRequests).where(AppRequests.site_id.in_(sites)))
     await _delete_all(session, AnalyticsSite, tenant_id, project)
+    # Last, when nothing of this app counts as using them any more.
+    await drop_keys_without_an_app(session, tenant_id or "", read_from)
 
 
 async def drop_other_hooks(

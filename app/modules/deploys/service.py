@@ -48,6 +48,7 @@ from app.modules.workspaces.service import WorkspaceService
 from app.services.app_origin import refuse_other_origins
 from app.services.app_turns import one_at_a_time
 from app.services.builder import Builder, BuildError, Source, is_git_address
+from app.services.deploy_keys import DeployKeys, KeyProblem
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import app_hostname, apply_edge, edge_enabled
@@ -454,6 +455,8 @@ class DeploysService:
                     # Whose app it is counts, not who started it: its team reads what is built.
                     owner = await session.get(Tenant, tenant_id) if tenant_id else None
                     platform = owner is not None and owner.is_platform_scope
+                    # The team's own key for this repository, if it has one, and then nothing else.
+                    access = await DeployKeys(session, self.builder).access(tenant_id or "", git_url)
                 variables, left_out = await self.build_variables(tenant_id, env_project or project, env)
                 if variables:
                     log.append(f"→ the build gets {', '.join(variables)} (can be read in the image)")
@@ -487,7 +490,8 @@ class DeploysService:
                 build = await self.builder.build_from_git(
                     git_url, ref, project=project, commit=commit,
                     options=replace(config.build, variables=variables),
-                    on_line=_on_build_line, on_source=on_source, panel_access=platform,
+                    on_line=_on_build_line, on_source=on_source, panel_access=platform and access is None,
+                    access=access,
                     wanted_ports=[p for p in (live_port, port) if p], build_id=deployment_id[:8],
                 )
                 # Point of no return: from here the new version is pushed and started, so a
@@ -542,7 +546,7 @@ class DeploysService:
             steps.fail()
             log.append("✗ the app was removed")
             await save(status=STATUS_CANCELLED, error="The app was removed.")
-        except (BuildError, DockerEngineError) as exc:
+        except (BuildError, DockerEngineError, KeyProblem) as exc:
             logger.warning("deployment %s failed for project '%s': %s", deployment_id, project, exc)
             steps.fail()
             log.append(f"✗ {exc}")
