@@ -123,6 +123,11 @@ async def _default_runner(
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
 
+def _cut(said: str) -> str:
+    """What a command wrote when it failed: the start, and the end, which often says why."""
+    return said if len(said) <= 700 else f"{said[:500]} … {said[-200:]}"
+
+
 def _shown(line: str) -> str:
     return line.rstrip("\r") if len(line) <= MOST_OF_A_LINE else f"{line[:MOST_OF_A_LINE]} (cut)"
 
@@ -316,7 +321,7 @@ class Builder:
         except OSError as exc:
             raise BuildError(message=f"{argv[0]} not available: {exc}", code=503) from exc
         if rc != 0:
-            detail = (err.strip() or out.strip() or f"{argv[0]} failed")[:500]
+            detail = _cut(self._scrub(err.strip() or out.strip() or f"{argv[0]} failed"))
             raise BuildError(message=f"{detail} (exit {rc})", code=502)
         return out
 

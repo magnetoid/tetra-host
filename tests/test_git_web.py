@@ -105,6 +105,9 @@ def test_the_big_hosts_need_no_look_up(address):
 @pytest.mark.parametrize("address", [
     "https://git.example.com\\@inside.example.com/a/b", "https://a@git.example.com@inside.example.com/a/b",
     "https://inside%2eexample.com/a/b", "https://git.example.com:99999999/a/b", "https:///a/b",
+    # For this protocol git looks for a host in the path as well.
+    "git://git.example.com/x@[inside.example.com]:6379/b", "git://git.example.com/x%40%5Binside.example.com%5D%3A6379/b",
+    "git://me@git.example.com/a/b",
 ])
 def test_an_address_that_could_mean_two_hosts_is_refused(address):
     builder, seen = git()
@@ -173,7 +176,9 @@ def test_nobody_is_sent_on_into_the_servers_network(monkeypatch, typed, inner):
     assert len(seen) == len(more) == 1
 
 
-@pytest.mark.parametrize("to", ["https://git.example.com/login?next=/a/b", "ftp://git.example.com/a/info/refs", ""])
+@pytest.mark.parametrize("to", ["https://git.example.com/login?next=/a/b", "ftp://git.example.com/a/info/refs", "",
+    f"git://git.example.com/a/b{ASKED}", f"http://[oops/a/b{ASKED}", f"http://[foo]/a/b{ASKED}", f"//git\u2100.example.com/a{ASKED}",
+])
 def test_a_host_that_sends_on_to_no_repository_is_said_so(to):
     builder, seen = sends_on(to)
     assert asyncio.run(builder.readable("https://git.example.com/a/b")).reason == "moved"
@@ -182,6 +187,25 @@ def test_a_host_that_sends_on_to_no_repository_is_said_so(to):
         asyncio.run(builder.clone("https://git.example.com/a/b", "main", "/d"))
     assert failed.value.message.startswith(f"{SENT_ON} (")
     assert len(seen) == len(more) == 1
+
+
+def test_a_long_address_is_sent_on_like_a_short_one():
+    """What git says of it ends with the answer of the host."""
+    groups = "/".join(f"group-{n:03}" for n in range(45))
+    typed, there = f"https://git.example.com/{groups}/shop", f"https://git.example.com/{groups}/shop.git"
+    seen = []
+
+    async def run(argv, cwd, env=None):
+        if not {"ls-remote", "clone"} & set(argv):
+            return 0, SHA, ""
+        said = f"Cloning into '/d'...\nfatal: unable to access '{typed}/': The requested URL returned error: 301"
+        if "GIT_TRACE_CURL" in (env or {}):
+            return 128, "", f"12:00:00.1 http.c:845  <= Recv header: Location: {there}{ASKED}\n{said}"
+        seen.append(argv)
+        return (128, "", said) if typed in argv else (0, SHA, "")
+
+    assert asyncio.run(Builder(runner=run).clone(typed, "main", "/d")) == SHA
+    assert len(seen) == 2
 
 
 def test_a_host_that_sends_round_in_circles_ends():

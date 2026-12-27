@@ -257,6 +257,15 @@ def test_clone_scrubs_token_from_errors():
     assert ENCODED not in str(exc.value)
 
 
+def test_a_long_failure_keeps_its_start_and_its_end_and_no_part_of_the_token():
+    for shift in range(0, 60, 3):
+        said = f"fatal: first{'x' * (470 + shift)}{TOKEN}{'y' * 900}{TOKEN}{'z' * (170 + shift)} last"
+        with pytest.raises(BuildError) as exc:
+            asyncio.run(Builder(runner=_failing(said), github_token=TOKEN).clone("https://github.com/x/y", "main", "/d"))
+        assert "fatal: first" in str(exc.value) and "last" in str(exc.value) and len(str(exc.value)) < 900
+        assert "ghp" not in str(exc.value) and "secret" not in str(exc.value)
+
+
 # ── Exact commits, names, folders and commands ─────────────────────────────
 
 def test_build_of_one_exact_commit():
