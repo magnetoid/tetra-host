@@ -5,10 +5,10 @@ import { AiAppsManager } from "./ai-apps-manager"
 
 /** The AI apps that act for the signed-in person, such as Claude. */
 export async function AiAppsScreen() {
-  const { address, keys } = await api<AiApps>("/console/ai-apps")
+  const { address, signIn, keys } = await api<AiApps>("/console/ai-apps")
   return (
     <div className="grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-10">
-      <AiAppsManager address={address} keys={keys} />
+      <AiAppsManager address={address} signIn={signIn} keys={keys} />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import type { NextConfig } from "next"
 
 import { classicRedirects, classicRewrites } from "./src/lib/classic"
 import { movedRedirects } from "./src/lib/moved"
+import { NOT_IN_A_FRAME } from "./src/lib/not-in-a-frame"
 import { assertSampleDataAllowed } from "./src/lib/sample-guard"
 
 export default function config(phase: string): NextConfig {
@@ -20,6 +21,11 @@ export default function config(phase: string): NextConfig {
     env: { NEXT_PUBLIC_CLASSIC: classic ? "1" : "" },
     rewrites: async () => classicRewrites(classic),
     redirects: async () => [...movedRedirects(), ...classicRedirects(classic)],
+    headers: async () => [{
+      source: "/connect",
+      // Its address holds what only the app that asks should have.
+      headers: [...NOT_IN_A_FRAME, { key: "Referrer-Policy", value: "no-referrer" }, { key: "Cache-Control", value: "no-store" }],
+    }],
     // Build logs there stay open, and can be quiet for longer than the usual 30 seconds.
     experimental: { proxyTimeout: 60 * 60 * 1000 },
   }

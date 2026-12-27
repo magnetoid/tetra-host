@@ -42,4 +42,4 @@ Roles, plugins, plans and tenant isolation hold for AI apps without code of thei
 
 The confirmation is only as good as the AI's word that the person agreed. That is why "Only look" is the suggested choice.
 
-MCP 2026-07-28 isn't answered yet: such clients get a 400 and fall back to `initialize`. A sign-in in place of a key (OAuth, which ChatGPT needs) is step 2.
+MCP 2026-07-28 isn't answered yet: such clients get a 400 and fall back to `initialize`. Apps can also sign in instead of using a key: ADR 0028.

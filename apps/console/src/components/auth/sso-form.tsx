@@ -6,15 +6,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { leaveFor } from "@/lib/leave-for"
 
-/** Signs in at the identity provider of a team, once the person says which team. */
-export function SsoForm() {
+/** Signs in at the identity provider of a team, once the person says which team. `next` is where they were going. */
+export function SsoForm({ next }: { next?: string }) {
   const [open, setOpen] = useState(false)
   const [team, setTeam] = useState("")
   const slug = team.trim().toLowerCase()
 
   function go(event: FormEvent) {
     event.preventDefault()
-    if (slug) leaveFor(`/auth/sso/${encodeURIComponent(slug)}/login`)
+    if (slug) leaveFor(`/auth/sso/${encodeURIComponent(slug)}/login${next ? `?next=${encodeURIComponent(next)}` : ""}`)
   }
 
   if (!open) return <Button className="w-full" onClick={() => setOpen(true)}>Use single sign-on</Button>

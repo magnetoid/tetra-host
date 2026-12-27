@@ -305,7 +305,7 @@ def test_the_owner_is_told_that_the_password_was_changed(client, post):  # noqa:
     client.post(RESET, json={"token": token, "password": NEW})
     told = post.to(OWNER)[-1]
     assert told["Subject"] == "Your password was changed"
-    assert "API keys" in body(told) and "http" not in body(told) and NEW not in body(told)
+    assert "your API keys and the connections of your AI apps" in body(told) and "http" not in body(told) and NEW not in body(told)
 
 
 def test_the_platform_admin_can_use_it_too(client, post):  # noqa: F811

@@ -4,8 +4,7 @@ Revision ID: 0030_panel_email
 Revises: 0027_mail_backups
 Create Date: 2026-12-27
 
-Three new tables and one column. 0028 and 0029 belong to work that isn't merged yet: whoever merges
-one of them after this points its ``down_revision`` here, or this one at it.
+Three new tables and one column. 0028 was written before this one and merged after it, so it follows.
 """
 
 from __future__ import annotations

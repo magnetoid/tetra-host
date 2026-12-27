@@ -7,7 +7,7 @@ import { SsoForm } from "@/components/auth/sso-form"
 import type { SignInWays } from "@/contract/panel-mail"
 import { askWithoutSession, usesSampleData } from "@/lib/api-server"
 import { safeNext } from "@/lib/safe-next"
-import { ssoProblemText } from "@/lib/sso"
+import { andThen, somewhere, ssoProblemText } from "@/lib/sso"
 
 /** Whether the panel can mail a link for a new password. Without an answer the way isn't offered. */
 async function canMailALink(): Promise<boolean> {
@@ -32,9 +32,9 @@ export default async function SignInPage({ searchParams }: Props) {
       {problem && <p role="alert" className="mb-5 text-status-err">{problem}</p>}
       <SignInForm next={safeNext(next)} />
       {forgot && (
-        <p className="mt-3"><Link href="/auth/forgot" className="text-link underline">Forgot your password?</Link></p>
+        <p className="mt-3"><Link href={andThen("/auth/forgot", somewhere(next))} className="text-link underline">Forgot your password?</Link></p>
       )}
-      <div className="mt-3"><SsoForm /></div>
+      <div className="mt-3"><SsoForm next={somewhere(next)} /></div>
       <p className="mt-6">
         New here? <Link href="/auth/register" className="text-link underline">Create an account</Link>
       </p>

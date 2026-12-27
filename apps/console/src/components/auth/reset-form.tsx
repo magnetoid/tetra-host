@@ -62,7 +62,7 @@ export function ResetForm() {
     return (
       <>
         <p role="status">Your password is changed.</p>
-        <p className="mt-3 text-muted-foreground">Every sign-in from before has ended, and so have your API keys and the keys of your AI apps.</p>
+        <p className="mt-3 text-muted-foreground">Every sign-in from before has ended, and so have your API keys and the connections of your AI apps.</p>
         <p className="mt-6"><Link href="/auth/login" className="text-link underline">Sign in</Link></p>
       </>
     )

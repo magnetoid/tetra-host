@@ -747,6 +747,11 @@ _READS_ONLY = (
 )
 
 
+def changes_something(name: object) -> bool:
+    """Whether the tool with this name changes something, so that looking isn't enough for it."""
+    return any(tool["name"] == name and tool["write"] for tool in _TOOLS)
+
+
 class MCPServer:
     """Protocol-pure MCP message handler. Transports: :func:`serve_stdio`, and the panel's
     ``/mcp`` in ``app/modules/mcp/address.py``. ``refusal`` is what a tool that changes something

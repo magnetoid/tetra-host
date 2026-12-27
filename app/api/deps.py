@@ -126,8 +126,8 @@ async def ai_app_person(session: AsyncSession, key: ApiToken | None) -> AdminUse
 
 
 def _refuse_changes_if_read_only(request: Request, key: ApiToken) -> None:
-    """Least privilege: a read-only token may not perform state changes."""
-    if key.scope == "read" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    """Least privilege: only a token that is known to allow changes may make them."""
+    if key.scope != "full" and request.method not in {"GET", "HEAD", "OPTIONS"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="This API token is read-only."
         )
@@ -140,6 +140,15 @@ def _refuse_changes_of_a_stopped_team(request: Request, admin: AdminUser) -> Non
         and not (admin.tenant is not None and admin.tenant.status == TENANT_ACTIVE)
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tenant is not active.")
+
+
+async def require_sign_in(
+    request: Request, current_admin: AdminUser = Depends(get_current_api_admin)
+) -> AdminUser:
+    """The person themself, not a key of theirs."""
+    if not getattr(request.state, "by_sign_in", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sign in to do this.")
+    return current_admin
 
 
 async def require_platform_admin(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:

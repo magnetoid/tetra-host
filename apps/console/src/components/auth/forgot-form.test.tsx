@@ -23,6 +23,14 @@ it.each([200, 404, 429])("says the same for every address: %s", async (status) =
   expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/auth/login")
 })
 
+it("still knows where the person was going once the link is sent", async () => {
+  answers(() => Response.json({ ok: true }))
+  render(<ForgotForm signIn="/auth/login?next=%2Fconnect" />)
+  await userEvent.type(screen.getByLabelText("Email"), "olive@harbor.example{Enter}")
+  expect(await screen.findByText(SENT)).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/auth/login?next=%2Fconnect")
+})
+
 it("asks for an address before it sends anything", async () => {
   const fetch = answers(() => Response.json({ detail: "Enter your email address." }, { status: 400 }))
   render(<ForgotForm />)

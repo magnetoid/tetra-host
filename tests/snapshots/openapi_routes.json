@@ -833,6 +833,14 @@
     "request": null,
     "response": "AiAppsOut"
   },
+  "GET /api/v1/console/ai-apps/request": {
+    "operationId": "api_ai_app_request_api_v1_console_ai_apps_request_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "AiAppRequestOut"
+  },
   "GET /api/v1/console/analytics": {
     "operationId": "api_console_all_analytics_api_v1_console_analytics_get",
     "parameters": [
@@ -2253,6 +2261,14 @@
     ],
     "request": "AiAppIn",
     "response": "AiAppMadeOut"
+  },
+  "POST /api/v1/console/ai-apps/approve": {
+    "operationId": "api_approve_ai_app_api_v1_console_ai_apps_approve_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "AiAppApprovalIn",
+    "response": "AiAppApprovedOut"
   },
   "POST /api/v1/console/projects": {
     "operationId": "api_console_create_project_api_v1_console_projects_post",

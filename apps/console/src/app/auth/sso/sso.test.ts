@@ -21,14 +21,14 @@ const backend = (body: unknown, status = 200) => {
   vi.stubGlobal("fetch", fetch)
   return fetch
 }
-const start = (slug = "acme") =>
-  login(new Request("http://127.0.0.1:8099/auth/sso/acme/login", { headers: HEADERS }), { params: Promise.resolve({ slug }) })
+const start = (slug = "acme", next = "") =>
+  login(new Request(`http://127.0.0.1:8099/auth/sso/acme/login${next && `?next=${encodeURIComponent(next)}`}`, { headers: HEADERS }), { params: Promise.resolve({ slug }) })
 const comeBack = (query: string) => callback(new Request(`http://127.0.0.1:8099/auth/sso/callback?${query}`, { headers: HEADERS }))
 const to = (answer: Response) => answer.headers.get("Location")
 
-async function started() {
+async function started(next?: string) {
   backend({ authorize_url: "https://id.example/authorize?state=signed&client_id=tetra" })
-  await start()
+  await start("acme", next)
 }
 
 it("goes to the identity provider and back, and signs in", async () => {
@@ -73,6 +73,40 @@ it("says so when it was cancelled, isn't set up, or the server is away", async (
   expect(to(await start("nobody"))).toBe("/auth/login?sso=unavailable")
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
   expect(to(await start())).toBe("/auth/login?sso=unreachable")
+})
+
+const CONNECT = "/connect?client_id=x&state=a%2Bb"
+
+it("remembers where the person was going, once", async () => {
+  await started(CONNECT)
+  backend({ token: "secret-token" })
+  expect(to(await comeBack("code=abc&state=signed"))).toBe(CONNECT)
+  await started()
+  backend({ token: "secret-token" })
+  expect(to(await comeBack("code=abc&state=signed"))).toBe("/projects")
+})
+
+it("never leaves this panel", async () => {
+  await started("//evil.example/connect")
+  backend({ token: "secret-token" })
+  expect(to(await comeBack("code=abc&state=signed"))).toBe("/projects")
+  held.set("tetra_sso_next", "https://evil.example/")
+  await started()
+  backend({ token: "secret-token" })
+  expect(to(await comeBack("code=abc&state=signed"))).toBe("/projects")
+})
+
+it("keeps the way open for a password when it doesn't work", async () => {
+  const back = (problem: string) => `/auth/login?sso=${problem}&next=${encodeURIComponent(CONNECT)}`
+  await started(CONNECT)
+  expect(to(await comeBack("error=access_denied"))).toBe(back("cancelled"))
+  await started(CONNECT)
+  expect(to(await comeBack("code=abc&state=another"))).toBe(back("expired"))
+  await started(CONNECT)
+  backend({ detail: "No." }, 403)
+  expect(to(await comeBack("code=abc&state=signed"))).toBe(back("not-allowed"))
+  backend({ detail: "Unknown workspace." }, 404)
+  expect(to(await start("nobody", CONNECT))).toBe(back("unavailable"))
 })
 
 it("never shows a text from the address", () => {
