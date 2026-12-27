@@ -115,7 +115,7 @@ def clone(server, name="copy") -> Path:
 
 
 def left_behind() -> list[Path]:
-    return list(Path(tempfile.gettempdir()).glob("tetra-git-key-*"))
+    return list(Path(tempfile.gettempdir()).glob(f"tetra-git-key-{os.getpid()}-*"))
 
 
 def test_a_private_repository_from_the_key_to_the_code(server):

@@ -6,6 +6,7 @@ import os
 import shlex
 import signal
 import stat
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -197,12 +198,29 @@ def test_another_port_and_user():
 
 
 def test_files_from_before_a_restart_are_cleared(internet):
-    old, other = internet / "tetra-git-key-abc", internet / "somebody-elses"
-    for folder in (old, other):
-        folder.mkdir()
-        (folder / "key").write_text("x")
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    names = {
+        "somebody-elses": True, "tetra-git-key-abc": False, f"tetra-git-key-{10**20}-a": False,
+        f"tetra-git-key-{ended.pid}-a": False,
+        # In a container the panel has the same number after each start.
+        f"tetra-git-key-{os.getpid()}-a": False,
+        # Another panel on this computer, whose git reads this key right now. And a number that a
+        # program got long after the panel that had it was killed.
+        f"tetra-git-key-{os.getppid()}-a": True, f"tetra-git-key-{os.getppid()}-old": False,
+    }
+    for name in names:
+        (internet / name).mkdir()
+        (internet / name / "key").write_text("x")
+    os.utime(internet / f"tetra-git-key-{os.getppid()}-old", (time.time() - 90000,) * 2)
     clear_old_files()
-    assert not old.exists() and other.exists()
+    assert {name: (internet / name).exists() for name in names} == names
+
+
+def test_the_folder_says_whose_it_is():
+    builder, seen = git()
+    asyncio.run(builder.readable("x", access=access()))
+    assert asked(seen)[0].hosts_path.parent.name.startswith(f"tetra-git-key-{os.getpid()}-")
 
 
 def test_a_key_isnt_in_the_repr():

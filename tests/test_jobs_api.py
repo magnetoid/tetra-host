@@ -124,10 +124,12 @@ async def _add_jobs(*addresses: str) -> None:
 async def _outcomes() -> dict[str, tuple[str, str]]:
     """What each job says of its last run, by address."""
     async with session_scope() as session:
-        jobs = {j.id: j for j in await session.scalars(select(ScheduledJob))}
-        ran = set(await session.scalars(select(JobRun.job_id)))
-        assert ran == {j.id for j in jobs.values() if j.last_run_at}
-        return {j.url: (j.last_status, j.last_detail) for j in jobs.values()}
+        # Asked at once: between two questions, a run may be saved.
+        found = (await session.execute(
+            select(ScheduledJob, JobRun.id).outerjoin(JobRun, JobRun.job_id == ScheduledJob.id)
+        )).all()
+        assert all(bool(run) == bool(job.last_run_at) for job, run in found)
+        return {job.url: (job.last_status, job.last_detail) for job, _ in found}
 
 
 def test_others_can_save_while_jobs_wait_for_an_answer(client):

@@ -13,6 +13,7 @@ import os
 import shlex
 import shutil
 import tempfile
+import time
 from base64 import b64decode, b64encode
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -22,7 +23,9 @@ from pathlib import Path
 from app.services.public_address import public_address
 from app.services.repository import Repository
 
+# With the number of the process that made it, so that nobody else takes it for a leftover.
 _FOLDER = "tetra-git-key-"
+_DAY = 86400
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +55,7 @@ async def ssh_for(access: GitAccess) -> AsyncIterator[SshCall]:
     """Raises ``NotPublic`` before anything is written or connected."""
     host = access.repository.host
     address = await public_address(host)
-    folder = Path(tempfile.mkdtemp(prefix=_FOLDER))
+    folder = Path(tempfile.mkdtemp(prefix=f"{_FOLDER}{os.getpid()}-"))
     try:
         hosts, key = folder / "hosts", folder / "key"
         hosts.write_text("".join(f"{host} {line}\n" for line in access.host_key.splitlines()))
@@ -87,7 +90,25 @@ async def ssh_for(access: GitAccess) -> AsyncIterator[SshCall]:
 def clear_old_files() -> None:
     """What a panel that was killed couldn't delete any more. Before the first deployment."""
     for folder in Path(tempfile.gettempdir()).glob(f"{_FOLDER}*"):
-        shutil.rmtree(folder, ignore_errors=True)
+        if not _in_use(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _in_use(folder: Path) -> bool:
+    """By another panel that runs on this computer. No call of git takes a day."""
+    maker = folder.name.removeprefix(_FOLDER).split("-")[0]
+    if not maker.isdecimal() or int(maker) == os.getpid():
+        return False
+    try:
+        os.kill(int(maker), 0)
+    except PermissionError:
+        pass  # it runs as somebody else
+    except (OSError, OverflowError):  # nobody has it, or it is no number of a process
+        return False
+    try:
+        return time.time() - folder.stat().st_mtime < _DAY
+    except OSError:
+        return False
 
 
 def fingerprint(public: str) -> str:
