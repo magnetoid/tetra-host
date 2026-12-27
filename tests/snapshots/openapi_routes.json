@@ -486,6 +486,22 @@
     "request": null,
     "response": "AdminBackupsOut"
   },
+  "GET /api/v1/admin/mail": {
+    "operationId": "show_setup_api_v1_admin_mail_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "app__modules__panel_mail__schemas__MailSetup"
+  },
+  "GET /api/v1/admin/mail/messages": {
+    "operationId": "last_messages_api_v1_admin_mail_messages_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "MailMessages"
+  },
   "GET /api/v1/admin/overview": {
     "operationId": "api_admin_overview_api_v1_admin_overview_get",
     "parameters": [
@@ -1426,7 +1442,7 @@
       "path:domain!"
     ],
     "request": null,
-    "response": "MailSetup"
+    "response": "app__modules__mail__api__MailSetup"
   },
   "GET /api/v1/mail/mailboxes/{username}/app-passwords": {
     "operationId": "api_list_app_passwords_api_v1_mail_mailboxes__username__app_passwords_get",
@@ -2057,6 +2073,14 @@
     ],
     "request": "RecoveryKeyIn",
     "response": "BackupDone"
+  },
+  "POST /api/v1/admin/mail/test": {
+    "operationId": "send_test_api_v1_admin_mail_test_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "TestResult"
   },
   "POST /api/v1/ai/chat": {
     "operationId": "api_ai_chat_api_v1_ai_chat_post",
@@ -2839,6 +2863,14 @@
     ],
     "request": "BackupStorageIn",
     "response": "BackupStorageOut"
+  },
+  "PUT /api/v1/admin/mail": {
+    "operationId": "save_setup_api_v1_admin_mail_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "MailSetupIn",
+    "response": "app__modules__panel_mail__schemas__MailSetup"
   },
   "PUT /api/v1/admin/plugins/{key}": {
     "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",
