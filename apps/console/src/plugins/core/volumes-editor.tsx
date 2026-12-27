@@ -104,7 +104,7 @@ export function VolumesEditor({ project, env, seen }: { project: string; env: st
                 <div className="flex flex-wrap gap-2">
                   {volume.attached ? (
                     <>
-                      <Button aria-label={`Change the folder of ${volume.name}`} disabled={busy} onClick={() => setAsked({ what: "move", volume })}>
+                      <Button aria-label={`Change folder: ${volume.name}`} disabled={busy} onClick={() => setAsked({ what: "move", volume })}>
                         Change folder
                       </Button>
                       <Button aria-label={`Detach ${volume.name}`} disabled={busy} onClick={() => setAsked({ what: "detach", volume })}>
@@ -113,10 +113,10 @@ export function VolumesEditor({ project, env, seen }: { project: string; env: st
                     </>
                   ) : (
                     <>
-                      <Button aria-label={`Attach ${volume.name} again`} disabled={busy} onClick={() => change(volume, true)}>
+                      <Button aria-label={`Attach again: ${volume.name}`} disabled={busy} onClick={() => change(volume, true)}>
                         Attach again
                       </Button>
-                      <Button variant="danger" aria-label={`Delete the files of ${volume.name}`} disabled={busy} onClick={() => setAsked({ what: "delete", volume })}>
+                      <Button variant="danger" aria-label={`Delete its files: ${volume.name}`} disabled={busy} onClick={() => setAsked({ what: "delete", volume })}>
                         Delete its files
                       </Button>
                     </>

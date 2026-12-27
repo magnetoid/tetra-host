@@ -100,7 +100,7 @@ it("says beside the fields what the server refuses, and keeps what was typed", a
 
 it("moves one to another folder", async () => {
   await open("field-notes")
-  await userEvent.click(button("Change the folder of uploads"))
+  await userEvent.click(button("Change folder: uploads"))
   const asked = await dialog()
   const folder = asked.getByLabelText("Folder in the app")
   expect(folder).toHaveValue("/app/uploads")
@@ -117,6 +117,16 @@ it("moves one to another folder", async () => {
   expect(row("uploads").getByText("From the next deploy")).toBeInTheDocument()
 })
 
+it("calls each button what is written on it, for who speaks to the computer", async () => {
+  for (const attached of [true, false]) {
+    const volume = { name: "uploads", path: "/app/uploads", attached, inUse: false, holdsFiles: true }
+    await open("field-notes", {}, { volumes: [volume], mounts: [] })
+    const buttons = row("uploads").getAllByRole("button")
+    expect(buttons).toHaveLength(2)
+    for (const b of buttons) expect(b).toHaveAccessibleName(`${b.textContent}${attached && b.textContent === "Detach" ? " " : ": "}uploads`)
+  }
+})
+
 it("detaches after saying what that means, and attaches again", async () => {
   await open("field-notes")
   await userEvent.click(button("Detach uploads"))
@@ -127,7 +137,7 @@ it("detaches after saying what that means, and attaches again", async () => {
   await open("field-notes")
   expect(row("uploads").getByText("Not used by the app")).toBeInTheDocument()
   expect(row("uploads").getByText(/The running version has it until the next deploy/)).toBeInTheDocument()
-  await userEvent.click(button("Attach uploads again"))
+  await userEvent.click(button("Attach again: uploads"))
   await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(2))
   await open("field-notes")
   expect(row("uploads").getByText("In use")).toBeInTheDocument()
@@ -136,7 +146,7 @@ it("detaches after saying what that means, and attaches again", async () => {
 it("deletes the files of a detached one only after its name was typed", async () => {
   const uploads = { name: "uploads", path: "/app/uploads", attached: false, inUse: false, holdsFiles: true }
   await open("field-notes", {}, { volumes: [uploads], mounts: [] })
-  await userEvent.click(button("Delete the files of uploads"))
+  await userEvent.click(button("Delete its files: uploads"))
   const asked = await dialog()
   const confirm = asked.getByRole("button", { name: "Delete its files" })
   await userEvent.type(asked.getByLabelText("Type uploads to confirm"), "upload")
