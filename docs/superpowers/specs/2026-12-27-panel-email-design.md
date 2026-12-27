@@ -1,6 +1,6 @@
 # The panel sends email
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner on 2026-12-27.
 
 ## Why
 
