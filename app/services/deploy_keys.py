@@ -32,12 +32,13 @@ from app.services.repository import Repository, add_key_url, repository_of
 READABLE = "The panel can read it."
 UNREADABLE_KEY = "The key can't be read any more. Make a new one."
 # More answers of a check, beside those of ``Builder.readable``.
-OLD_KEY, KEY_LOST = "old_key", "key_lost"
+OLD_KEY, PUBLIC, KEY_LOST = "old_key", "public", "key_lost"
 MESSAGES = {
     **WHY_NOT,
     "": READABLE,
     NO_ANSWER: "The Git host didn't answer. Try again in a moment.",
     OLD_KEY: "The panel can read it with the old key. The Git host doesn't know the new one yet.",
+    PUBLIC: "The panel can read it, as anybody can. The Git host doesn't know the new key yet.",
     KEY_LOST: UNREADABLE_KEY,
 }
 NO_KEY = "The panel can't read this repository. Check the address. A private one needs a deploy key."
@@ -82,7 +83,8 @@ class KeyView:
 @dataclass(frozen=True, slots=True)
 class Check:
     readable: bool
-    # Empty, or what stands in the way. ``OLD_KEY`` comes with a repository that can be read.
+    # Empty, or what stands in the way. ``OLD_KEY`` and ``PUBLIC`` come with a repository that can be
+    # read, though not with the key that waits.
     reason: str
     message: str
     key: KeyView
@@ -125,12 +127,13 @@ class DeployKeys:
         return {row.state: row for row in found}
 
     async def _known_host(self, tenant_id: str, repository: Repository) -> str:
-        """The identity this team already expects from the host, from its key for another repository."""
+        """The identity this team already expects from the host: what its last good check there saw."""
         there = repository.key.split("/", 1)[0] + "/"
         return await self.session.scalar(
             select(DeployKey.host_key)
             .where(DeployKey.tenant_id == tenant_id, DeployKey.host_key != "",
                    DeployKey.repository.startswith(there, autoescape=True))
+            .order_by(DeployKey.checked_at.desc().nulls_last())
             .limit(1)
         ) or ""
 
@@ -177,7 +180,7 @@ class DeployKeys:
                 public_key=key.public_key().public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode(),
                 private_key=secrets.encrypt(private),
                 # A new key says nothing about who the host is.
-                host_key=known.host_key if known else await self._known_host(tenant_id, repository),
+                host_key=(known.host_key if known else "") or await self._known_host(tenant_id, repository),
                 offered_host_key=known.offered_host_key if known else "",
             ))
             await self.session.commit()  # before the next one's turn, who must see it
@@ -240,6 +243,9 @@ class DeployKeys:
     ) -> tuple[Read, str]:
         """What the host says, and words of its own if the usual ones for it don't fit."""
         rows = await self._rows(tenant_id, repository) if repository else {}
+        for row in rows.values():
+            # Made before the team's first check of this host, which has been since.
+            row.host_key = row.host_key or await self._known_host(tenant_id, repository)
         tries = [
             (state, rows[state].id, rows[state].private_key, rows[state].host_key)
             for state in (WAITING, IN_USE) if state in rows
@@ -254,6 +260,7 @@ class DeployKeys:
                 continue
             read = await self.git.readable(access.repository.ssh_url, access=access)
             await self._heard(tenant_id, access, read)
+            await self.session.commit()  # a write left open would lock everybody out while the next one is asked
             if read.ok:
                 await self._passed(row_id)
                 return (Read(True, OLD_KEY) if refused and state == IN_USE else read), ""
@@ -264,6 +271,8 @@ class DeployKeys:
         if read.ok and IN_USE in rows:
             # The host forgot the key and needs none: a deploy mustn't go on offering it.
             await self.session.execute(delete(DeployKey).where(DeployKey.id == rows[IN_USE].id))
+        if read.ok and WAITING in rows:
+            return Read(True, PUBLIC), ""
         if read.reason == NO_ACCESS and not refused:
             return (Read(False, KEY_LOST), "") if lost else (read, NO_KEY)
         return read, ""

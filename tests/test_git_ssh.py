@@ -217,6 +217,7 @@ CHANGED = f"{'@' * 59}\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!   
     ("ERROR: Repository not found.\nfatal: Could not read from remote repository.", "no_access", UNKNOWN),
     ("remote: The project you were looking for could not be found or you don't have permission", "no_access", UNKNOWN),
     ("fatal: repository 'https://git.example.com/a/b/' not found", "no_access", UNKNOWN),
+    ("Gitea: Public (Deploy) Key: 5:tetra is not authorized to read acme/shop.", "no_access", UNKNOWN),
     ("fatal: '/srv/shop.git' does not appear to be a git repository", "no_access", UNKNOWN),
     ("Host key verification failed.", "host_changed", OTHER_HOST),
     (CHANGED, "host_changed", OTHER_HOST),

@@ -171,6 +171,15 @@ def test_a_key_the_host_forgot_isnt_in_the_way_of_a_repository_that_became_publi
     assert check(git).readable and access(git) is None
 
 
+def test_a_repository_that_anybody_can_read_says_nothing_good_about_a_new_key(git):
+    """Somebody makes a key before the repository becomes private, and must know whether it was pasted right."""
+    git.open = True
+    make(git)
+    found = check(git)
+    assert (found.readable, found.reason, bool(found.key.waiting)) == (True, "public", True)
+    assert found.message == "The panel can read it, as anybody can. The Git host doesn't know the new key yet."
+
+
 def test_without_a_key_nobody_is_told_about_one(git):
     assert check(git).message == "The panel can't read this repository. Check the address. A private one needs a deploy key."
     make(git)
@@ -231,6 +240,43 @@ def test_the_teams_next_repository_there_expects_the_same_host(git):
         assert check(git, address).reason == reason
     make(git, OWN, OTHER)
     assert check(git, OWN, OTHER).reason == NO_ACCESS
+
+
+def test_a_key_made_before_the_first_check_expects_the_same_host_too(git):
+    api = "git@git.example.com:acme/api.git"
+    make(git, api)
+    pasted(git, OWN)
+    git.identity = TWO
+    found = check(git, api)
+    assert (found.reason, found.key.host_fingerprint) == (HOST_CHANGED, fingerprint(ONE))
+
+
+def test_the_identity_that_was_accepted_last_counts_for_the_next_repository(git):
+    for address in ("git@git.example.com:acme/a.git", OWN, "git@git.example.com:acme/z.git"):
+        pasted(git, address)
+    git.identity = TWO
+    check(git, OWN)
+    do(git, lambda keys: keys.accept_host(TEAM, OWN, fingerprint(TWO)))
+    assert check(git, OWN).readable
+    make(git, "git@git.example.com:acme/new.git")
+    assert check(git, "git@git.example.com:acme/new.git").reason == NO_ACCESS
+
+
+def test_nothing_is_locked_while_the_host_is_asked_again(git):
+    """The key that waits was refused, and the one in use is tried: others may write meanwhile."""
+    pasted(git, OWN)
+    make(git, OWN)
+    written = []
+
+    class Busy:
+        async def readable(self, git_url, **more):
+            async with session_scope() as session:
+                await session.execute(sa.update(DeployKey).where(DeployKey.repository == "x").values(state="x"))
+            written.append(git_url)
+            return await git.readable(git_url, **more)
+
+    assert do(Busy(), lambda keys: keys.check(TEAM, OWN)).reason == "old_key"
+    assert len(written) == 2
 
 
 def test_a_new_key_doesnt_accept_a_changed_host(git):

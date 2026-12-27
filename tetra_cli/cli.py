@@ -2492,16 +2492,17 @@ def cmd_deploys_key_make(args: argparse.Namespace) -> int:
     key = client_from_config().make_repository_key(args.repository)
     _print_key_to_paste(key)
     if key.get("in_use"):
-        print("  The old key works until a check passes with this one.")
+        print("  It takes the old one's place when a check passes with it.")
     print(f"\nThen: tetra deploys key check {args.repository}")
     return 0
 
 
 def cmd_deploys_key_check(args: argparse.Namespace) -> int:
     found = client_from_config().check_repository(args.repository)
-    if found.get("reason") == "old_key":
+    if found.get("reason") in {"old_key", "public"}:
         print(c("! ", "33") + found.get("message", ""))
-        print("  Keep the old one at the Git host until a check passes with the new one.")
+        if found["reason"] == "old_key":
+            print("  Keep the old one at the Git host until a check passes with the new one.")
         return 0
     if found.get("readable"):
         print(c("✓ ", "32") + found.get("message", ""))

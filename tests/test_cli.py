@@ -3247,6 +3247,21 @@ def test_key_check_warns_when_only_the_old_key_works(monkeypatch, capsys):
     assert f"! {message}" in out and "✓" not in out and "Keep the old one at the Git host" in out
 
 
+def test_key_check_warns_when_only_anybody_can_read_it(monkeypatch, capsys):
+    message = "The panel can read it, as anybody can. The Git host doesn't know the new key yet."
+    _keys_panel(monkeypatch, check={"readable": True, "reason": "public", "message": message, "key": _KEY})
+    assert main(["deploys", "key", "check", "github.com/acme/shop"]) == 0
+    out = capsys.readouterr().out
+    assert f"! {message}" in out and "✓" not in out and "Keep the old one" not in out
+
+
+def test_key_make_promises_nothing_about_the_old_key(monkeypatch, capsys):
+    """It may be the one that can't be read any more."""
+    _keys_panel(monkeypatch, key={**_KEY, "in_use": _KEY["waiting"]})
+    assert main(["deploys", "key", "make", "github.com/acme/shop"]) == 0
+    assert "It takes the old one's place when a check passes with it." in capsys.readouterr().out
+
+
 def test_key_check_of_a_key_that_is_lost_leads_to_a_new_one(monkeypatch, capsys):
     key = {**_KEY, "in_use": _KEY["waiting"], "waiting": None}
     _keys_panel(monkeypatch, check={

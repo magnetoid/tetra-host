@@ -189,7 +189,7 @@ _CHANGED = ("REMOTE HOST IDENTIFICATION HAS CHANGED", "Host key verification fai
 _REFUSED = re.compile(
     r"permission denied|access denied|could not read username|authentication failed"
     r"|repository\b.*\bnot found|could not be found|repository\b.*\bdoes not exist"
-    r"|does not appear to be a git repository|cannot find repository", re.IGNORECASE
+    r"|does not appear to be a git repository|cannot find repository|is not authorized to", re.IGNORECASE
 )
 _NO_BRANCH = re.compile(r"Remote branch (.+) not found in upstream")
 # Git runs this when a server asks who it is, and only then.

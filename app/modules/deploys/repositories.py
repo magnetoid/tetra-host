@@ -44,8 +44,8 @@ class RepositoryKeyOut(BaseModel):
 
 class RepositoryCheckOut(BaseModel):
     readable: bool
-    # "", no_access, host_changed, not_public, no_answer, key_lost, or old_key: it can be read, but
-    # not with the new key yet
+    # "", no_access, host_changed, not_public, no_answer or key_lost. It can be read, but not with the
+    # new key yet: old_key or public.
     reason: str
     message: str
     key: RepositoryKeyOut
