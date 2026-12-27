@@ -25,11 +25,16 @@ def test_another_host_keeps_its_user_port_and_capitals():
 def test_scp_style_of_another_host():
     found = repository_of("git@git.example.com:acme/shop.git")
     assert found.key == "git.example.com/acme/shop"
-    assert found.ssh_url == "ssh://git@git.example.com/acme/shop.git"
+    # Not ssh://…/acme/shop.git: that is a path from the top of the server, this one from the user's home.
+    assert found.ssh_url == "git@git.example.com:acme/shop.git"
+
+
+def test_scp_style_from_the_top_of_the_server():
+    assert repository_of("git@git.example.com:/srv/shop.git").ssh_url == "ssh://git@git.example.com/srv/shop.git"
 
 
 def test_the_way_the_path_ends_is_kept_where_it_may_matter():
-    assert repository_of("git@git.example.com:acme/shop").ssh_url == "ssh://git@git.example.com/acme/shop"
+    assert repository_of("git@git.example.com:acme/shop").ssh_url == "git@git.example.com:acme/shop"
 
 
 @pytest.mark.parametrize("address", [

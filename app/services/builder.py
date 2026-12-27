@@ -362,7 +362,7 @@ class Builder:
                 else:
                     hint = (
                         "This repository is private, or its address is wrong. "
-                        "The panel can't read private repositories of your team."
+                        "A private one needs a deploy key, in the app's Git settings."
                     )
                 message = f"{hint} ({message})"
             logger.warning("git clone failed for %s@%s: %s", git_url, ref, message)

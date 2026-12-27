@@ -21,6 +21,8 @@ class Repository:
     user: str
     # Without a slash in front. As it was typed on a host whose rules the panel doesn't know.
     path: str
+    # Counted from the home of ``user``, as in git@host:acme/shop.git. An ssh:// address can't say that.
+    from_home: bool = False
 
     @property
     def key(self) -> str:
@@ -30,6 +32,8 @@ class Repository:
 
     @property
     def ssh_url(self) -> str:
+        if self.from_home:
+            return f"{self.user}@{self.host}:{self.path}"
         port = "" if self.port == 22 else f":{self.port}"
         return f"ssh://{self.user}@{self.host}{port}/{self.path}"
 
@@ -40,7 +44,7 @@ def repository_of(address: str) -> Repository | None:
     address = address.strip()
     if scp := _SCP_STYLE.fullmatch(address):
         user, host, path = scp.groups()
-        return _made(host, 22, user, path)
+        return _made(host, 22, user, path, from_home=not path.startswith("/"))
     try:
         parts = urlsplit(address if "://" in address else f"https://{address}")
         host, port = parts.hostname or "", parts.port
@@ -54,14 +58,14 @@ def repository_of(address: str) -> Repository | None:
     return None
 
 
-def _made(host: str, port: int, user: str, path: str) -> Repository | None:
+def _made(host: str, port: int, user: str, path: str, *, from_home: bool = False) -> Repository | None:
     host, path = host.lower(), path.strip("/")
     if not (_HOST.fullmatch(host) and _USER.fullmatch(user) and _PATH.fullmatch(path) and port):
         return None
     if host in KNOWN_HOSTS:
         # These take any capitals, one user and one port.
         return Repository(host, 22, "git", f"{path.lower().removesuffix('.git')}.git")
-    return Repository(host, port, user, path)
+    return Repository(host, port, user, path, from_home)
 
 
 def add_key_url(repository: Repository) -> str:

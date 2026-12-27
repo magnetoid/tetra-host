@@ -97,7 +97,7 @@ def _half(row: DeployKey | None) -> Half | None:
 
 
 def _shown(repository: Repository) -> str:
-    if repository.port == 22:
+    if repository.host in HOST_KEYS:
         return f"{repository.user}@{repository.host}:{repository.path}"
     return repository.ssh_url
 

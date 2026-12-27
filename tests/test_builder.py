@@ -226,6 +226,7 @@ def test_private_repository_of_a_customer(token):
             )
         )
     assert "This repository is private, or its address is wrong." in str(exc.value)
+    assert "A private one needs a deploy key, in the app's Git settings." in str(exc.value)
     assert "GITHUB_TOKEN" not in str(exc.value)
 
 
