@@ -57,11 +57,7 @@ export function NewProjectForm({
       const found = await api<RepositoryCheck>("/repositories/check", { method: "POST", body: { repository } })
       if (!found.readable) {
         setUnread(found)
-        setProblem(
-          found.reason === "no_access"
-            ? "The panel can't read this repository. Check the address, or use a private repository."
-            : found.message,
-        )
+        setProblem(found.message)
         sending.current = false
         return setBusy(false)
       }
@@ -117,7 +113,7 @@ export function NewProjectForm({
         <Input id={`${id}-name`} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </div>
       {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
-      {unread && (unread.reason === "no_access" || unread.reason === "host_changed") && (
+      {unread && ["no_access", "host_changed", "key_lost"].includes(unread.reason) && (
         <RepositoryKeyPart
           repository={repository}
           start={unread.key}

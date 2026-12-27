@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -19,30 +19,62 @@ type Props = {
   onReadable?: () => void
   /** Under the fields of a form that is still being filled in, not on a page of its own. */
   inForm?: boolean
+  /** Asks the Git host at once, not only when somebody presses Check access. */
+  checkFirst?: boolean
 }
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
-const hostOf = (addUrl: string) =>
-  addUrl.includes("github.com") ? "GitHub" : addUrl.includes("gitlab.com") ? "GitLab" : addUrl ? "Bitbucket" : ""
+const HOSTS: Record<string, string> = { "github.com": "GitHub", "gitlab.com": "GitLab", "bitbucket.org": "Bitbucket" }
+const hostOf = (addUrl: string) => (addUrl ? HOSTS[new URL(addUrl).hostname] : undefined)
+const COLORS = { ok: "text-status-ok", warn: "text-status-warn", err: "text-status-err" }
+const found = ({ readable, reason, message }: RepositoryCheck) => ({
+  color: COLORS[!readable ? "err" : reason === "old_key" ? "warn" : "ok"],
+  text: message,
+})
+
+/** In an app's settings: another repository that was just saved is checked by itself, as in the form of a new app. */
+export function AppRepositoryKey({ repository, canChange }: Pick<Props, "repository" | "canChange">) {
+  const [opened] = useState(repository)
+  return (
+    <RepositoryKeyPart key={repository} repository={repository} canChange={canChange} checkFirst={repository !== opened} />
+  )
+}
 
 /** The deploy key with which the panel reads a private repository: made here, pasted at the Git host, then checked. */
-export function RepositoryKeyPart({ repository, canChange, start, onReadable, inForm = false }: Props) {
+export function RepositoryKeyPart({ repository, canChange, start, onReadable, inForm = false, checkFirst = false }: Props) {
   const [key, setKey] = useState<RepositoryKey | null>(start ?? null)
   const [busy, setBusy] = useState(false)
-  const [found, setFound] = useState<{ ok: boolean; text: string } | null>(null)
+  const [result, setResult] = useState<ReturnType<typeof found> | null>(null)
   const [asking, setAsking] = useState<"host" | "remove" | null>(null)
+  const newKey = useRef<HTMLDivElement>(null)
+  const madeNow = useRef(false)
+
+  const waiting = key?.waiting?.fingerprint
+  useEffect(() => {
+    // The button that made it may be gone, and with it the place of whoever uses a keyboard.
+    if (madeNow.current) newKey.current?.focus()
+    madeNow.current = false
+  }, [waiting])
 
   useEffect(() => {
     if (start || !repository) return
     let wanted = true
-    api<RepositoryKey>(`/repositories/key?${new URLSearchParams({ repository })}`)
-      .then((answer) => wanted && setKey(answer))
-      // Without it, the rest of the page still works.
-      .catch(() => {})
+    const look = () =>
+      api<RepositoryKey>(`/repositories/key?${new URLSearchParams({ repository })}`).then((answer) => {
+        if (wanted) setKey(answer)
+      })
+    const check = () =>
+      api<RepositoryCheck>("/repositories/check", { method: "POST", body: { repository } }).then((answer) => {
+        if (!wanted) return
+        setKey(answer.key)
+        setResult(found(answer))
+      })
+    // Without it, the rest of the page still works.
+    void (checkFirst ? check().catch(look) : look()).catch(() => {})
     return () => {
       wanted = false
     }
-  }, [repository, start])
+  }, [repository, start, checkFirst])
 
   async function run(work: () => Promise<void>) {
     setAsking(null)
@@ -58,28 +90,30 @@ export function RepositoryKeyPart({ repository, canChange, start, onReadable, in
 
   const make = () =>
     run(async () => {
-      setKey(await api<RepositoryKey>("/repositories/key", { method: "POST", body: { repository } }))
-      setFound(null)
+      const made = await api<RepositoryKey>("/repositories/key", { method: "POST", body: { repository } })
+      madeNow.current = true
+      setKey(made)
+      setResult(null)
     })
   const check = () =>
     run(async () => {
       const answer = await api<RepositoryCheck>("/repositories/check", { method: "POST", body: { repository } })
       setKey(answer.key)
-      setFound({ ok: answer.readable, text: answer.message })
+      setResult(found(answer))
       if (answer.readable) onReadable?.()
     })
   const acceptHost = () =>
     run(async () => {
       const fingerprint = key?.offered_host_fingerprint ?? ""
       setKey(await api<RepositoryKey>("/repositories/host", { method: "POST", body: { repository, fingerprint } }))
-      setFound(null)
+      setResult(null)
       toast("This is the Git host from now on. Check access again.")
     })
   const remove = () =>
     run(async () => {
       await api(`/repositories/key?${new URLSearchParams({ repository })}`, { method: "DELETE" })
       setKey((now) => now && { ...now, in_use: null, waiting: null, host_fingerprint: "", offered_host_fingerprint: "" })
-      setFound(null)
+      setResult(null)
       toast("The key is removed. Remove it at the Git host too.")
     })
 
@@ -95,16 +129,17 @@ export function RepositoryKeyPart({ repository, canChange, start, onReadable, in
         </p>
       ) : !has ? (
         <p className="mt-1 text-muted-foreground">
-          The panel reads this repository as anybody can. A private one needs a deploy key, which lets the panel read this repository and nothing else.
+          {!inForm && "This repository has no deploy key. A private repository needs one. "}
+          A deploy key lets the panel read this repository and nothing else.
         </p>
       ) : key.in_use ? (
         <p className="mt-1 text-muted-foreground">
-          The panel reads it with a deploy key made on {day.format(new Date(key.in_use.made_at))}:{" "}
+          Deploy key made on {day.format(new Date(key.in_use.made_at))}:{" "}
           <code className="font-mono text-[12px] wrap-anywhere text-foreground">{key.in_use.fingerprint}</code>
         </p>
       ) : null}
       {key.waiting && (
-        <div className="mt-3 max-w-[640px]">
+        <div ref={newKey} role="group" aria-label="New deploy key" tabIndex={-1} className="mt-3 max-w-[640px] outline-none">
           <p>
             Add this key to the repository as a deploy key, then check access.
             {key.in_use && " The old key works until a check passes with the new one."}
@@ -142,9 +177,7 @@ export function RepositoryKeyPart({ repository, canChange, start, onReadable, in
           )}
         </div>
       )}
-      {found && (
-        <p role="status" className={cn("mt-3", found.ok ? "text-status-ok" : "text-status-err")}>{found.text}</p>
-      )}
+      {result && <p role="status" className={cn("mt-3", result.color)}>{result.text}</p>}
       {key.repository && (
         <div className="mt-4 flex flex-wrap gap-2.5">
           {!has && canChange && (

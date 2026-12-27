@@ -17,7 +17,8 @@ export type RepositoryKey = {
 
 export type RepositoryCheck = {
   readable: boolean
-  reason: "" | "no_access" | "host_changed" | "not_public" | "no_answer"
+  /** "old_key" comes with a repository that can be read, only not with the new key yet. */
+  reason: "" | "no_access" | "host_changed" | "not_public" | "no_answer" | "key_lost" | "old_key"
   message: string
   key: RepositoryKey
 }

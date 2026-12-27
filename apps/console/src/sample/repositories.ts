@@ -25,12 +25,15 @@ const MESSAGES: Record<RepositoryCheck["reason"], string> = {
   host_changed: "The Git host isn't the one it was. Check its fingerprint before you go on.",
   not_public: "This Git host isn't reachable from the internet, so the panel doesn't connect to it.",
   no_answer: "The Git host didn't answer. Try again in a moment.",
+  key_lost: "The key can't be read any more. Make a new one.",
+  old_key: "The panel can read it with the old key. The Git host doesn't know the new one yet.",
 }
+const NO_KEY = "The panel can't read this repository. Check the address. A private one needs a deploy key."
 
 type Parsed = { key: string; address: string; addUrl: string }
 
 function parse(typed: string): Parsed | null {
-  const scp = /^([\w.-]+)@([\w.-]+):\/?([\w./~-]+)$/.exec(typed) ?? /^ssh:\/\/(?:([\w.-]+)@)?([\w.-]+)\/([\w./~-]+)$/.exec(typed)
+  const scp = /^([\w.-]+)@([\w.-]+):\/?([\w./~-]+)$/.exec(typed) ?? /^ssh:\/\/(?:([\w.-]+)@)?([\w.-]+(?::\d+)?)\/([\w./~-]+)$/.exec(typed)
   const web = /^(?:https?:\/\/)?(?:www\.)?([\w.-]+)\/([\w./~-]+)$/.exec(typed)
   const host = (scp?.[2] ?? web?.[1] ?? "").toLowerCase()
   if (!scp && !(host in KNOWN)) return null
@@ -64,9 +67,11 @@ const view = (parsed: Parsed | null, stored?: SampleDeployKey): RepositoryKey =>
   offered_host_fingerprint: stored?.offered ?? "",
 })
 
-function check(parsed: Parsed | null, stored: SampleDeployKey | undefined, now: Date): RepositoryCheck["reason"] {
-  if (!parsed || !/private|moved/.test(parsed.key)) return ""
-  if (!stored) return "no_access"
+function check(typed: string, parsed: Parsed | null, stored: SampleDeployKey | undefined, now: Date): RepositoryCheck["reason"] {
+  // Over SSH a host asks everybody for a key. For the big ones the panel takes the web address then.
+  const open = parsed?.addUrl || !/^ssh:|^[^/]+@/.test(typed)
+  if (open && !/private|moved/.test(typed.toLowerCase())) return ""
+  if (!parsed || !stored) return "no_access"
   if (parsed.key.includes("moved") && stored.host !== NOW) {
     stored.offered = NOW
     return "host_changed"
@@ -78,7 +83,7 @@ function check(parsed: Parsed | null, stored: SampleDeployKey | undefined, now: 
   }
   if (!stored.inUse) return "no_access"
   stored.inUse.checked_at = now.toISOString()
-  return ""
+  return stored.waiting ? "old_key" : ""
 }
 
 /** `/repositories/*`, or null for another address. */
@@ -108,8 +113,9 @@ export function repositories(
     return ok(view(parsed, made), 201)
   }
   if (route === "POST check") {
-    const reason = check(parsed, stored, now)
-    return ok({ readable: reason === "", reason, message: MESSAGES[reason], key: view(parsed, stored) } satisfies RepositoryCheck)
+    const reason = check(typed, parsed, stored, now)
+    const message = reason === "no_access" && !stored ? NO_KEY : MESSAGES[reason]
+    return ok({ readable: ["", "old_key"].includes(reason), reason, message, key: view(parsed, stored) } satisfies RepositoryCheck)
   }
   if (route === "POST host") {
     if (!stored?.offered || data.fingerprint !== stored.offered) {

@@ -3,7 +3,7 @@ import { getCapabilities } from "@/lib/capabilities"
 
 import type { AppScreenProps } from "../registry"
 import { PushDeploys } from "./push-deploys"
-import { RepositoryKeyPart } from "./repository-key"
+import { AppRepositoryKey } from "./repository-key"
 
 export async function GitSection({ project, app }: AppScreenProps) {
   const { person } = await getCapabilities()
@@ -21,7 +21,7 @@ export async function GitSection({ project, app }: AppScreenProps) {
       ]}
       after={({ repository, branch, pushes, pushUrl }) => (
         <>
-          <RepositoryKeyPart key={repository} repository={repository} canChange={person.role !== "member"} />
+          <AppRepositoryKey repository={repository} canChange={person.role !== "member"} />
           <PushDeploys
             path={path}
             branch={branch}

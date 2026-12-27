@@ -23,6 +23,22 @@ it("answers for keys as the backend does", () => {
   expect(call("POST", "/repositories/key", { repository: "https://git.example.com/a/b" })).toMatchObject({ status: 422 })
   expect(call("POST", "/repositories/key", { repository: "nothing" })).toMatchObject({ status: 422 })
   expect(call("POST", "/repositories/host", { repository: "github.com/acme/private", fingerprint: "SHA256:x" })).toMatchObject({ status: 409 })
+  const reason = (repository: string) => (call("POST", "/repositories/check", { repository }).body as RepositoryCheck).reason
+  // The second check with it passes, and a newer key fails its first one while the old one still works.
+  expect(reason("github.com/acme/private")).toBe("")
+  call("POST", "/repositories/key", { repository: "github.com/acme/private" })
+  expect(reason("github.com/acme/private")).toBe("old_key")
   expect(call("DELETE", "/repositories/key?repository=github.com/acme/private").status).toBe(204)
+  // Without a key: the big hosts give a public repository to anybody, whichever address was typed.
+  expect(call("POST", "/repositories/check", { repository: "github.com/acme/private" }).body).toMatchObject({
+    reason: "no_access", message: "The panel can't read this repository. Check the address. A private one needs a deploy key.",
+  })
+  expect(reason("git@github.com:acme/shop.git")).toBe("")
+  expect(reason("git@git.example.com:acme/shop.git")).toBe("no_access")
+  expect(reason("https://git.example.com/acme/shop")).toBe("")
+  expect(reason("https://git.example.com/acme/private-shop")).toBe("no_access")
+  expect(call("POST", "/repositories/key", { repository: "ssh://git@git.example.com:2222/acme/shop" }).body).toMatchObject({
+    repository: "git.example.com:2222/acme/shop",
+  })
   expect(call("GET", "/repositories/key?repository=github.com/acme/private").body).toMatchObject({ waiting: null })
 })
