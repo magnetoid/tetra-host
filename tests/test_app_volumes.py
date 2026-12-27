@@ -118,6 +118,15 @@ def test_used_stays():
     assert [(v.name, v.used) for v in do("all")] == [("data", True), ("more", False)]
 
 
+def test_a_copy_is_noted_until_it_is_done():
+    do("add", "data", "/data")
+    do("mark_copying", ["data"], True)
+    do("mark_copying", ["data"], False, team=OTHER)
+    assert do("all")[0].copying is True
+    do("mark_copying", ["data"], False)
+    assert do("all")[0].copying is False
+
+
 def test_another_team_sees_and_changes_nothing():
     do("add", "data", "/data")
     assert names(team=OTHER) == [] and names(app="blog") == []

@@ -371,8 +371,11 @@ own, which the panel only lists.
   on the files.
 - The files are on the disk twice until the new version runs. The deploy refuses to start copying, and stops while it
   does, when less than 2 GB would stay free on Docker's disk.
-- A volume that some version has had is never filled or cleared again. Files that are in the folder by then stay
-  behind in the old container, and the log says so.
+- A volume that some version has had is never cleared, and gets no files again. Those that are in the folder by then
+  stay behind in the old container, and the log says so. Only a copy that was cut off is made again, over what is
+  there (`app_volumes.copying`).
+- If the deploy fails after the app was stopped, the panel starts it again. "The app couldn't be started again" in the
+  log means that Docker refused twice: press Start.
 - A folder that only the image has comes from the image. The volume belongs to the user that the image runs as.
 - The new version is tried beside the old one with empty volumes of its own. After the swap it gets the real ones and
   is checked again. If it doesn't answer then, the last version that worked is put back. What the failed one has
@@ -382,8 +385,9 @@ own, which the panel only lists.
 - A preview gets the same volumes, empty, and they go with it.
 - Removing an app keeps its volumes unless "Also delete its data" is ticked. See Kept data.
 - Containers named `tetra-fill-…` do the copying. One that a killed panel left goes at its next start.
-- `another app` or `this app` in "already belongs to …" means that Docker has a volume of that name with another label.
-  Look with `docker volume inspect` before you delete or rename anything.
+- "The server already has other data under the name of the volume 'uploads'" (or "of this app") means that Docker has a
+  volume of that name with another label, or one that the panel doesn't know. Look with `docker volume inspect` before
+  you delete or rename anything.
 
 ## A project's map
 

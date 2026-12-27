@@ -35,6 +35,7 @@ class Volume:
     path: str
     used: bool = False
     attached: bool = True
+    copying: bool = False
 
     def docker_name(self, stack: str) -> str:
         """As Compose calls it."""
@@ -72,7 +73,7 @@ def clean_path(value: str) -> str:
 
 
 def _seen(row: AppVolume) -> Volume:
-    return Volume(row.name, row.path, used=row.used, attached=row.attached)
+    return Volume(row.name, row.path, used=row.used, attached=row.attached, copying=row.copying)
 
 
 class AppVolumes:
@@ -86,6 +87,7 @@ class AppVolumes:
             select(AppVolume)
             .where(AppVolume.tenant_id == (tenant_id or ""), AppVolume.project == project)
             .order_by(AppVolume.name)
+            .execution_options(populate_existing=True)
         ))
 
     async def _to_change(
@@ -119,7 +121,8 @@ class AppVolumes:
             raise VolumeProblem(f"An app can have at most {MOST} volumes.", 409)
         self._refuse_overlap(path, rows)
         row = AppVolume(
-            tenant_id=tenant_id or "", project=project, name=name, path=path, attached=True, used=False
+            tenant_id=tenant_id or "", project=project, name=name, path=path, attached=True, used=False,
+            copying=False,
         )
         self.session.add(row)
         await self.session.flush()
@@ -154,12 +157,20 @@ class AppVolumes:
         await self.session.delete(row)
         await self.session.flush()
 
-    async def mark_used(self, tenant_id: str | None, project: str, names: Iterable[str]) -> None:
+    async def _mark(self, tenant_id: str | None, project: str, names: Iterable[str], **what: bool) -> None:
         await self.session.execute(
             update(AppVolume)
             .where(
                 AppVolume.tenant_id == (tenant_id or ""), AppVolume.project == project,
-                AppVolume.name.in_(list(names)), AppVolume.used.is_(False),
+                AppVolume.name.in_(list(names)),
             )
-            .values(used=True)
+            .values(**what)
         )
+
+    async def mark_used(self, tenant_id: str | None, project: str, names: Iterable[str]) -> None:
+        await self._mark(tenant_id, project, names, used=True)
+
+    async def mark_copying(
+        self, tenant_id: str | None, project: str, names: Iterable[str], copying: bool
+    ) -> None:
+        await self._mark(tenant_id, project, names, copying=copying)

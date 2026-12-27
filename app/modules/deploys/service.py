@@ -367,11 +367,12 @@ def compose_for_image(
         for n, (folder, name) in enumerate((fresh or {}).items())
     ]
     if mounts:
-        # The panel puts the image's files there itself. Docker would also give the folder back to
-        # root, each time a container is made.
+        # The panel puts the image's files into the app's own. Docker would also give the folder
+        # back to root, each time a container is made. The others are Docker's to fill.
         app["volumes"] = [
-            {"type": "volume", "source": key, "target": folder, "volume": {"nocopy": True}}
-            for key, folder, _ in mounts
+            {"type": "volume", "source": key, "target": folder}
+            | ({} if about else {"volume": {"nocopy": True}})
+            for key, folder, about in mounts
         ]
         compose["volumes"] = {key: about for key, _, about in mounts}
     return yaml.safe_dump(compose, sort_keys=False)
@@ -793,9 +794,14 @@ class DeploysService:
             async with session_scope() as session:
                 await AppVolumes(session).mark_used(tenant_id, version.project, names)
 
+        async def mark_copying(names: list[str], copying: bool) -> None:
+            async with session_scope() as session:
+                await AppVolumes(session).mark_copying(tenant_id, version.project, names, copying)
+
         filling = await self._filling()
         async with filling.ready(
-            version.project, version.image, version.volumes, say=say, mark_used=mark_used, check=check
+            version.project, version.image, version.volumes, say=say, mark_used=mark_used,
+            mark_copying=mark_copying, check=check,
         ) as fresh:
             yield fresh
 

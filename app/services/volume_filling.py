@@ -11,11 +11,11 @@ import asyncio
 import logging
 import re
 import shutil
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
-from app.services.app_turns import being_filled, standing_still, stands_still
+from app.services.app_turns import being_filled, no_button_works, standing_still, stands_still
 from app.services.app_volumes import Volume
 from app.services.docker_engine import DockerEngine, DockerEngineError, NoRoom, StackContainer
 
@@ -25,12 +25,25 @@ logger = logging.getLogger(__name__)
 _SPARE = 2 * 1024**3
 _RUNS = {"running", "restarting", "paused"}
 _UNNAMED = re.compile(r"[0-9a-f]{64}")
+# Before an app that didn't start again is tried once more.
+AGAIN_SECONDS = 3
 
 Say = Callable[[str], Awaitable[None]]
+MarkUsed = Callable[[list[str]], Awaitable[None]]
+MarkCopying = Callable[[list[str], bool], Awaitable[None]]
 
 
 def _goes_on() -> None:
     return None
+
+
+@contextmanager
+def _logged(stack: str) -> Iterator[None]:
+    """For a step that must not stop the ones after it."""
+    try:
+        yield
+    except Exception:  # noqa: BLE001 - see above
+        logger.exception("'%s': something around its volumes wasn't finished", stack)
 
 
 async def room_for_volumes(engine: DockerEngine) -> Callable[[], int]:
@@ -98,7 +111,7 @@ class VolumeFilling:
     @asynccontextmanager
     async def ready(
         self, stack: str, image: str, volumes: list[Volume], *, say: Say,
-        mark_used: Callable[[list[str]], Awaitable[None]], check: Callable[[], None] = _goes_on,
+        mark_used: MarkUsed, mark_copying: MarkCopying, check: Callable[[], None] = _goes_on,
     ) -> AsyncIterator[dict[str, str]]:
         """The body replaces the app's container. It gets the folders where the new version needs a
         volume without a name. ``check`` raises when the deployment has to end."""
@@ -106,6 +119,7 @@ class VolumeFilling:
             await say("→ waiting until a backup of this app is done")
         async with standing_still(stack):
             with being_filled(stack):
+                await no_button_works(stack)
                 old = await self.engine.newest_container(stack)
                 await self._note(stack, volumes, old, mark_used)
                 bring = await self._sort(stack, image, volumes, old, say, check)
@@ -114,6 +128,7 @@ class VolumeFilling:
                     if bring:
                         assert old is not None
                         await self._refuse_without_room(old, bring)
+                        await mark_copying([v.name for v in bring], True)
                         stopped = old.state in _RUNS
                         await self._bring(stack, old, bring, stopped, say, check)
                     unnamed = await self._let_go(stack, image, volumes, old)
@@ -121,15 +136,21 @@ class VolumeFilling:
                     yield unnamed
                 except BaseException:
                     # Whoever gives up must still leave the app as it was.
-                    await asyncio.shield(self._undo(stack, volumes, old, stopped, unnamed, mark_used))
+                    await asyncio.shield(
+                        self._undo(stack, volumes, old, stopped, unnamed, say, mark_used, mark_copying)
+                    )
                     raise
-                await mark_used([v.name for v in volumes if v.attached])
-                await self._drop_replaced(volumes, old)
+                # The new version runs, whatever happens to what is written down about it.
+                with _logged(stack):
+                    await mark_used([v.name for v in volumes if v.attached])
+                    await mark_copying([v.name for v in volumes], False)
+                with _logged(stack):
+                    await self._drop_replaced(volumes, old)
 
     @staticmethod
     async def _note(
         stack: str, volumes: list[Volume], found: StackContainer | None,
-        mark_used: Callable[[list[str]], Awaitable[None]],
+        mark_used: MarkUsed,
     ) -> None:
         has = set(found.mounts.values()) if found else set()
         if names := [v.name for v in volumes if v.docker_name(stack) in has]:
@@ -148,8 +169,13 @@ class VolumeFilling:
                 continue
             await self.engine.make_volume(stack, volume.name)
             empty = name not in there or await self.engine.is_empty(name)
+            here = old is not None and await self.engine.has_folder(old.id, volume.path)
+            if not empty and old is None:  # A swap that was cut off can have left the only copy.
+                continue
             if not empty and (volume.used or (old and name in old.mounts.values())):
-                if old and await self.engine.has_folder(old.id, volume.path):
+                if here and volume.copying:
+                    bring.append(volume)
+                elif here:
                     await say(
                         f"! the volume '{volume.name}' has files already, so what is in {volume.path} "
                         "now isn't copied into it"
@@ -157,7 +183,7 @@ class VolumeFilling:
                 continue
             if not empty:  # Left by a deployment that was interrupted. No version has had it.
                 await self.engine.clear(name)
-            if old and await self.engine.has_folder(old.id, volume.path):
+            if here:
                 bring.append(volume)
             else:
                 await self._make(stack, image, volume, say, check)
@@ -198,22 +224,37 @@ class VolumeFilling:
 
     async def _undo(
         self, stack: str, volumes: list[Volume], old: StackContainer | None, stopped: bool,
-        unnamed: dict[str, str], mark_used: Callable[[list[str]], Awaitable[None]],
+        unnamed: dict[str, str], say: Say, mark_used: MarkUsed, mark_copying: MarkCopying,
     ) -> None:
-        try:
-            now = await self.engine.newest_container(stack)
-            if old is None or now is None or now.id != old.id:
-                # The old container is gone or never was: the volumes hold the only copy.
-                if old is not None:
-                    await mark_used([v.name for v in volumes if v.attached])
+        """Each step on its own: what went wrong before it is what the person must read, and one
+        that fails too may not keep the app from starting."""
+        known, now = False, None
+        with _logged(stack):
+            known, now = True, await self.engine.newest_container(stack)
+        attached = [v.name for v in volumes if v.attached]
+        if known and (old is None or now is None or now.id != old.id):
+            with _logged(stack):
+                if old is not None:  # It is gone, and the volumes hold the only copy.
+                    await mark_used(attached)
+                    await mark_copying(attached, False)
                 await self._note(stack, volumes, now, mark_used)
-                return
-            if stopped:
-                await self.engine.start_stack(stack)
-            if unnamed:
+            return
+        if stopped:
+            await self._start_again(stack, say)
+        with _logged(stack):
+            if not known and old is not None:  # Perhaps the only copy, so it may not be cleared.
+                await mark_used(attached)
+            elif unnamed:
                 await self.engine.remove_volumes(list(unnamed.values()))
-        except Exception:  # noqa: BLE001 - what went wrong before it is what the person must read
-            logger.exception("'%s' couldn't be put back as it was before its deployment", stack)
+
+    async def _start_again(self, stack: str, say: Say) -> None:
+        for wait in (AGAIN_SECONDS, 0):
+            with _logged(stack):
+                await self.engine.start_stack(stack)
+                return
+            await asyncio.sleep(wait)
+        with _logged(stack):
+            await say("✗ the app couldn't be started again. Press Start on its page.")
 
     async def _drop_replaced(self, volumes: list[Volume], old: StackContainer | None) -> None:
         """Volumes without a name that the image had made where a named one is now."""

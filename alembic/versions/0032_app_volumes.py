@@ -27,6 +27,7 @@ def upgrade() -> None:
         sa.Column("path", sa.String(200), nullable=False),
         sa.Column("attached", sa.Boolean(), nullable=False),
         sa.Column("used", sa.Boolean(), nullable=False),
+        sa.Column("copying", sa.Boolean(), nullable=False),
         sa.Column("made_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("tenant_id", "project", "name", name="uq_app_volumes_name"),
     )

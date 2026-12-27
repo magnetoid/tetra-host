@@ -755,6 +755,8 @@ def test_restart_and_volumes_are_tenant_scoped(client, monkeypatch):
     assert volumes.status_code == 200
     assert volumes.json() == {
         "project": "app-writer",
+        # Only an app from Git has volumes that a team chooses.
+        "can_change": False, "volumes": [],
         "mounts": [{"service": "web", "type": "volume", "name": "app-writer_data",
                     "destination": "/data", "read_only": False}],
     }

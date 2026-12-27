@@ -26,7 +26,7 @@ def server():
 class Try:
     def __init__(self, server, *volumes, **more):
         self.server, self.volumes, self.more = server, list(volumes), more
-        self.said, self.used, self.unnamed = [], [], None
+        self.said, self.used, self.copying, self.unnamed = [], [], [], None
 
     async def go(self, swap=None):
         async def say(line):
@@ -34,6 +34,9 @@ class Try:
 
         async def mark_used(names):
             self.used += names
+
+        async def mark_copying(names, copying):
+            self.copying.append((sorted(names), copying))
 
         async def body():
             self.server.did.append("swap")
@@ -43,7 +46,8 @@ class Try:
 
         filling = VolumeFilling(self.server, free=lambda: self.server.free)
         async with filling.ready(
-            "shop", "shop:2", self.volumes, say=say, mark_used=mark_used, **self.more
+            "shop", "shop:2", self.volumes, say=say, mark_used=mark_used,
+            mark_copying=mark_copying, **self.more
         ) as self.unnamed:
             await (swap or body)()
         return self
@@ -59,7 +63,8 @@ def _at(folder):
 
 TABLE = {  # container, what the volume holds (None: Docker has none), the row, what it holds afterwards
     "no container at all": (None, None, UPLOADS, set()),
-    "no container, and an interrupted try": (None, {"half"}, UPLOADS, set()),
+    # The swap was cut off after the old container was gone: this is the only copy.
+    "no container, and an interrupted try": (None, {"half"}, UPLOADS, {"half"}),
     "no container, and files that count": (None, {"kept"}, USED, {"kept"}),
     "it has the volume there": (_at("/app/uploads"), {"kept"}, USED, {"kept"}),
     "it has the volume there, empty": (_at("/app/uploads"), set(), USED, set()),
@@ -230,6 +235,117 @@ def test_an_unnamed_volume_that_was_replaced_goes(server):
     server.owner["f" * 64] = ""
     go(server, UPLOADS)
     assert old not in server.owner and "f" * 64 in server.owner
+
+
+def test_a_copy_into_a_volume_with_files_that_was_cut_off_is_made_again(server):
+    """First put at a folder without files, then moved to the one that has them."""
+    server.old, server.owner[NAME], server.volumes[NAME] = _at("/wrong"), "shop", set()
+    server.broken["copy"] = DockerEngineError("no space")
+    tried = Try(server, USED)
+    with pytest.raises(DockerEngineError):
+        asyncio.run(tried.go())
+    assert tried.copying == [(["uploads"], True)] and server.volumes[NAME] == {"half"}
+    server.broken.clear()
+    server.folders["/app/uploads"], server.volumes[NAME] = {"a.png", "b.png"}, {"half", "older"}
+    again = go(server, Volume("uploads", "/app/uploads", used=True, copying=True))
+    # Not cleared: a version could have written into it at the other folder.
+    assert server.volumes[NAME] == {"a.png", "b.png", "older"} and "clear" not in server.did
+    assert again.copying[-1] == (["uploads"], False)
+
+
+def test_a_finished_copy_isnt_made_again_once_its_source_is_gone(server):
+    async def fails():
+        server.old = None
+        raise DockerEngineError("no")
+
+    tried = Try(server, UPLOADS)
+    with pytest.raises(DockerEngineError):
+        asyncio.run(tried.go(fails))
+    assert tried.used == ["uploads"] and tried.copying == [(["uploads"], True), (["uploads"], False)]
+
+
+def test_the_app_is_started_again_also_when_docker_doesnt_say_what_there_is(server):
+    async def silent(stack):
+        raise DockerEngineError("Docker didn't answer", 503)
+
+    async def fails():
+        server.newest_container = silent
+        raise DockerEngineError("no")
+
+    tried = Try(server, UPLOADS)
+    with pytest.raises(DockerEngineError, match="no"):
+        asyncio.run(tried.go(fails))
+    assert server.did[-1] == "start"
+    # Perhaps it is the only copy now, so it is never cleared, and perhaps not, so it is made again.
+    assert tried.used == ["uploads"] and tried.copying == [(["uploads"], True)]
+
+
+@pytest.mark.parametrize("failures", [1, 9])
+def test_an_app_that_doesnt_start_again_is_tried_twice_and_then_said(server, failures, monkeypatch):
+    monkeypatch.setattr("app.services.volume_filling.AGAIN_SECONDS", 0)
+    server.broken["copy"] = DockerEngineError("no space")
+    start, left = server.start_stack, [failures]
+
+    async def stubborn(stack, services=None):
+        await start(stack)
+        left[0] -= 1
+        if left[0] >= 0:
+            raise DockerEngineError("Docker is busy")
+
+    server.start_stack = stubborn
+    tried = Try(server, UPLOADS)
+    with pytest.raises(DockerEngineError, match="no space"):
+        asyncio.run(tried.go())
+    assert server.did.count("start") == 2
+    assert any("couldn't be started again" in line for line in tried.said) == (failures == 9)
+
+
+@pytest.mark.parametrize("what", ["mark_used", "remove_volumes"])
+def test_a_version_that_took_over_isnt_failed_by_what_is_noted_after_it(server, what):
+    old = "e" * 64
+    server.old, server.owner[old] = StackContainer("old", "running", {"/app/uploads": old}), ""
+    tried = Try(server, UPLOADS)
+
+    async def fails(*_):
+        raise DockerEngineError("busy")
+
+    async def swapped():
+        server.did.append("swap")
+        server.old = StackContainer("new", "running", {"/app/uploads": NAME})
+        if what == "remove_volumes":
+            server.remove_volumes = fails
+        else:
+            tried.used = None  # `+=` on it raises
+
+    asyncio.run(tried.go(swapped))
+    assert "start" not in server.did
+
+
+def test_a_restart_that_is_under_way_is_waited_for_before_the_app_is_stopped(server, client, monkeypatch):
+    """It would start the app again while its files are copied."""
+    apps = AppsService(None)
+
+    async def fine(*_):
+        pass
+
+    async def restart(self, project):
+        server.did.append("restarting")
+        await asyncio.sleep(0.05)
+        server.did.append("restarted")
+
+    monkeypatch.setattr(apps, "_require_actions", lambda: None)
+    monkeypatch.setattr(apps, "_ensure_app_access", fine)
+    monkeypatch.setattr(DockerEngine, "restart_stack", restart)
+
+    async def work():
+        pressed = asyncio.create_task(apps.control_for_tenant(None, "t", "shop", "restart"))
+        while not server.did:
+            await asyncio.sleep(0)
+        await Try(server, UPLOADS).go()
+        await pressed
+
+    asyncio.run(work())
+    assert server.did == ["restarting", "restarted", "stop", "copy", "swap"]
 
 
 def test_who_is_told_to_stop_stops_the_copy(server):

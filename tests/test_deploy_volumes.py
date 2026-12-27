@@ -15,7 +15,7 @@ from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import STAYS_UP, WENT_BACK, DeploysService, health_copy_name
 from app.modules.deploys.steps import StepLog
 from app.services.app_turns import one_at_a_time
-from app.services.app_volumes import AppVolumes
+from app.services.app_volumes import AppVolumes, Volume
 from app.services.docker_engine import (
     ContainerState,
     DockerEngine,
@@ -532,3 +532,11 @@ def test_a_preview_removed_while_it_starts_leaves_nothing(client, host, disks, m
         assert list(host.images) == ["blog"] and not [v for v in disks.volumes if "next" in v]
 
     run(client, scenario)
+
+
+def test_docker_fills_only_the_volumes_that_the_panel_doesnt():
+    """In a folder that the image declares, a volume without a name is as the image has it."""
+    doc = yaml.safe_load(deploys.compose_for_image(
+        "blog:1", 3000, volumes=[Volume("uploads", "/app/uploads")], fresh={"/data": "e" * 64}
+    ))
+    assert [m.get("volume", {}).get("nocopy", False) for m in doc["services"]["app"]["volumes"]] == [True, False]

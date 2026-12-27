@@ -17,6 +17,7 @@ _restored: set[str] = set()
 _installed: set[str] = set()
 _still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _filled: set[str] = set()
+_pressed: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 @asynccontextmanager
@@ -58,6 +59,25 @@ def being_filled(stack: str) -> Iterator[None]:
 def refuse_while_filled(stack: str) -> None:
     if stack in _filled:
         raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
+
+
+@asynccontextmanager
+async def button_works(stack: str) -> AsyncIterator[None]:
+    """Start, stop or restart, until Docker is done with it."""
+    refuse_while_filled(stack)
+    lock = _pressed.get(stack)
+    if lock is None:
+        lock = _pressed[stack] = asyncio.Lock()
+    async with lock:
+        refuse_while_filled(stack)
+        yield
+
+
+async def no_button_works(stack: str) -> None:
+    """For who has just made ``button_works`` refuse: waits for the one that came before."""
+    if (lock := _pressed.get(stack)) is not None:
+        async with lock:
+            pass
 
 
 def refuse_while_deployed(stack: str) -> None:

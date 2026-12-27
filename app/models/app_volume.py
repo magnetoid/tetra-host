@@ -24,4 +24,7 @@ class AppVolume(Base):
     attached: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # A version of the app has had it, so what is in it may never be cleared for a new copy.
     used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Files are on their way into it and the app still has them all: a copy that was cut off is made
+    # again, whatever is in the volume.
+    copying: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

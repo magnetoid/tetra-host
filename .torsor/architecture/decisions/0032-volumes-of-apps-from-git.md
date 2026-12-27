@@ -9,7 +9,8 @@ updated: '2026-12-27T00:00:00'
 rules:
 - id: tetra-volume-filled-once
   description: Only `VolumeFilling` (app/services/volume_filling.py) puts files into an app's volume at a deploy, and
-    never into one that a version has had (`app_volumes.used`). It holds the only copy.
+    never clears one that a version has had (`app_volumes.used`) or that has no container to copy from again. It may
+    hold the only copy.
   severity: error
 - id: tetra-volume-owner-by-label
   description: Whose a Docker volume is says its Compose label, never its name. Before a volume is mounted, filled,
@@ -36,7 +37,9 @@ app has there now, while the app is stopped. Left out:
 - **Keeping every folder by itself.** The panel can't tell uploads from a cache.
 
 The panel looks at the container that is there, not at a note, to decide whether files must come along: a note could be
-wrong after a deploy that was cut off. A volume counts as used from the moment a container has it.
+wrong after a deploy that was cut off. A volume counts as used from the moment a container has it. Two notes only make
+it more careful: `used` forbids clearing, and `copying` says that the volume holds part of a copy, so the next deploy
+copies again as long as the old container has the files.
 
 The version before is put back when the new one passes beside it and then dies on the real files.
 
