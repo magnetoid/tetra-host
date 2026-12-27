@@ -449,7 +449,7 @@ What to know:
 - Another server needs the password typed again: the kept one is never sent to a server it wasn't typed for.
 - A message goes to one plain address. An invitation names the address that invited, never a name people chose.
 - A forgotten password: at most 3 links an hour for one person and 5 requests an hour from one address of the
-  internet. A link works once, for an hour, and using it ends all sign-ins and revokes all API keys and AI-app keys of
+  internet. A link works once, for an hour, and using it ends all sign-ins, API keys and connections of AI apps of
   that person. People who sign in only through their company's single sign-on get no link. A changed password or
   sign-in address ends the links asked for before.
 - A team's invitations are mailed up to 20 in an hour; more are still made and their links shown.
@@ -537,7 +537,8 @@ restart with `systemctl restart tetra-host`. Then `{BASE_URL}/.well-known/oauth-
   it gets back for tokens at `{BASE_URL}/oauth/token`. The panel reads who the app is from the app's own https address,
   so the server must be able to reach public addresses on port 443. Apps can't register themselves.
 - **How long**: a code 60 seconds, an access token an hour. A connection ends when it is disconnected, after 90 days
-  without use, and at the latest after a year.
+  without use, when the person sets a new password with a link from "Forgot your password?", and at the latest after a
+  year.
 - **Pausing**: while the plugin is off, or a team is stopped, `/oauth/token` answers 503 and connections go on
   afterwards. Taking `CONSOLE_URL` away stops new connections and renewals.
 - **`none` is the only way listed for an app to prove itself**. ChatGPT and Claude choose one that both sides list, and

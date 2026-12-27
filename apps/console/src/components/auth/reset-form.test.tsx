@@ -28,6 +28,7 @@ it("takes the token from the address and removes it from there", async () => {
   expect(fetch.mock.calls[0][0]).toBe("/api/session/reset")
   expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ token: "tok-123", password: "a-brand-new-password" })
   expect(await screen.findByText("Your password is changed.")).toBeInTheDocument()
+  expect(screen.getByText(/your API keys and the connections of your AI apps/)).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/auth/login")
   expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
 })

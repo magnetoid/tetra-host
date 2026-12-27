@@ -101,9 +101,28 @@ it.each([
 })
 
 it("has pages for asking for a link and for using it", async () => {
-  await renderServer(<ForgotPage />)
+  await renderServer(await ForgotPage({ searchParams: Promise.resolve({}) }))
   expect(screen.getByRole("heading", { name: "Forgot your password?" })).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Send the link" })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/auth/login")
+})
+
+it("remembers where the person was going when they forgot their password", async () => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  answers(() => Response.json({ forgot: true }))
+  const next = "/connect?client_id=x&state=y"
+  const { unmount } = await renderServer(await SignInPage({ searchParams: Promise.resolve({ next }) }))
+  expect(screen.getByRole("link", { name: "Forgot your password?" }))
+    .toHaveAttribute("href", "/auth/forgot?next=%2Fconnect%3Fclient_id%3Dx%26state%3Dy")
+  unmount()
+  await renderServer(await ForgotPage({ searchParams: Promise.resolve({ next }) }))
+  expect(screen.getByRole("link", { name: "Back to sign in" }))
+    .toHaveAttribute("href", "/auth/login?next=%2Fconnect%3Fclient_id%3Dx%26state%3Dy")
+})
+
+it("leads back to nowhere outside the panel", async () => {
+  await renderServer(await ForgotPage({ searchParams: Promise.resolve({ next: "https://evil.example/connect" }) }))
+  expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/auth/login")
 })
 
 it("offers every way to sign in", async () => {
@@ -119,6 +138,7 @@ it("offers every way to sign in", async () => {
 
 it("remembers through a provider where the person was going", async () => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  answers(() => Response.json({ forgot: true }))
   await renderServer(await SignInPage({ searchParams: Promise.resolve({ next: "/connect?client_id=x" }) }))
   await userEvent.click(screen.getByRole("button", { name: "Use single sign-on" }))
   await userEvent.type(screen.getByLabelText("Team's short name"), "acme{Enter}")

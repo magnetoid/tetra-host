@@ -58,7 +58,7 @@ def reset_link(link: str) -> Text:
 
 def password_changed(when: datetime, *, keys_ended: bool) -> Text:
     ended = (
-        "Every sign-in from before has ended, and so have your API keys and the keys of your AI apps."
+        "Every sign-in from before has ended, and so have your API keys and the connections of your AI apps."
         if keys_ended
         else "Every other sign-in from before has ended."
     )

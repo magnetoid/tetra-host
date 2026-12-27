@@ -29,6 +29,10 @@ export function somewhere(next: unknown): string | undefined {
   return safe === safeNext(null) ? undefined : safe
 }
 
+/** `address` with where the person was going, if anywhere. */
+export const andThen = (address: string, next: string | undefined) =>
+  next ? `${address}?next=${encodeURIComponent(next)}` : address
+
 /** Whether this browser started the sign-in that `state` ends. Works once. */
 export async function takeState(state: string): Promise<boolean> {
   const jar = await cookies()
