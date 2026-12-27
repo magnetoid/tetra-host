@@ -131,7 +131,8 @@ class DeployKeys:
         found = await self.session.execute(
             select(DeployKey.repository, DeployKey.host_key)
             .where(DeployKey.tenant_id == tenant_id, DeployKey.host_key != "")
-            .order_by(DeployKey.checked_at.desc().nulls_last())
+            # Not "nulls last", which the SQLite of enterprise Linux 8 doesn't know.
+            .order_by(DeployKey.checked_at.is_(None), DeployKey.checked_at.desc())
         )
         for key, host_key in found:
             other = repository_of(key)

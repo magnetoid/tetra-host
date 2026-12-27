@@ -39,13 +39,15 @@ class CreditService:
             .values(tenant_id=tenant_id, balance_micro_usd=0)
             .on_conflict_do_nothing(index_elements=["tenant_id"])
         )
-        balance = await self.session.scalar(
+        await self.session.execute(
             update(TenantCredit)
             .where(TenantCredit.tenant_id == tenant_id)
             .values(balance_micro_usd=TenantCredit.balance_micro_usd + delta)
-            .returning(TenantCredit.balance_micro_usd)
             .execution_options(synchronize_session=False)
         )
+        # Read back on its own: the SQLite of enterprise Linux 8 can't answer an UPDATE. The row stays
+        # this transaction's until it ends, so nobody else's change can come between the two.
+        balance = await self.balance(tenant_id)
         self.session.add(
             CreditTransaction(
                 tenant_id=tenant_id, delta_micro_usd=delta, kind=kind, reference=reference
