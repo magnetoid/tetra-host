@@ -352,6 +352,16 @@ def test_tidy(client, people, clock):
     assert refresh(kept.refresh)
 
 
+def test_tidy_leaves_no_tokens_of_a_connection_that_ran_out(client, people, clock):
+    tokens = refresh(redeem(start("Unused")).refresh)
+    clock(days=91)
+    for _ in range(2):  # the second round must not take it for one that nobody fetched
+        db(lambda s: tidy(connections.utc_now()))
+        assert db(lambda s: s.scalar(select(func.count()).select_from(AiAppToken))) == 0
+        assert connection().revoked is False
+    refused(refresh, tokens.refresh)
+
+
 # ── What it may do ─────────────────────────────────────────────────────────
 
 

@@ -265,19 +265,23 @@ def _proves(verifier: str, challenge: str) -> bool:
 
 
 async def tidy(now: datetime) -> None:
-    """Deletes what can't be used any more. The connections themselves stay, for the audit log's
-    sake, but one whose code nobody fetched isn't shown any longer."""
+    """Deletes what can't be used any more, also of a connection that ran out. The connections
+    themselves stay, for the audit log's sake, but one whose code nobody fetched isn't shown any
+    longer."""
     async with session_scope() as session:
-        fetched = select(AiAppToken.connection_id)
+        # Known by the code, not by missing tokens: those of a connection that ran out are deleted below.
+        never_fetched = select(AiAppCode.connection_id).where(AiAppCode.used_at.is_(None))
         await session.execute(
             update(ApiToken)
             .where(
                 ApiToken.kind == KIND_MCP, ApiToken.client_id != "", ApiToken.revoked.is_(False),
-                ApiToken.expires_at < now, ApiToken.id.not_in(fetched),
+                ApiToken.expires_at < now, ApiToken.id.in_(never_fetched),
             )
             .values(revoked=True).execution_options(synchronize_session=False)
         )
-        ended = select(ApiToken.id).where(ApiToken.kind == KIND_MCP, ApiToken.revoked.is_(True))
+        ended = select(ApiToken.id).where(
+            ApiToken.kind == KIND_MCP, or_(ApiToken.revoked.is_(True), ApiToken.expires_at < now)
+        )
         for old in (
             delete(AiAppCode).where(
                 or_(AiAppCode.expires_at < now - _CODES_KEPT, AiAppCode.connection_id.in_(ended))
