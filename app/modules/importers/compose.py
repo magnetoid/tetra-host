@@ -41,6 +41,13 @@ class ComposeImportError(ValueError):
     """The source compose uses something the importer cannot carry over safely."""
 
 
+class MissingRoutePort(ComposeImportError):
+    def __init__(self, service: str, image: str):
+        self.service = service
+        self.image = image
+        super().__init__(f"Service {service} has an ambiguous route port; specify expose or a Traefik port.")
+
+
 @dataclass(frozen=True)
 class PortMap:
     service: str
@@ -322,12 +329,12 @@ def _labels_dict(labels: Any) -> dict[str, str]:
     return {}
 
 
-def detect_routes(services: dict[str, Any]) -> list[Route]:
+def detect_routes(services: dict[str, Any], image_ports: dict[str, int] | None = None) -> list[Route]:
     """Services routed by Coolify's Traefik labels (hostnames + container port).
 
     Coolify renders one router per hostname and scheme, all pointing at the same
     ``loadbalancer.server.port``. A service with routers but no such port falls back to
-    a single ``expose`` entry; anything more ambiguous is refused.
+    a single ``expose`` entry, then a unique local image TCP port if neither is set.
     """
     routes: list[Route] = []
     for name, svc in services.items():
@@ -346,7 +353,13 @@ def detect_routes(services: dict[str, Any]) -> list[Route]:
         ports = {value for key, value in labels.items() if _TRAEFIK_LB_PORT.match(key)}
         if not ports:
             exposed = [str(p).split("/", 1)[0] for p in svc.get("expose") or []]
-            ports = set(exposed) if len(exposed) == 1 else set()
+            if not exposed:
+                image = svc.get("image")
+                if not isinstance(image, str) or image not in (image_ports or {}):
+                    raise MissingRoutePort(name, image if isinstance(image, str) else "")
+                ports = {str((image_ports or {})[image])}
+            elif len(exposed) == 1:
+                ports = set(exposed)
         if len(ports) != 1 or not next(iter(ports)).isdigit():
             raise ComposeImportError(
                 f"Service {name} is routed by Coolify but its container port is ambiguous "
@@ -398,6 +411,7 @@ def build_stack(
     port_offset: int = 0,
     exclude: tuple[str, ...] | list[str] = (),
     image_overrides: dict[str, str] | None = None,
+    image_ports: dict[str, int] | None = None,
     publish: dict[str, int] | None = None,
 ) -> tuple[str, ImportPlan]:
     """Return ``(compose_yaml, plan)`` for running the source app as ``project``.
@@ -433,7 +447,7 @@ def build_stack(
     external_networks = {
         name for name, spec in top_networks.items() if isinstance(spec, dict) and spec.get("external")
     }
-    plan.routes = detect_routes(services)
+    plan.routes = detect_routes(services, image_ports)
     routed = {r.service: r for r in plan.routes}
     for name, host_port in (publish or {}).items():
         if name not in routed:

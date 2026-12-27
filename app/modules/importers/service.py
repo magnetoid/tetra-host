@@ -58,7 +58,12 @@ from app.models.import_run import (
     ImportRun,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP, TenantResource
-from app.modules.importers.compose import ComposeImportError, ImportPlan, build_stack
+from app.modules.importers.compose import (
+    ComposeImportError,
+    ImportPlan,
+    MissingRoutePort,
+    build_stack,
+)
 from app.modules.importers.host import HostOps, probe_port, probe_upstream
 from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
@@ -208,6 +213,7 @@ class CoolifyImporter:
                 set(run_like.get("skip", []))
                 | (set(run_like.get("stage_exclude", [])) if stage else set())
             ),
+            image_ports=run_like.get("image_ports"),
             image_overrides=run_like.get("image_overrides") or {},
             publish={r["service"]: int(r["host_port"]) for r in run_like.get("routes") or []},
         )
@@ -241,7 +247,16 @@ class CoolifyImporter:
             "project": project, "source_project": app_uuid, "source_dir": source_dir,
         }
         try:
-            _, detected = self._build(base, compose_text, env_text, stage=False)
+            # Freeze fallback decisions in the plan for stage and cutover rebuilds.
+            while True:
+                try:
+                    _, detected = self._build(base, compose_text, env_text, stage=False)
+                    break
+                except MissingRoutePort as missing:
+                    port = await self.host.route_port(missing.image)
+                    if port is None:
+                        raise
+                    base.setdefault("image_ports", {})[missing.image] = port
             if detected.routes:
                 base["routes"] = await self._allocate_routes(session, detected)
             _, first = self._build(base, compose_text, env_text, stage=False)

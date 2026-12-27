@@ -9,6 +9,7 @@ names are always passed as separate argv items (never interpolated into a shell 
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import uuid
 from pathlib import PurePosixPath
@@ -131,6 +132,23 @@ class HostOps:
     async def remove_volume(self, name: str) -> None:
         if await self.volume_exists(name):
             await self.engine._docker("volume", "rm", _check_name(name))
+
+    async def route_port(self, ref: str) -> int | None:
+        """Inspect local metadata only; never pull, run or guess among ports."""
+        try:
+            raw = await self.engine._docker(
+                "image", "inspect", "--format", "{{json .Config.ExposedPorts}}", _check_ref(ref)
+            )
+            exposed = json.loads(raw)
+        except (DockerEngineError, ValueError):
+            return None
+        if not isinstance(exposed, dict) or len(exposed) != 1:
+            return None
+        match = re.fullmatch(r"([1-9][0-9]{0,4})/tcp", next(iter(exposed)))
+        if not match:
+            return None
+        port = int(match[1])
+        return port if port <= 65535 else None
 
     async def image_exists(self, ref: str) -> bool:
         try:

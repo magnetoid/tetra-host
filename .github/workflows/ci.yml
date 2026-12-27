@@ -28,6 +28,30 @@ jobs:
       - name: Test
         run: pytest -q
 
+  backend-older-system:
+    name: Backend on enterprise Linux 8 (Python 3.11, SQLite 3.26)
+    runs-on: ubuntu-latest
+    container:
+      image: almalinux:8
+      # A first process that takes away ended ones, as systemd does on a server.
+      options: --init
+    steps:
+      # What a server of this kind has. Its SQLite is years older than the one of the job above.
+      - name: The system's own packages
+        run: dnf install -y -q python3.11 python3.11-pip git openssh-clients
+      - uses: actions/checkout@v4
+      # An update of a server keeps the libraries it has, so one set up in the summer still runs on these.
+      - name: Install, with libraries of June 2026
+        run: |
+          python3.11 -m venv .venv
+          .venv/bin/pip install -q uv
+          .venv/bin/uv pip install -q --exclude-newer 2026-06-27 -r requirements.txt -e . pytest
+          .venv/bin/uv pip list
+      - name: The SQLite it runs on
+        run: .venv/bin/python -c "import sqlite3; print(sqlite3.sqlite_version); assert sqlite3.sqlite_version_info < (3, 27)"
+      - name: Test
+        run: .venv/bin/python -m pytest -q
+
   web:
     name: Web (lint + typecheck + vitest + build)
     runs-on: ubuntu-latest
