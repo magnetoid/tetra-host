@@ -15,9 +15,11 @@ import logging
 import os
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.services.child_env import child_env
+from app.services.git_ssh import GitAccess, ssh_for
+from app.services.public_address import NotPublic
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +160,20 @@ async def _default_stream_runner(
 
 
 _GITHUB = "https://github.com/"
+# How long a look at a repository may take.
+CHECK_SECONDS = 20.0
+
+NO_ACCESS, HOST_CHANGED, NOT_PUBLIC, NO_ANSWER = "no_access", "host_changed", "not_public", "no_answer"
+WHY_NOT = {
+    NO_ACCESS: "This repository doesn't know the panel's key.",
+    HOST_CHANGED: "The Git host isn't the one it was. Check its fingerprint before you go on.",
+    NOT_PUBLIC: "This Git host isn't reachable from the internet, so the panel doesn't connect to it.",
+}
+_CHANGED = ("REMOTE HOST IDENTIFICATION HAS CHANGED", "Host key verification failed")
+_REFUSED = re.compile(
+    r"permission denied|access denied|could not read username|authentication failed"
+    r"|(?<!command )not found|could not be found", re.IGNORECASE
+)
 # Git runs this when a server asks who it is, and only then.
 _TOKEN_HELPER = """!f() { test "$1" = get && echo username=x-access-token && echo "password=$TETRA_GIT_TOKEN"; }; f"""
 
@@ -169,6 +185,26 @@ _GIT_ADDRESS = re.compile(
 
 def is_git_address(value: str) -> bool:
     return _GIT_ADDRESS.fullmatch(value) is not None
+
+
+def _over_ssh(address: str) -> bool:
+    return address.startswith("ssh://") or "://" not in address
+
+
+def _reason(said: str) -> str:
+    """Why a repository couldn't be read, from what git and ssh wrote."""
+    if any(words in said for words in _CHANGED):
+        return HOST_CHANGED
+    return NO_ACCESS if _REFUSED.search(said) else NO_ANSWER
+
+
+@dataclass(frozen=True, slots=True)
+class Read:
+    """Whether a repository can be read, and who its host said it was."""
+
+    ok: bool
+    reason: str = ""
+    host_key: str = ""
 
 
 class Builder:
@@ -236,27 +272,81 @@ class Builder:
         rc, _, _ = await self._run(["test", "-f", f"{src_dir}/Dockerfile"], None)
         return rc == 0
 
+    async def readable(
+        self, git_url: str, *, access: GitAccess | None = None, panel_access: bool = False
+    ) -> Read:
+        """Whether git can read this repository now. Fetches nothing."""
+        if access is None and not is_git_address(git_url):
+            raise BuildError(message="That isn't the address of a Git repository.", code=422)
+        if access is None and _over_ssh(git_url):
+            return Read(False, NO_ACCESS)
+        try:
+            async with asyncio.timeout(CHECK_SECONDS):
+                if access is None:
+                    git, env = self._git_for(git_url, panel_access)
+                    return await self._look([*git, "ls-remote", "--heads", "--", git_url], env)
+                async with ssh_for(access) as ssh:
+                    address = access.repository.ssh_url
+                    read = await self._look([self.git, "ls-remote", "--heads", "--", address], ssh.env)
+                    return replace(read, host_key=ssh.host_key())
+        except NotPublic:
+            return Read(False, NOT_PUBLIC)
+        except TimeoutError:
+            return Read(False, NO_ANSWER)
+
+    async def _look(self, argv: list[str], env: dict[str, str]) -> Read:
+        try:
+            rc, out, err = await self._run(argv, None, **({"env": env} if env else {}))
+        except OSError as exc:
+            raise BuildError(message=f"{argv[0]} not available: {exc}", code=503) from exc
+        return Read(True) if rc == 0 else Read(False, _reason(err or out))
+
+    async def _clone_with(self, access: GitAccess, ref: str, dest: str, commit: str) -> None:
+        try:
+            async with ssh_for(access) as ssh:
+                await self._fetch([self.git], access.repository.ssh_url, ref, dest, commit, ssh.env)
+        except NotPublic as exc:
+            raise BuildError(message=WHY_NOT[NOT_PUBLIC], code=422) from exc
+        except BuildError as exc:
+            logger.warning("git clone failed for %s@%s: %s", access.repository.key, ref, exc.message)
+            why = WHY_NOT.get(_reason(exc.message))
+            raise BuildError(message=f"{why} ({exc.message})" if why else exc.message, code=exc.code) from exc
+
+    async def _fetch(
+        self, git: list[str], address: str, ref: str, dest: str, commit: str, env: dict[str, str]
+    ) -> None:
+        if commit:
+            await self._exec([self.git, "init", "--quiet", dest])
+            await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", address, commit], env=env)
+            await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
+        else:
+            await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", address, dest], env=env)
+
     async def clone(
-        self, git_url: str, ref: str, dest: str, *, commit: str = "", panel_access: bool = False
+        self, git_url: str, ref: str, dest: str, *, commit: str = "", panel_access: bool = False,
+        access: GitAccess | None = None,
     ) -> str:
         """Shallow-clone ``ref`` of ``git_url`` into ``dest``; return the resolved commit SHA.
         With ``commit`` exactly that commit is fetched, wherever the branch is now.
 
         ``panel_access`` lets it read what the panel's own GitHub token can read. Only for the
-        platform's own apps: whoever can deploy a repository can read it."""
+        platform's own apps: whoever can deploy a repository can read it.
+
+        With ``access`` its repository is read with that key, however ``git_url`` is written."""
         if commit and not _WHOLE_SHA.match(commit):
             raise BuildError(message="That isn't a whole commit id.", code=422)
+        if access is not None:
+            await self._clone_with(access, ref, dest, commit)
+            return await self._commit_in(dest)
         # Checked here as well as when it is saved: rows can be older than that check.
         if not is_git_address(git_url):
             raise BuildError(message="That isn't the address of a Git repository.", code=422)
+        if _over_ssh(git_url):
+            # It would fail anyway, after connecting to wherever the address leads.
+            raise BuildError(message=WHY_NOT[NO_ACCESS], code=422)
         git, env = self._git_for(git_url, panel_access)
         try:
-            if commit:
-                await self._exec([self.git, "init", "--quiet", dest])
-                await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", git_url, commit], env=env)
-                await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
-            else:
-                await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", git_url, dest], env=env)
+            await self._fetch(git, git_url, ref, dest, commit, env)
         except BuildError as exc:
             message = self._scrub(exc.message)
             if "could not read Username" in exc.message or "Authentication failed" in exc.message:
@@ -277,6 +367,9 @@ class Builder:
                 message = f"{hint} ({message})"
             logger.warning("git clone failed for %s@%s: %s", git_url, ref, message)
             raise BuildError(message=message, code=exc.code) from exc
+        return await self._commit_in(dest)
+
+    async def _commit_in(self, dest: str) -> str:
         out = await self._exec([self.git, "-C", dest, "rev-parse", "HEAD"])
         sha = out.strip()
         return sha if _SHA.match(sha) else ""
@@ -378,7 +471,7 @@ class Builder:
         self, git_url: str, ref: str, *, project: str, commit: str = "",
         options: BuildOptions | None = None, on_line: LineSink | None = None,
         on_source: SourceSink | None = None, panel_access: bool = False,
-        wanted_ports: Sequence[int] = (), build_id: str = "",
+        wanted_ports: Sequence[int] = (), build_id: str = "", access: GitAccess | None = None,
     ) -> BuildResult:
         """Clone + build a git repo into a ``tetra-<project>:<sha>-<build_id>`` image. Without the
         id, building a commit again with other settings would replace the image that a rollback
@@ -386,7 +479,7 @@ class Builder:
         logger.info("building project '%s' from %s@%s", project, git_url, ref)
         dest = f"{self.workdir}/{project}"
         await self._exec(["rm", "-rf", dest])
-        sha = await self.clone(git_url, ref, dest, commit=commit, panel_access=panel_access)
+        sha = await self.clone(git_url, ref, dest, commit=commit, panel_access=panel_access, access=access)
         src_dir = self._folder(dest, options.folder if options else "")
         # Docker itself only reads these two. Other links point into the image.
         self._refuse_links_out(src_dir, ["Dockerfile", ".dockerignore"])
