@@ -15,8 +15,9 @@ from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.deploys.service import DeploysService
 from app.services.app_origin import NOT_FROM_GIT, app_origin
 from app.services.app_turns import one_at_a_time, refuse_while_deployed, refuse_while_restored
-from app.services.app_volumes import AppVolumes, Volume, VolumeProblem
+from app.services.app_volumes import AppVolumes, Volume, VolumeProblem, clean_name, clean_path
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngine, DockerEngineError
+from app.services.stack_names import name_holder
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -92,9 +93,11 @@ class VolumesOfApp:
 
     async def _from_git(self) -> bool:
         """Raises for an app of another team. One whose first deployment failed has no record in
-        the plan, but it is this team's all the same."""
+        the plan, but it is this team's as long as nobody else has taken the name."""
         origin = await app_origin(self.session, self.tenant_id, self.project)
-        if origin is None and not await TenantResourceFilter(self.session, self.tenant_id).is_resource_accessible(
+        holder = await name_holder(self.session, self.project)
+        mine = origin is not None if holder is None else holder == (self.tenant_id or "")
+        if not mine and not await TenantResourceFilter(self.session, self.tenant_id).is_resource_accessible(
             provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=self.project
         ):
             raise _refuse("App is not assigned to this tenant.", 403)
@@ -110,17 +113,19 @@ class VolumesOfApp:
 
     async def add(self, name: str, path: str) -> Volume:
         await self._to_change()
-        row = await self.rows.add(self.tenant_id, self.project, name, path)
-        # What is in a volume that no version has had counts as left from an interrupted copy, and
-        # the next deployment would clear it.
-        try:
-            there = await self._owners([row])
-        except TimeoutError as exc:
-            raise _refuse("The server didn't answer. Try again in a minute.", 503) from exc
-        if there:
-            logger.warning("'%s' can't have a volume '%s': Docker has one already", self.project, name)
-            raise _refuse("The server already has data under this name. Choose another name.", 409)
-        return row
+        wanted = Volume(clean_name(name), clean_path(path))
+        if all(row.name != name for row in await self.rows.all(self.tenant_id, self.project)):
+            # What is in a volume that no version has had counts as left from an interrupted copy,
+            # and the next deployment would clear it. Asked before the row is written: whoever
+            # writes holds up everybody else who does.
+            try:
+                there = await self._owners([wanted])
+            except TimeoutError as exc:
+                raise _refuse("The server didn't answer. Try again in a minute.", 503) from exc
+            if there:
+                logger.warning("'%s' can't have a volume '%s': Docker has one already", self.project, name)
+                raise _refuse("The server already has data under this name. Choose another name.", 409)
+        return await self.rows.add(self.tenant_id, self.project, name, path)
 
     async def change(self, name: str, *, path: str | None, attached: bool | None) -> list[tuple[str, Volume]]:
         """What was done, for the audit log."""
@@ -137,14 +142,20 @@ class VolumesOfApp:
         return done
 
     async def delete(self, name: str, *, confirm: str) -> None:
-        """With its files. The row goes only if Docker's volume does."""
+        """With its files. The row goes only if Docker's volume does, and after it: whoever writes
+        to the database holds up everybody else who does, and Docker can take long."""
         await self._to_change()
         if confirm.strip() != name:
             raise _refuse("Type the name of the volume to delete its files.", 422)
         refuse_while_restored(self.project)
         refuse_while_deployed(self.project)
         async with one_at_a_time(self.project):
-            await self.rows.forget(self.tenant_id, self.project, name)
+            await self._to_change()  # Somebody else can have the name by now.
+            row = next((r for r in await self.rows.all(self.tenant_id, self.project) if r.name == name), None)
+            if row is None:
+                raise _refuse("Volume not found.", 404)
+            if row.attached:
+                raise _refuse("Detach the volume first.", 409)
             volume = Volume(name, "").docker_name(self.project)
             try:
                 if any(m["name"] == volume for m in await self.engine.stack_mounts(self.project)):
@@ -156,4 +167,5 @@ class VolumesOfApp:
                 left = [volume]
             if left:
                 raise _refuse("The files couldn't be deleted. Try again.", 502)
+            await self.rows.forget(self.tenant_id, self.project, name)
             await self.session.commit()

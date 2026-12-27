@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.config import get_settings
 from app.db import session_scope
@@ -98,6 +98,71 @@ def test_another_teams_app_is_refused(shop, server):  # noqa: F811
     for method, path, body in [("GET", AT, None), *CHANGES]:
         assert shop.call_api(method, path, body, who=shop.people.other).status_code == 403
     assert shop.call_api("GET", AT).json()["volumes"][0]["attached"] is True
+
+
+def _left_from_a_failed_first_deploy(name="shop"):
+    """The other team had tried the same name first. Its rows stay, and the name was free again."""
+    from app.models import Deployment
+
+    async def make():
+        async with session_scope() as session:
+            other = await team_id("other")
+            session.add(Deployment(
+                tenant_id=other, project=name, builder="nixpacks", status="error",
+                git_url="https://github.com/a/b",
+            ))
+            await AppVolumes(session).add(other, name, "uploads", "/app/uploads")
+            await AppVolumes(session).detach(other, name, "uploads")
+
+    asyncio.run(make())
+
+
+@pytest.mark.parametrize("kept", [False, True])
+def test_who_had_the_name_before_neither_sees_nor_deletes_what_is_there_now(shop, server, kept):  # noqa: F811
+    from app.models import KeptData, TenantResource
+
+    _left_from_a_failed_first_deploy()
+    _detached(shop, server)
+
+    async def only_its_data_is_left():
+        async with session_scope() as session:
+            await session.execute(delete(TenantResource).where(TenantResource.external_id == "shop"))
+            session.add(KeptData(stack="shop", tenant_id=await team_id("acme"), volumes=["shop_uploads"]))
+
+    if kept:
+        asyncio.run(only_its_data_is_left())
+    for method, path, body in [("GET", AT, None), *CHANGES]:
+        assert shop.call_api(method, path, body, who=shop.people.other).status_code == 403
+    assert server.removed == [] and server.there == {"shop_uploads": "shop"}
+
+
+def test_a_team_still_changes_an_app_whose_first_deploy_failed(shop, server):  # noqa: F811
+    _left_from_a_failed_first_deploy("wiki")
+    seen = shop.call_api("GET", "/apps/wiki/volumes", who=shop.people.other)
+    assert seen.status_code == 200 and seen.json()["can_change"] is True
+
+
+def test_nobody_waits_for_docker_to_write_to_the_database(shop, server, monkeypatch):  # noqa: F811
+    """SQLite has one turn for everybody who writes, and a deployment would fail for it."""
+    from app.services.quota import QuotaService
+
+    did = []
+    turn, owners, remove = QuotaService.wait_turn, DockerEngine.owners_of, DockerEngine.remove_volumes
+
+    def noting(name, work):
+        async def noted(*args, **more):
+            did.append(name)
+            return await work(*args, **more)
+        return noted
+
+    monkeypatch.setattr(QuotaService, "wait_turn", noting("turn", turn))
+    monkeypatch.setattr(DockerEngine, "owners_of", noting("docker", owners))
+    monkeypatch.setattr(DockerEngine, "remove_volumes", noting("docker", remove))
+    _detached(shop, server)
+    assert did[:2] == ["docker", "turn"]
+    did.clear()
+    assert _delete(shop) == (204, "")
+    assert did == ["docker", "docker", "turn"]
 
 
 @pytest.mark.parametrize("builder", ["app", "import", None])
