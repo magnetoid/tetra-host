@@ -42,13 +42,15 @@ test("a page stays while the panel doesn't answer, with what was typed", async (
 
 test("beside the map the panel isn't built anew when it is read again", async ({ page }) => {
   await page.clock.install()
-  await page.goto("/projects/harbor-cafe/overview?view=map&open=app:web&tab=deployments")
+  await page.goto("/projects/harbor-cafe/overview?view=map&open=app:web")
+  await page.getByRole("complementary", { name: "web" }).getByRole("link", { name: "Deployments", exact: true }).click()
   await expect(chosen(page)).toBeVisible()
   await expect(page).toHaveURL(/[?&]id=/)
   await chosen(page).evaluate((heading) => heading.setAttribute("data-same", ""))
-  const read = page.waitForResponse((r) => r.url().includes("_rsc") && r.ok())
+  const rows = page.getByRole("list", { name: "Deployments" }).getByRole("listitem")
+  const before = await rows.count()
+  await deploy(page)
   await page.clock.runFor(31_000)
-  await read
-  await page.waitForTimeout(500)
+  await expect(rows).toHaveCount(before + 1)
   await expect(chosen(page)).toHaveAttribute("data-same", "")
 })
