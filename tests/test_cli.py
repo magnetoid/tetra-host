@@ -1297,6 +1297,18 @@ def test_an_invitation_is_a_link_that_can_be_sent(monkeypatch, capsys, command, 
     out = capsys.readouterr().out
     assert link in out
     assert ("Put your console's address in front of it." in out) is hint
+    assert "on its way" not in out
+
+
+@pytest.mark.parametrize("command", [
+    ["team", "invite", "ana@harbor.example"], ["accounts", "owner-link", "harbor", "ana@harbor.example"],
+])
+def test_an_invitation_that_was_mailed_says_so(monkeypatch, capsys, command):
+    _accounts_answer(monkeypatch, {"token": "raw", **OWNER_LINK, "emailed": True}, [])
+    assert main(command) == 0
+    out = capsys.readouterr().out
+    assert "An invitation is on its way to ana@harbor.example." in out
+    assert "/auth/accept-invite?token=raw" in out
 
 
 def test_a_link_to_a_wrong_address_is_cancelled(monkeypatch, capsys):

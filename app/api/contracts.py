@@ -1421,6 +1421,8 @@ class InviteCreateResponse(BaseModel):
     # Raw token + ready-to-share URL — returned exactly once, never re-fetchable.
     token: str
     accept_url: str
+    # The panel mailed the link too. False while email isn't set up, or after 20 in an hour.
+    emailed: bool = False
 
 
 class InvitePreviewResponse(BaseModel):

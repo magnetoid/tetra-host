@@ -229,6 +229,7 @@ from app.modules.sso.service import SSOError, SSOService
 from app.modules.team.service import TeamError, TeamService
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.routes.deps import get_auth_service
+from app.services.account_mail import account_was_approved, account_was_refused, new_account_waits
 from app.services.api_tokens import ApiTokenService
 from app.services.app_logs import MOST_LINES, Period
 from app.services.audit import record
@@ -582,6 +583,9 @@ async def api_signup(
             ),
         )
 
+    account = await session.get(Tenant, admin.tenant_id)
+    if account is not None:
+        await new_account_waits(session, account, admin)
     token = create_api_token(settings, admin)
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
@@ -3532,6 +3536,7 @@ async def api_approve_tenant(
         details="",
     ))
     await session.flush()
+    await account_was_approved(session, tenant)
     plan_key = await _resolve_plan_key(session, tenant.plan_id)
     return _tenant_summary(tenant, plan_key)
 
@@ -3559,6 +3564,7 @@ async def api_reject_tenant(
         details="",
     ))
     await session.flush()
+    await account_was_refused(session, tenant)
     plan_key = await _resolve_plan_key(session, tenant.plan_id)
     return _tenant_summary(tenant, plan_key)
 
@@ -4137,7 +4143,8 @@ async def api_create_invite(
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> InviteCreateResponse:
     try:
-        invite, raw_token = await TeamService(session).create_invite(
+        team = TeamService(session)
+        invite, raw_token = await team.create_invite(
             current_admin.tenant_id, current_admin, payload.email, payload.role
         )
     except TeamError as exc:
@@ -4151,6 +4158,7 @@ async def api_create_invite(
         invite=_team_invite_summary(invite),
         token=raw_token,
         accept_url=f"/auth/accept-invite?token={raw_token}",
+        emailed=team.emailed,
     )
 
 

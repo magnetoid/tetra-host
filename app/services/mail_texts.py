@@ -90,3 +90,67 @@ def second_step(when: datetime, on: bool) -> Text:
             _NOT_YOU,
         ),
     )
+
+
+def _named(name: str, otherwise: str) -> str:
+    return plain_name(name) or otherwise
+
+
+_UNKNOWN = "If you don't know what this is about, do nothing."
+
+
+def invitation(team: str, inviter: str, link: str, days: int) -> Text:
+    team = _named(team, "a team")
+    return (
+        f"You are invited to {team}",
+        _signed(
+            f"{_named(inviter, 'Somebody')} invited you to {team} on {_panel()}. "
+            "Open this link to choose a password and join:",
+            link,
+            f"The link works once, for {days} days. {_UNKNOWN}",
+        ),
+    )
+
+
+def owner_invitation(account: str, link: str, days: int) -> Text:
+    account = _named(account, "")
+    return (
+        f"Your account {account} is ready to set up" if account else "Your account is ready to set up",
+        _signed(
+            f"An account was made for you on {_panel()}"
+            + (f": {account}." if account else ".")
+            + " Open this link to choose a password and become its owner:",
+            link,
+            f"The link works once, for {days} days. {_UNKNOWN}",
+        ),
+    )
+
+
+def account_waits(name: str, email: str, link: str) -> Text:
+    # The address is whatever was typed at sign-up: only one without spaces is repeated.
+    who = f" ({email})" if email and not any(c.isspace() for c in email) and len(email) <= 254 else ""
+    return (
+        "A new account waits for approval",
+        _signed(
+            f"{_named(name, 'Somebody')}{who} signed up and waits for your approval. "
+            "Approve or reject it in Platform admin:",
+            link,
+        ),
+    )
+
+
+def account_ready(name: str, link: str) -> Text:
+    return (
+        "Your account is ready",
+        _signed(f"Your account {_named(name, '')} on {_panel()} was approved. Sign in here:".replace("  ", " "), link),
+    )
+
+
+def account_refused(name: str) -> Text:
+    return (
+        "Your account wasn't approved",
+        _signed(
+            f"The account {_named(name, '')} that you asked for on {_panel()} wasn't approved.".replace("  ", " "),
+            "If you think this is a mistake, answer this message or write to the people who run the panel.",
+        ),
+    )

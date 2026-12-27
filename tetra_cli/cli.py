@@ -567,7 +567,10 @@ def cmd_team_invite(args: argparse.Namespace) -> int:
     if not isinstance(r, dict) or not r.get("token"):
         return die("could not create invite")
     print(c("✓ invite created", "1;32") + f"  {args.email} ({args.role})")
-    print("  share this link (redeemed in the console):")
+    if r.get("emailed"):
+        print(f"  An invitation is on its way to {args.email}. You can also send the link yourself:")
+    else:
+        print("  share this link (redeemed in the console):")
     _print_link(client, r.get("accept_url", ""))
     return 0
 
@@ -1568,7 +1571,10 @@ def _print_link(client: TetraClient, path: str) -> None:
 
 
 def _print_owner_link(client: TetraClient, link: dict) -> None:
-    print(f"  Send this link to {link['email']}:")
+    if link.get("emailed"):
+        print(f"  An invitation is on its way to {link['email']}. You can also send the link yourself:")
+    else:
+        print(f"  Send this link to {link['email']}:")
     _print_link(client, link["accept_url"])
 
 
