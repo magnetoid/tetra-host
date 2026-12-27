@@ -1,20 +1,17 @@
 ---
 type: decision
-status: accepted
+status: superseded
 tags:
 - adr
-links: []
+links:
+- 0033-one-console
 created: '2026-07-02T02:27:33'
 updated: '2026-07-02T02:27:33'
-rules:
-- id: console-tremor-dataviz
-  description: In apps/web, build charts, KPI/metric cards, usage meters, and analytics
-    displays with Tremor components (themed to the Tetra palette); don't hand-roll
-    bespoke chart/metric UI where a Tremor equivalent exists.
-  severity: info
 ---
 
 # ADR 0006: Console data-viz uses Tremor
+
+> Superseded by ADR 0033: it was about `apps/web`, which is gone.
 
 ## Context
 ADR 0002 already established the console (apps/web) is styled with shadcn/ui + Tremor. The user wants this made an explicit, enforceable torsor rule so dashboard/data-visualization UI consistently uses Tremor rather than ad-hoc chart/metric components.

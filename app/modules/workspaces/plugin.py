@@ -5,7 +5,7 @@ from app.plugins import PluginMeta
 
 
 class WorkspacesPlugin:
-    # API-only: the console (apps/web) renders the hierarchy; no Jinja nav entry.
+    # API-only: the console renders the hierarchy; no Jinja nav entry.
     meta = PluginMeta(
         "workspaces",
         "Workspaces",

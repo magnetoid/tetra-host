@@ -54,7 +54,7 @@ through existing plugins and the `/api/v1` contract.
 - Server-rendered panel: plugin-owned HTML routes for operational admin workflows
 - JSON API: typed `/api/v1` endpoints consumed by the web console, CLI, and MCP server
 - GraphQL: a smaller query layer for flexible reads
-- Next.js console: the modern customer-facing control panel in `apps/web/`
+- Next.js console: the control panel people use, in `apps/console/`
 - CLI / MCP: automation and AI-agent operability over the same backend contract
 
 ## Current plugins and service domains

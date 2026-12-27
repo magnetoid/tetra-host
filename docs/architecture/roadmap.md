@@ -128,7 +128,7 @@ cutovers; `GET /api/v1/edge/ask` for on-demand TLS.
 ## Verification
 
 - Per phase: the exit criteria above.
-- Always: `pytest`, `ruff check .`, `pnpm web:check`; the OpenAPI snapshot guards the `/api/v1`
+- Always: `pytest`, `ruff check .`, `pnpm console:check`; the OpenAPI snapshot guards the `/api/v1`
   contract while routers move.
 - From phase 2: the suite on SQLite and Postgres; `alembic upgrade head` + `alembic check` on an empty
   database.

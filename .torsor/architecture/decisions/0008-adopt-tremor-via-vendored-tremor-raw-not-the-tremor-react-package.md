@@ -1,21 +1,17 @@
 ---
 type: decision
-status: accepted
+status: superseded
 tags:
 - adr
-links: []
+links:
+- 0033-one-console
 created: '2026-07-02T05:20:11'
 updated: '2026-07-02T05:20:11'
-rules:
-- id: tremor-vendor-raw-not-npm
-  description: For console charts, vendor Tremor Raw components (github.com/tremorlabs/tremor)
-    into src/components/tremor/, brand-tuned; do NOT install the @tremor/react npm
-    package (needs React 18 + Recharts 2 + Tailwind v3, incompatible with this Next16/React19/Tailwind4/Recharts3
-    console).
-  severity: warn
 ---
 
 # ADR 0008: Adopt Tremor via vendored Tremor Raw, not the @tremor/react package
+
+> Superseded by ADR 0033: it was about `apps/web`, which is gone.
 
 ## Context
 ADR 0006 mandates Tremor for console data-viz. In practice the console is Next 16 / React 19 / Tailwind v4 (CSS-first, no tailwind.config) / Recharts 3. Attempting `pnpm add @tremor/react` (v3.18.7) surfaced hard incompatibilities: it requires react@^18 (peer conflict with React 19), pins its own recharts@2.15.4 (duplicating/clashing with the repo's Recharts 3), and expects Tailwind-v3 config-based color theming that doesn't exist under Tailwind v4. It was removed.

@@ -1,12 +1,9 @@
 # Tetra console
 
-The project-first hosting panel. Next.js, its own app in this repository, beside the current console in `apps/web`.
+The project-first hosting panel. Next.js, its own app in this repository.
 
-It runs on sample data, which is invented and kept in memory, or against a real backend. With a real backend, the
-core works: signing in, projects from Git, deployments, logs, variables, settings and the plugin switches. So does
-Domains. What other plugins show, such as visitors and cron jobs, comes with the rest of stage 4 of
-[the design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md). Until then those cards are left out,
-and their settings say so.
+It runs on sample data, which is invented and kept in memory, or against a real backend.
+[The design](../../docs/superpowers/specs/2026-12-15-project-first-console-design.md) says why it is built around projects.
 
 ## Start it
 
@@ -27,7 +24,7 @@ pnpm --dir apps/console test:e2e       # the whole app on sample data, in your i
 pnpm --dir apps/console test:real      # the same with the real backend
 ```
 
-`test:real` builds both consoles, then starts them and a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
+`test:real` builds the console, then starts it and a backend of its own with an empty database, so it needs the Python packages in `.venv` in the
 repository's root, or an interpreter that has them in `TETRA_PYTHON`. Git is real there, with repositories made during the
 test. Docker is replaced by `e2e-real/fake-docker.py`, which runs nothing.
 
@@ -70,24 +67,21 @@ Everything that moves follows a few rules, so that it stays quick and nobody is 
 - The browser tests run with reduced motion, so nothing is still moving when they look. `e2e/motion.spec.ts` turns it
   back on and checks both.
 
-## Beside the classic dashboard
-
-Build and start it with `TETRA_CLASSIC_URL`, the address of an `apps/web` that was built with
-`NEXT_PUBLIC_BASE_PATH=/classic`, and it passes `/classic` on to it. It is only there as a way back: no address leads
-there by itself. The one thing it has that isn't here is the AI playground. `scripts/deploy.sh` sets this up, and `e2e-real/classic.spec.ts` tests it.
+## Addresses
 
 Every app has its own page, `/projects/{project}/apps/{app}`. Addresses from when a project's tabs were about one app
 lead there through `src/lib/old-app-address.ts`. Make links with `appLink` and `projectLink` from `src/lib/project-link.ts`.
 
-Old addresses of the classic dashboard lead to their new place through `MOVED` in `src/lib/classic.ts`, with or without the classic dashboard.
+Addresses that moved, and those of the dashboard from before this console, lead to their new place through
+`src/lib/moved.ts`, because people have bookmarks.
 Registering, invitations (`/auth/accept-invite`), single sign-on (`/auth/sso/...`), `/docs` and `/status` have the same
 addresses as before, because they are in e-mails and at identity providers. So must `/auth/reset` stay: the panel's
 email leads there, with what it carries after a `#`. `/auth/forgot` asks for such a link, and the sign-in page offers it
 only when `GET /auth/ways` says that the panel can send one.
 
-Platform admin (overview, accounts, admins, plans, AI credits, backups, email, the audit log and plugins) is here, at `/admin`, with its own menu in place of the main one. The classic
-dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead there. A section may have pages of its own
-under it, as `/admin/accounts/[slug]` has: `AdminPage` hands the rest of the address to the section's screen as `rest`.
+Platform admin (overview, accounts, admins, plans, AI credits, backups, email, the audit log and plugins) is at `/admin`,
+with its own menu in place of the main one. A section may have pages of its own under it, as `/admin/accounts/[slug]` has:
+`AdminPage` hands the rest of the address to the section's screen as `rest`.
 
 ## Plugins add everything
 
@@ -128,9 +122,8 @@ laid out there as on a phone.
 
 - Outside `src/plugins`, only `@/plugins/registry` may be imported from it.
 - A plugin can't import another plugin. What two of them need goes to `src/components` or `src/lib`.
-- Nothing here imports from `apps/web`.
 
-The linter checks the first two. They keep every plugin removable.
+The linter checks both. They keep every plugin removable.
 
 ## Data
 

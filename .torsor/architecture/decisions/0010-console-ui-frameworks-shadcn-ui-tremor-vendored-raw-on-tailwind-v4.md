@@ -1,20 +1,17 @@
 ---
 type: decision
-status: accepted
+status: superseded
 tags:
 - adr
-links: []
+links:
+- 0033-one-console
 created: '2026-07-02T21:07:46'
 updated: '2026-07-02T21:07:46'
-rules:
-- id: console-ui-shadcn-tremor-only
-  description: apps/web UI is built with shadcn/ui-style primitives (general components)
-    + vendored Tremor Raw (data-viz) on Tailwind v4 tokens; do not introduce other
-    CSS/UI frameworks or the @tremor/react npm package without a recorded decision.
-  severity: warn
 ---
 
 # ADR 0010: Console UI frameworks: shadcn/ui + Tremor (vendored Raw) on Tailwind v4
+
+> Superseded by ADR 0033: it was about `apps/web`, which is gone.
 
 ## Context
 User directive consolidating ADR 0002 (shadcn/ui + Tremor styling), ADR 0006 (Tremor data-viz), and ADR 0008 (vendored Tremor Raw, not @tremor/react): make the console's UI framework standard a single explicit, enforceable rule.

@@ -1,12 +1,11 @@
 "use client"
 
-import { ArrowLeft, History, ShieldCheck } from "lucide-react"
+import { ArrowLeft, ShieldCheck } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
 
 import type { Capabilities } from "@/contract/plugins"
-import { classicHref } from "@/lib/classic"
 import { cn } from "@/lib/cn"
 
 import { AccountMenu } from "./account-menu"
@@ -20,7 +19,6 @@ export function Rail({ capabilities, icons, narrow = false }: {
 }) {
   const pathname = usePathname()
   const { items, person, team } = capabilities
-  const classic = classicHref("/dashboard")
   const isAdmin = person.role === "platform_admin"
   const inAdmin = isAdmin && /^\/admin(\/|$)/.test(pathname)
   return (
@@ -45,15 +43,6 @@ export function Rail({ capabilities, icons, narrow = false }: {
         ) : <MainMenu key="main" items={items.menu} pathname={pathname} icons={icons} narrow={narrow} />}
       </div>
       <div className="flex min-w-0 items-center gap-0.5 wide:mt-auto wide:flex-col wide:items-stretch wide:p-0.5">
-        {classic && (
-          <a
-            href={classic} title={narrow ? "Classic dashboard" : undefined}
-            className="flex items-center gap-2.5 rounded-md px-2.5 py-[7px] whitespace-nowrap text-muted-foreground hover:bg-accent"
-          >
-            <span className="hidden h-5 items-center wide:flex"><History aria-hidden="true" className="size-4 shrink-0" /></span>
-            <span className={narrow ? "wide:sr-only" : undefined}>Classic dashboard</span>
-          </a>
-        )}
         {/* In the same place, so that one click leads in and one out. */}
         {isAdmin && (inAdmin
           ? <MenuLink href="/projects" label="Back to Projects" icon={<ArrowLeft aria-hidden="true" />} current={false} narrow={narrow} />

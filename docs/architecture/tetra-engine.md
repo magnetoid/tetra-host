@@ -44,7 +44,7 @@ isolation boundary (`coolify#1820`), and it has had critical CVEs (Jan 2026). We
    `docker` / `docker compose` CLIs over an **injectable async command runner** (testable in-process without
    a daemon, mirroring `tetra_cli`'s injectable httpx transport). Stack/container lifecycle, logs, stats.
 3. **App catalog** *(`app/services/app_catalog.py`)* — reads the shipped catalog
-   (`app/catalog/templates.json`, logos in `apps/web/public/catalog/logos/`), decodes base64 compose, and **renders** it:
+   (`app/catalog/templates.json`, logos in `apps/console/public/catalog/logos/`), decodes base64 compose, and **renders** it:
    our own `SERVICE_PASSWORD_*` / `SERVICE_USER_*` / `SERVICE_BASE64_*` / `SERVICE_FQDN_*` / `SERVICE_URL_*`
    generator → concrete env map. One-click apps (WordPress first).
 4. **Builder** *(later — `app/services/builder.py`)* — shell out to Railpack/Nixpacks: git repo → OCI image

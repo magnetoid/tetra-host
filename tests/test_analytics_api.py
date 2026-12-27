@@ -1,4 +1,4 @@
-"""`/api/v1/apps/{project}/analytics`: an app's visitors for the classic console, `tetra` and AI apps."""
+"""`/api/v1/apps/{project}/analytics`: an app's visitors for `tetra` and AI apps."""
 
 
 def _login_as(client, email: str, password: str) -> dict[str, str]:

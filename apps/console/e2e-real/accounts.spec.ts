@@ -145,8 +145,7 @@ test.describe("single sign-on", () => {
     const ida = await elsewhere.newPage()
     let wayBack = ""
     ida.on("request", (r) => { if (r.url().includes("/auth/sso/callback?")) wayBack = r.url() })
-    // Also when it starts on the classic sign-in page.
-    await ida.goto(`/classic/auth/sso/${team.slug}/login`)
+    await ida.goto(`/auth/sso/${team.slug}/login`)
     await expect(ida).toHaveURL("/projects")
     await expect(ida.getByRole("button", { name: /Ida Provider/ })).toBeVisible()
 

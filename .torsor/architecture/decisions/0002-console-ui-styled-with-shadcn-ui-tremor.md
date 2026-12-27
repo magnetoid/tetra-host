@@ -1,20 +1,17 @@
 ---
 type: decision
-status: accepted
+status: superseded
 tags:
 - adr
-links: []
+links:
+- 0033-one-console
 created: '2026-06-30T15:48:45'
 updated: '2026-06-30T15:48:45'
-rules:
-- id: console-shadcn-tremor
-  applies_to: apps/web
-  rule: Build console UI with shadcn/ui (components, cn/Tailwind) + Tremor (charts,
-    meters, dashboard widgets); avoid ad-hoc/bespoke components and migrate custom
-    ui/* primitives toward shadcn/ui.
 ---
 
 # ADR 0002: Console UI styled with shadcn/ui + Tremor
+
+> Superseded by ADR 0033: it was about `apps/web`, which is gone.
 
 ## Context
 Tetra Host's console (apps/web, Next.js 16 / React 19 / Tailwind v4) currently mixes custom primitives (ui/Button, ui/Card) with Tremor/Recharts for data viz and Font Awesome for icons. The team wants a single, consistent, premium component/styling standard across the console so new surfaces (plans, tenants, usage meters, dashboards, future provider modules) look cohesive and modern without reinventing components.

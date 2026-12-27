@@ -6,7 +6,7 @@ from app.plugins import Contributes, Item, PluginMeta, Setting
 
 
 class DatabasesPlugin:
-    # API-only: the console (apps/web) renders databases; no Jinja nav entry.
+    # API-only: the console renders databases; no Jinja nav entry.
     meta = PluginMeta(
         "databases",
         "Databases",

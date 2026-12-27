@@ -16,7 +16,7 @@ from app.modules.backups.stores import BackupsNotReady
 from app.services.docker_engine import Mount
 
 DATABASE = "tetra_host.db"
-_SETTINGS = (".env", "data/console.env", "data/classic.env")
+_SETTINGS = (".env", "data/console.env")
 _STACKS = "stacks"
 
 
