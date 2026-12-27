@@ -89,9 +89,18 @@ describe("Members", () => {
     await settings("members")
     await userEvent.type(screen.getByLabelText("Email"), "kim@northlight.example")
     await userEvent.click(screen.getByRole("button", { name: "Make an invitation link" }))
-    const shown = await screen.findByRole("alertdialog", { name: "Send this link to kim@northlight.example" })
+    const shown = await screen.findByRole("alertdialog", { name: "An invitation is on its way to kim@northlight.example" })
+    expect(within(shown).getByText(/^You can also send this link yourself\./)).toBeInTheDocument()
     expect(within(shown).getByText(/\/auth\/accept-invite\?token=sample-/)).toBeInTheDocument()
     expect((await backend<Team>("/team")).invites.map((i) => i.email)).toContain("kim@northlight.example")
+  })
+
+  it("says to send the link when the panel didn't mail it", async () => {
+    await backend("/admin/mail", { method: "PUT", body: { host: "", port: 587, security: "starttls", enabled: false } })
+    await settings("members")
+    await userEvent.type(screen.getByLabelText("Email"), "kim@northlight.example")
+    await userEvent.click(screen.getByRole("button", { name: "Make an invitation link" }))
+    expect(await screen.findByRole("alertdialog", { name: "Send this link to kim@northlight.example" })).toBeInTheDocument()
   })
 
   it("removes someone after asking", async () => {
