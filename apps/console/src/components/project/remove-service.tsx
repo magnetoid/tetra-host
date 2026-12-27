@@ -19,8 +19,9 @@ export function RemoveService({ project, env, service, leadsTo, onClose }: {
   onClose: () => void
 }) {
   const { id, name, kind, origin } = service
-  // Template and imported apps keep their volumes unless asked.
-  const dataBox = kind === "app" && (origin === "template" || origin === "imported")
+  // An app keeps its volumes unless asked. One from Git may have none.
+  const dataBox = kind === "app"
+  const stays = origin === "git" ? "Files in its volumes stay on the server and are listed on Overview." : "Its data stays on the server and is listed on Overview."
   const router = useRouter()
   const sending = useRef(false)
   const [typed, setTyped] = useState("")
@@ -63,7 +64,7 @@ export function RemoveService({ project, env, service, leadsTo, onClose }: {
           Also delete its data
         </label>
       )}
-      {dataBox && !data && <p className="mt-1.5 text-[13px] text-muted-foreground">Its data stays on the server and is listed on Overview.</p>}
+      {dataBox && !data && <p className="mt-1.5 text-[13px] text-muted-foreground">{stays}</p>}
       {data && <p className="mt-1.5 text-[13px] text-muted-foreground">Its backups on this server go too. Those off the server stay until their date.</p>}
       <label className="mt-4 grid gap-1.5 wrap-anywhere">
         Type {name} to confirm
