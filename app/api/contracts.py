@@ -2,6 +2,25 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
+class SignInWays(BaseModel):
+    # The panel can mail a link for a new password.
+    forgot: bool
+
+
+class ForgotRequest(BaseModel):
+    email: str = Field(max_length=320)
+
+
+class ResetRequest(BaseModel):
+    # The part of the link after the #.
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=1024)
+
+
+class Done(BaseModel):
+    ok: bool = True
+
+
 class SignupRequest(BaseModel):
     """Public signup payload — ONLY these three fields are accepted.
 

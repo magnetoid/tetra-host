@@ -168,6 +168,22 @@ class Outbox:
         """Sending is set up, and links can be made."""
         return bool(get_settings().console_url) and ready(await self.settings())
 
+    async def can_send(self) -> bool:
+        """Sending is set up. Enough for a message without a link."""
+        return ready(await self.settings())
+
+    async def tell(self, kind: str, to: str, text: tuple[str, str], **more) -> bool:
+        """Queue a message if email is set up. Never fails: what the person did counts, with or
+        without the message about it."""
+        try:
+            if not await self.can_send():
+                return False
+            await self.put(kind, to, text, **more)
+        except Exception:  # noqa: BLE001 — see above
+            logger.exception("a message couldn't be queued (%s)", kind)
+            return False
+        return True
+
     async def put(
         self,
         kind: str,

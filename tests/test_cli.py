@@ -3179,3 +3179,12 @@ def test_panel_mail_log(monkeypatch, capsys):
     out = capsys.readouterr().out
     for text in ("ann@example.com", "invite", "failed", "550 no such user", "2026-12-27 10:00"):
         assert text in out, text
+
+
+def test_a_wrong_password_at_login_says_how_to_get_a_new_one(monkeypatch, capsys):
+    refused = httpx.MockTransport(lambda request: httpx.Response(401, json={"detail": "Invalid credentials."}))
+    real = TetraClient
+    monkeypatch.setattr("tetra_cli.cli.TetraClient", lambda url, token="": real(url, token, transport=refused))
+    assert main(LOGIN) != 0
+    said = capsys.readouterr().err
+    assert "Invalid credentials." in said and "Forgot your password" in said

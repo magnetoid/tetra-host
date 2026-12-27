@@ -125,6 +125,11 @@ def cmd_login(args: argparse.Namespace) -> int:
             code = args.code or input("Two-factor code: ").strip()
             client.login(email, password, code=code)
         else:
+            if exc.status == 401:
+                print(
+                    "Forgot it? Open the panel's sign-in page and choose Forgot your password.",
+                    file=sys.stderr,
+                )
             raise
     admin = client.me()
     key_id, until = _keep_signed_in(client)

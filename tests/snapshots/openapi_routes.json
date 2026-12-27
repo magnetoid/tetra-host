@@ -701,6 +701,12 @@
     "request": null,
     "response": "SSOAuthorizeResponse"
   },
+  "GET /api/v1/auth/ways": {
+    "operationId": "api_sign_in_ways_api_v1_auth_ways_get",
+    "parameters": [],
+    "request": null,
+    "response": "SignInWays"
+  },
   "GET /api/v1/backups": {
     "operationId": "project_backups_api_v1_backups_get",
     "parameters": [
@@ -2139,11 +2145,23 @@
     "request": "AcceptInviteRequest",
     "response": "AuthResponse"
   },
+  "POST /api/v1/auth/forgot": {
+    "operationId": "api_forgot_password_api_v1_auth_forgot_post",
+    "parameters": [],
+    "request": "ForgotRequest",
+    "response": "Done"
+  },
   "POST /api/v1/auth/login": {
     "operationId": "api_login_api_v1_auth_login_post",
     "parameters": [],
     "request": "object",
     "response": "AuthResponse"
+  },
+  "POST /api/v1/auth/reset": {
+    "operationId": "api_reset_password_api_v1_auth_reset_post",
+    "parameters": [],
+    "request": "ResetRequest",
+    "response": "Done"
   },
   "POST /api/v1/auth/signup": {
     "operationId": "api_signup_api_v1_auth_signup_post",

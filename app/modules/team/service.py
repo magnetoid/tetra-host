@@ -235,6 +235,7 @@ class TeamService:
         admin.full_name = full_name.strip() or invite.email
         # The new hash ends the sign-ins from before, too.
         admin.password_hash = self.auth.hash_password(password)
+        admin.has_password = True
         admin.role = invite.role
         admin.is_active = True
         try:

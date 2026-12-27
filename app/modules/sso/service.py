@@ -260,6 +260,7 @@ class SSOService:
             email=email,
             full_name=name.strip() or email,
             password_hash=self.auth.hash_password(secretslib.token_urlsafe(32)),
+            has_password=False,
             is_active=True,
             role=config.default_role,
         )
