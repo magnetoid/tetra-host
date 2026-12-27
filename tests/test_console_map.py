@@ -254,7 +254,7 @@ def test_places_are_checked(shop, places):  # noqa: F811
     assert shop.call("PUT", "/map/places", {"places": places}).status_code == 422
 
 
-def test_no_more_than_500_in_all(shop):  # noqa: F811
+def test_no_more_than_500_in_all(shop, older_sqlite):  # noqa: F811
     many = [{"card": f"mail.mail:{n}", "x": 0, "y": 0} for n in range(500)]
     assert shop.call("PUT", "/map/places", {"places": many}).status_code == 204
     more = shop.call("PUT", "/map/places", {"places": [{"card": "mail.mail:one-more", "x": 0, "y": 0}]})

@@ -90,3 +90,24 @@ def authenticated_client(client: TestClient) -> TestClient:
     )
     assert response.status_code == 303
     return client
+
+
+# NULLS FIRST and LAST came with SQLite 3.30, an answer from UPDATE and DELETE with 3.35.
+_TOO_NEW = re.compile(r"\bNULLS (FIRST|LAST)\b|^\s*(UPDATE|DELETE)\b.*\bRETURNING\b", re.IGNORECASE | re.DOTALL)
+
+
+@pytest.fixture
+def older_sqlite():
+    """Refuses what the SQLite of enterprise Linux 8 (3.26) wouldn't take. The whole suite also runs on
+    such a system on GitHub; this finds the same on any computer."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    def refuse(conn, cursor, statement, parameters, context, executemany):
+        assert not _TOO_NEW.search(statement), f"SQLite 3.26 doesn't understand: {statement}"
+        # Up to 999 values in one statement; 32,766 since 3.32.
+        assert executemany or len(parameters or ()) <= 999, f"SQLite 3.26 doesn't take {len(parameters)} values"
+
+    event.listen(Engine, "before_cursor_execute", refuse)
+    yield
+    event.remove(Engine, "before_cursor_execute", refuse)

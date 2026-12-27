@@ -177,10 +177,9 @@ async def save_places(
     if len((saved - gone) | {row["card"] for row in changed + kept}) > MOST_PLACES:
         raise WorkspaceError(f"A map can keep the places of at most {MOST_PLACES} cards.", 422)
     insert = (sqlite if session.get_bind().dialect.name == "sqlite" else postgresql).insert(MapPlace)
+    # The rows go beside the statement, not inside it: an older SQLite takes 999 values in one.
     if changed:
-        new = insert.values(changed)
-        await session.execute(
-            new.on_conflict_do_update(index_elements=one, set_={"x": new.excluded.x, "y": new.excluded.y})
-        )
+        at = {"x": insert.excluded.x, "y": insert.excluded.y}
+        await session.execute(insert.on_conflict_do_update(index_elements=one, set_=at), changed)
     if kept:
-        await session.execute(insert.values(kept).on_conflict_do_nothing(index_elements=one))
+        await session.execute(insert.on_conflict_do_nothing(index_elements=one), kept)

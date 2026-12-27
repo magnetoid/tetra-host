@@ -6,6 +6,8 @@ from base64 import urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from plugin_people import seed_people, set_plugin
 from sqlalchemy import func, select, update
 from test_backup_models import Migrations
@@ -402,7 +404,9 @@ SIGN_IN = {"ai_app_codes", "ai_app_tokens"}
 def test_the_migration_goes_up_down_and_up_again(tmp_path):
     database = Migrations(tmp_path / "before.db", without=SIGN_IN)
     with database.engine.begin() as connection:
-        connection.exec_driver_sql("ALTER TABLE api_tokens DROP COLUMN client_id")
+        # Not DROP COLUMN, which the SQLite of enterprise Linux 8 doesn't know.
+        with Operations(MigrationContext.configure(connection)).batch_alter_table("api_tokens") as batch:
+            batch.drop_column("client_id")
         connection.exec_driver_sql(
             "INSERT INTO api_tokens (id, tenant_id, admin_user_id, name, prefix, token_hash, created_at, revoked)"
             " VALUES ('k', 't', 'a', 'old', 'p', 'h', '2026-01-01', 0)"
