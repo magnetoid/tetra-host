@@ -20,9 +20,10 @@ from app.models import AdminUser, ApiToken
 from app.models.api_token import KIND_API, utc_now
 
 TOKEN_PREFIX = "tetra_"
+SCOPES = ("read", "full")
 # Bytes of entropy in the random part (token_urlsafe → ~1.3 chars/byte).
 _TOKEN_ENTROPY_BYTES = 32
-_USE_NOTED_EVERY = timedelta(minutes=1)
+USE_NOTED_EVERY = timedelta(minutes=1)
 # Length of the non-secret display prefix stored/shown (e.g. "tetra_a1b2c3d4").
 _DISPLAY_PREFIX_LEN = len(TOKEN_PREFIX) + 8
 
@@ -43,13 +44,13 @@ class CreatedToken:
     secret: str  # full plaintext — shown once, never persisted
 
 
-def _aware(time: datetime) -> datetime:
+def as_utc(time: datetime) -> datetime:
     """Stored naive (SQLite) → assume UTC so comparisons are tz-aware."""
     return time if time.tzinfo else time.replace(tzinfo=UTC)
 
 
 def has_expired(row: ApiToken) -> bool:
-    return row.expires_at is not None and _aware(row.expires_at) < utc_now()
+    return row.expires_at is not None and as_utc(row.expires_at) < utc_now()
 
 
 class ApiTokenService:
@@ -68,6 +69,8 @@ class ApiTokenService:
         expires_in_days: int | None = None,
     ) -> CreatedToken:
         """Mint a new token for ``admin``. Returns the row + the one-time secret."""
+        if scope not in SCOPES:
+            raise ValueError(f"Unknown scope: {scope}")
         secret = f"{TOKEN_PREFIX}{token_urlsafe(_TOKEN_ENTROPY_BYTES)}"
         expires_at: datetime | None = None
         if expires_in_days and expires_in_days > 0:
@@ -76,7 +79,7 @@ class ApiTokenService:
             tenant_id=admin.tenant_id,
             admin_user_id=admin.id,
             name=(name or "").strip()[:120] or "token",
-            scope="read" if scope == "read" else "full",
+            scope=scope,
             kind=self._kind,
             prefix=secret[:_DISPLAY_PREFIX_LEN],
             token_hash=hash_token(secret),
@@ -150,7 +153,7 @@ class ApiTokenService:
             return None
         # Not at every use, and saved at once: SQLite lets one session write at a time, and this
         # one stays open for as long as the request takes.
-        if row.last_used_at is None or utc_now() - _aware(row.last_used_at) > _USE_NOTED_EVERY:
+        if row.last_used_at is None or utc_now() - as_utc(row.last_used_at) > USE_NOTED_EVERY:
             row.last_used_at = utc_now()
             await self._session.commit()
         return row

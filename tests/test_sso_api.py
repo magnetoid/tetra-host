@@ -1,6 +1,8 @@
 import asyncio
 from urllib.parse import parse_qs, urlparse
 
+from sqlalchemy import select
+
 import app.modules.sso.service as sso_module
 from app.db import session_scope
 from app.models import AdminUser, Tenant
@@ -159,3 +161,24 @@ def test_sso_config_requires_owner(client):
     member = _login(client, "member@acme.test", "member-password")
     assert client.get("/api/v1/sso", headers=member).status_code == 403
     assert client.put("/api/v1/sso", headers=member, json={"issuer": "x"}).status_code == 403
+
+
+def test_people_made_by_sso_have_no_password(client, monkeypatch):
+    """So that "forgot" mails them no link: a password would be a way in past the company's sign-in."""
+    asyncio.run(_seed())
+    _configure_sso(client, _login(client, "owner@acme.test", "owner-password"))
+    monkeypatch.setattr(sso_module, "request_json", _fake_idp())
+    sso_module._discovery_cache.clear()
+    made = client.post(
+        "/api/v1/auth/sso/callback",
+        json={"code": "auth-code", "state": _state_from_authorize(client), "redirect_uri": REDIRECT_URI},
+    )
+    assert made.status_code == 200, made.text
+
+    async def has() -> dict[str, bool]:
+        async with session_scope() as session:
+            rows = await session.execute(select(AdminUser.email, AdminUser.has_password))
+            return dict(rows.all())
+
+    people = asyncio.run(has())
+    assert people["sso-user@acme.com"] is False and people["owner@acme.test"] is True

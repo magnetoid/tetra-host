@@ -83,10 +83,19 @@ it("makes a link for the owner of an account that has none", async () => {
   await userEvent.clear(form.getByLabelText("Owner's email"))
   await userEvent.type(form.getByLabelText("Owner's email"), "noa@paperkite.example{Enter}")
   expect(client).toHaveBeenLastCalledWith("/admin/accounts/paper-kite/owner-link", { method: "POST", body: { email: "noa@paperkite.example" } })
-  const link = within(await screen.findByRole("alertdialog", { name: "Send this link to noa@paperkite.example" }))
+  const link = within(await screen.findByRole("alertdialog", { name: "An invitation is on its way to noa@paperkite.example" }))
   expect(link.getByText(/^http:\/\/localhost(:\d+)?\/auth\/accept-invite\?token=/)).toBeInTheDocument()
   await userEvent.click(link.getByRole("button", { name: "Done" }))
   expect(router.refresh).toHaveBeenCalled()
+})
+
+it("says to send the owner's link when the panel didn't mail it", async () => {
+  stage.store.platform.accounts.invites = {}
+  stage.store.panelMail.setup.ready = false
+  await openAccount("paper-kite")
+  await userEvent.click(screen.getByRole("button", { name: "Make a link for its owner" }))
+  await userEvent.type(asked("Make a link for the owner of Paper Kite").getByLabelText("Owner's email"), "noa@paperkite.example{Enter}")
+  expect(await screen.findByRole("alertdialog", { name: "Send this link to noa@paperkite.example" })).toBeInTheDocument()
 })
 
 it("asks before a new link ends the old one", async () => {
@@ -99,7 +108,7 @@ it("asks before a new link ends the old one", async () => {
   const question = asked("Make a new link for noa@paperkite.example?")
   expect(question.getByText("The old link stops working.")).toBeInTheDocument()
   await userEvent.click(question.getByRole("button", { name: "Make a new link" }))
-  expect(await screen.findByRole("alertdialog", { name: "Send this link to noa@paperkite.example" })).toBeInTheDocument()
+  expect(await screen.findByRole("alertdialog", { name: "An invitation is on its way to noa@paperkite.example" })).toBeInTheDocument()
 })
 
 it("ends a link that went to a wrong address, and makes one for another", async () => {
@@ -108,7 +117,7 @@ it("ends a link that went to a wrong address, and makes one for another", async 
   const form = asked("Make a link for the owner of Paper Kite")
   await userEvent.type(form.getByLabelText("Owner's email"), "noa@paper-kite.example{Enter}")
   expect(client).toHaveBeenLastCalledWith("/admin/accounts/paper-kite/owner-link", { method: "POST", body: { email: "noa@paper-kite.example" } })
-  await userEvent.click(within(await screen.findByRole("alertdialog", { name: /^Send this link/ })).getByRole("button", { name: "Done" }))
+  await userEvent.click(within(await screen.findByRole("alertdialog", { name: /^An invitation is on its way/ })).getByRole("button", { name: "Done" }))
   await userEvent.click(screen.getByRole("button", { name: "Cancel the link for noa@paperkite.example" }))
   expect(client).toHaveBeenLastCalledWith("/admin/accounts/paper-kite/invites/i-noa", { method: "DELETE" })
   expect(await screen.findByText("The link for noa@paperkite.example no longer works.")).toBeInTheDocument()

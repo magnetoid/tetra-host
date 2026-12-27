@@ -51,6 +51,7 @@ const SAID: Record<string, string> = {
   "team.remove": "removed {t} from the team",
   "team.ai_apps": "disconnected the AI apps of {t}",
   "mcp.connect": "connected the AI app {t}",
+  "mcp.ended": "lost the AI app {t}: an old code or token of it was used again",
   "mcp.disconnect": "disconnected the AI app {t}",
   "api_token.create": "made an access key",
   "api_token.revoke": "revoked an access key",

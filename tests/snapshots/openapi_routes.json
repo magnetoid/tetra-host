@@ -495,6 +495,22 @@
     "request": null,
     "response": "AdminBackupsOut"
   },
+  "GET /api/v1/admin/mail": {
+    "operationId": "show_setup_api_v1_admin_mail_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "app__modules__panel_mail__schemas__MailSetup"
+  },
+  "GET /api/v1/admin/mail/messages": {
+    "operationId": "last_messages_api_v1_admin_mail_messages_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "MailMessages"
+  },
   "GET /api/v1/admin/overview": {
     "operationId": "api_admin_overview_api_v1_admin_overview_get",
     "parameters": [
@@ -694,6 +710,12 @@
     "request": null,
     "response": "SSOAuthorizeResponse"
   },
+  "GET /api/v1/auth/ways": {
+    "operationId": "api_sign_in_ways_api_v1_auth_ways_get",
+    "parameters": [],
+    "request": null,
+    "response": "SignInWays"
+  },
   "GET /api/v1/backups": {
     "operationId": "project_backups_api_v1_backups_get",
     "parameters": [
@@ -819,6 +841,14 @@
     ],
     "request": null,
     "response": "AiAppsOut"
+  },
+  "GET /api/v1/console/ai-apps/request": {
+    "operationId": "api_ai_app_request_api_v1_console_ai_apps_request_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "AiAppRequestOut"
   },
   "GET /api/v1/console/analytics": {
     "operationId": "api_console_all_analytics_api_v1_console_analytics_get",
@@ -1444,7 +1474,7 @@
       "path:domain!"
     ],
     "request": null,
-    "response": "MailSetup"
+    "response": "app__modules__mail__api__MailSetup"
   },
   "GET /api/v1/mail/mailboxes/{address}/backups": {
     "operationId": "mailbox_backups_api_v1_mail_mailboxes__address__backups_get",
@@ -2102,6 +2132,14 @@
     "request": "RecoveryKeyIn",
     "response": "BackupDone"
   },
+  "POST /api/v1/admin/mail/test": {
+    "operationId": "send_test_api_v1_admin_mail_test_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "TestResult"
+  },
   "POST /api/v1/ai/chat": {
     "operationId": "api_ai_chat_api_v1_ai_chat_post",
     "parameters": [
@@ -2159,11 +2197,23 @@
     "request": "AcceptInviteRequest",
     "response": "AuthResponse"
   },
+  "POST /api/v1/auth/forgot": {
+    "operationId": "api_forgot_password_api_v1_auth_forgot_post",
+    "parameters": [],
+    "request": "ForgotRequest",
+    "response": "Done"
+  },
   "POST /api/v1/auth/login": {
     "operationId": "api_login_api_v1_auth_login_post",
     "parameters": [],
     "request": "object",
     "response": "AuthResponse"
+  },
+  "POST /api/v1/auth/reset": {
+    "operationId": "api_reset_password_api_v1_auth_reset_post",
+    "parameters": [],
+    "request": "ResetRequest",
+    "response": "Done"
   },
   "POST /api/v1/auth/signup": {
     "operationId": "api_signup_api_v1_auth_signup_post",
@@ -2229,6 +2279,14 @@
     ],
     "request": "AiAppIn",
     "response": "AiAppMadeOut"
+  },
+  "POST /api/v1/console/ai-apps/approve": {
+    "operationId": "api_approve_ai_app_api_v1_console_ai_apps_approve_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "AiAppApprovalIn",
+    "response": "AiAppApprovedOut"
   },
   "POST /api/v1/console/projects": {
     "operationId": "api_console_create_project_api_v1_console_projects_post",
@@ -2924,6 +2982,14 @@
     ],
     "request": "BackupStorageIn",
     "response": "BackupStorageOut"
+  },
+  "PUT /api/v1/admin/mail": {
+    "operationId": "save_setup_api_v1_admin_mail_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "MailSetupIn",
+    "response": "app__modules__panel_mail__schemas__MailSetup"
   },
   "PUT /api/v1/admin/plugins/{key}": {
     "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",

@@ -34,7 +34,7 @@ describe("AI apps", () => {
     expect(pages.map((a) => [a.textContent, a.getAttribute("aria-current")])).toEqual([["Your profile", null], ["AI apps", "page"]])
     expect(screen.getByText("https://panel.example.com/mcp")).toBeInTheDocument()
     expect(within(screen.getByRole("list", { name: "Your AI apps" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      expect.stringMatching(/^Claude on my laptopOnly looksUntil .*, last used/),
+      expect.stringMatching(/^Claude on my laptopOnly looksclaude\.ai, until .*, last used/),
       expect.stringMatching(/^Claude CodeMay changeUntil .*, last used/),
     ])
   })
@@ -87,12 +87,40 @@ describe("AI apps", () => {
   })
 
   it("marks a key that ran out, and says when there are none", async () => {
-    const { rerender } = await renderServer(<AiAppsManager address="https://a.example/mcp" keys={[
-      { id: "1", name: "Old", changes: true, prefix: "", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, expiresAt: "2026-04-01T00:00:00Z", expired: true },
+    const { rerender } = await renderServer(<AiAppsManager address="https://a.example/mcp" signIn keys={[
+      { id: "1", name: "Old", changes: true, prefix: "", host: null, createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, expiresAt: "2026-04-01T00:00:00Z", expired: true },
     ]} />)
-    expect(screen.getByRole("listitem")).toHaveTextContent(/^OldExpiredExpired 1 Apr.*, never used/)
-    rerender(<AiAppsManager address="https://a.example/mcp" keys={[]} />)
+    expect(within(screen.getByRole("list", { name: "Your AI apps" })).getByRole("listitem")).toHaveTextContent(/^OldExpiredExpired 1 Apr.*, never used/)
+    rerender(<AiAppsManager address="https://a.example/mcp" signIn keys={[]} />)
     expect(screen.getByText("No AI apps yet.")).toBeInTheDocument()
+  })
+
+  it("starts with how to connect by signing in", async () => {
+    await open()
+    const steps = within(screen.getByRole("region", { name: "Connect an AI app" }))
+    expect(steps.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["In Claude", "In ChatGPT, on the web", "In Claude Code"])
+    expect(steps.getByText("claude mcp add --transport http tetra https://panel.example.com/mcp")).toBeInTheDocument()
+    expect(steps.getByText("claude mcp login tetra")).toBeInTheDocument()
+    expect(steps.getByText("If an app asks for a client ID or secret, it can't sign in this way. Use a key.")).toBeInTheDocument()
+    expect(steps.queryByText(/would act as you/)).not.toBeInTheDocument()
+    expect(steps.queryByLabelText("Name")).not.toBeInTheDocument()
+    expect(within(screen.getByRole("region", { name: "For apps that can't sign in" })).getByLabelText("Name")).toBeInTheDocument()
+  })
+
+  it("offers only keys where apps can't sign in", async () => {
+    await renderServer(<AiAppsManager address="https://a.example/mcp" signIn={false} keys={[]} />)
+    expect(within(screen.getByRole("region", { name: "Connect an AI app" })).getByLabelText("Name")).toBeInTheDocument()
+    expect(screen.queryByText(/claude mcp login/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "For apps that can't sign in" })).not.toBeInTheDocument()
+  })
+
+  it("says how to come back after disconnecting", async () => {
+    await open()
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect Claude on my laptop" }))
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("It stops working at once. To use it again, connect it again.")
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }))
+    await userEvent.click(screen.getByRole("button", { name: "Disconnect Claude Code" }))
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("To use it again, make a new key.")
   })
 
   it("isn't there while the plugin is off", async () => {

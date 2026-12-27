@@ -4,7 +4,7 @@ import { AddApp } from "@/components/project/add-app"
 import { ServiceGroup, ServiceRows, type ServiceRow } from "@/components/project/service-group"
 import { ServiceMenu } from "@/components/project/service-menu"
 import { isWell, labelOf } from "@/components/project/service-state"
-import { KeepRefreshing } from "@/components/project/use-refresh-while"
+import { StaysCurrent } from "@/components/project/use-refresh-while"
 import { Card } from "@/components/ui/card"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
@@ -44,7 +44,7 @@ export async function OverviewScreen(props: ProjectScreenProps) {
   const [apps, databases] = [rows("app"), rows("database")]
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      {services.some((s) => s.deploying) && <KeepRefreshing />}
+      <StaysCurrent busy={services.some((s) => s.deploying)} />
       {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
       {(services.length > 0 || keptData.length > 0 || production) && (
         <Card aria-labelledby="services" role="region">

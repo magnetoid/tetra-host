@@ -10,6 +10,7 @@ import type { Usage } from "@/contract/usage"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
+import { mailReady, panelMail } from "./panel-mail"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
 import { adminBackups, backups } from "./backups"
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
@@ -548,13 +549,16 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return wanted.length === given.length && given.every((g, i) => g === "*" || g === wanted[i])
   }
 
+  const mailed = panelMail(store, method, parts, data, now)
+  if (mailed) return mailed
   const joined = newcomers(store.team, method, parts, query, data)
   if (joined) return joined
   const me = store.team.members.find((m) => m.email === PERSON.email)
   if (me) me.ai_apps = store.aiApps.length
   if (me && at(`DELETE team/members/${me.id}/ai-apps`)) store.aiApps = []
   const teams = team(store.team, method, parts, query, data, (slug) => aboutProject(store, slug))
-  if (teams) return teams
+  // The panel mails an invitation too, when its email is set up.
+  if (teams) return at("POST team/invites") && teams.status < 400 ? ok({ ...(teams.body as object), emailed: mailReady(store) }) : teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
   const keys = repositories(store.deployKeys, method, parts, query("repository"), data, now, () => ++store.counter)
@@ -567,7 +571,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   const forStaff = platform(store, method, parts, query, data, now, usageOn, () => store.projects.map((p) => summary(p, now)))
   if (forStaff) return forStaff
   if (parts[0] === "console" && parts[1] === "ai-apps") {
-    return isPluginOn(store, "mcp") ? aiApps(store, method, parts, data, now) : refuse(404, "plugin_disabled")
+    return isPluginOn(store, "mcp") ? aiApps(store, method, parts, query, data, now) : refuse(404, "plugin_disabled")
   }
   if (at("GET account/monitors")) return isPluginOn(store, "uptime") ? ok(teamChecks(store)) : refuse(404, "plugin_disabled")
   if (at("GET jobs")) return isPluginOn(store, "cron") ? ok(teamJobs(store)) : refuse(404, "plugin_disabled")

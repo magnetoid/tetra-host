@@ -46,6 +46,10 @@ if settings.is_production:
         raise SystemExit("Production BASE_URL must include a hostname.")
     if parsed_base_url.hostname not in settings.allowed_hosts:
         raise SystemExit("Production BASE_URL hostname must be present in ALLOWED_HOSTS_RAW.")
+    if settings.console_url:
+        parsed_console_url = urlparse(settings.console_url)
+        if parsed_console_url.scheme != "https" or not parsed_console_url.hostname:
+            raise SystemExit("Production CONSOLE_URL must use https and include a hostname.")
     if not settings.session_https_only:
         raise SystemExit("SESSION_HTTPS_ONLY must be true in production.")
     if not settings.force_https_redirect:

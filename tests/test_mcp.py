@@ -742,6 +742,12 @@ def test_project_map_only_looks():
     ]
 
 
+def test_the_panels_email_setup_is_no_tool():
+    server = MCPServer(_noop_client(), allow_writes=True)
+    names = {t["name"] for t in server.handle_message(_rpc("tools/list"))["result"]["tools"]}
+    assert not [name for name in names if "panel_mail" in name or "admin_mail" in name or "smtp" in name]
+
+
 # ── Deploy keys ────────────────────────────────────────────────────────────
 
 

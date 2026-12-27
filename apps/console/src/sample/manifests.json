@@ -511,6 +511,44 @@
     "settings": []
   },
   {
+    "key": "panel-mail",
+    "label": "Email",
+    "description": "The panel's own email: links for a new password, invitations and notices",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": true,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_services": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
+      "domain_tabs": [],
+      "team_settings": [],
+      "admin_sections": [
+        {
+          "id": "panel-mail.email",
+          "label": "Email",
+          "order": 58,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    },
+    "settings": []
+  },
+  {
     "key": "databases",
     "label": "Databases",
     "description": "Postgres, MySQL, MariaDB and Redis with backups",
@@ -1302,7 +1340,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
-    "pauses": "Every connected AI app stops at once. The keys work again when you switch it on.",
+    "pauses": "Every connected AI app stops at once. They work again when you switch it on.",
     "contributes": {
       "menu": [],
       "project_tabs": [],

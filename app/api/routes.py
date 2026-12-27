@@ -1,4 +1,5 @@
 import json
+import logging
 from dataclasses import asdict
 from datetime import datetime
 from typing import TypeVar
@@ -7,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from app.api.contracts import (
     AcceptInviteRequest,
@@ -73,7 +75,9 @@ from app.api.contracts import (
     DomainRequest,
     DomainsOverviewResponse,
     DomainSummary,
+    Done,
     ErrorDiagnosis,
+    ForgotRequest,
     GitDeployRequest,
     InfraServerCreated,
     InfraServerCreateRequest,
@@ -132,10 +136,12 @@ from app.api.contracts import (
     RecentDeployment,
     ResellableServiceSummary,
     ResellerChargeSummary,
+    ResetRequest,
     RoleChangeRequest,
     ScheduledJobSummary,
     ServiceActivateResponse,
     ServiceReferenceTarget,
+    SignInWays,
     SignupRequest,
     SSOAuthorizeResponse,
     SSOCallbackRequest,
@@ -179,7 +185,7 @@ from app.api.deps import (
 )
 from app.api.security import create_api_token
 from app.config import get_settings
-from app.db import DB_SESSION
+from app.db import DB_SESSION, session_scope
 from app.models import AdminUser, ApiToken, Tenant, TenantResource
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_MCP
@@ -200,7 +206,7 @@ from app.models.tenant_resource import (
 )
 from app.modules.analytics.service import AnalyticsService
 from app.modules.apps.service import AppsService
-from app.modules.auth.service import AuthService, CodeNeeded
+from app.modules.auth.service import AuthService, CodeNeeded, LinkGone
 from app.modules.billing.credits import CreditService
 from app.modules.billing.service import BillingError, BillingService, compute_resale_cents
 from app.modules.console.view import aware
@@ -223,6 +229,7 @@ from app.modules.sso.service import SSOError, SSOService
 from app.modules.team.service import TeamError, TeamService
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.routes.deps import get_auth_service
+from app.services.account_mail import account_was_approved, account_was_refused, new_account_waits
 from app.services.api_tokens import ApiTokenService
 from app.services.app_logs import MOST_LINES, Period
 from app.services.audit import record
@@ -240,6 +247,7 @@ from app.services.hetzner import (
 )
 from app.services.http import ProviderAPIError
 from app.services.notifications import TEST_EVENT, NotificationService
+from app.services.outbox import Outbox
 from app.services.photos import checked_photo
 from app.services.plugin_state import PluginStateService
 from app.services.project_links import ProjectNotFound, project_id_of, project_slugs
@@ -249,6 +257,7 @@ from app.services.sign_in_limits import SignInLimits, WrongSecret
 from app.services.uptime import UptimeService
 from app.services.web_address import is_web_address
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
 
@@ -442,6 +451,53 @@ async def api_login(
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
 
+@router.get("/auth/ways", response_model=SignInWays)
+async def api_sign_in_ways(session: AsyncSession = DB_SESSION) -> SignInWays:
+    """What the sign-in page may offer. Open to everybody."""
+    return SignInWays(forgot=await Outbox(session).is_on())
+
+
+async def _mail_reset_link(email: str) -> None:
+    try:
+        async with session_scope() as session:
+            await AuthService(session).forgot(email)
+    except Exception:  # noqa: BLE001 — nobody waits for it, and the answer has gone out
+        logger.exception("a link for a new password couldn't be made")
+
+
+@router.post("/auth/forgot", response_model=Done)
+async def api_forgot_password(request: Request, payload: ForgotRequest) -> JSONResponse:
+    """Always the same answer, and the work after it: neither the answer nor the time it takes
+    tells whether the address has an account."""
+    client_host = request.client.host if request.client else "unknown"
+    decision = await request.app.state.rate_limiter.check(f"forgot:{client_host}", limit=5, window_seconds=3600)
+    work = BackgroundTask(_mail_reset_link, payload.email) if decision.allowed else None
+    return JSONResponse({"ok": True}, background=work)
+
+
+@router.post("/auth/reset", response_model=Done)
+async def api_reset_password(
+    request: Request, payload: ResetRequest, auth_service: AuthService = Depends(get_auth_service)
+) -> Done:
+    client_host = request.client.host if request.client else "unknown"
+    decision = await request.app.state.rate_limiter.check(f"reset:{client_host}", limit=10, window_seconds=3600)
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many tries. Wait a while and try again.",
+            headers={"Retry-After": str(decision.retry_after_seconds)},
+        )
+    try:
+        await auth_service.reset_password(payload.token, payload.password)
+    except LinkGone as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="This link doesn't work any more. Ask for a new one."
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return Done()
+
+
 @router.post("/auth/signup", response_model=AuthResponse)
 async def api_signup(
     request: Request,
@@ -527,6 +583,9 @@ async def api_signup(
             ),
         )
 
+    account = await session.get(Tenant, admin.tenant_id)
+    if account is not None:
+        await new_account_waits(session, account, admin)
     token = create_api_token(settings, admin)
     return AuthResponse(token=token, admin=_admin_summary(admin))
 
@@ -3477,6 +3536,7 @@ async def api_approve_tenant(
         details="",
     ))
     await session.flush()
+    await account_was_approved(session, tenant)
     plan_key = await _resolve_plan_key(session, tenant.plan_id)
     return _tenant_summary(tenant, plan_key)
 
@@ -3504,6 +3564,7 @@ async def api_reject_tenant(
         details="",
     ))
     await session.flush()
+    await account_was_refused(session, tenant)
     plan_key = await _resolve_plan_key(session, tenant.plan_id)
     return _tenant_summary(tenant, plan_key)
 
@@ -4082,7 +4143,8 @@ async def api_create_invite(
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> InviteCreateResponse:
     try:
-        invite, raw_token = await TeamService(session).create_invite(
+        team = TeamService(session)
+        invite, raw_token = await team.create_invite(
             current_admin.tenant_id, current_admin, payload.email, payload.role
         )
     except TeamError as exc:
@@ -4096,6 +4158,7 @@ async def api_create_invite(
         invite=_team_invite_summary(invite),
         token=raw_token,
         accept_url=f"/auth/accept-invite?token={raw_token}",
+        emailed=team.emailed,
     )
 
 

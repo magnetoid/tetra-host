@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     app_secret: str = "change-me"
     log_format: Literal["text", "json"] = "text"
     base_url: str = "http://127.0.0.1:8088"
+    # Where people open the console. Links in the panel's email start with it, and with it AI apps can
+    # connect by signing in.
+    console_url: str = ""
     database_url: str = "sqlite+aiosqlite:///./data/tetra_host.db"
     redis_url: str = ""
     allowed_hosts_raw: str = "127.0.0.1,localhost,testserver"
@@ -212,7 +215,9 @@ class Settings(BaseSettings):
             return value.replace("postgresql://", "postgresql+asyncpg://", 1)
         return value
 
-    @field_validator("mailcow_url", "coolify_url", "base_url", "deploy_notify_webhook_url", mode="before")
+    @field_validator(
+        "mailcow_url", "coolify_url", "base_url", "console_url", "deploy_notify_webhook_url", mode="before"
+    )
     @classmethod
     def strip_provider_urls(cls, value: str) -> str:
         return value.rstrip("/") if isinstance(value, str) else value

@@ -32,6 +32,9 @@ export async function MapScreen({ project, searchParams, pluginCards, panel, cap
   const card = services.find((s) => open && s.kind === open.kind && s.ref === open.ref)
   const shown = new URLSearchParams(Object.entries(searchParams).filter((entry): entry is [string, string] => entry[1] !== undefined))
   const page = pageAddress(shown, slug)
+  // The list of deployments puts the id into the address by itself, and shows another one without loading anew.
+  const loaded = new URLSearchParams(shown)
+  if (shown.get("tab") === "deployments") loaded.delete("id")
   const key = (id: string) => `service:${id}`
   return (
     <ProjectMap
@@ -51,7 +54,7 @@ export async function MapScreen({ project, searchParams, pluginCards, panel, cap
       panel={open && page ? { title: card?.name ?? (open.kind === "app" ? open.ref : "Database"), page, address: shown.toString() } : null}
     >
       {/* Each page of a service loads on its own. Reading the same one again keeps what was typed into it. */}
-      <Suspense key={shown.toString()} fallback={<Loading><Skeleton className="w-2/5" /><Skeleton className="w-3/5" /></Loading>}>
+      <Suspense key={loaded.toString()} fallback={<Loading><Skeleton className="w-2/5" /><Skeleton className="w-3/5" /></Loading>}>
         {panel}
       </Suspense>
     </ProjectMap>

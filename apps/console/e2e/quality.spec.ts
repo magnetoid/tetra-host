@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 
+import { SAMPLE_REQUESTS } from "../src/sample/ai-apps"
 import { expect, test } from "./start"
 
 const SCREENS = {
@@ -43,12 +44,18 @@ const SCREENS = {
   "Platform plans": "/admin/plans",
   "Platform AI credits": "/admin/ai-credits",
   "Platform backups": "/admin/backups",
+  "Platform email": "/admin/email",
   "Platform audit log": "/admin/audit-log",
   "Platform plugins": "/admin/plugins",
   Members: "/settings/members",
   Register: "/auth/register",
+  "Forgot password": "/auth/forgot",
+  "New password": "/auth/reset#sample-reset",
+  "New password, no link": "/auth/reset",
   "An invitation": "/auth/accept-invite?token=sample-i-lee",
   "An old invitation": "/auth/accept-invite?token=gone",
+  "An AI app that asks": `/connect?${SAMPLE_REQUESTS["Claude Code"]}`,
+  "An AI app that isn't known": "/connect?client_id=x",
   Status: "/status",
   Docs: "/docs",
   "A page of the docs": "/docs/deployment",

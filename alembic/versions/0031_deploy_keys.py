@@ -1,7 +1,7 @@
 """Deploy keys: how a team reads a private repository.
 
 Revision ID: 0031_deploy_keys
-Revises: 0027_mail_backups
+Revises: 0028_ai_app_sign_in
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0031_deploy_keys"
-down_revision = "0027_mail_backups"
+down_revision = "0028_ai_app_sign_in"
 branch_labels = None
 depends_on = None
 

@@ -36,6 +36,8 @@ class ApiToken(Base):
     # Least-privilege scope: "full" (default) or "read" (rejects unsafe methods).
     scope: Mapped[str] = mapped_column(String(10), default="full", nullable=False, server_default="full")
     kind: Mapped[str] = mapped_column(String(10), default=KIND_API, nullable=False, server_default=KIND_API)
+    # The app that got in by signing in: the address where it says who it is. "" for a key made by hand.
+    client_id: Mapped[str] = mapped_column(String(500), default="", nullable=False, server_default="")
     # Non-secret display prefix, e.g. "tetra_a1b2c3d4"; lets a user identify a token.
     prefix: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     # SHA-256 hex of the full secret. Unique so authentication is a single indexed lookup.
