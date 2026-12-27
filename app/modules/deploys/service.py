@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 from fastapi import Request
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -40,6 +40,7 @@ from app.models.deployment import (
     STATUS_READY,
     Deployment,
     utc_now,
+    went_live,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
@@ -218,12 +219,11 @@ def _spawn_background(coro, *, deployment_id: str | None = None, cancellable: bo
         task.add_done_callback(_forget)
 
 async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
-    """Also with a version that failed only after it took over, and stayed."""
     return await session.scalar(
         select(Deployment.id)
         .where(
             Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
-            or_(Deployment.status == STATUS_READY, Deployment.live_at.is_not(None)),
+            went_live(),
             Deployment.removed_at.is_(None),
         )
         .limit(1)

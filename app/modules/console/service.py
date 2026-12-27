@@ -31,7 +31,7 @@ from app.models import (
     WorkspaceApp,
     WorkspaceProject,
 )
-from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, STATUS_READY
+from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, STATUS_READY, went_live
 from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, ENV_STAGING, KIND_APP, KIND_DATABASE
@@ -416,7 +416,7 @@ class ConsoleService:
                 Deployment.tenant_id == self.team,
                 Deployment.project.in_(stacks),
                 Deployment.removed_at.is_(None),
-                Deployment.status == STATUS_READY,
+                went_live(),
                 Deployment.created_at < since,
             )
             .subquery()
@@ -491,16 +491,16 @@ class ConsoleService:
             .where(
                 Deployment.tenant_id == self.team, Deployment.project.in_(stacks),
                 Deployment.removed_at.is_(None),
-                Deployment.status.in_([STATUS_QUEUED, STATUS_BUILDING, STATUS_READY]),
+                or_(Deployment.status.in_([STATUS_QUEUED, STATUS_BUILDING]), went_live()),
             )
             .group_by(Deployment.project, Deployment.status)
         )
         deploying, live = set(), {}
         for stack, status, when in rows:
-            if status == STATUS_READY:
-                live[stack] = view.aware(when)
-            else:
+            if status in (STATUS_QUEUED, STATUS_BUILDING):
                 deploying.add(stack)
+            else:
+                live[stack] = max(view.aware(when), live.get(stack, view.aware(when)))
         return deploying, live
 
     @staticmethod

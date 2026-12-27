@@ -57,7 +57,10 @@ export function VersionHistory({
         action: <Button asChild><Link href={link(d.id)}>See what went wrong</Link></Button>,
       }
     }
-    if (d === live) return { title, text: `Live since ${formatDay(d.liveAt)}.` }
+    if (d === live) {
+      const failed = d.status === "error" ? " It didn't answer when it took over." : ""
+      return { title, text: `Live since ${formatDay(d.liveAt)}.${failed}` }
+    }
     const period = `Live from ${formatDay(d.liveAt)} to ${formatDay(versions[versions.indexOf(d) - 1].liveAt!)}.`
     if (!fromGit) return { title, text: period }
     if (d.commit === live.commit) return { title, text: `${period} The same version is live now.` }

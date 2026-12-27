@@ -187,7 +187,7 @@ def aware(when: datetime) -> datetime:
 
 
 def live_since(d: Deployment) -> datetime | None:
-    if d.status != STATUS_READY:
+    if d.status != STATUS_READY and d.live_at is None:
         return None
     # Deployments from before this was kept: they went live when they ended.
     return aware(d.live_at or d.updated_at)
@@ -195,7 +195,7 @@ def live_since(d: Deployment) -> datetime | None:
 
 def live_version(rows: Sequence[Deployment]) -> Deployment | None:
     """What visitors of one app see now, whichever deployment was started last."""
-    return max((d for d in rows if d.status == STATUS_READY), key=live_since, default=None)
+    return max((d for d in rows if live_since(d)), key=live_since, default=None)
 
 
 def kept_images(rows: Sequence[Deployment], keep: int | None) -> set[str]:
