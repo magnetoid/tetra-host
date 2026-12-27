@@ -52,7 +52,7 @@ def test_build_from_git_tags_with_commit_sha():
     result = asyncio.run(builder.build_from_git("https://github.com/x/y", "main", project="myapp"))
     assert result.image == "tetra-myapp:abcdef123456"  # sha[:12]
     assert result.commit == "abcdef1234567890"
-    assert any(a[:4] == ["git", "clone", "--depth", "1"] for a in rec)
+    assert any(a[0] == "git" and "clone --depth 1" in " ".join(a) for a in rec)
     assert any(a[:2] == ["docker", "build"] for a in rec)
 
 
@@ -268,7 +268,7 @@ def test_build_of_one_exact_commit():
     assert result.commit == COMMIT
     fetch = next(a for a in rec if "fetch" in a)
     assert fetch[-2:] == ["https://github.com/x/y", COMMIT]
-    assert not any(a[:2] == ["git", "clone"] for a in rec)
+    assert not any(a[0] == "git" and "clone" in a for a in rec)
 
 
 @pytest.mark.parametrize("commit", ["abc", "--upload-pack=x", "main"])

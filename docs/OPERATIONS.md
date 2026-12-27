@@ -345,9 +345,10 @@ is in New, App from Git and in an app's settings, Git; in a terminal `tetra depl
   somebody removes it there.
 - The panel reads code only from addresses on the internet, never from its own network, whichever team asks and also
   without a key. A Git server that is reachable only inside can't be used. For https this needs git 2.37 or newer: an
-  older one looks the name up again by itself after the panel has checked it.
-- Git doesn't follow a host that sends it on, except on github.com, gitlab.com and bitbucket.org. The panel then tries
-  the same address with https and `.git`, and otherwise says "The Git host sends this address on to another one".
+  older one looks the name up again by itself after the panel has checked it. So does a proxy, if `HTTPS_PROXY` or
+  `HTTP_PROXY` is set for the panel: it has to refuse private addresses itself.
+- When a Git host sends an address on, to a repository's new name for example, git doesn't follow. The panel checks that
+  place like one that somebody typed, and reads from there.
 - On a Git server of a team's own, the user in the address counts too: `alice@` and `bob@` have a key each, and so have
   `git@git.example.com:acme/shop` and `ssh://git@git.example.com/acme/shop`.
 - github.com, gitlab.com and bitbucket.org must show the identity in `app/services/git_host_keys.py`. If one of them

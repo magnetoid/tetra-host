@@ -24,7 +24,7 @@ const MESSAGES: Record<RepositoryCheck["reason"], string> = {
   no_access: "This repository doesn't know the panel's key.",
   host_changed: "The Git host isn't the one it was. Check its fingerprint before you go on.",
   not_public: "This Git host isn't reachable from the internet, so the panel doesn't connect to it.",
-  moved: "The Git host sends this address on to another one. Enter that one.",
+  moved: "The Git host sends this address on to a page that isn't a repository. Check the address.",
   no_answer: "The Git host didn't answer. Try again in a moment.",
   key_lost: "The key can't be read any more. Make a new one.",
   old_key: "The panel can read it with the old key. The Git host doesn't know the new one yet.",

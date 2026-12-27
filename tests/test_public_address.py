@@ -5,7 +5,7 @@ import socket
 
 import pytest
 
-from app.services.public_address import NotPublic, public_address
+from app.services.public_address import NoSuchName, NotPublic, public_address, public_addresses
 
 
 @pytest.fixture
@@ -45,8 +45,13 @@ def test_public(looked_up, answers, chosen):
     assert asyncio.run(public_address("git.example.com")) == chosen
 
 
+def test_all_of_them_with_the_one_most_servers_reach_first(looked_up):
+    looked_up(["2606:50c0:8000::153", "140.82.121.4", "140.82.121.5", "140.82.121.4"])
+    assert asyncio.run(public_addresses("git.example.com")) == ["140.82.121.4", "140.82.121.5", "2606:50c0:8000::153"]
+
+
 @pytest.mark.parametrize("error", [socket.gaierror("no such host"), UnicodeError("label too long")])
 def test_an_unknown_name(looked_up, error):
     looked_up(error)
-    with pytest.raises(NotPublic):
+    with pytest.raises(NoSuchName):
         asyncio.run(public_address("nowhere.example"))

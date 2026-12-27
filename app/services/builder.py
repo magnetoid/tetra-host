@@ -21,8 +21,8 @@ from dataclasses import dataclass, field, replace
 
 from app.services.child_env import child_env
 from app.services.git_ssh import GitAccess, ssh_for
-from app.services.git_web import is_web_address, only_there, whole
-from app.services.public_address import NotPublic
+from app.services.git_web import TRACE, is_web_address, only_there, sent_on_to
+from app.services.public_address import NoSuchName, NotPublic
 from app.services.repository import KNOWN_HOSTS, repository_of
 
 logger = logging.getLogger(__name__)
@@ -178,6 +178,8 @@ async def _default_stream_runner(
 _GITHUB = "https://github.com/"
 # How long a look at a repository may take.
 CHECK_SECONDS = 20.0
+# How many addresses are asked when each sends on to the next one.
+_MOST_ASKED = 4
 
 NO_ACCESS, HOST_CHANGED, NOT_PUBLIC, NO_ANSWER = "no_access", "host_changed", "not_public", "no_answer"
 MOVED = "moved"
@@ -185,7 +187,7 @@ WHY_NOT = {
     NO_ACCESS: "This repository doesn't know the panel's key.",
     HOST_CHANGED: "The Git host isn't the one it was. Check its fingerprint before you go on.",
     NOT_PUBLIC: "This Git host isn't reachable from the internet, so the panel doesn't connect to it.",
-    MOVED: "The Git host sends this address on to another one. Enter that one.",
+    MOVED: "The Git host sends this address on to a page that isn't a repository. Check the address.",
 }
 NOT_AN_ADDRESS = "That isn't the address of a Git repository."
 NO_SSH = "This server can't read private repositories yet: ssh isn't installed on it."
@@ -195,7 +197,7 @@ _REFUSED = re.compile(
     r"|repository\b.*\bnot found|could not be found|repository\b.*\bdoes not exist"
     r"|does not appear to be a git repository|cannot find repository|is not authorized to", re.IGNORECASE
 )
-# git isn't allowed to follow (``only_there``).
+# git may not follow (``only_there``).
 _SENT_ON = re.compile(r"returned error: 30\d")
 _NO_BRANCH = re.compile(r"Remote branch (.+) not found in upstream")
 # Git runs this when a server asks who it is, and only then.
@@ -224,11 +226,13 @@ def _as_anybody(address: str) -> str:
     return f"https://{repository.host}/{repository.path}" if repository and repository.host in KNOWN_HOSTS else ""
 
 
-def _ways(address: str) -> list[str]:
-    """How a repository on the web is asked for: as it was typed, and then as its host may want it."""
-    if not is_web_address(address):
-        raise BuildError(message=NOT_AN_ADDRESS, code=422)
-    return [way for way in (address, whole(address)) if way]
+def _not_there(problem: NotPublic) -> BuildError:
+    if isinstance(problem, NoSuchName):
+        return BuildError(
+            message=f"The name {problem} couldn't be looked up. Check the repository's address, or try again in a moment.",
+            code=502,
+        )
+    return BuildError(message=WHY_NOT[NOT_PUBLIC], code=422)
 
 
 def _need_ssh() -> None:
@@ -328,25 +332,54 @@ class Builder:
             raise BuildError(message=NOT_AN_ADDRESS, code=422)
         if access is None and not (git_url := _as_anybody(git_url)):
             return Read(False, NO_ACCESS)
-        ways = _ways(git_url) if access is None else []
         if access is not None:
             _need_ssh()
         try:
             async with asyncio.timeout(CHECK_SECONDS):
-                for way in ways:
-                    git, env = self._git_for(way, panel_access)
-                    address, options = await only_there(way)
-                    read = await self._look([*git, *options, "ls-remote", "--heads", "--", address], env)
-                    if read.reason != MOVED or way == ways[-1]:
-                        return read
+                if access is None:
+                    return await self._look_on_web(git_url, panel_access)
                 async with ssh_for(access) as ssh:
                     address = access.repository.ssh_url
                     read = await self._look([self.git, "ls-remote", "--heads", "--", address], ssh.env)
                     return replace(read, host_key=ssh.host_key())
-        except NotPublic:
-            return Read(False, NOT_PUBLIC)
+        except NotPublic as problem:
+            return Read(False, NO_ANSWER if isinstance(problem, NoSuchName) else NOT_PUBLIC)
         except TimeoutError:
             return Read(False, NO_ANSWER)
+
+    async def _on_web(self, git_url: str, panel_access: bool) -> tuple[list[str], str, dict[str, str]]:
+        """The command, the address and the variables with which git reads only from where it was checked."""
+        if not is_web_address(git_url):
+            raise BuildError(message=NOT_AN_ADDRESS, code=422)
+        git, env = self._git_for(git_url, panel_access)
+        way = await only_there(git_url)
+        return [*git, *way.options], way.address, {**env, **way.env}
+
+    async def _sent_on_to(self, git_url: str, panel_access: bool) -> str:
+        """Where the host sends this address on to, with .git at the end for example, or to the new name
+        of a repository. Empty: to no repository."""
+        git, address, env = await self._on_web(git_url, panel_access)
+        _, _, said = await self._run([*git, "ls-remote", "--heads", "--", address], None, env={**env, **TRACE})
+        return sent_on_to(git_url, said)
+
+    async def _look_on_web(self, git_url: str, panel_access: bool) -> Read:
+        for left in reversed(range(_MOST_ASKED)):
+            git, address, env = await self._on_web(git_url, panel_access)
+            read = await self._look([*git, "ls-remote", "--heads", "--", address], env)
+            if read.reason != MOVED or not left or not (git_url := await self._sent_on_to(git_url, panel_access)):
+                break
+        return read
+
+    async def _fetch_from_web(self, git_url: str, panel_access: bool, ref: str, dest: str, commit: str) -> None:
+        for left in reversed(range(_MOST_ASKED)):
+            git, address, env = await self._on_web(git_url, panel_access)
+            try:
+                return await self._fetch(git, address, ref, dest, commit, env)
+            except BuildError as exc:
+                if _reason(exc.message) != MOVED or not left:
+                    raise
+                if not (git_url := await self._sent_on_to(git_url, panel_access)):
+                    raise
 
     async def _look(self, argv: list[str], env: dict[str, str]) -> Read:
         try:
@@ -361,7 +394,7 @@ class Builder:
             async with ssh_for(access) as ssh:
                 await self._fetch([self.git], access.repository.ssh_url, ref, dest, commit, ssh.env)
         except NotPublic as exc:
-            raise BuildError(message=WHY_NOT[NOT_PUBLIC], code=422) from exc
+            raise _not_there(exc) from exc
         except BuildError as exc:
             logger.warning("git clone failed for %s@%s: %s", access.repository.key, ref, exc.message)
             reason = _reason(exc.message)
@@ -369,18 +402,6 @@ class Builder:
             if reason == HOST_CHANGED and access.repository.host not in KNOWN_HOSTS:
                 why = f"{why} Check access in the app's Git settings to see it."
             raise BuildError(message=f"{why} ({exc.message})" if why else exc.message, code=exc.code) from exc
-
-    async def _fetch_from_web(
-        self, ways: list[str], panel_access: bool, ref: str, dest: str, commit: str
-    ) -> None:
-        for way in ways:
-            git, env = self._git_for(way, panel_access)
-            address, options = await only_there(way)
-            try:
-                return await self._fetch([*git, *options], address, ref, dest, commit, env)
-            except BuildError as exc:
-                if _reason(exc.message) != MOVED or way == ways[-1]:
-                    raise
 
     async def _fetch(
         self, git: list[str], address: str, ref: str, dest: str, commit: str, env: dict[str, str]
@@ -420,9 +441,9 @@ class Builder:
             # It would fail anyway, after connecting to wherever the address leads.
             raise BuildError(message=WHY_NOT[NO_ACCESS], code=422)
         try:
-            await self._fetch_from_web(_ways(git_url), panel_access, ref, dest, commit)
+            await self._fetch_from_web(git_url, panel_access, ref, dest, commit)
         except NotPublic as exc:
-            raise BuildError(message=WHY_NOT[NOT_PUBLIC], code=422) from exc
+            raise _not_there(exc) from exc
         except BuildError as exc:
             message = self._scrub(exc.message)
             if _reason(exc.message) == MOVED:

@@ -39,8 +39,9 @@ The three big hosts must show the identity that comes with the panel. Any other 
 stay the same; an owner accepts a change by its fingerprint, and a new deploy key never does.
 
 Git connects to the address that the panel looked up and found public, not to the name, which could lead into the
-server's own network a moment later. This holds with and without a key, over ssh and over https, where git also may not
-follow the host to another address. The three big hosts are left out: they are public and send on only to their own.
+server's own network a moment later. This holds with and without a key, over ssh and over https. There git may not
+follow a host that sends it on either, also not the big ones: a project at gitlab.com can have a link to anywhere. The
+panel asks where to, checks that place like an address that somebody typed, and lets git read from there.
 
 On any other host a repository is its address with the user and the way the path is counted, as with plain ssh two users
 have two homes. On the three big ones all ways to write it are the same.
@@ -49,4 +50,3 @@ have two homes. On the three big ones all ways to write it are the same.
 - Works with any Git host that speaks SSH and is on the internet. One that is only reachable inside doesn't.
 - When GitHub, GitLab or Bitbucket changes its identity, the panel needs an update before it reads from there again.
 - A web address of an unknown host says nothing about its SSH address, so people type that one.
-- A repository on such a host that was renamed needs its new address, as git doesn't follow there.

@@ -8,21 +8,21 @@ import pytest
 
 from app.services import git_web
 from app.services.builder import Builder, BuildError
-from app.services.public_address import NotPublic, public_address
+from app.services.public_address import NoSuchName, NotPublic, public_addresses
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 NOT_PUBLIC = "This Git host isn't reachable from the internet, so the panel doesn't connect to it."
-SENT_ON = "The Git host sends this address on to another one. Enter that one."
+SENT_ON = "The Git host sends this address on to a page that isn't a repository. Check the address."
 MOVED = "fatal: unable to access 'x': The requested URL returned error: 301"
 
 
-def leads_to(monkeypatch, address):
+def leads_to(monkeypatch, *addresses):
     async def look(host):
         if host.startswith("inside"):
             raise NotPublic(host)
-        return address
+        return list(addresses)
 
-    monkeypatch.setattr(git_web, "public_address", look)
+    monkeypatch.setattr(git_web, "public_addresses", look)
 
 
 @pytest.fixture(autouse=True)
@@ -59,9 +59,11 @@ def test_a_name_that_leads_into_the_servers_network_is_refused(scheme):
     ("https://Git.example.com/a/b", "140.82.121.4", "git.example.com:443:140.82.121.4"),
     ("http://git.example.com/a/b", "140.82.121.4", "git.example.com:80:140.82.121.4"),
     ("https://me:word@git.example.com:8443/a/b", "2606:50c0::153", "git.example.com:8443:[2606:50c0::153]"),
+    # All of them: git goes on to the next one when the first doesn't answer.
+    ("https://git.example.com/a/b", "140.82.121.4 2606:50c0::153", "git.example.com:443:140.82.121.4,[2606:50c0::153]"),
 ])
 def test_git_is_told_where_the_name_leads(monkeypatch, address, found, pin):
-    leads_to(monkeypatch, found)
+    leads_to(monkeypatch, *found.split())
     builder, seen = git()
     assert asyncio.run(builder.readable(address)).ok
     asyncio.run(builder.clone(address, "main", "/d"))
@@ -73,26 +75,31 @@ def test_git_is_told_where_the_name_leads(monkeypatch, address, found, pin):
         assert address in argv
 
 
-def test_an_address_without_a_name_has_nothing_to_look_up(monkeypatch):
+@pytest.mark.parametrize("number", ["2606:50c0::153", "2606:50c0:0:0:0:0:0:153"])
+def test_an_address_without_a_name_has_nothing_to_look_up(monkeypatch, number):
     leads_to(monkeypatch, "2606:50c0::153")
     builder, seen = git()
-    assert asyncio.run(builder.readable("https://[2606:50c0::153]/a/b")).ok
+    assert asyncio.run(builder.readable(f"https://[{number}]/a/b")).ok
     assert "http.followRedirects=false" in seen[0] and not [part for part in seen[0] if "curloptResolve" in part]
 
 
 def test_the_git_protocol_goes_to_the_address_itself():
-    """It has no option for where a name leads."""
-    builder, seen = git()
-    assert asyncio.run(builder.readable("git://git.example.com:9418/a/b")).ok
-    assert "git://140.82.121.4:9418/a/b" in seen[0]
+    """It has no option for where a name leads. A server with many names still hears which one is meant."""
+    seen = []
+
+    async def run(argv, cwd, env=None):
+        seen.append((argv[-1], env))
+        return 0, "", ""
+
+    assert asyncio.run(Builder(runner=run).readable("git://git.example.com:9418/a/b")).ok
+    assert seen == [("git://140.82.121.4:9418/a/b", {"GIT_OVERRIDE_VIRTUAL_HOST": "git.example.com:9418"})]
 
 
 @pytest.mark.parametrize("address", ["https://github.com/a/b", "https://www.github.com/a/b", "https://gitlab.com/a/b"])
-def test_the_big_hosts_are_read_as_before(address):
-    """They are public, and send on only to repositories of their own that were renamed."""
+def test_the_big_hosts_need_no_look_up(address):
     builder, seen = git()
     assert asyncio.run(builder.readable(address)).ok
-    assert seen == [["git", "ls-remote", "--heads", "--", address]]
+    assert seen == [["git", "-c", "http.followRedirects=false", "ls-remote", "--heads", "--", address]]
 
 
 @pytest.mark.parametrize("address", [
@@ -108,29 +115,94 @@ def test_an_address_that_could_mean_two_hosts_is_refused(address):
     assert not seen
 
 
-@pytest.mark.parametrize(("typed", "whole"), [
-    ("http://git.example.com/a/b", "https://git.example.com/a/b.git"),
-    ("https://me:word@git.example.com/a/b/", "https://me:word@git.example.com/a/b.git"),
-    ("http://git.example.com:8080/a/b", "http://git.example.com:8080/a/b.git"),
-    ("http://git.example.com/a/b.git", "https://git.example.com/a/b.git"),
+def sends_on(*to):
+    """A host that sends on to each of these in turn. With nothing, to a repository."""
+    seen, left = [], list(to)
+
+    async def run(argv, cwd, env=None):
+        if not {"ls-remote", "clone", "fetch"} & set(argv):
+            return 0, SHA, ""
+        if "GIT_TRACE_CURL" in (env or {}):
+            return 128, "", f"12:00:00.1 http.c:845  <= Recv header: location: {left.pop(0)}\n12:00:00.1 http.c:845  <= Recv header:\n{MOVED}"
+        seen.append(argv)
+        return (128, "", MOVED) if left else (0, SHA, "")
+
+    return Builder(runner=run), seen
+
+
+ASKED = "/info/refs?service=git-upload-pack"
+
+
+@pytest.mark.parametrize(("typed", "to", "read"), [
+    ("https://git.example.com/a/b", f"https://git.example.com/a/b.git{ASKED}", "https://git.example.com/a/b.git"),
+    ("http://git.example.com/a/b", f"https://git.example.com/a/b{ASKED}", "https://git.example.com/a/b"),
+    ("http://git.example.com/a/b/", f"/a/b.git{ASKED}", "http://git.example.com/a/b.git"),
+    ("https://github.com/old/name", f"https://github.com/new/name{ASKED}", "https://github.com/new/name"),
+    ("https://git.example.com/a/b", f"https://code.example.org/a/b.git{ASKED}", "https://code.example.org/a/b.git"),
+    # A password in an old address is for this host alone, and never goes over http after https.
+    ("https://me:word@git.example.com/a", f"https://git.example.com/b{ASKED}", "https://me:word@git.example.com/b"),
+    ("https://me:word@git.example.com/a", f"/b{ASKED}", "https://me:word@git.example.com/b"),
+    ("https://me:word@git.example.com/a", f"https://code.example.org/b{ASKED}", "https://code.example.org/b"),
+    ("https://me:word@git.example.com/a", f"http://git.example.com/b{ASKED}", "http://git.example.com/b"),
 ])
-def test_the_whole_address_is_tried_when_the_host_sends_on(typed, whole):
-    """As GitLab does for an address without .git, and many hosts for one without https."""
-    builder, seen = git((128, "", MOVED))
+def test_where_a_host_sends_on_to_is_read_like_an_address_that_was_typed(typed, to, read):
+    builder, seen = sends_on(to)
     assert asyncio.run(builder.readable(typed)).ok
-    assert [argv[-1] for argv in seen] == [typed, whole]
-    builder, seen = git((128, "", MOVED))
+    builder, more = sends_on(to)
     assert asyncio.run(builder.clone(typed, "main", "/d")) == SHA
-    assert [argv[-2] for argv in seen] == [typed, whole]
+    assert [argv[-1] for argv in seen] == [argv[-2] for argv in more] == [typed, read]
+    assert all("http.followRedirects=false" in argv for argv in [*seen, *more])
 
 
-def test_a_host_that_sends_on_elsewhere_is_said_so():
-    builder, seen = git(*[(128, "", MOVED)] * 4)
+@pytest.mark.parametrize("typed", [
+    # A project there can have a link that leads wherever its owner says.
+    "https://gitlab.com/api/v4/projects/1/releases/v1/downloads/x", "https://git.example.com/a/b",
+])
+@pytest.mark.parametrize("inner", ["10.0.0.5:3000", "127.0.0.1", "[::1]:8080"])
+def test_nobody_is_sent_on_into_the_servers_network(monkeypatch, typed, inner):
+    async def look(host):
+        return ["140.82.121.4"] if host == "git.example.com" else await public_addresses(host)
+
+    monkeypatch.setattr(git_web, "public_addresses", look)
+    builder, seen = sends_on(f"http://{inner}/acme/private.git{ASKED}")
+    assert asyncio.run(builder.readable(typed)).reason == "not_public"
+    builder, more = sends_on(f"http://{inner}/acme/private.git{ASKED}")
+    with pytest.raises(BuildError) as refused:
+        asyncio.run(builder.clone(typed, "main", "/d"))
+    assert refused.value.message == NOT_PUBLIC
+    assert len(seen) == len(more) == 1
+
+
+@pytest.mark.parametrize("to", ["https://git.example.com/login?next=/a/b", "ftp://git.example.com/a/info/refs", ""])
+def test_a_host_that_sends_on_to_no_repository_is_said_so(to):
+    builder, seen = sends_on(to)
     assert asyncio.run(builder.readable("https://git.example.com/a/b")).reason == "moved"
+    builder, more = sends_on(to)
     with pytest.raises(BuildError) as failed:
         asyncio.run(builder.clone("https://git.example.com/a/b", "main", "/d"))
     assert failed.value.message.startswith(f"{SENT_ON} (")
+    assert len(seen) == len(more) == 1
+
+
+def test_a_host_that_sends_round_in_circles_ends():
+    builder, seen = sends_on(*[f"https://git.example.com/a/b{ASKED}"] * 50)
+    assert asyncio.run(builder.readable("https://git.example.com/a/b")).reason == "moved"
     assert len(seen) == 4
+
+
+def test_a_name_that_cant_be_looked_up_is_no_refusal(monkeypatch):
+    async def look(host):
+        raise NoSuchName(host)
+
+    monkeypatch.setattr(git_web, "public_addresses", look)
+    builder, seen = git()
+    assert asyncio.run(builder.readable("https://git.example.com/a/b")).reason == "no_answer"
+    with pytest.raises(BuildError) as failed:
+        asyncio.run(builder.clone("https://git.example.com/a/b", "main", "/d"))
+    assert failed.value.message == (
+        "The name git.example.com couldn't be looked up. Check the repository's address, or try again in a moment."
+    )
+    assert not seen
 
 
 # ── With the real git ──────────────────────────────────────────────────────
@@ -167,6 +239,8 @@ def servers():
     def host(path: str) -> str:
         if path.startswith("/away"):
             return f"http://127.0.0.1:{inner[0]}{path}"
+        if path.startswith("/closed"):
+            return "/login"
         return path.replace("/shop/", "/shop.git/") if "/shop/" in path else ""
 
     yield start(host), inner
@@ -177,19 +251,25 @@ def servers():
 
 def test_the_real_git_goes_only_where_it_may(servers, monkeypatch):
     (port, asked), (_, inside) = servers
-    leads_to(monkeypatch, "127.0.0.1")
+
+    async def look(host):
+        return ["127.0.0.1"] if host == "git.example.com" else await public_addresses(host)
+
+    monkeypatch.setattr(git_web, "public_addresses", look)
     here = f"http://git.example.com:{port}"
     # No name server knows this name, so git went where it was told.
     assert asyncio.run(Builder().readable(f"{here}/acme/blog")).ok
     assert asked[0] == f"git.example.com:{port}/acme/blog/info/refs"
     assert asyncio.run(Builder().readable(f"{here}/acme/shop")).ok
-    assert asyncio.run(Builder().readable(f"{here}/away/blog")).reason == "moved"
+    assert f"git.example.com:{port}/acme/shop.git/info/refs" in asked
+    assert asyncio.run(Builder().readable(f"{here}/closed/blog")).reason == "moved"
+    assert asyncio.run(Builder().readable(f"{here}/away/blog")).reason == "not_public"
     assert inside == []
 
 
 def test_the_real_git_isnt_even_started_for_the_server_itself(servers, monkeypatch):
     _, (port, inside) = servers
-    monkeypatch.setattr(git_web, "public_address", public_address)
+    monkeypatch.setattr(git_web, "public_addresses", public_addresses)
     for host in ("127.0.0.1", "localhost", "127.1", "2130706433", "[::1]"):
         assert asyncio.run(Builder().readable(f"http://{host}:{port}/private.git")).reason == "not_public"
     assert inside == []

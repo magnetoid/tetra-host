@@ -61,8 +61,11 @@ def _no_dns(monkeypatch):
         return "140.82.121.4"
 
     monkeypatch.setattr(dns_lookup, "look_up", silent)
-    for module in (git_ssh, git_web):
-        monkeypatch.setattr(module, "public_address", somewhere)
+    async def one(host: str) -> list[str]:
+        return [await somewhere(host)]
+
+    monkeypatch.setattr(git_ssh, "public_address", somewhere)
+    monkeypatch.setattr(git_web, "public_addresses", one)
 
 
 @pytest.fixture

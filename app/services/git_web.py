@@ -2,14 +2,17 @@
 
 Over https git looks a name up by itself, and goes wherever the server sends it on to. Beside the
 panel run databases and other services that trust whoever is on the same network, so git is told
-the address that was found public, and may not follow the server anywhere else.
+the addresses that were found public, and doesn't follow the server. Where that sends on to is
+checked like an address that somebody typed.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
+from urllib.parse import urljoin
 
-from app.services.public_address import public_address
+from app.services.public_address import public_addresses
 from app.services.repository import KNOWN_HOSTS
 
 # Only what git and this read the same way: a host written with \, % or a second @ could be one for
@@ -21,40 +24,58 @@ _ADDRESS = re.compile(
 )
 _PORTS = {"http": ":80", "https": ":443"}
 
+# With these git writes down what a server answers, without passwords.
+TRACE = {"GIT_TRACE_CURL": "1", "GIT_TRACE_CURL_NO_DATA": "1"}
+_LOCATION = re.compile(r"Recv header:[ \t]*location:[ \t]*(\S+)", re.IGNORECASE)
+_REPOSITORY = re.compile(r"(.+?)/info/refs(?:\?\S*)?")
+
+
+@dataclass(frozen=True, slots=True)
+class Way:
+    """What git is called with."""
+
+    address: str
+    # They go before git's command.
+    options: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+
 
 def is_web_address(address: str) -> bool:
     return _ADDRESS.fullmatch(address) is not None
 
 
-async def only_there(address: str) -> tuple[str, list[str]]:
-    """What to call git with: the address, and options that go before git's command.
-
-    Takes a web address. Raises ``NotPublic`` before anything is connected."""
+async def only_there(address: str) -> Way:
+    """Takes a web address. Raises ``NotPublic`` before anything is connected."""
     parts = _ADDRESS.fullmatch(address)
     if parts is None:
         raise ValueError("not a web address")
-    host = parts["host"].strip("[]").lower()
-    if host.removeprefix("www.") in KNOWN_HOSTS:
-        # Public, and they send on only to repositories of their own that were renamed.
-        return address, []
-    found = await public_address(host)
-    there = f"[{found}]" if ":" in found else found
-    if parts["scheme"] == "git":
-        # This protocol has no option for where a name leads, and nobody is sent on.
-        return f"git://{there}{parts['port'] or ''}{parts['path'] or ''}", []
+    host, port = parts["host"].strip("[]").lower(), parts["port"] or ""
     options = ["-c", "http.followRedirects=false"]
-    if found != host:
-        options += ["-c", f"http.curloptResolve={host}{parts['port'] or _PORTS[parts['scheme']]}:{there}"]
-    return address, options
+    if host.removeprefix("www.") in KNOWN_HOSTS:
+        return Way(address, options)
+    found = [f"[{one}]" if ":" in one else one for one in await public_addresses(host)]
+    if parts["scheme"] == "git":
+        # This protocol has no option for where a name leads.
+        return Way(
+            f"git://{found[0]}{port}{parts['path'] or ''}", env={"GIT_OVERRIDE_VIRTUAL_HOST": f"{parts['host']}{port}"}
+        )
+    if not parts["host"].startswith("["):  # a number has nothing to look up
+        options += ["-c", f"http.curloptResolve={host}{port or _PORTS[parts['scheme']]}:{','.join(found)}"]
+    return Way(address, options)
 
 
-def whole(address: str) -> str:
-    """The same repository as hosts usually send on to: with https, and .git at the end. Empty if
-    ``address`` is written that way."""
-    parts = _ADDRESS.fullmatch(address)
-    path = (parts["path"] or "").rstrip("/").removesuffix(".git") if parts else ""
-    if not path or "?" in path or "#" in path:
+def sent_on_to(address: str, trace: str) -> str:
+    """The repository that a server sends on to, from what git wrote down when it asked for
+    ``address``. Empty when that is something else, such as a page to sign in."""
+    here = _ADDRESS.fullmatch(address)
+    places = _LOCATION.findall(trace)
+    if here is None or not places:
         return ""
-    scheme = "https" if parts["scheme"] == "http" and not parts["port"] else parts["scheme"]
-    better = f"{scheme}://{parts['who'] or ''}{parts['host']}{parts['port'] or ''}{path}.git"
-    return better if better != address else ""
+    asked = f"{address.rstrip('/')}/info/refs?service=git-upload-pack"
+    found = _REPOSITORY.fullmatch(urljoin(asked, places[-1]))
+    there = _ADDRESS.fullmatch(found[1]) if found else None
+    if there is None:
+        return ""
+    safe = there["host"].lower() == here["host"].lower() and (there["scheme"] == "https" or here["scheme"] == "http")
+    who = (there["who"] or here["who"] or "") if safe else ""
+    return f"{there['scheme']}://{who}{there['host']}{there['port'] or ''}{there['path'] or ''}"
