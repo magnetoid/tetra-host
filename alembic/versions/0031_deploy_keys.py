@@ -22,7 +22,7 @@ def upgrade() -> None:
         "deploy_keys",
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("tenant_id", sa.String(36), nullable=False),
-        sa.Column("repository", sa.String(500), nullable=False),
+        sa.Column("repository", sa.String(510), nullable=False),
         sa.Column("state", sa.String(10), nullable=False, server_default="waiting"),
         sa.Column("public_key", sa.String(200), nullable=False),
         sa.Column("private_key", sa.Text(), nullable=False),

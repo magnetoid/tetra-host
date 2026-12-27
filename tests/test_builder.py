@@ -137,8 +137,9 @@ def test_without_panel_access_the_token_is_not_used(commit):
             "https://me:mine@github.com/x/y"],
 )
 def test_the_token_is_for_github_only(url):
-    fetch, _ = fetched(url, panel_access=True)
-    assert "-c" not in fetch
+    fetch, others = fetched(url, panel_access=True)
+    for argv in [fetch, *others]:
+        assert not [part for part in argv if TOKEN in part or "credential" in part]
 
 
 class _GitHub(BaseHTTPRequestHandler):

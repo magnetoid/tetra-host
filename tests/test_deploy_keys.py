@@ -251,6 +251,25 @@ def test_a_key_made_before_the_first_check_expects_the_same_host_too(git):
     assert (found.reason, found.key.host_fingerprint) == (HOST_CHANGED, fingerprint(ONE))
 
 
+def test_two_users_of_a_host_have_a_key_each(git):
+    alice, bob = "ssh://alice@git.example.com/shop.git", "ssh://bob@git.example.com/shop.git"
+    first = pasted(git, alice)
+    second = pasted(git, bob)
+    assert first.fingerprint != second.fingerprint
+    assert get(git, alice).in_use.fingerprint == first.fingerprint
+    assert access(git, alice).private_key != access(git, bob).private_key
+
+
+def test_the_host_is_the_same_one_for_another_user(git):
+    pasted(git, "ssh://alice@git.example.com/shop.git")
+    make(git, "bob@git.example.com:shop.git")
+    git.identity = TWO
+    assert check(git, "bob@git.example.com:shop.git").reason == HOST_CHANGED
+    # A name that only starts the same is another host.
+    make(git, "bob@git.example.com.au:shop.git")
+    assert check(git, "bob@git.example.com.au:shop.git").reason == NO_ACCESS
+
+
 def test_the_identity_that_was_accepted_last_counts_for_the_next_repository(git):
     for address in ("git@git.example.com:acme/a.git", OWN, "git@git.example.com:acme/z.git"):
         pasted(git, address)

@@ -128,14 +128,16 @@ class DeployKeys:
 
     async def _known_host(self, tenant_id: str, repository: Repository) -> str:
         """The identity this team already expects from the host: what its last good check there saw."""
-        there = repository.key.split("/", 1)[0] + "/"
-        return await self.session.scalar(
-            select(DeployKey.host_key)
-            .where(DeployKey.tenant_id == tenant_id, DeployKey.host_key != "",
-                   DeployKey.repository.startswith(there, autoescape=True))
+        found = await self.session.execute(
+            select(DeployKey.repository, DeployKey.host_key)
+            .where(DeployKey.tenant_id == tenant_id, DeployKey.host_key != "")
             .order_by(DeployKey.checked_at.desc().nulls_last())
-            .limit(1)
-        ) or ""
+        )
+        for key, host_key in found:
+            other = repository_of(key)
+            if other and (other.host, other.port) == (repository.host, repository.port):
+                return host_key
+        return ""
 
     async def _view(self, tenant_id: str, repository: Repository | None) -> KeyView:
         if repository is None:

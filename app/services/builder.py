@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 
 from app.services.child_env import child_env
 from app.services.git_ssh import GitAccess, ssh_for
+from app.services.git_web import is_web_address, only_there, whole
 from app.services.public_address import NotPublic
 from app.services.repository import KNOWN_HOSTS, repository_of
 
@@ -179,11 +180,14 @@ _GITHUB = "https://github.com/"
 CHECK_SECONDS = 20.0
 
 NO_ACCESS, HOST_CHANGED, NOT_PUBLIC, NO_ANSWER = "no_access", "host_changed", "not_public", "no_answer"
+MOVED = "moved"
 WHY_NOT = {
     NO_ACCESS: "This repository doesn't know the panel's key.",
     HOST_CHANGED: "The Git host isn't the one it was. Check its fingerprint before you go on.",
     NOT_PUBLIC: "This Git host isn't reachable from the internet, so the panel doesn't connect to it.",
+    MOVED: "The Git host sends this address on to another one. Enter that one.",
 }
+NOT_AN_ADDRESS = "That isn't the address of a Git repository."
 NO_SSH = "This server can't read private repositories yet: ssh isn't installed on it."
 _CHANGED = ("REMOTE HOST IDENTIFICATION HAS CHANGED", "Host key verification failed")
 _REFUSED = re.compile(
@@ -191,6 +195,8 @@ _REFUSED = re.compile(
     r"|repository\b.*\bnot found|could not be found|repository\b.*\bdoes not exist"
     r"|does not appear to be a git repository|cannot find repository|is not authorized to", re.IGNORECASE
 )
+# git isn't allowed to follow (``only_there``).
+_SENT_ON = re.compile(r"returned error: 30\d")
 _NO_BRANCH = re.compile(r"Remote branch (.+) not found in upstream")
 # Git runs this when a server asks who it is, and only then.
 _TOKEN_HELPER = """!f() { test "$1" = get && echo username=x-access-token && echo "password=$TETRA_GIT_TOKEN"; }; f"""
@@ -218,6 +224,13 @@ def _as_anybody(address: str) -> str:
     return f"https://{repository.host}/{repository.path}" if repository and repository.host in KNOWN_HOSTS else ""
 
 
+def _ways(address: str) -> list[str]:
+    """How a repository on the web is asked for: as it was typed, and then as its host may want it."""
+    if not is_web_address(address):
+        raise BuildError(message=NOT_AN_ADDRESS, code=422)
+    return [way for way in (address, whole(address)) if way]
+
+
 def _need_ssh() -> None:
     """Without it git's shell says "ssh: not found", which reads like an answer of the host."""
     if shutil.which("ssh") is None:
@@ -228,6 +241,8 @@ def _reason(said: str) -> str:
     """Why a repository couldn't be read, from what git and ssh wrote."""
     if any(words in said for words in _CHANGED):
         return HOST_CHANGED
+    if _SENT_ON.search(said):
+        return MOVED
     return NO_ACCESS if _REFUSED.search(said) else NO_ANSWER
 
 
@@ -310,16 +325,20 @@ class Builder:
     ) -> Read:
         """Whether git can read this repository now. Fetches nothing."""
         if access is None and not is_git_address(git_url):
-            raise BuildError(message="That isn't the address of a Git repository.", code=422)
+            raise BuildError(message=NOT_AN_ADDRESS, code=422)
         if access is None and not (git_url := _as_anybody(git_url)):
             return Read(False, NO_ACCESS)
+        ways = _ways(git_url) if access is None else []
         if access is not None:
             _need_ssh()
         try:
             async with asyncio.timeout(CHECK_SECONDS):
-                if access is None:
-                    git, env = self._git_for(git_url, panel_access)
-                    return await self._look([*git, "ls-remote", "--heads", "--", git_url], env)
+                for way in ways:
+                    git, env = self._git_for(way, panel_access)
+                    address, options = await only_there(way)
+                    read = await self._look([*git, *options, "ls-remote", "--heads", "--", address], env)
+                    if read.reason != MOVED or way == ways[-1]:
+                        return read
                 async with ssh_for(access) as ssh:
                     address = access.repository.ssh_url
                     read = await self._look([self.git, "ls-remote", "--heads", "--", address], ssh.env)
@@ -350,6 +369,18 @@ class Builder:
             if reason == HOST_CHANGED and access.repository.host not in KNOWN_HOSTS:
                 why = f"{why} Check access in the app's Git settings to see it."
             raise BuildError(message=f"{why} ({exc.message})" if why else exc.message, code=exc.code) from exc
+
+    async def _fetch_from_web(
+        self, ways: list[str], panel_access: bool, ref: str, dest: str, commit: str
+    ) -> None:
+        for way in ways:
+            git, env = self._git_for(way, panel_access)
+            address, options = await only_there(way)
+            try:
+                return await self._fetch([*git, *options], address, ref, dest, commit, env)
+            except BuildError as exc:
+                if _reason(exc.message) != MOVED or way == ways[-1]:
+                    raise
 
     async def _fetch(
         self, git: list[str], address: str, ref: str, dest: str, commit: str, env: dict[str, str]
@@ -384,16 +415,19 @@ class Builder:
             return await self._commit_in(dest)
         # Checked here as well as when it is saved: rows can be older than that check.
         if not is_git_address(git_url):
-            raise BuildError(message="That isn't the address of a Git repository.", code=422)
+            raise BuildError(message=NOT_AN_ADDRESS, code=422)
         if not (git_url := _as_anybody(git_url)):
             # It would fail anyway, after connecting to wherever the address leads.
             raise BuildError(message=WHY_NOT[NO_ACCESS], code=422)
-        git, env = self._git_for(git_url, panel_access)
         try:
-            await self._fetch(git, git_url, ref, dest, commit, env)
+            await self._fetch_from_web(_ways(git_url), panel_access, ref, dest, commit)
+        except NotPublic as exc:
+            raise BuildError(message=WHY_NOT[NOT_PUBLIC], code=422) from exc
         except BuildError as exc:
             message = self._scrub(exc.message)
-            if "could not read Username" in exc.message or "Authentication failed" in exc.message:
+            if _reason(exc.message) == MOVED:
+                message = f"{WHY_NOT[MOVED]} ({message})"
+            elif "could not read Username" in exc.message or "Authentication failed" in exc.message:
                 if panel_access and git_url.startswith(_GITHUB):
                     hint = (
                         "GitHub didn't accept the panel's GITHUB_TOKEN. It may have expired."

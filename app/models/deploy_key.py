@@ -22,8 +22,9 @@ class DeployKey(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    # ``Repository.key``: the same for every way to write its address.
-    repository: Mapped[str] = mapped_column(String(500), nullable=False)
+    # ``Repository.key``: the same for every way to write its address, with ssh:// and the user, so it
+    # may be a little longer than the 500 letters that may be typed.
+    repository: Mapped[str] = mapped_column(String(510), nullable=False)
     state: Mapped[str] = mapped_column(String(10), default=WAITING, nullable=False)
     # "type key", as it is pasted at the Git host.
     public_key: Mapped[str] = mapped_column(String(200), nullable=False)

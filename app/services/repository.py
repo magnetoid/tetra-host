@@ -26,9 +26,12 @@ class Repository:
 
     @property
     def key(self) -> str:
-        """The same for every way to write this repository."""
-        port = "" if self.port == 22 else f":{self.port}"
-        return f"{self.host}{port}/{self.path.removesuffix('.git')}"
+        """The same for every way to write this repository, and an address of it as well.
+
+        On a host whose rules the panel doesn't know, another user or another place to count the
+        path from may well be another repository."""
+        whole = f"{self.host}/{self.path}" if self.host in KNOWN_HOSTS else self.ssh_url
+        return whole.removesuffix(".git")
 
     @property
     def ssh_url(self) -> str:

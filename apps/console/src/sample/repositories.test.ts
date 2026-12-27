@@ -41,7 +41,11 @@ it("answers for keys as the backend does", () => {
   expect(reason("https://git.example.com/acme/shop")).toBe("")
   expect(reason("https://git.example.com/acme/private-shop")).toBe("no_access")
   expect(call("POST", "/repositories/key", { repository: "ssh://git@git.example.com:2222/acme/shop" }).body).toMatchObject({
-    repository: "git.example.com:2222/acme/shop",
+    repository: "ssh://git@git.example.com:2222/acme/shop",
+  })
+  // Another user of the same host has other repositories.
+  expect(call("GET", "/repositories/key?repository=ssh://bob@git.example.com:2222/acme/shop").body).toMatchObject({
+    repository: "ssh://bob@git.example.com:2222/acme/shop", waiting: null,
   })
   expect(call("GET", "/repositories/key?repository=github.com/acme/private").body).toMatchObject({ waiting: null })
 })

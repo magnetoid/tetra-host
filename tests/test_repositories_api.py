@@ -119,8 +119,8 @@ def test_making_removing_and_accepting_are_in_the_audit_log(client, people, git)
 
     events = asyncio.run(read())
     assert [event[:2] for event in events] == [
-        ("deploy_key.make", "git.example.com/acme/shop"), ("deploy_key.host", "git.example.com/acme/shop"),
-        ("deploy_key.remove", "git.example.com/acme/shop"),
+        ("deploy_key.make", "git@git.example.com:acme/shop"), ("deploy_key.host", "git@git.example.com:acme/shop"),
+        ("deploy_key.remove", "git@git.example.com:acme/shop"),
     ]
     assert events[0][2] == key["waiting"]["fingerprint"] and events[0][3] == "owner@acme.example"
     assert stored() == []

@@ -38,11 +38,15 @@ file for one call, with none of ssh's own settings.
 The three big hosts must show the identity that comes with the panel. Any other is trusted at the first check and must
 stay the same; an owner accepts a change by its fingerprint, and a new deploy key never does.
 
-ssh connects to the address that the panel looked up and found public, not to the name, which could lead into the
-server's own network a moment later.
+Git connects to the address that the panel looked up and found public, not to the name, which could lead into the
+server's own network a moment later. This holds with and without a key, over ssh and over https, where git also may not
+follow the host to another address. The three big hosts are left out: they are public and send on only to their own.
+
+On any other host a repository is its address with the user and the way the path is counted, as with plain ssh two users
+have two homes. On the three big ones all ways to write it are the same.
 
 ## Consequences
 - Works with any Git host that speaks SSH and is on the internet. One that is only reachable inside doesn't.
 - When GitHub, GitLab or Bitbucket changes its identity, the panel needs an update before it reads from there again.
 - A web address of an unknown host says nothing about its SSH address, so people type that one.
-- Clones over HTTPS are as before. They get the same check of addresses with the work on outgoing requests.
+- A repository on such a host that was renamed needs its new address, as git doesn't follow there.
