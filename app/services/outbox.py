@@ -7,6 +7,7 @@ what waits: once a minute beside the scheduler, and at once after a commit that 
 
 import asyncio
 import logging
+import re
 import smtplib
 import ssl
 from datetime import UTC, datetime, timedelta
@@ -44,6 +45,14 @@ class SendFailed(Exception):
 
 class BadHeader(ValueError):
     """Something that goes into a header holds a line break."""
+
+
+_PLAIN_ADDRESS = re.compile(r"""[^\s@/:,;<>"'()\\]+@[^\s@/:,;<>"'()\\]+""")
+
+
+def one_address(value: str) -> bool:
+    """Whether this is one plain address: no list of them, no name beside it, nothing like a link."""
+    return len(value) <= 254 and _PLAIN_ADDRESS.fullmatch(value) is not None
 
 
 def console_link(path: str) -> str | None:
@@ -102,10 +111,13 @@ def deliver(settings: PanelMail, password: str, message: EmailMessage) -> None:
                 raise SendFailed("Without encryption the panel sends only to a server on this machine.")
             if settings.username:
                 server.login(settings.username, password)
-            server.send_message(message)
+            # The one address itself, never whatever a header could be read as.
+            server.send_message(message, to_addrs=[str(message["To"])])
     except SendFailed:
         raise
-    except (smtplib.SMTPException, OSError) as exc:
+    except UnicodeEncodeError as exc:
+        raise SendFailed("The user name or password has a character the mail server can't take.") from exc
+    except Exception as exc:  # noqa: BLE001 — whatever it is, this try failed and the next message has its turn
         raise SendFailed(" ".join(_answer(exc).split())[:300]) from exc
 
 
@@ -194,6 +206,8 @@ class Outbox:
         give_up_after: timedelta = timedelta(days=1),
     ) -> OutgoingMail:
         """Queue one message. It goes out after the caller's transaction is saved."""
+        if not one_address(to):
+            raise BadHeader("Not one plain address.")
         subject, body = text
         now = datetime.now(UTC)
         row = OutgoingMail(
@@ -240,6 +254,8 @@ async def _round(now: datetime) -> int:
                 select(OutgoingMail).where(OutgoingMail.status == MAIL_QUEUED).order_by(OutgoingMail.created_at)
             )
         )
+        # Saved before any message is handed over: nothing else waits for the database meanwhile.
+        await session.commit()
         for row in waiting:
             if _aware(row.give_up_at) <= now:
                 _give_up(row)

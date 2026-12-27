@@ -406,6 +406,8 @@ What to know:
   after an hour, anything else after a day. "Last messages" in the Email section shows the last 50 with what the
   server said, never their text. Rows are deleted after 30 days.
 - Sending without encryption works only to a server on the same machine (`localhost`).
+- Another server needs the password typed again: the kept one is never sent to a server it wasn't typed for.
+- A message goes to one plain address. An invitation names the address that invited, never a name people chose.
 - A forgotten password: at most 3 links an hour for one person and 5 requests an hour from one address of the
   internet. A link works once, for an hour, and using it ends all sign-ins and revokes all API keys and AI-app keys of
   that person. People who sign in only through their company's single sign-on get no link.

@@ -14,6 +14,8 @@ import { api, reasonOf } from "@/lib/api-client"
 /** The port that mail servers use for each kind of security. */
 const USUAL_PORT: Record<MailSecurity, number> = { starttls: 587, tls: 465, none: 25 }
 
+const EDITABLE = ["host", "port", "security", "username", "from_address", "from_name", "reply_to", "enabled"] as const
+
 function Field({ label, help, children }: { label: string; help?: string; children: (ids: { id: string; "aria-describedby"?: string }) => ReactNode }) {
   const id = useId()
   return (
@@ -37,6 +39,8 @@ export function EmailForm({ setup, own }: { setup: MailSetup; own: string }) {
   const [problem, setProblem] = useState<string | null>(null)
   const set = <K extends keyof MailSetupInput>(name: K, value: MailSetupInput[K]) => setTyped((now) => ({ ...now, [name]: value }))
   const unreadable = setup.has_password && !setup.password_readable
+  // A test uses what is saved, so it waits until what is on the screen is saved too.
+  const unsaved = typed.password !== "" || EDITABLE.some((name) => typed[name] !== setup[name])
 
   function secure(security: MailSecurity) {
     // The port follows, unless somebody chose their own.
@@ -67,7 +71,7 @@ export function EmailForm({ setup, own }: { setup: MailSetup; own: string }) {
     try {
       const result = await api<MailTest>("/admin/mail/test", { method: "POST" })
       if (result.sent) toast(`Sent to ${own}`)
-      else setProblem(`The test message wasn't sent. The server said: ${result.answer}`)
+      else setProblem(`The test message wasn't sent: ${result.answer}`)
     } catch (error) {
       setProblem(reasonOf(error))
     }
@@ -126,8 +130,8 @@ export function EmailForm({ setup, own }: { setup: MailSetup; own: string }) {
       {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" disabled={busy !== null}>Save</Button>
-        <Button type="button" disabled={busy !== null} onClick={test}>Send a test message</Button>
-        <span className="text-[13px] text-muted-foreground">The test goes to {own}, with what is saved.</span>
+        <Button type="button" disabled={busy !== null || unsaved} onClick={test}>Send a test message</Button>
+        <span className="text-[13px] text-muted-foreground">{unsaved ? "Save first, then test." : `The test goes to ${own}.`}</span>
       </div>
     </form>
   )

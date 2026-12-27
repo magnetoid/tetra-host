@@ -30,7 +30,7 @@ from app.models.team import (
 from app.modules.auth.service import AuthService
 from app.services import mail_texts
 from app.services.api_tokens import ApiTokenService
-from app.services.outbox import Outbox, console_link
+from app.services.outbox import Outbox, console_link, one_address
 from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
@@ -133,7 +133,7 @@ class TeamService:
             raise TeamError("Role must be 'admin' or 'member'.")
 
         normalized = self.auth.normalize_email(email)
-        if not normalized or "@" not in normalized:
+        if not one_address(normalized or ""):
             raise TeamError("A valid email is required.")
 
         # Already an active member of THIS tenant → nothing to invite.
@@ -199,7 +199,7 @@ class TeamService:
                 )
                 if (lately or 0) >= INVITES_MAILED_AN_HOUR:
                     return False
-                kind, text = "invite", mail_texts.invitation(name, inviter.full_name, link, INVITE_TTL_DAYS)
+                kind, text = "invite", mail_texts.invitation(name, inviter.email, link, INVITE_TTL_DAYS)
             return await Outbox(self.session).tell(kind, invite.email, text, tenant_id=invite.tenant_id)
         except Exception:  # noqa: BLE001 — the link is shown to the inviter anyway
             logger.exception("an invitation couldn't be mailed")

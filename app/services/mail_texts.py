@@ -8,16 +8,19 @@ import re
 from datetime import datetime
 
 from app.config import get_settings
+from app.services.outbox import one_address
 
 Text = tuple[str, str]
 
-_ADDRESS = re.compile(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|www\.)\S*|\S*\b[a-z0-9-]+\.[a-z]{2,}\b\S*")
+# A word that a mail app may turn into a link: a dot between letters or digits of any alphabet, "://" or "www.".
+_LINK = re.compile(r"(?i)\w\.\w|://|^www\.")
+LONGEST_READ = 200
 
 
 def plain_name(name: str) -> str:
     """A team's or person's name as a message may show it: 60 characters, one line, no web address."""
-    words = _ADDRESS.sub(" ", " ".join(str(name or "").split()))
-    return " ".join(words.split())[:60].strip()
+    words = str(name or "")[:LONGEST_READ].split()
+    return " ".join(word for word in words if not _LINK.search(word))[:60].strip()
 
 
 def _panel() -> str:
@@ -104,7 +107,7 @@ def invitation(team: str, inviter: str, link: str, days: int) -> Text:
     return (
         f"You are invited to {team}",
         _signed(
-            f"{_named(inviter, 'Somebody')} invited you to {team} on {_panel()}. "
+            f"{inviter if one_address(inviter or '') else 'Somebody'} invited you to {team} on {_panel()}. "
             "Open this link to choose a password and join:",
             link,
             f"The link works once, for {days} days. {_UNKNOWN}",
@@ -127,8 +130,8 @@ def owner_invitation(account: str, link: str, days: int) -> Text:
 
 
 def account_waits(name: str, email: str, link: str) -> Text:
-    # The address is whatever was typed at sign-up: only one without spaces is repeated.
-    who = f" ({email})" if email and not any(c.isspace() for c in email) and len(email) <= 254 else ""
+    # The address is whatever was typed at sign-up: only a plain one is repeated.
+    who = f" ({email})" if one_address(email or "") else ""
     return (
         "A new account waits for approval",
         _signed(

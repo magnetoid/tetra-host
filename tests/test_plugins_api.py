@@ -132,7 +132,7 @@ def test_only_platform_admins_get_admin_items(client, people):
     body = capabilities(client, people.platform)
     assert [i["id"] for i in body["items"]["admin_sections"]] == [
         "core.overview", "core.accounts", "core.admins", "usage.plans", "usage.ai-credits",
-        "backups.backups", "core.audit-log", "core.plugins",
+        "backups.backups", "panel-mail.email", "core.audit-log", "core.plugins",
     ]
     assert "importers" in body["plugins"]
 

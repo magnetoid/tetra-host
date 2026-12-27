@@ -68,6 +68,7 @@ export function panelMail(store: Store, method: string, parts: string[], data: R
     }
     if (given.enabled && !(host && from_address)) return refuse(400, NOT_FILLED_IN)
     const typed = Boolean(given.password)
+    if (mail.setup.has_password && !typed && host !== mail.setup.host) return refuse(400, "Type the password again for another server.")
     const has_password = mail.setup.has_password || typed
     const password_readable = typed || mail.setup.password_readable
     const enabled = Boolean(given.enabled)

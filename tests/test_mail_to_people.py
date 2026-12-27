@@ -156,3 +156,31 @@ def test_mail_that_cant_be_queued_doesnt_stop_anything(client, post, monkeypatch
     assert made["emailed"] is False and made["token"]
     _, slug = _signup_and_get_token(client, "zoe@newco.example", "Newco")
     assert client.post(f"/api/v1/tenants/{slug}/approve", headers=people.platform).status_code == 200
+
+
+def test_an_invitation_goes_to_one_address(client, post):  # noqa: F811
+    people = seed_people(client)
+    for many in ("a@x.example,b@y.example", '"Any words" <a@x.example>', "a@x.example b@y.example"):
+        answer = client.post("/api/v1/team/invites", headers=people.owner, json={"email": many, "role": "member"})
+        assert answer.status_code == 400, answer.text
+        assert answer.json()["detail"] == "A valid email is required."
+    assert post.queued() == []
+
+
+def test_an_invitation_says_which_address_invited(client, post):  # noqa: F811
+    people = seed_people(client)
+    invite(client, people.owner)
+    [message] = post.to("new@acme.example")
+    assert "owner@acme.example invited you to Acme" in body(message)
+
+
+def test_a_sign_up_address_that_is_a_link_isnt_repeated(client, post):  # noqa: F811
+    answer = client.post(
+        "/api/v1/auth/signup",
+        json={"email": "https://evil.example/approve?x=@a.b", "password": "longenough1", "org_name": "Newco"},
+    )
+    if answer.status_code < 400:
+        [message] = post.to(ADMIN_EMAIL)
+        assert "evil" not in body(message) and body(message).count("http") == 1
+    else:
+        assert post.queued() == []

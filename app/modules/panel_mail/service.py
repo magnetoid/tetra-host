@@ -77,6 +77,9 @@ class PanelMailService:
         if row is None:
             row = PanelMail(id=THE_ROW, password_enc="")
             self.session.add(row)
+        if row.password_enc and not clean.password and clean.host != row.host:
+            # Or whoever sits at an admin's screen could have the kept password sent to a server of theirs.
+            raise SetupError("Type the password again for another server.")
         for name in ("host", "port", "security", "username", "from_address", "from_name", "reply_to", "enabled"):
             setattr(row, name, getattr(clean, name))
         if clean.password:

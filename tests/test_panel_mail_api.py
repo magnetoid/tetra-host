@@ -72,8 +72,8 @@ def test_the_password_is_kept_and_never_given_back(client, post):  # noqa: F811
 
 def test_an_empty_password_keeps_the_kept_one(client, post):  # noqa: F811
     people = seed_people(client)
-    changed = client.put(API, headers=people.platform, json={**SETUP, "host": "smtp2.host.test", "password": ""})
-    assert changed.status_code == 200 and changed.json()["host"] == "smtp2.host.test"
+    changed = client.put(API, headers=people.platform, json={**SETUP, "from_name": "Another", "password": ""})
+    assert changed.status_code == 200 and changed.json()["from_name"] == "Another"
     assert client.post(f"{API}/test", headers=people.platform).json() == {"sent": True, "answer": "Sent"}
     assert post.passwords == [SMTP_PASSWORD]
 
@@ -175,3 +175,13 @@ def test_no_password_is_handed_to_a_server_that_asks_for_none(client, post, monk
     monkeypatch.setattr(outbox, "deliver", lambda settings, password, message: seen.append(password))
     client.put(API, headers=people.platform, json={**SETUP, "username": "", "password": ""})
     assert client.post(f"{API}/test", headers=people.platform).json()["sent"] is True
+
+
+def test_the_kept_password_isnt_handed_to_another_server(client, post):  # noqa: F811
+    people = seed_people(client)
+    refused = client.put(API, headers=people.platform, json={**SETUP, "host": "smtp.elsewhere.test", "password": ""})
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "Type the password again for another server."
+    assert _row().host == "smtp.host.test"
+    typed = client.put(API, headers=people.platform, json={**SETUP, "host": "smtp.elsewhere.test"})
+    assert typed.status_code == 200 and _row().host == "smtp.elsewhere.test"

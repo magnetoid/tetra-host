@@ -15,6 +15,12 @@ from app.services.outbox import BadHeader, Outbox, build
 from tests.mail_outbox import body, post, set_up  # noqa: F401
 
 TEXT = ("Hello", "A line.\n\nAnother one.\n")
+REAL_DELIVER = outbox.deliver
+
+
+async def _settings():
+    async with session_scope() as session:
+        return await Outbox(session).settings()
 
 
 def put(to="ann@example.com", text=TEXT, **more) -> None:
@@ -95,7 +101,7 @@ def test_a_line_break_in_a_header_is_refused(post, field):  # noqa: F811
 
 
 def test_a_message_that_cant_be_built_is_given_up_at_once(post):  # noqa: F811
-    put(to="ann@example.com\nBcc: x@example.com")
+    put(text=("Hello\nBcc: x@example.com", "A line.\n"))
     post.run()
     [row] = post.queued()
     assert (row.status, row.body_enc) == ("failed", "") and post.sent == []
@@ -180,3 +186,87 @@ def test_plain_name():
     assert plain_name("Harbor\r\nCafe") == "Harbor Cafe"
     assert plain_name("Visit evil.example/path today") == "Visit today"
     assert plain_name("Müller & Söhne") == "Müller & Söhne"
+
+
+def test_nothing_else_waits_for_the_database_while_a_message_is_handed_over(post, monkeypatch):  # noqa: F811
+    import sqlite3
+
+    locked = []
+
+    def deliver(settings, password, message):
+        other = sqlite3.connect("data/test_tetra_host.db", timeout=0.2)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+            other.execute("ROLLBACK")
+        except sqlite3.OperationalError as exc:
+            locked.append(str(exc))
+        finally:
+            other.close()
+
+    monkeypatch.setattr(outbox, "deliver", deliver)
+    put()
+    assert post.run() == 1
+    assert locked == []
+
+
+@pytest.mark.parametrize(
+    "to", ["a@x.example,b@y.example", "a@x.example; b@y.example", '"Any words" <a@x.example>', "a@x.example b@y.example", "no-address", "a@b@c"]
+)
+def test_a_message_goes_to_one_plain_address_or_nowhere(post, to):  # noqa: F811
+    with pytest.raises(ValueError):
+        put(to=to)
+    assert post.queued() == []
+
+
+class FakeServer:
+    """What smtplib would be, without a network."""
+
+    def __init__(self, *args, **kwargs):
+        self.calls = []
+        FakeServer.last = self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def starttls(self, **kwargs):
+        pass
+
+    def login(self, user, password):
+        password.encode("ascii")
+
+    def send_message(self, message, from_addr=None, to_addrs=None):
+        self.calls.append(to_addrs)
+
+
+def test_the_server_is_told_the_one_address_itself(post, monkeypatch):  # noqa: F811
+    import smtplib
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeServer)
+    settings = asyncio.run(_settings())
+    REAL_DELIVER(settings, "s3cret", build(settings, "ann@example.com", *TEXT))
+    assert FakeServer.last.calls == [["ann@example.com"]]
+
+
+def test_a_password_the_server_cant_take_is_a_failed_try_in_words(post, monkeypatch):  # noqa: F811
+    import smtplib
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeServer)
+    settings = asyncio.run(_settings())
+    with pytest.raises(outbox.SendFailed) as failed:
+        REAL_DELIVER(settings, "lozinka-š", build(settings, "ann@example.com", *TEXT))
+    assert str(failed.value) == "The user name or password has a character the mail server can't take."
+
+
+def test_a_long_or_look_alike_name_is_plain_and_quick():
+    import time
+
+    started = time.monotonic()
+    assert len(plain_name("a-" * 50_000)) <= 60
+    assert time.monotonic() - started < 1
+    assert plain_name("Renew at \u0430pple.com now") == "Renew at now"
+    assert plain_name("b\u00fccher.de") == ""
+    assert plain_name("Pay 1.2.3.4/pay") == "Pay"
+    assert plain_name("Harbor Cafe Ltd.") == "Harbor Cafe Ltd."

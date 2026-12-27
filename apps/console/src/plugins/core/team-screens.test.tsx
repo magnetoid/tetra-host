@@ -96,7 +96,7 @@ describe("Members", () => {
   })
 
   it("says to send the link when the panel didn't mail it", async () => {
-    await backend("/admin/mail", { method: "PUT", body: { host: "", port: 587, security: "starttls", enabled: false } })
+    await backend("/admin/mail", { method: "PUT", body: { host: "smtp.northlight.example", port: 587, security: "starttls", from_address: "no-reply@northlight.example", enabled: false } })
     await settings("members")
     await userEvent.type(screen.getByLabelText("Email"), "kim@northlight.example")
     await userEvent.click(screen.getByRole("button", { name: "Make an invitation link" }))

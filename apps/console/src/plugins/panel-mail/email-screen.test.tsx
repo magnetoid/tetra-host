@@ -87,7 +87,7 @@ it("says what the server said when a test fails", async () => {
   stage.answer = (path, body) => (path === "/admin/mail/test" ? { sent: false, answer: "535 authentication failed" } : body)
   await openAdmin("email")
   await userEvent.click(screen.getByRole("button", { name: "Send a test message" }))
-  expect(await screen.findByRole("alert")).toHaveTextContent("The test message wasn't sent. The server said: 535 authentication failed")
+  expect(await screen.findByRole("alert")).toHaveTextContent("The test message wasn't sent: 535 authentication failed")
 })
 
 it("says that the password must be typed again", async () => {
@@ -130,4 +130,26 @@ it("is for platform admins only", async () => {
   await openAdmin("email")
   expect(screen.queryByLabelText("Server")).not.toBeInTheDocument()
   expect(server).not.toHaveBeenCalledWith("/admin/mail")
+})
+
+it("tests only what is saved", async () => {
+  await openAdmin("email")
+  const test = screen.getByRole("button", { name: "Send a test message" })
+  expect(test).toBeEnabled()
+  await userEvent.type(screen.getByLabelText("Password"), "x")
+  expect(test).toBeDisabled()
+  expect(screen.getByText("Save first, then test.")).toBeInTheDocument()
+  await userEvent.clear(screen.getByLabelText("Password"))
+  expect(test).toBeEnabled()
+  await userEvent.type(screen.getByLabelText("From name"), "!")
+  expect(test).toBeDisabled()
+})
+
+it("asks for the password again for another server", async () => {
+  await openAdmin("email")
+  await userEvent.clear(screen.getByLabelText("Server"))
+  await userEvent.type(screen.getByLabelText("Server"), "smtp.elsewhere.example")
+  await userEvent.click(screen.getByRole("button", { name: "Save" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Type the password again for another server.")
+  expect(setup().host).toBe("smtp.northlight.example")
 })

@@ -63,7 +63,7 @@ class AuthResponse(BaseModel):
 
 
 class AccountUpdateRequest(BaseModel):
-    full_name: str
+    full_name: str = Field(..., max_length=255)
     email: str
     # Only needed for another email.
     current_password: str = ""
