@@ -323,6 +323,9 @@ class AppsService:
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
         deploys = DeploysService(self.request)
+        # What a preview keeps is its own and was empty at its start. Left behind, it would hold its
+        # name back at the next push.
+        volumes = volumes or await deploys._preview(session, tenant_id, clean_project) is not None
         previews = await deploys.list_previews_for_tenant(session, tenant_id, clean_project)
         await deploys.remove_previews(session, previews)
         environment_id = await self._environment_of(session, tenant_id, clean_project)

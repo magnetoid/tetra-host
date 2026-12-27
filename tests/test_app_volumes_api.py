@@ -1,0 +1,261 @@
+"""`/api/v1/apps/{project}/volumes`: who may see and change the folders that an app keeps."""
+
+import asyncio
+
+import pytest
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.db import session_scope
+from app.models import AuditEvent, PreviewEnv
+from app.services.app_turns import being_filled, being_restored, one_at_a_time
+from app.services.app_volumes import AppVolumes
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from tests.deploy_fakes import host  # noqa: F401
+from tests.kept_fakes import volumes  # noqa: F401
+from tests.plugin_people import team_id
+from tests.test_console_projects import shop  # noqa: F401
+
+AT = "/apps/shop/volumes"
+UPLOADS = {"name": "uploads", "path": "/app/uploads"}
+
+
+@pytest.fixture
+def server(shop, volumes, monkeypatch):  # noqa: F811
+    """What is on the server: ``there`` with the stack of each volume, ``running`` with the folder
+    of each that the app has."""
+    volumes.running = {}
+
+    async def mounts(self, project):
+        return [
+            {"service": "app", "type": "volume", "name": name, "destination": path, "read_only": False}
+            for name, path in volumes.running.items()
+        ]
+
+    monkeypatch.setattr(DockerEngine, "stack_mounts", mounts)
+    return volumes
+
+
+def used(project="shop", name="uploads"):
+    async def go():
+        async with session_scope() as session:
+            await AppVolumes(session).mark_used(await team_id("acme"), project, [name])
+
+    asyncio.run(go())
+
+
+def test_a_manager_adds_moves_detaches_attaches_and_deletes(shop, server):  # noqa: F811
+    added = shop.call_api("POST", AT, UPLOADS | {"path": "/app//uploads/"})
+    assert (added.status_code, added.json()) == (201, UPLOADS | {"attached": True})
+    assert shop.call_api("GET", AT).json()["volumes"] == [
+        UPLOADS | {"attached": True, "in_use": False, "holds_files": False}
+    ]
+    server.there["shop_uploads"], server.running["shop_uploads"] = "shop", "/app/uploads"
+    used()
+    assert shop.call_api("GET", AT).json() == {
+        "project": "shop", "can_change": True,
+        "mounts": [{"service": "app", "type": "volume", "name": "shop_uploads", "destination": "/app/uploads", "read_only": False}],
+        "volumes": [UPLOADS | {"attached": True, "in_use": True, "holds_files": True}],
+    }
+    assert shop.call_api("PATCH", f"{AT}/uploads", {"path": "/data"}).json()["path"] == "/data"
+    assert shop.call_api("GET", AT).json()["volumes"][0]["in_use"] is False
+    assert shop.call_api("PATCH", f"{AT}/uploads", {"attached": False}).json()["attached"] is False
+    assert shop.call_api("PATCH", f"{AT}/uploads", {"attached": True}).json()["attached"] is True
+    shop.call_api("PATCH", f"{AT}/uploads", {"attached": False})
+    server.running.clear()
+    gone = shop.call_api("DELETE", f"{AT}/uploads?confirm=uploads")
+    assert (gone.status_code, gone.content, server.removed) == (204, b"", ["shop_uploads"])
+    assert shop.call_api("GET", AT).json()["volumes"] == []
+
+    async def written():
+        async with session_scope() as session:
+            events = await session.scalars(select(AuditEvent).where(AuditEvent.action.like("app.volume%")))
+            return [(e.action, e.target, e.details) for e in events]
+
+    assert sorted(asyncio.run(written())) == sorted([
+        ("app.volume_add", "shop", "uploads at /app/uploads"), ("app.volume_move", "shop", "uploads to /data"),
+        ("app.volume_detach", "shop", "uploads"), ("app.volume_attach", "shop", "uploads"),
+        ("app.volume_detach", "shop", "uploads"), ("app.volume_delete", "shop", "uploads"),
+    ])
+
+
+CHANGES = [
+    ("POST", AT, UPLOADS), ("PATCH", f"{AT}/uploads", {"attached": False}),
+    ("DELETE", f"{AT}/uploads?confirm=uploads", None),
+]
+
+
+def test_a_member_may_only_look(shop, server):  # noqa: F811
+    shop.call_api("POST", AT, UPLOADS)
+    seen = shop.call_api("GET", AT, who=shop.people.member)
+    assert seen.status_code == 200 and seen.json()["can_change"] is False and seen.json()["volumes"]
+    for method, path, body in CHANGES:
+        assert shop.call_api(method, path, body, who=shop.people.member).status_code == 403
+
+
+def test_another_teams_app_is_refused(shop, server):  # noqa: F811
+    shop.call_api("POST", AT, UPLOADS)
+    for method, path, body in [("GET", AT, None), *CHANGES]:
+        assert shop.call_api(method, path, body, who=shop.people.other).status_code == 403
+    assert shop.call_api("GET", AT).json()["volumes"][0]["attached"] is True
+
+
+@pytest.mark.parametrize("builder", ["app", "import", None])
+def test_installed_imported_and_preview_apps_are_refused(shop, server, builder):  # noqa: F811
+    from app.models import Deployment
+
+    async def make():
+        async with session_scope() as session:
+            team = await team_id("acme")
+            session.add(Deployment(
+                tenant_id=team, project="wiki", builder=builder or "nixpacks", status="ready",
+                git_url="https://github.com/a/b",
+            ))
+            if builder is None:
+                session.add(PreviewEnv(
+                    tenant_id=team, project="shop", branch="x", preview_project="wiki", domain=""
+                ))
+                await AppVolumes(session).add(team, "shop", "uploads", "/app/uploads")
+
+    asyncio.run(make())
+    seen = shop.call_api("GET", "/apps/wiki/volumes").json()
+    # A preview shows what it gets from its app.
+    assert seen["can_change"] is False and len(seen["volumes"]) == (builder is None)
+    for method, path, body in CHANGES:
+        assert shop.call_api(method, path.replace("shop", "wiki"), body).status_code == 409
+
+
+def test_a_preview_removed_by_hand_leaves_nothing_behind(shop, server):  # noqa: F811
+    """Its volumes were empty at its start, and kept ones would hold its name back at the next push."""
+    from app.models import Deployment, TenantResource
+
+    async def make():
+        async with session_scope() as session:
+            team = await team_id("acme")
+            session.add_all([
+                Deployment(tenant_id=team, project="shop-pr", builder="nixpacks", status="ready", git_url="https://github.com/a/b"),
+                PreviewEnv(tenant_id=team, project="shop", branch="x", preview_project="shop-pr", domain=""),
+                TenantResource(tenant_id=team, provider="docker", resource_type="app", external_id="shop-pr", display_name="x"),
+            ])
+
+    asyncio.run(make())
+    server.there["shop-pr_uploads"] = "shop-pr"
+    assert shop.call_api("DELETE", "/apps/shop-pr").status_code == 200
+    assert server.down == [("shop-pr", True)] and server.there == {}
+
+
+def _detached(shop, server):  # noqa: F811
+    shop.call_api("POST", AT, UPLOADS)
+    server.there["shop_uploads"] = "shop"
+    used()
+    shop.call_api("PATCH", f"{AT}/uploads", {"attached": False})
+
+
+def _delete(shop, confirm="uploads"):  # noqa: F811
+    answer = shop.call_api("DELETE", f"{AT}/uploads?confirm={confirm}")
+    return answer.status_code, answer.json()["detail"] if answer.content else ""
+
+
+def test_deleting_needs_the_name(shop, server):  # noqa: F811
+    _detached(shop, server)
+    assert _delete(shop, "")[0] == _delete(shop, "upload")[0] == 422
+    assert server.removed == []
+
+
+def test_one_that_is_attached_or_still_in_use_cant_be_deleted(shop, server):  # noqa: F811
+    _detached(shop, server)
+    server.running["shop_uploads"] = "/app/uploads"
+    assert _delete(shop) == (409, "The running version still uses it. Deploy first.")
+    server.running.clear()
+    shop.call_api("PATCH", f"{AT}/uploads", {"attached": True})
+    assert _delete(shop) == (409, "Detach the volume first.")
+    assert server.removed == [] and len(shop.call_api("GET", AT).json()["volumes"]) == 1
+
+
+@pytest.mark.parametrize("busy", ["deployed", "filled", "restored"])
+def test_it_isnt_deleted_while_the_app_is_deployed_or_restored(shop, server, busy):  # noqa: F811
+    _detached(shop, server)
+
+    async def go():
+        from app.modules.deploys.volumes import VolumesOfApp
+
+        async with session_scope() as session:
+            work = VolumesOfApp(session, await team_id("acme"), "shop").delete("uploads", confirm="uploads")
+            with pytest.raises(DockerEngineError) as problem:
+                await asyncio.wait_for(work, 5)
+            assert problem.value.code == 409
+
+    async def meanwhile():
+        if busy == "restored":
+            async with being_restored("shop"):
+                await go()
+        elif busy == "filled":
+            with being_filled("shop"):
+                await go()
+        else:
+            async with one_at_a_time("shop"):
+                await go()
+
+    asyncio.run(meanwhile())
+    assert server.removed == []
+
+
+def test_another_teams_volume_of_the_same_name_isnt_deleted_or_shown(shop, server):  # noqa: F811
+    server.there["shop_uploads"] = "other"
+    answer = shop.call_api("POST", AT, UPLOADS)
+    assert (answer.status_code, answer.json()["detail"]) == (
+        409, "The server already has data under this name. Choose another name."
+    )
+    assert shop.call_api("GET", AT).json()["volumes"] == []
+    server.there.clear()
+    _detached(shop, server)
+    server.there["shop_uploads"] = "other"
+    assert shop.call_api("GET", AT).json()["volumes"][0]["holds_files"] is False
+    assert _delete(shop) == (204, "") and server.there == {"shop_uploads": "other"}
+
+
+def test_looking_starts_no_container(shop, server, monkeypatch):  # noqa: F811
+    shop.call_api("POST", AT, UPLOADS)
+
+    async def refuse(self, *args, **more):
+        raise AssertionError("a container was started")
+
+    monkeypatch.setattr(DockerEngine, "run_once", refuse)
+    assert shop.call_api("GET", AT).status_code == 200
+
+
+def test_what_docker_doesnt_say_is_unknown(shop, server, monkeypatch):  # noqa: F811
+    shop.call_api("POST", AT, UPLOADS)
+
+    async def busy(self, project):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(DockerEngine, "stack_mounts", busy)
+    monkeypatch.setattr("app.modules.deploys.volumes.LIST_STACKS_SECONDS", 0.05)
+    seen = shop.call_api("GET", AT).json()
+    assert seen["mounts"] == [] and seen["volumes"] == [
+        UPLOADS | {"attached": True, "in_use": None, "holds_files": None}
+    ]
+
+
+def test_its_row_stays_when_docker_couldnt_delete_it(shop, server):  # noqa: F811
+    _detached(shop, server)
+    server.stuck.add("shop_uploads")
+    assert _delete(shop) == (502, "The files couldn't be deleted. Try again.")
+    assert len(shop.call_api("GET", AT).json()["volumes"]) == 1
+
+
+def test_nothing_changes_while_provider_actions_are_off(shop, server, monkeypatch):  # noqa: F811
+    _detached(shop, server)
+    monkeypatch.setattr(get_settings(), "enable_provider_actions", False)
+    for method, path, body in CHANGES:
+        assert shop.call_api(method, path, body).status_code == 403
+    assert server.removed == []
+
+
+def test_a_change_that_says_nothing_or_a_bad_folder_is_refused(shop, server):  # noqa: F811
+    shop.call_api("POST", AT, UPLOADS)
+    assert shop.call_api("PATCH", f"{AT}/uploads", {}).status_code == 422
+    assert shop.call_api("PATCH", f"{AT}/uploads", {"path": "/etc"}).status_code == 422
+    assert shop.call_api("PATCH", f"{AT}/nothing", {"path": "/x"}).status_code == 404
+    assert shop.call_api("POST", AT, UPLOADS).status_code == 409

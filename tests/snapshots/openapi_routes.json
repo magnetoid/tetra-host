@@ -63,6 +63,17 @@
     "request": null,
     "response": "AppActionResponse"
   },
+  "DELETE /api/v1/apps/{project}/volumes/{name}": {
+    "operationId": "api_app_volume_delete_api_v1_apps__project__volumes__name__delete",
+    "parameters": [
+      "header:authorization",
+      "path:name!",
+      "path:project!",
+      "query:confirm"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/console/ai-apps/{key_id}": {
     "operationId": "api_disconnect_ai_app_api_v1_console_ai_apps__key_id__delete",
     "parameters": [
@@ -655,7 +666,7 @@
     "response": "object"
   },
   "GET /api/v1/apps/{project}/volumes": {
-    "operationId": "api_apps_volumes_api_v1_apps__project__volumes_get",
+    "operationId": "api_app_volumes_api_v1_apps__project__volumes_get",
     "parameters": [
       "header:authorization",
       "path:project!"
@@ -1794,6 +1805,16 @@
     "request": "AiKeyUpdateRequest",
     "response": "AiKeySummary"
   },
+  "PATCH /api/v1/apps/{project}/volumes/{name}": {
+    "operationId": "api_app_volume_change_api_v1_apps__project__volumes__name__patch",
+    "parameters": [
+      "header:authorization",
+      "path:name!",
+      "path:project!"
+    ],
+    "request": "AppVolumeChange",
+    "response": "AppVolumeSaved"
+  },
   "PATCH /api/v1/console/projects/{slug}/ai-access/{key_hash}": {
     "operationId": "api_console_change_ai_key_api_v1_console_projects__slug__ai_access__key_hash__patch",
     "parameters": [
@@ -2190,6 +2211,15 @@
     ],
     "request": null,
     "response": "AppActionResponse"
+  },
+  "POST /api/v1/apps/{project}/volumes": {
+    "operationId": "api_app_volume_add_api_v1_apps__project__volumes_post",
+    "parameters": [
+      "header:authorization",
+      "path:project!"
+    ],
+    "request": "AppVolumeIn",
+    "response": "AppVolumeSaved"
   },
   "POST /api/v1/auth/accept-invite": {
     "operationId": "api_accept_invite_api_v1_auth_accept_invite_post",

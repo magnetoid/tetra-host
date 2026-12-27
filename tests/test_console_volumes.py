@@ -21,22 +21,36 @@ def test_lists_the_apps_volumes(shop, monkeypatch):  # noqa: F811
     seen = shop.call("GET", "/volumes")
     assert seen.status_code == 200, seen.text
     assert seen.json() == {
-        "app": "shop",
-        "note": "",
+        "app": "shop", "project": "shop", "note": "", "canChange": True, "fromGit": True, "preview": False,
+        "volumes": [],
         "mounts": [
             {"service": "app", "type": "volume", "name": "shop_uploads", "destination": "/srv/uploads", "readOnly": False},
             {"service": "app", "type": "bind", "name": "", "destination": "/etc/app.conf", "readOnly": True},
         ],
     }
     assert asked == ["shop"]
-    assert shop.call("GET", "/volumes", who=shop.people.member).status_code == 200
+    member = shop.call("GET", "/volumes", who=shop.people.member)
+    assert (member.status_code, member.json()["canChange"]) == (200, False)
+
+
+def test_lists_what_the_next_deploy_gets(shop, monkeypatch):  # noqa: F811
+    _mounts(monkeypatch, [])
+    shop.call_api("POST", "/apps/shop/volumes", {"name": "uploads", "path": "/srv/uploads"})
+    shop.call_api("POST", "/apps/shop/volumes", {"name": "data", "path": "/data"})
+    assert shop.call("GET", "/volumes").json()["volumes"] == [
+        {"name": "data", "path": "/data", "attached": True, "inUse": False, "holdsFiles": False},
+        {"name": "uploads", "path": "/srv/uploads", "attached": True, "inUse": True, "holdsFiles": False},
+    ]
 
 
 def test_an_environment_without_apps_says_so(shop, monkeypatch):  # noqa: F811
     _mounts(monkeypatch, [])
     shop.call("POST", "/environments", {"name": "Staging"})
     seen = shop.call("GET", "/volumes", env="staging").json()
-    assert seen == {"app": None, "note": "Add an app first.", "mounts": []}
+    assert seen == {
+        "app": None, "project": None, "note": "Add an app first.", "canChange": False, "fromGit": False,
+        "preview": False, "mounts": [], "volumes": [],
+    }
 
 
 def test_other_teams_cannot_look(shop, monkeypatch):  # noqa: F811

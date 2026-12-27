@@ -60,6 +60,14 @@ def refuse_while_filled(stack: str) -> None:
         raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
 
 
+def refuse_while_deployed(stack: str) -> None:
+    """From the moment a deployment has its turn. One that is still building doesn't count."""
+    refuse_while_filled(stack)
+    lock = _locks.get(stack)
+    if lock is not None and lock.locked():
+        raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
+
+
 @asynccontextmanager
 async def being_restored(stack: str) -> AsyncIterator[None]:
     async with one_at_a_time(stack):

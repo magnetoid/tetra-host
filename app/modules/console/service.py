@@ -44,6 +44,7 @@ from app.modules.deploys.app_settings import (
     shown,
 )
 from app.modules.deploys.service import DeploysService
+from app.modules.deploys.volumes import VolumesOfApp, may_change
 from app.modules.workspaces.references import Reference, ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import app_logs, kept_data
@@ -202,12 +203,16 @@ class ConsoleService:
         if app is None:
             return view.VolumesOut(app=None, note="Add an app first.", mounts=[])
         try:
-            mounts = await self.deploys.engine.stack_mounts(app.external_id)
+            seen = await VolumesOfApp(self.session, self.team, app.external_id).see()
         except DockerEngineError as exc:
             logger.info("console: volumes of '%s' not read: %s", app.external_id, exc)
             raise DockerEngineError(message="The app's volumes couldn't be read just now.", code=502) from exc
         return view.VolumesOut(
-            app=app.name, note="", mounts=[view.MountOut.model_validate(m) for m in mounts]
+            app=app.name, project=app.external_id, note="",
+            can_change=self.team == self.admin.tenant_id and may_change(seen, self.admin),
+            from_git=seen.from_git, preview=seen.preview,
+            mounts=[view.MountOut.model_validate(m) for m in seen.mounts],
+            volumes=[view.KeptFolderOut.model_validate(v, from_attributes=True) for v in seen.volumes],
         )
 
     async def _stacks(self) -> dict[str, str] | None:

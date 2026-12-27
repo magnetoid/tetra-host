@@ -266,12 +266,28 @@ class MountOut(Out):
     read_only: bool
 
 
+class KeptFolderOut(Out):
+    """What the next deployment gets. ``None`` is unknown: Docker didn't answer."""
+
+    name: str
+    path: str
+    attached: bool
+    in_use: bool | None
+    holds_files: bool | None
+
+
 class VolumesOut(Out):
     """Where an app keeps data that outlives a restart. Host paths are never shown."""
 
     app: str | None
+    # Its name in `/api/v1/apps/{project}/volumes`, where an app from Git changes its volumes.
+    project: str | None = None
     note: str
+    can_change: bool = False
+    from_git: bool = False
+    preview: bool = False
     mounts: list[MountOut]
+    volumes: list[KeptFolderOut] = []
 
 
 class ProblemOut(Out):
