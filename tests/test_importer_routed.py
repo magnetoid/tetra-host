@@ -91,6 +91,8 @@ class RoutedHost:
         if args[:2] == ["run", "--rm"] and "cat" in args:
             return (0, ROUTED_SOURCE, "") if args[-1].endswith("docker-compose.yaml") else (1, "", "")
         if args[:2] == ["image", "inspect"]:
+            if "{{json .Config.ExposedPorts}}" in args:
+                return 0, '{"3000/tcp":{}}', ""
             return (0, "sha256:x", "") if args[-1] in self.images else (1, "", "no such image")
         if args[0] == "tag":
             self.images.add(args[2])
@@ -128,7 +130,12 @@ async def _no_sleep(_: float) -> None:
     return None
 
 
-def test_routed_app_plan_stage_cutover_rollback(monkeypatch):
+@pytest.mark.parametrize("infer", [False, True])
+def test_routed_app_plan_stage_cutover_rollback(monkeypatch, infer):
+    if infer:
+        source = "\n".join(line for line in ROUTED_SOURCE.splitlines()
+                           if "expose:" not in line and "loadbalancer" not in line)
+        monkeypatch.setitem(globals(), "ROUTED_SOURCE", source)
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     fake = RoutedHost()
     importer = CoolifyImporter(
@@ -190,3 +197,16 @@ def test_routed_app_plan_stage_cutover_rollback(monkeypatch):
 
     assert rolled[0] == IMPORT_ROLLED_BACK, rolled[1]
     assert RUUID in fake.running and "morpheus-direct" not in fake.running
+
+
+@pytest.mark.parametrize("metadata", ["null", "{}", "bad", '{"53/udp":{}}',
+                                      '{"65536/tcp":{}}', '{"80/tcp":{},"443/tcp":{}}'])
+def test_image_port_refuses_unsafe_metadata(metadata):
+    from app.modules.importers.host import HostOps
+
+    async def runner(argv, stdin, env):
+        assert argv[1:3] == ["image", "inspect"]
+        return 0, metadata, ""
+
+    host = HostOps(DockerEngine(runner=runner), helper_image="test")
+    assert asyncio.run(host.route_port("demo:1")) is None
