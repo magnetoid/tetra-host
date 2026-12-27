@@ -18,6 +18,15 @@ SERVE = "exec httpd -f -p 8000 -h /www"
 VOLUMES = f"/apps/{APP}/volumes"
 
 
+@pytest.fixture(autouse=True)
+def none_left():
+    """Compose leaves a volume that only the panel knows, and it would be in the next test's way."""
+    before = volumes()
+    yield
+    for name in volumes() - before:
+        subprocess.run(["docker", "volume", "rm", "--force", name], check=False)
+
+
 def commit(folder, says: str, *lines: str, run: str = SERVE) -> None:
     code = folder / "acme" / "shop"
     code.mkdir(parents=True, exist_ok=True)

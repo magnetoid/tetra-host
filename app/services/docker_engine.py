@@ -814,13 +814,13 @@ class DockerEngine:
         """What is in a folder of a container, into a volume, with its owners. Docker packs and
         unpacks it, so neither the image nor the app needs a tool for it. ``False`` when there is no
         such folder. Docker lets nobody at the container until this has ended."""
+        packed = f"{container}:{folder}/."
         helper = get_settings().import_helper_image
         mount = Mount(volume, "/v").as_option()
         async with self._made_only(helper, "--name", f"{FILLER}{volume}", "--mount", mount) as made:
             try:
                 wrote, why, read, why_not = await self._joined(
-                    [self.docker, "cp", f"{container}:{folder}/.", "-"],
-                    [self.docker, "cp", "-", f"{made}:/v"], enough_room,
+                    [self.docker, "cp", packed, "-"], [self.docker, "cp", "-", f"{made}:/v"], enough_room,
                 )
             except OSError as exc:
                 raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
@@ -829,7 +829,26 @@ class DockerEngine:
         if wrote != 0 or read != 0:
             detail = (why if wrote else why_not).strip()[-500:]
             raise DockerEngineError(message=f"The files of {folder} couldn't be copied: {detail}", code=502)
+        # The folder itself comes first, but Docker passes over it when it unpacks into one that is
+        # there, and the volume's would stay root's.
+        top = await self._first_packed(packed)
+        await self._in_volume(
+            volume, "sh", "-c", 'chown "$1" /v && chmod "$2" /v', "sh",
+            f"{top.uid}:{top.gid}", f"{top.mode & 0o7777:o}",
+        )
         return True
+
+    async def _first_packed(self, source: str) -> tarfile.TarInfo:
+        try:
+            _, out, err = await self._run(
+                ["sh", "-c", '"$1" cp "$2" - | head -c 65536', "sh", self.docker, source], None, None
+            )
+            with tarfile.open(fileobj=io.BytesIO(out.encode()), mode="r|") as tar:
+                if (first := tar.next()) is not None:
+                    return first
+        except (OSError, tarfile.TarError) as exc:
+            err = str(exc)
+        raise DockerEngineError(message=f"Whose {source} is couldn't be read: {err.strip()[-500:]}", code=502)
 
     async def has_folder(self, container: str, folder: str) -> bool:
         """Looked at without stopping it. The first byte is enough."""

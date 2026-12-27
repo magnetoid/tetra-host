@@ -555,14 +555,38 @@ def _bring(docker, folder="/app/uploads"):
     return asyncio.run(docker.engine().bring_files("old", folder, "shop_uploads", enough_room=lambda: True))
 
 
+def _packed(uid=0, gid=0, mode=0o755):
+    """The start of what `docker cp CONTAINER:FOLDER/. -` gives: the folder itself, then its files."""
+    import io
+    import tarfile
+
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for name, kind in (("./", tarfile.DIRTYPE), ("./photo", tarfile.REGTYPE)):
+            info = tarfile.TarInfo(name)
+            info.type, info.uid, info.gid, info.mode, info.mtime = kind, uid, gid, mode, 1.5
+            tar.addfile(info)
+    return out.getvalue().decode()[:1536 + 200]  # cut off in the middle of what follows
+
+
 def test_files_go_from_one_container_into_the_volume_of_another():
-    docker = Docker(create="helper\n")
+    docker = Docker(create="helper\n", **{"-c": _packed(1500, 1600, 0o2775)})
     assert _bring(docker) is True
     assert docker.joined == [(["cp", "old:/app/uploads/.", "-"], ["cp", "-", "helper:/v"])]
     assert "type=volume,source=shop_uploads,target=/v" in docker.lines("create")[0]
     assert "--name tetra-fill-shop_uploads" in docker.lines("create")[0]
     assert docker.lines("rm --force --volumes helper")
     assert not docker.lines("start")
+    # Docker leaves out the folder itself when it unpacks into one that is there.
+    (given,) = docker.lines("run")
+    assert "source=shop_uploads,target=/v" in given and given.endswith("1500:1600 2775")
+
+
+def test_a_top_folder_that_cant_be_read_fails_the_copy():
+    """The app might not be able to write into it, and nobody would see why."""
+    docker = Docker(create="helper\n", **{"-c": ""})
+    with pytest.raises(DockerEngineError):
+        _bring(docker)
 
 
 def test_a_folder_that_isnt_there_brings_nothing():
