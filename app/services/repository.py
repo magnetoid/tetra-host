@@ -1,0 +1,74 @@
+"""Which repository an address means, and how it is reached over SSH."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from urllib.parse import quote, urlsplit
+
+KNOWN_HOSTS = ("github.com", "gitlab.com", "bitbucket.org")
+
+_SCP_STYLE = re.compile(r"([A-Za-z0-9_][\w.-]*)@([A-Za-z0-9][\w.-]*):(?!//)([\w./~-]+)", re.ASCII)
+_USER = re.compile(r"[A-Za-z0-9_][\w.-]*", re.ASCII)
+_HOST = re.compile(r"[A-Za-z0-9][\w.-]*", re.ASCII)
+_PATH = re.compile(r"[\w./~+@%-]+", re.ASCII)
+
+
+@dataclass(frozen=True, slots=True)
+class Repository:
+    host: str
+    port: int
+    user: str
+    # Without a slash in front. As it was typed on a host whose rules the panel doesn't know.
+    path: str
+
+    @property
+    def key(self) -> str:
+        """The same for every way to write this repository."""
+        port = "" if self.port == 22 else f":{self.port}"
+        return f"{self.host}{port}/{self.path.removesuffix('.git')}"
+
+    @property
+    def ssh_url(self) -> str:
+        port = "" if self.port == 22 else f":{self.port}"
+        return f"ssh://{self.user}@{self.host}{port}/{self.path}"
+
+
+def repository_of(address: str) -> Repository | None:
+    """None when there is no way to know its SSH address: a host other than the three big ones
+    says nothing about that in its web address."""
+    address = address.strip()
+    if scp := _SCP_STYLE.fullmatch(address):
+        user, host, path = scp.groups()
+        return _made(host, 22, user, path)
+    try:
+        parts = urlsplit(address if "://" in address else f"https://{address}")
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return None
+    if parts.scheme == "ssh":
+        return _made(host, port or 22, parts.username or "git", parts.path)
+    host = host.removeprefix("www.")
+    if parts.scheme in ("https", "http") and host in KNOWN_HOSTS:
+        return _made(host, 22, "git", parts.path)
+    return None
+
+
+def _made(host: str, port: int, user: str, path: str) -> Repository | None:
+    host, path = host.lower(), path.strip("/")
+    if not (_HOST.fullmatch(host) and _USER.fullmatch(user) and _PATH.fullmatch(path) and port):
+        return None
+    if host in KNOWN_HOSTS:
+        # These take any capitals, one user and one port.
+        return Repository(host, 22, "git", f"{path.lower().removesuffix('.git')}.git")
+    return Repository(host, port, user, path)
+
+
+def add_key_url(repository: Repository) -> str:
+    """The page where a deploy key is added. Empty for a host the panel doesn't know."""
+    path = quote(repository.path.removesuffix(".git"), safe="/")
+    return {
+        "github.com": f"https://github.com/{path}/settings/keys/new",
+        "gitlab.com": f"https://gitlab.com/{path}/-/settings/repository#js-deploy-keys-settings",
+        "bitbucket.org": f"https://bitbucket.org/{path}/admin/access-keys/",
+    }.get(repository.host, "")
