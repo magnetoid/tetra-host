@@ -9,10 +9,14 @@ output.
 
 import asyncio
 import gzip
+import io
 import json
 import logging
+import os
 import re
-from collections.abc import Awaitable, Callable
+import tarfile
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import IO, Any
 
@@ -29,6 +33,11 @@ CommandRunner = Callable[[list[str], str | None, dict[str, str] | None], Awaitab
 # (argv, file to stream into stdin, file to write stdout into) -> (returncode, stderr). Files that
 # end in .gz are packed.
 PipeRunner = Callable[[list[str], str | None, str | None], Awaitable[tuple[int, str]]]
+
+# (argv that writes, argv that reads what it writes, whether there is still room) -> how each ended
+JoinedRunner = Callable[
+    [list[str], list[str], Callable[[], bool]], Awaitable[tuple[int, str, int, str]]
+]
 
 _CHUNK = 1 << 16
 
@@ -55,6 +64,17 @@ class DockerEngineError(Exception):
 
 class DockerTooOld(DockerEngineError):
     pass
+
+
+class NoRoom(DockerEngineError):
+    """The server's disk got too full while something was copied."""
+
+
+@dataclass(frozen=True, slots=True)
+class StackContainer:
+    id: str
+    state: str  # Docker's word, as in ContainerState
+    mounts: dict[str, str]  # folder -> the volume that is there
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,8 +133,12 @@ def sanitize_project_name(name: str) -> str:
 LIST_STACKS_SECONDS = 5.0
 # Docker looks twice at every container, a second apart.
 STATS_SECONDS = 60.0
+# How often the free disk is looked at during a copy.
+ROOM_SECONDS = 1.0
 # Before the name of a stack: the container that measures its volumes.
 MEASURER = "tetra-size-"
+# Before the name of a volume: the containers that look into it, clear it or fill it.
+FILLER = "tetra-fill-"
 
 
 async def _default_runner(
@@ -195,6 +219,41 @@ async def _default_pipe_runner(
     return proc.returncode or 0, err.decode("utf-8", "replace")
 
 
+async def _default_joined(
+    source: list[str], target: list[str], enough_room: Callable[[], bool]
+) -> tuple[int, str, int, str]:
+    """Run two programs at once, the first writing into the second. Neither is left behind."""
+    read_end, write_end = os.pipe()
+    running: list[asyncio.subprocess.Process] = []
+    try:
+        try:
+            for argv, stdin, stdout in (
+                (source, asyncio.subprocess.DEVNULL, write_end), (target, read_end, asyncio.subprocess.DEVNULL)
+            ):
+                running.append(await asyncio.create_subprocess_exec(
+                    *argv, stdin=stdin, stdout=stdout, stderr=asyncio.subprocess.PIPE, env=child_env(),
+                ))
+        finally:
+            # Held open here, neither would learn that the other one has ended.
+            os.close(read_end)
+            os.close(write_end)
+        both = asyncio.gather(*(process.communicate() for process in running))
+        while not (await asyncio.wait({both}, timeout=ROOM_SECONDS))[0]:
+            if not enough_room():
+                both.cancel()
+                raise NoRoom(message="There isn't enough room on the server's disk for these files.", code=507)
+        (_, wrote), (_, read) = both.result()
+    finally:
+        for process in running:
+            if process.returncode is None:
+                process.kill()
+                await asyncio.shield(process.wait())
+    return (
+        running[0].returncode or 0, wrote.decode("utf-8", "replace"),
+        running[1].returncode or 0, read.decode("utf-8", "replace"),
+    )
+
+
 def _parse_json_objects(text: str) -> list[dict[str, Any]]:
     """Parse `docker compose` JSON output — either a JSON array or newline-delimited objects."""
     text = (text or "").strip()
@@ -260,10 +319,12 @@ class DockerEngine:
         *,
         runner: CommandRunner | None = None,
         pipe_runner: PipeRunner | None = None,
+        joined: JoinedRunner | None = None,
         docker_bin: str = "docker",
     ) -> None:
         self._run = runner or _default_runner
         self._pipe = pipe_runner or _default_pipe_runner
+        self._joined = joined or _default_joined
         self.docker = docker_bin
 
     async def _docker(
@@ -617,6 +678,180 @@ class DockerEngine:
                 logger.info("volume %s was not removed: %s", name, exc)
         return await self.existing_volumes(names)
 
+    # ── Filling a volume before a version starts ─────────────────────────
+
+    async def newest_container(self, stack: str) -> StackContainer | None:
+        """The app's container, whatever it is doing. Of several the one that was started last; one
+        that never started holds nothing of the app."""
+        never = "0001-01-01"
+        found = [
+            c for c in await self.inspect_stack(stack)
+            if not str((c.get("State") or {}).get("StartedAt") or never).startswith(never)
+        ]
+        if not found:
+            return None
+        newest = max(found, key=lambda c: str(c["State"]["StartedAt"]))
+        return StackContainer(
+            id=str(newest.get("Id") or ""), state=str(newest["State"].get("Status") or ""),
+            mounts={
+                str(m.get("Destination") or ""): str(m.get("Name") or "")
+                for m in newest.get("Mounts") or [] if m.get("Type") == "volume" and m.get("Name")
+            },
+        )
+
+    async def make_volume(self, stack: str, name: str) -> str:
+        """As Compose would make it, or the one that is there already. Two stacks can come to the
+        same name, so whose it is counts: what follows may clear it."""
+        volume = f"{stack}_{name}"
+        await self._docker(
+            "volume", "create", "--label", f"com.docker.compose.project={stack}",
+            "--label", f"com.docker.compose.volume={name}", volume,
+        )
+        owner = await self._docker(
+            "volume", "inspect", "--format", '{{index .Labels "com.docker.compose.project"}}', volume
+        )
+        if owner.strip() != stack:
+            raise DockerEngineError(
+                message=f"The name of the volume '{name}' is taken on this server. Choose another name.",
+                code=409,
+            )
+        return volume
+
+    async def unnamed_volume(self) -> str:
+        return (await self._docker("volume", "create")).strip()
+
+    async def owners_of(self, volumes: list[str]) -> dict[str, str]:
+        """The stack of each volume that is there, "" for one that Compose didn't make."""
+        there = await self._all_volumes()
+        return {name: there[name] for name in volumes if name in there}
+
+    async def _in_volume(self, volume: str, *command: str, read_only: bool = False) -> str:
+        code, out, err = await self.run_once(
+            get_settings().import_helper_image, list(command), name=f"{FILLER}{volume}",
+            mounts=[Mount(volume, "/v", read_only=read_only)], env={}, network=False,
+        )
+        if code != 0:
+            raise DockerEngineError(message=err.strip()[-500:] or f"{command[0]} failed", code=502)
+        return out
+
+    async def is_empty(self, volume: str) -> bool:
+        return not (await self._in_volume(volume, "ls", "-A", "/v", read_only=True)).strip()
+
+    async def clear(self, volume: str) -> None:
+        await self._in_volume(volume, "find", "/v", "-mindepth", "1", "-delete")
+
+    async def give_to(self, volume: str, owner: tuple[int, int]) -> None:
+        """Its top folder, so that a program that isn't root can write into it."""
+        await self._in_volume(volume, "chown", f"{owner[0]}:{owner[1]}", "/v")
+
+    @asynccontextmanager
+    async def _made_only(self, image: str, *options: str) -> AsyncIterator[str]:
+        """A container that is never started, only copied from or into."""
+        # An image may name no program, and Docker wants one.
+        made = (await self._docker("create", "--network", "none", *options, image, "true")).strip()
+        try:
+            yield made
+        finally:
+            try:
+                await asyncio.shield(self._docker("rm", "--force", "--volumes", made))
+            except DockerEngineError as exc:
+                logger.warning("a helper container stayed behind: %s", exc)
+
+    async def _config_of(self, image: str) -> dict[str, Any]:
+        found = _parse_json_objects(
+            await self._docker("image", "inspect", "--format", "{{json .Config}}", image)
+        )
+        return found[0] if found else {}
+
+    async def declared_folders(self, image: str) -> set[str]:
+        """Those its Dockerfile names with VOLUME."""
+        return {folder.rstrip("/") or "/" for folder in (await self._config_of(image)).get("Volumes") or {}}
+
+    async def image_user(self, image: str) -> tuple[int, int] | None:
+        """The user and group the image's program runs as, ``None`` when it can't be told. Nothing
+        of the image runs for it."""
+        user, _, group = str((await self._config_of(image)).get("User") or "").partition(":")
+        if user in ("", "0", "root") and not group:
+            return 0, 0
+        if user.isdigit() and group.isdigit():
+            return int(user), int(group)
+        async with self._made_only(image) as made:
+            users = await self._lines_of(made, "/etc/passwd")
+            groups = await self._lines_of(made, "/etc/group") if group else []
+        known = next((u for u in users if len(u) > 3 and user in (u[2] if user.isdigit() else u[0],)), None)
+        if known is None and not user.isdigit():
+            return None
+        try:
+            uid = int(known[2]) if known else int(user)
+            if not group:
+                return uid, int(known[3]) if known else 0
+            if group.isdigit():
+                return uid, int(group)
+            found = next((g for g in groups if len(g) > 2 and g[0] == group), None)
+            return (uid, int(found[2])) if found else None
+        except ValueError:
+            return None
+
+    async def _lines_of(self, container: str, path: str) -> list[list[str]]:
+        """Of a list of users or groups, each line's fields. Empty when there is none."""
+        try:
+            packed = await self._docker("cp", f"{container}:{path}", "-")
+            with tarfile.open(fileobj=io.BytesIO(packed.encode()), mode="r:") as tar:
+                members = [tar.extractfile(m) for m in tar.getmembers() if m.isfile()]
+                text = "".join(m.read().decode("utf-8", "replace") for m in members if m)
+        except (DockerEngineError, tarfile.TarError) as exc:
+            logger.info("%s of an image not read: %s", path, exc)
+            return []
+        return [line.split(":") for line in text.splitlines()]
+
+    async def bring_files(
+        self, container: str, folder: str, volume: str, *, enough_room: Callable[[], bool]
+    ) -> bool:
+        """What is in a folder of a container, into a volume, with its owners. Docker packs and
+        unpacks it, so neither the image nor the app needs a tool for it. ``False`` when there is no
+        such folder. Docker lets nobody at the container until this has ended."""
+        helper = get_settings().import_helper_image
+        mount = Mount(volume, "/v").as_option()
+        async with self._made_only(helper, "--name", f"{FILLER}{volume}", "--mount", mount) as made:
+            try:
+                wrote, why, read, why_not = await self._joined(
+                    [self.docker, "cp", f"{container}:{folder}/.", "-"],
+                    [self.docker, "cp", "-", f"{made}:/v"], enough_room,
+                )
+            except OSError as exc:
+                raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
+        if wrote != 0 and "could not find the file" in why.lower():
+            return False
+        if wrote != 0 or read != 0:
+            detail = (why if wrote else why_not).strip()[-500:]
+            raise DockerEngineError(message=f"The files of {folder} couldn't be copied: {detail}", code=502)
+        return True
+
+    async def bring_from_image(
+        self, image: str, folder: str, volume: str, *, enough_room: Callable[[], bool]
+    ) -> bool:
+        async with self._made_only(image) as made:
+            return await self.bring_files(made, folder, volume, enough_room=enough_room)
+
+    async def size_to_bring(self, container: str, folder: str) -> int:
+        """No less than ``bring_files`` will copy, but for what the image itself has there: all that
+        the container wrote, and the volume that the folder is in."""
+        found = _parse_json_objects(await self._docker("inspect", "--size", container))
+        seen = found[0] if found else {}
+        volumes = [
+            str(m["Name"]) for m in seen.get("Mounts") or []
+            if m.get("Type") == "volume" and m.get("Name") and (
+                f"{folder}/".startswith(f"{m.get('Destination')}/")
+                or f"{m.get('Destination')}/".startswith(f"{folder}/")
+            )
+        ]
+        size = int(seen.get("SizeRw") or 0)
+        if volumes:
+            size += await self.size_of_volumes(
+                volumes, name=f"{FILLER}{volumes[0]}-size", image=get_settings().import_helper_image
+            )
+        return size
+
     async def remove_stack(self, project: str, *, volumes: bool = False) -> dict[str, Any]:
         project = sanitize_project_name(project)
         logger.info("removing compose stack %s (volumes=%s)", project, volumes)
@@ -629,6 +864,8 @@ class DockerEngine:
                 await self._docker("rm", "--force", f"{MEASURER}{project}")
             except DockerEngineError:  # There is none.
                 pass
+            # So would one that fills them.
+            await self.remove_named(f"{FILLER}{project}_")
             # A volume that an image declares gets a random name. Each new version takes it over
             # under that name, and Compose then keeps it as if it were somebody else's.
             names = {mount["name"] for mount in await self.stack_mounts(project)}
