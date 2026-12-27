@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
-/** A repository on this machine, which the backend reaches as https://git.example/acme/{name}. */
+/** A repository on this machine, which the backend reaches as https://github.com/acme/{name}. */
 export function repository(name: string) {
   const folder = path.join(process.env.TETRA_TEST_FOLDER!, "git", "acme", name)
   const git = (...args: string[]) =>
@@ -10,7 +10,7 @@ export function repository(name: string) {
   mkdirSync(folder, { recursive: true })
   git("init", "--quiet", "--initial-branch=main")
   return {
-    address: `https://git.example/acme/${name}`,
+    address: `https://github.com/acme/${name}`,
     commit(message: string, { add = [], remove = [] }: { add?: string[]; remove?: string[] } = {}) {
       writeFileSync(path.join(folder, "Dockerfile"), "FROM scratch\n")
       writeFileSync(path.join(folder, "hello.txt"), `${message} is running\n`)

@@ -30,6 +30,7 @@ from app.observability import (
 from app.plugins import registry
 from app.rate_limit import InMemoryRateLimiter
 from app.services import outbox
+from app.services.git_ssh import clear_old_files
 from app.services.http import ProviderAPIError
 from app.services.plugin_state import PluginDisabled, warn_about_ignored_keys
 from app.services.quota import QuotaExceeded
@@ -52,6 +53,7 @@ async def lifespan(app: FastAPI):
     async with session_scope() as session:
         auth_service = AuthService(session)
         await auth_service.ensure_bootstrap_admin(settings)
+    clear_old_files()
     await close_interrupted_deployments()
     app.state.uptime_checks_enabled = settings.uptime_checks_enabled
     if settings.scheduler_enabled:

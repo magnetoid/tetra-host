@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.modules.deploys.repositories import router as repositories
 from app.modules.deploys.routes import router
 from app.plugins import PluginMeta
 
@@ -11,3 +12,4 @@ class DeploysPlugin:
 
     def register(self, app: FastAPI) -> None:
         app.include_router(router)
+        app.include_router(repositories)

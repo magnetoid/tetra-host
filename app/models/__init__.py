@@ -28,6 +28,7 @@ from app.models.billing import (
 )
 from app.models.database import DatabaseBackup, ManagedDatabase
 from app.models.deploy_hook import DeployHook
+from app.models.deploy_key import DeployKey
 from app.models.deployment import Deployment
 from app.models.domain import Domain
 from app.models.import_run import ImportRun
@@ -71,6 +72,7 @@ __all__ = [
     "CreditTransaction",
     "DatabaseBackup",
     "DeployHook",
+    "DeployKey",
     "Environment",
     "Deployment",
     "Domain",

@@ -103,7 +103,7 @@ test("a project whose first version never ran can be deleted, but not by a membe
   repository(slug).commit("First version", { add: ["unbuildable"] })
   await page.goto("/new/project")
   await signIn(page, team.owner)
-  await page.getByLabel("Git repository").fill(`https://git.example/acme/${slug}`)
+  await page.getByLabel("Git repository").fill(`https://github.com/acme/${slug}`)
   await page.getByRole("button", { name: "Deploy" }).click()
   await expect(page.getByText(/Nothing is online yet/)).toBeVisible()
 

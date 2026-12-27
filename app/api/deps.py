@@ -1,7 +1,7 @@
 """Who is asking, and what they may do: the dependencies of every `/api/v1` route."""
 
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,8 @@ from app.services.plugin_state import PLATFORM, PluginStateService
 AI_APP = "tetra.ai_app"
 
 NOT_VALID = "Invalid session token."
+
+Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
 
 
 async def enforce_key_limit(request: Request, response: Response, token_id: str) -> None:
@@ -125,9 +127,19 @@ async def ai_app_person(session: AsyncSession, key: ApiToken | None) -> AdminUse
     return person
 
 
+def only_asks(endpoint: Endpoint) -> Endpoint:
+    """For a route that is a question although it is a POST, such as one with an address that doesn't
+    belong in a log: whoever may only look may ask it. Goes under the ``@router`` line."""
+    endpoint.only_asks = True
+    return endpoint
+
+
 def _refuse_changes_if_read_only(request: Request, key: ApiToken) -> None:
-    """Least privilege: only a token that is known to allow changes may make them."""
-    if key.scope != "full" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    """Least privilege: only a token that is known to allow changes may make them. Any may ask, also where
+    a question is a POST."""
+    if key.scope == "full" or getattr(request.scope.get("endpoint"), "only_asks", False):
+        return
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="This API token is read-only."
         )

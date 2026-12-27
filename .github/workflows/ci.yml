@@ -120,6 +120,14 @@ jobs:
         run: pytest -q -s tests/test_real_kept_data.py
         env:
           TETRA_REAL_DOCKER: "1"
+      - name: Read a private repository from a real Git server
+        if: always()
+        run: |
+          command -v sshd >/dev/null || sudo apt-get install -y -qq openssh-server
+          sudo mkdir -p /run/sshd
+          pytest -q -s tests/test_real_git_ssh.py
+        env:
+          TETRA_REAL_GIT: "1"
 
   rollout:
     name: Roll a server forward from main, and back

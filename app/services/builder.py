@@ -14,10 +14,16 @@ import json
 import logging
 import os
 import re
+import shutil
+import signal
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.services.child_env import child_env
+from app.services.git_ssh import GitAccess, ssh_for
+from app.services.git_web import TRACE, is_web_address, only_there, sent_on_to
+from app.services.public_address import NoSuchName, NotPublic
+from app.services.repository import KNOWN_HOSTS, repository_of
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +84,24 @@ class Source:
 SourceSink = Callable[[Source], Awaitable[None]]
 
 
+# How long a command that was killed may take to be gone.
+_GONE_SECONDS = 10.0
+
+
 async def _kill(proc: asyncio.subprocess.Process) -> None:
-    """Stop a command whose deploy was cancelled, so git/docker/nixpacks don't keep running."""
-    if proc.returncode is None:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            return
-        await proc.wait()
+    """Stop a command whose deploy was cancelled, so git/docker/nixpacks don't keep running.
+
+    With what it started: git's helper for https and ssh would go on, and as it holds git's output
+    open, waiting for git alone would never end. Commands run in a group of their own for this."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # gone already; macOS says it the second way
+        pass
+    try:
+        async with asyncio.timeout(_GONE_SECONDS):
+            await proc.wait()
+    except TimeoutError:
+        logger.warning("a command that was stopped is still running (process %s)", proc.pid)
 
 
 async def _default_runner(
@@ -97,6 +113,7 @@ async def _default_runner(
         env=child_env(env),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
     )
     try:
         out_b, err_b = await proc.communicate()
@@ -104,6 +121,11 @@ async def _default_runner(
         await _kill(proc)
         raise
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
+
+
+def _cut(said: str) -> str:
+    """What a command wrote when it failed: the start, and the end, which often says why."""
+    return said if len(said) <= 700 else f"{said[:500]} … {said[-200:]}"
 
 
 def _shown(line: str) -> str:
@@ -143,6 +165,7 @@ async def _default_stream_runner(
         env=child_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True,
     )
     captured: list[str] = []
     assert proc.stdout is not None
@@ -158,6 +181,30 @@ async def _default_stream_runner(
 
 
 _GITHUB = "https://github.com/"
+# How long a look at a repository may take.
+CHECK_SECONDS = 20.0
+# How many addresses are asked when each sends on to the next one.
+_MOST_ASKED = 4
+
+NO_ACCESS, HOST_CHANGED, NOT_PUBLIC, NO_ANSWER = "no_access", "host_changed", "not_public", "no_answer"
+MOVED = "moved"
+WHY_NOT = {
+    NO_ACCESS: "This repository doesn't know the panel's key.",
+    HOST_CHANGED: "The Git host isn't the one it was. Check its fingerprint before you go on.",
+    NOT_PUBLIC: "This Git host isn't reachable from the internet, so the panel doesn't connect to it.",
+    MOVED: "The Git host sends this address on to a page that isn't a repository. Check the address.",
+}
+NOT_AN_ADDRESS = "That isn't the address of a Git repository."
+NO_SSH = "This server can't read private repositories yet: ssh isn't installed on it."
+_CHANGED = ("REMOTE HOST IDENTIFICATION HAS CHANGED", "Host key verification failed")
+_REFUSED = re.compile(
+    r"permission denied|access denied|could not read username|authentication failed"
+    r"|repository\b.*\bnot found|could not be found|repository\b.*\bdoes not exist"
+    r"|does not appear to be a git repository|cannot find repository|is not authorized to", re.IGNORECASE
+)
+# git may not follow (``only_there``).
+_SENT_ON = re.compile(r"returned error: 30\d")
+_NO_BRANCH = re.compile(r"Remote branch (.+) not found in upstream")
 # Git runs this when a server asks who it is, and only then.
 _TOKEN_HELPER = """!f() { test "$1" = get && echo username=x-access-token && echo "password=$TETRA_GIT_TOKEN"; }; f"""
 
@@ -169,6 +216,52 @@ _GIT_ADDRESS = re.compile(
 
 def is_git_address(value: str) -> bool:
     return _GIT_ADDRESS.fullmatch(value) is not None
+
+
+def _over_ssh(address: str) -> bool:
+    return address.startswith("ssh://") or "://" not in address
+
+
+def _as_anybody(address: str) -> str:
+    """The address that is read without a key. Empty: it can't be, as a host asks everybody for a
+    key over SSH. The big ones give the same code over https, so nobody has to know the difference."""
+    if not _over_ssh(address):
+        return address
+    repository = repository_of(address)
+    return f"https://{repository.host}/{repository.path}" if repository and repository.host in KNOWN_HOSTS else ""
+
+
+def _not_there(problem: NotPublic) -> BuildError:
+    if isinstance(problem, NoSuchName):
+        return BuildError(
+            message=f"The name {problem} couldn't be looked up. Check the repository's address, or try again in a moment.",
+            code=502,
+        )
+    return BuildError(message=WHY_NOT[NOT_PUBLIC], code=422)
+
+
+def _need_ssh() -> None:
+    """Without it git's shell says "ssh: not found", which reads like an answer of the host."""
+    if shutil.which("ssh") is None:
+        raise BuildError(message=NO_SSH, code=503)
+
+
+def _reason(said: str) -> str:
+    """Why a repository couldn't be read, from what git and ssh wrote."""
+    if any(words in said for words in _CHANGED):
+        return HOST_CHANGED
+    if _SENT_ON.search(said):
+        return MOVED
+    return NO_ACCESS if _REFUSED.search(said) else NO_ANSWER
+
+
+@dataclass(frozen=True, slots=True)
+class Read:
+    """Whether a repository can be read, and who its host said it was."""
+
+    ok: bool
+    reason: str = ""
+    host_key: str = ""
 
 
 class Builder:
@@ -228,7 +321,7 @@ class Builder:
         except OSError as exc:
             raise BuildError(message=f"{argv[0]} not available: {exc}", code=503) from exc
         if rc != 0:
-            detail = (err.strip() or out.strip() or f"{argv[0]} failed")[:500]
+            detail = _cut(self._scrub(err.strip() or out.strip() or f"{argv[0]} failed"))
             raise BuildError(message=f"{detail} (exit {rc})", code=502)
         return out
 
@@ -236,30 +329,131 @@ class Builder:
         rc, _, _ = await self._run(["test", "-f", f"{src_dir}/Dockerfile"], None)
         return rc == 0
 
+    async def readable(
+        self, git_url: str, *, access: GitAccess | None = None, panel_access: bool = False
+    ) -> Read:
+        """Whether git can read this repository now. Fetches nothing."""
+        if access is None and not is_git_address(git_url):
+            raise BuildError(message=NOT_AN_ADDRESS, code=422)
+        if access is None and not (git_url := _as_anybody(git_url)):
+            return Read(False, NO_ACCESS)
+        if access is not None:
+            _need_ssh()
+        try:
+            async with asyncio.timeout(CHECK_SECONDS):
+                if access is None:
+                    return await self._look_on_web(git_url, panel_access)
+                async with ssh_for(access) as ssh:
+                    address = access.repository.ssh_url
+                    read = await self._look([self.git, "ls-remote", "--heads", "--", address], ssh.env)
+                    return replace(read, host_key=ssh.host_key())
+        except NotPublic as problem:
+            return Read(False, NO_ANSWER if isinstance(problem, NoSuchName) else NOT_PUBLIC)
+        except TimeoutError:
+            return Read(False, NO_ANSWER)
+
+    async def _on_web(self, git_url: str, panel_access: bool) -> tuple[list[str], str, dict[str, str]]:
+        """The command, the address and the variables with which git reads only from where it was checked."""
+        if not is_web_address(git_url):
+            raise BuildError(message=NOT_AN_ADDRESS, code=422)
+        git, env = self._git_for(git_url, panel_access)
+        way = await only_there(git_url)
+        return [*git, *way.options], way.address, {**env, **way.env}
+
+    async def _sent_on_to(self, git_url: str, panel_access: bool) -> str:
+        """Where the host sends this address on to, with .git at the end for example, or to the new name
+        of a repository. Empty: to no repository."""
+        git, address, env = await self._on_web(git_url, panel_access)
+        _, _, said = await self._run([*git, "ls-remote", "--heads", "--", address], None, env={**env, **TRACE})
+        return sent_on_to(git_url, said)
+
+    async def _look_on_web(self, git_url: str, panel_access: bool) -> Read:
+        for left in reversed(range(_MOST_ASKED)):
+            git, address, env = await self._on_web(git_url, panel_access)
+            read = await self._look([*git, "ls-remote", "--heads", "--", address], env)
+            if read.reason != MOVED or not left or not (git_url := await self._sent_on_to(git_url, panel_access)):
+                break
+        return read
+
+    async def _fetch_from_web(self, git_url: str, panel_access: bool, ref: str, dest: str, commit: str) -> None:
+        for left in reversed(range(_MOST_ASKED)):
+            git, address, env = await self._on_web(git_url, panel_access)
+            try:
+                return await self._fetch(git, address, ref, dest, commit, env)
+            except BuildError as exc:
+                if _reason(exc.message) != MOVED or not left:
+                    raise
+                if not (git_url := await self._sent_on_to(git_url, panel_access)):
+                    raise
+
+    async def _look(self, argv: list[str], env: dict[str, str]) -> Read:
+        try:
+            rc, out, err = await self._run(argv, None, **({"env": env} if env else {}))
+        except OSError as exc:
+            raise BuildError(message=f"{argv[0]} not available: {exc}", code=503) from exc
+        return Read(True) if rc == 0 else Read(False, _reason(err or out))
+
+    async def _clone_with(self, access: GitAccess, ref: str, dest: str, commit: str) -> None:
+        _need_ssh()
+        try:
+            async with ssh_for(access) as ssh:
+                await self._fetch([self.git], access.repository.ssh_url, ref, dest, commit, ssh.env)
+        except NotPublic as exc:
+            raise _not_there(exc) from exc
+        except BuildError as exc:
+            logger.warning("git clone failed for %s@%s: %s", access.repository.key, ref, exc.message)
+            reason = _reason(exc.message)
+            why = WHY_NOT.get(reason)
+            if reason == HOST_CHANGED and access.repository.host not in KNOWN_HOSTS:
+                why = f"{why} Check access in the app's Git settings to see it."
+            raise BuildError(message=f"{why} ({exc.message})" if why else exc.message, code=exc.code) from exc
+
+    async def _fetch(
+        self, git: list[str], address: str, ref: str, dest: str, commit: str, env: dict[str, str]
+    ) -> None:
+        if commit:
+            await self._exec([self.git, "init", "--quiet", dest])
+            await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", address, commit], env=env)
+            await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
+        else:
+            try:
+                await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", address, dest], env=env)
+            except BuildError as exc:
+                if _NO_BRANCH.search(exc.message):
+                    raise BuildError(message=f"There is no branch '{ref}' in this repository.", code=422) from exc
+                raise
+
     async def clone(
-        self, git_url: str, ref: str, dest: str, *, commit: str = "", panel_access: bool = False
+        self, git_url: str, ref: str, dest: str, *, commit: str = "", panel_access: bool = False,
+        access: GitAccess | None = None,
     ) -> str:
         """Shallow-clone ``ref`` of ``git_url`` into ``dest``; return the resolved commit SHA.
         With ``commit`` exactly that commit is fetched, wherever the branch is now.
 
         ``panel_access`` lets it read what the panel's own GitHub token can read. Only for the
-        platform's own apps: whoever can deploy a repository can read it."""
+        platform's own apps: whoever can deploy a repository can read it.
+
+        With ``access`` its repository is read with that key, however ``git_url`` is written."""
         if commit and not _WHOLE_SHA.match(commit):
             raise BuildError(message="That isn't a whole commit id.", code=422)
+        if access is not None:
+            await self._clone_with(access, ref, dest, commit)
+            return await self._commit_in(dest)
         # Checked here as well as when it is saved: rows can be older than that check.
         if not is_git_address(git_url):
-            raise BuildError(message="That isn't the address of a Git repository.", code=422)
-        git, env = self._git_for(git_url, panel_access)
+            raise BuildError(message=NOT_AN_ADDRESS, code=422)
+        if not (git_url := _as_anybody(git_url)):
+            # It would fail anyway, after connecting to wherever the address leads.
+            raise BuildError(message=WHY_NOT[NO_ACCESS], code=422)
         try:
-            if commit:
-                await self._exec([self.git, "init", "--quiet", dest])
-                await self._exec([*git, "-C", dest, "fetch", "--depth", "1", "--", git_url, commit], env=env)
-                await self._exec([self.git, "-C", dest, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
-            else:
-                await self._exec([*git, "clone", "--depth", "1", "--branch", ref, "--", git_url, dest], env=env)
+            await self._fetch_from_web(git_url, panel_access, ref, dest, commit)
+        except NotPublic as exc:
+            raise _not_there(exc) from exc
         except BuildError as exc:
             message = self._scrub(exc.message)
-            if "could not read Username" in exc.message or "Authentication failed" in exc.message:
+            if _reason(exc.message) == MOVED:
+                message = f"{WHY_NOT[MOVED]} ({message})"
+            elif "could not read Username" in exc.message or "Authentication failed" in exc.message:
                 if panel_access and git_url.startswith(_GITHUB):
                     hint = (
                         "GitHub didn't accept the panel's GITHUB_TOKEN. It may have expired."
@@ -272,11 +466,14 @@ class Builder:
                 else:
                     hint = (
                         "This repository is private, or its address is wrong. "
-                        "The panel can't read private repositories of your team."
+                        "A private one needs a deploy key, in the app's Git settings."
                     )
                 message = f"{hint} ({message})"
             logger.warning("git clone failed for %s@%s: %s", git_url, ref, message)
             raise BuildError(message=message, code=exc.code) from exc
+        return await self._commit_in(dest)
+
+    async def _commit_in(self, dest: str) -> str:
         out = await self._exec([self.git, "-C", dest, "rev-parse", "HEAD"])
         sha = out.strip()
         return sha if _SHA.match(sha) else ""
@@ -378,7 +575,7 @@ class Builder:
         self, git_url: str, ref: str, *, project: str, commit: str = "",
         options: BuildOptions | None = None, on_line: LineSink | None = None,
         on_source: SourceSink | None = None, panel_access: bool = False,
-        wanted_ports: Sequence[int] = (), build_id: str = "",
+        wanted_ports: Sequence[int] = (), build_id: str = "", access: GitAccess | None = None,
     ) -> BuildResult:
         """Clone + build a git repo into a ``tetra-<project>:<sha>-<build_id>`` image. Without the
         id, building a commit again with other settings would replace the image that a rollback
@@ -386,7 +583,7 @@ class Builder:
         logger.info("building project '%s' from %s@%s", project, git_url, ref)
         dest = f"{self.workdir}/{project}"
         await self._exec(["rm", "-rf", dest])
-        sha = await self.clone(git_url, ref, dest, commit=commit, panel_access=panel_access)
+        sha = await self.clone(git_url, ref, dest, commit=commit, panel_access=panel_access, access=access)
         src_dir = self._folder(dest, options.folder if options else "")
         # Docker itself only reads these two. Other links point into the image.
         self._refuse_links_out(src_dir, ["Dockerfile", ".dockerignore"])

@@ -28,7 +28,7 @@ if (!existsSync(DOCKER)) {
   mkdirSync(path.join(SETTINGS, "git"), { recursive: true })
   writeFileSync(
     path.join(SETTINGS, "git/config"),
-    `[url "file://${FOLDER}/git/"]\n\tinsteadOf = https://git.example/\n`,
+    `[url "file://${FOLDER}/git/acme/"]\n\tinsteadOf = https://github.com/acme/\n`,
   )
   writeFileSync(DOCKER, `#!/bin/sh\nTETRA_FAKE_DOCKER="${path.join(FOLDER, "docker-state")}" exec "${PYTHON}" "${path.join(__dirname, "e2e-real/fake-docker.py")}" "$@"\n`)
   chmodSync(DOCKER, 0o755)

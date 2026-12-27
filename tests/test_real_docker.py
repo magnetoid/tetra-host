@@ -83,7 +83,7 @@ class Panel:
         settings = self.folder / "settings"
         (settings / "git").mkdir(parents=True, exist_ok=True)
         (settings / "git" / "config").write_text(
-            f'[url "file://{self.folder}/"]\n\tinsteadOf = https://git.example/\n'
+            f'[url "file://{self.folder}/acme/"]\n\tinsteadOf = https://github.com/acme/\n'
         )
         # A group of its own, like the service's: what it started can be stopped with it.
         self.process = subprocess.Popen(
@@ -153,7 +153,7 @@ def test_versions_replace_each_other_and_a_restart_in_between_is_survived(panel,
     before = volumes()
     commit(tmp_path, "one")
     first = panel.send("POST", "/deploys/git", json={
-        "git_url": "https://git.example/acme/shop", "ref": "main", "name": APP, "port": 8000,
+        "git_url": "https://github.com/acme/shop", "ref": "main", "name": APP, "port": 8000,
     })["deployment_id"]
     row = panel.wait(first)
     assert row["status"] == "ready", row
@@ -307,7 +307,7 @@ def _come_and_go(panel: Panel, dns: Path, folder: Path) -> None:
 
     commit(folder, "one")
     row = panel.wait(panel.send("POST", "/deploys/git", json={
-        "git_url": "https://git.example/acme/shop", "ref": "main", "name": APP, "port": 8000,
+        "git_url": "https://github.com/acme/shop", "ref": "main", "name": APP, "port": 8000,
     })["deployment_id"])
     assert row["status"] == "ready", row
     assert "visitors can't" not in row["log"]

@@ -83,7 +83,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq \
   python3 python3-venv python3-dev build-essential \
-  git curl rsync ca-certificates openssl sqlite3
+  git openssh-client curl rsync ca-certificates openssl sqlite3
 [[ $PRODUCTION -eq 1 || -n "$CONSOLE_DOMAIN" ]] && apt-get install -y -qq nginx
 
 # ── Fetch source (rsync from a checkout, else clone) ──────────────────────

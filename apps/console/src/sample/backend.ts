@@ -17,6 +17,7 @@ import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDns, projectDomains } from "./domains"
 import { mail, projectMail } from "./mail"
 import { cloudflare } from "./addons"
+import { repositories } from "./repositories"
 import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
@@ -560,6 +561,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (teams) return at("POST team/invites") && teams.status < 400 ? ok({ ...(teams.body as object), emailed: mailReady(store) }) : teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
   if (own) return own
+  const keys = repositories(store.deployKeys, method, parts, query("repository"), data, now, () => ++store.counter)
+  if (keys) return keys
   const usageOn = MANIFESTS.some((m) => m.key === "usage" && isOn(m, MANIFESTS, store.offEverywhere))
   if (parts[0] === "admin" && parts[1] === "backups") {
     if (store.offEverywhere.has("backups")) return refuse(404, "plugin_disabled")

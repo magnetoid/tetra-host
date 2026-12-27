@@ -307,8 +307,8 @@ Migration `0021_backups` adds the tables.
 - `GITHUB_TOKEN` lets the panel read private repositories on github.com. Only apps of the platform's own
   team (`is_platform_scope`) are deployed with it, because whoever can deploy a repository can read it. It
   counts whose app it is, not who starts the deployment.
-- Every other team deploys public repositories. A private one fails with "This repository is private, or
-  its address is wrong."
+- Every other team deploys public repositories, and private ones with a deploy key of its own (below).
+  Without a key, a private one fails with "This repository is private, or its address is wrong."
 - Give the token read access to the contents of only the repositories that the panel deploys.
 - The token isn't written into the cloned folder, so it isn't in an app's image. After updating from a
   version of 2026-12-16 or older, replace the token on GitHub and in `.env`, restart `tetra-host`, and
@@ -327,6 +327,36 @@ Migration `0021_backups` adds the tables.
     left join tenants t on t.id = d.tenant_id
     where coalesce(t.is_platform_scope, 0) = 0 and d.git_url like 'https://github.com/%'"
   ```
+
+### Private repositories
+
+A team reads a private repository with a deploy key: the panel makes a pair of keys for that team and that
+repository, a person pastes the public half at the Git host, and a check puts the key in use. In the console it
+is in New, App from Git and in an app's settings, Git; in a terminal `tetra deploys key make|check|show|rm`.
+
+- The server needs the `ssh` program (`openssh-client`). `scripts/check-production.sh` warns when it is missing, and a
+  deploy or a check then says "ssh isn't installed on it".
+- The private half is in the table `deploy_keys`, encrypted with `APP_SECRET`. After `APP_SECRET` changes, deploys
+  fail with "The key can't be read any more. Make a new one."
+- For one call of git the key is a file in a folder of its own (`tetra-git-key-*` in the temporary folder), which goes
+  when git ends. What a killed panel left there goes at its next start.
+- A key counts for one team and one repository, and goes before `GITHUB_TOKEN`. It goes with the last app that is
+  deployed from the repository, or after 7 days if no app uses it. Its public half stays at the Git host until
+  somebody removes it there.
+- The panel reads code only from addresses on the internet, never from its own network, whichever team asks and also
+  without a key. A Git server that is reachable only inside can't be used. For https this needs git 2.37 or newer: an
+  older one looks the name up again by itself after the panel has checked it. So does a proxy, if `HTTPS_PROXY` or
+  `HTTP_PROXY` is set for the panel: it has to refuse private addresses itself.
+- When a Git host sends an address on, to a repository's new name for example, git doesn't follow. The panel checks that
+  place like one that somebody typed, and reads from there.
+- On a Git server of a team's own, the user in the address counts too: `alice@` and `bob@` have a key each, and so have
+  `git@git.example.com:acme/shop` and `ssh://git@git.example.com/acme/shop`.
+- github.com, gitlab.com and bitbucket.org must show the identity in `app/services/git_host_keys.py`. If one of them
+  changes it, every deploy from there stops with "The Git host isn't the one it was" until the panel is updated. Compare
+  a new one with what the host publishes before you change that file.
+- Any other host's identity is kept at the team's first check there. When it changes, deploys stop, Check access in the
+  app's Git settings shows both fingerprints, and an owner or admin of the team says whether the new one is right.
+  Removing the team's last key for that host forgets its identity.
 
 ## A project's map
 

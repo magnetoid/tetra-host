@@ -52,7 +52,7 @@ def test_build_from_git_tags_with_commit_sha():
     result = asyncio.run(builder.build_from_git("https://github.com/x/y", "main", project="myapp"))
     assert result.image == "tetra-myapp:abcdef123456"  # sha[:12]
     assert result.commit == "abcdef1234567890"
-    assert any(a[:4] == ["git", "clone", "--depth", "1"] for a in rec)
+    assert any(a[0] == "git" and "clone --depth 1" in " ".join(a) for a in rec)
     assert any(a[:2] == ["docker", "build"] for a in rec)
 
 
@@ -137,8 +137,9 @@ def test_without_panel_access_the_token_is_not_used(commit):
             "https://me:mine@github.com/x/y"],
 )
 def test_the_token_is_for_github_only(url):
-    fetch, _ = fetched(url, panel_access=True)
-    assert "-c" not in fetch
+    fetch, others = fetched(url, panel_access=True)
+    for argv in [fetch, *others]:
+        assert not [part for part in argv if TOKEN in part or "credential" in part]
 
 
 class _GitHub(BaseHTTPRequestHandler):
@@ -226,6 +227,7 @@ def test_private_repository_of_a_customer(token):
             )
         )
     assert "This repository is private, or its address is wrong." in str(exc.value)
+    assert "A private one needs a deploy key, in the app's Git settings." in str(exc.value)
     assert "GITHUB_TOKEN" not in str(exc.value)
 
 
@@ -255,6 +257,15 @@ def test_clone_scrubs_token_from_errors():
     assert ENCODED not in str(exc.value)
 
 
+def test_a_long_failure_keeps_its_start_and_its_end_and_no_part_of_the_token():
+    for shift in range(0, 60, 3):
+        said = f"fatal: first{'x' * (470 + shift)}{TOKEN}{'y' * 900}{TOKEN}{'z' * (170 + shift)} last"
+        with pytest.raises(BuildError) as exc:
+            asyncio.run(Builder(runner=_failing(said), github_token=TOKEN).clone("https://github.com/x/y", "main", "/d"))
+        assert "fatal: first" in str(exc.value) and "last" in str(exc.value) and len(str(exc.value)) < 900
+        assert "ghp" not in str(exc.value) and "secret" not in str(exc.value)
+
+
 # ── Exact commits, names, folders and commands ─────────────────────────────
 
 def test_build_of_one_exact_commit():
@@ -266,7 +277,7 @@ def test_build_of_one_exact_commit():
     assert result.commit == COMMIT
     fetch = next(a for a in rec if "fetch" in a)
     assert fetch[-2:] == ["https://github.com/x/y", COMMIT]
-    assert not any(a[:2] == ["git", "clone"] for a in rec)
+    assert not any(a[0] == "git" and "clone" in a for a in rec)
 
 
 @pytest.mark.parametrize("commit", ["abc", "--upload-pack=x", "main"])

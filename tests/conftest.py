@@ -50,13 +50,22 @@ def _isolate_test_db():
 
 @pytest.fixture(autouse=True)
 def _no_dns(monkeypatch):
-    """Tests ask no DNS server. Those of the lookup itself put their own ``dig`` in place."""
+    """Tests ask no DNS server. Those of a lookup itself put their own in place."""
     from app.modules.domains import dns_lookup
+    from app.services import git_ssh, git_web
 
     async def silent(kind: str, name: str) -> list[str]:
         raise dns_lookup.DnsSilent
 
+    async def somewhere(host: str) -> str:
+        return "140.82.121.4"
+
     monkeypatch.setattr(dns_lookup, "look_up", silent)
+    async def one(host: str) -> list[str]:
+        return [await somewhere(host)]
+
+    monkeypatch.setattr(git_ssh, "public_address", somewhere)
+    monkeypatch.setattr(git_web, "public_addresses", one)
 
 
 @pytest.fixture

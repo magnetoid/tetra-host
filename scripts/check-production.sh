@@ -57,6 +57,12 @@ if settings.is_production:
 
 print("Configuration preflight passed.")
 
+import shutil
+
+if shutil.which("ssh") is None:
+    # Everything else works without it.
+    print("WARNING: ssh isn't installed, so private repositories can't be deployed. Install openssh-client.")
+
 # Never a reason not to start: the panel is needed to see what is wrong.
 try:
     import asyncio

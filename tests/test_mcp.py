@@ -746,3 +746,41 @@ def test_the_panels_email_setup_is_no_tool():
     server = MCPServer(_noop_client(), allow_writes=True)
     names = {t["name"] for t in server.handle_message(_rpc("tools/list"))["result"]["tools"]}
     assert not [name for name in names if "panel_mail" in name or "admin_mail" in name or "smtp" in name]
+
+
+# ── Deploy keys ────────────────────────────────────────────────────────────
+
+
+def _key_calls(allow_writes: bool):
+    calls: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path, json.loads(request.content) if request.content else None))
+        return httpx.Response(200, json={"readable": True, "key": {"waiting": {"public_key": "ssh-ed25519 AAAA"}}})
+
+    return MCPServer(make_client(handler), allow_writes=allow_writes), calls
+
+
+def test_ai_apps_check_a_repository_and_make_a_key_but_dont_remove_or_accept():
+    names = {tool["name"] for tool in _TOOLS}
+    assert {"check_repository", "make_deploy_key"} <= names
+    assert not {name for name in names if "host" in name or ("key" in name and ("remove" in name or "delete" in name))}
+    address = "git@github.com:acme/shop.git"
+
+    server, calls = _key_calls(allow_writes=False)
+    read = server.handle_message(_rpc("tools/call", {"name": "check_repository", "arguments": {"repository": address}}))
+    assert not read["result"].get("isError") and calls == [("POST", "/api/v1/repositories/check", {"repository": address})]
+    refused = server.handle_message(
+        _rpc("tools/call", {"name": "make_deploy_key", "arguments": {"repository": address, "confirm": True}})
+    )
+    assert refused["result"]["isError"] and len(calls) == 1
+
+    server, calls = _key_calls(allow_writes=True)
+    unconfirmed = server.handle_message(
+        _rpc("tools/call", {"name": "make_deploy_key", "arguments": {"repository": address}})
+    )
+    assert unconfirmed["result"]["isError"] and calls == []
+    made = server.handle_message(
+        _rpc("tools/call", {"name": "make_deploy_key", "arguments": {"repository": address, "confirm": True}})
+    )
+    assert not made["result"].get("isError") and calls == [("POST", "/api/v1/repositories/key", {"repository": address})]
