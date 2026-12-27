@@ -45,7 +45,7 @@ jobs:
         run: |
           python3.11 -m venv .venv
           .venv/bin/pip install -q uv
-          .venv/bin/uv pip install -q --exclude-newer 2026-06-27 -r requirements.txt -e ".[dev]"
+          .venv/bin/uv pip install -q --exclude-newer 2026-06-27 -r requirements.txt -e . pytest
           .venv/bin/uv pip list
       - name: The SQLite it runs on
         run: .venv/bin/python -c "import sqlite3; print(sqlite3.sqlite_version); assert sqlite3.sqlite_version_info < (3, 27)"
