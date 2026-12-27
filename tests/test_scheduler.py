@@ -14,7 +14,7 @@ from app.modules.billing import measuring
 from app.modules.databases import service as databases
 from app.modules.domains import upkeep as domains_upkeep
 from app.modules.importers import service as importers
-from app.services import scheduler
+from app.services import outbox, scheduler
 
 
 async def _nothing(*_, **__) -> int:
@@ -38,7 +38,7 @@ def loop(monkeypatch):
         (nightly, "tick"), (counting, "count_new"), (unfinished, "take_back_unfinished"),
         (apps_upkeep, "keep_installed_templates_up"), (domains_upkeep, "log_requests_of_own_domains"),
         (scheduler, "run_due_jobs"), (scheduler, "run_database_backups"), (scheduler, "run_uptime_checks"),
-        (scheduler, "delete_old_page_views"),
+        (scheduler, "delete_old_page_views"), (outbox, "send_due"),
     ):
         monkeypatch.setattr(module, name, _nothing)
     monkeypatch.setattr(measuring, "tick", lambda _now: None)
@@ -186,3 +186,14 @@ def test_the_panel_starts_when_nothing_can_be_put_right(monkeypatch):
         await app.state._scheduler_task
 
     asyncio.run(go())
+
+
+def test_the_loop_sends_mail_every_minute(loop, monkeypatch):
+    rounds = []
+
+    async def send_due():
+        rounds.append(scheduler.datetime.now())
+
+    monkeypatch.setattr(outbox, "send_due", send_due)
+    loop(_at(3, 0))
+    assert len(rounds) == 3

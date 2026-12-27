@@ -29,6 +29,7 @@ from app.observability import (
 )
 from app.plugins import registry
 from app.rate_limit import InMemoryRateLimiter
+from app.services import outbox
 from app.services.http import ProviderAPIError
 from app.services.plugin_state import PluginDisabled, warn_about_ignored_keys
 from app.services.quota import QuotaExceeded
@@ -55,10 +56,12 @@ async def lifespan(app: FastAPI):
     app.state.uptime_checks_enabled = settings.uptime_checks_enabled
     if settings.scheduler_enabled:
         await start_scheduler(app)
+        outbox.start()
     try:
         yield
     finally:
         if settings.scheduler_enabled:
+            await outbox.stop()
             await stop_scheduler(app)
         await leave_deployments()
         await app.state.http_client.aclose()

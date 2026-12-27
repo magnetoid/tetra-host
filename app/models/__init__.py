@@ -27,6 +27,7 @@ from app.models.job import JobRun, ScheduledJob
 from app.models.kept_data import KeptData
 from app.models.map_place import MapPlace
 from app.models.notification import NotificationChannel
+from app.models.panel_mail import OutgoingMail, PanelMail, PasswordReset
 from app.models.plan import Plan
 from app.models.plugin_state import PluginSettings, PluginSwitch
 from app.models.preview_env import PreviewEnv
@@ -68,6 +69,9 @@ __all__ = [
     "JobRun",
     "ManagedDatabase",
     "NotificationChannel",
+    "OutgoingMail",
+    "PanelMail",
+    "PasswordReset",
     "Plan",
     "PluginSettings",
     "PluginSwitch",
