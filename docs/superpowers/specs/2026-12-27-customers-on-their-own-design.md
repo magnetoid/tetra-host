@@ -1,6 +1,6 @@
 # Customers on their own: private code, lasting files, databases that can't be lost
 
-Date: 2026-12-27. Status: waiting for approval.
+Date: 2026-12-27. Status: approved.
 
 ## Why
 
