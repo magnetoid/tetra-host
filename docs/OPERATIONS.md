@@ -334,7 +334,8 @@ A team reads a private repository with a deploy key: the panel makes a pair of k
 repository, a person pastes the public half at the Git host, and a check puts the key in use. In the console it
 is in New, App from Git and in an app's settings, Git; in a terminal `tetra deploys key make|check|show|rm`.
 
-- The server needs the `ssh` program (`openssh-client`). `scripts/check-production.sh` warns when it is missing.
+- The server needs the `ssh` program (`openssh-client`). `scripts/check-production.sh` warns when it is missing, and a
+  deploy or a check then says "ssh isn't installed on it".
 - The private half is in the table `deploy_keys`, encrypted with `APP_SECRET`. After `APP_SECRET` changes, deploys
   fail with "The key can't be read any more. Make a new one."
 - For one call of git the key is a file in a folder of its own (`tetra-git-key-*` in the temporary folder), which goes
@@ -347,8 +348,9 @@ is in New, App from Git and in an app's settings, Git; in a terminal `tetra depl
 - github.com, gitlab.com and bitbucket.org must show the identity in `app/services/git_host_keys.py`. If one of them
   changes it, every deploy from there stops with "The Git host isn't the one it was" until the panel is updated. Compare
   a new one with what the host publishes before you change that file.
-- Any other host's identity is kept at the first check. When it changes, the app's Git settings show both fingerprints,
-  and an owner or admin of the team says whether the new one is right.
+- Any other host's identity is kept at the team's first check there. When it changes, deploys stop, Check access in the
+  app's Git settings shows both fingerprints, and an owner or admin of the team says whether the new one is right.
+  Removing the team's last key for that host forgets its identity.
 
 ## A project's map
 
