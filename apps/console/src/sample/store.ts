@@ -14,6 +14,7 @@ import { sampleAddons, type SampleAddons } from "./addons"
 import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
 import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
 import { STARTS_OFF } from "./manifests"
+import type { SampleDeployKey } from "./repositories"
 
 /** In-memory data for trying the console. Everything here is invented. */
 
@@ -107,6 +108,8 @@ export type Store = {
   aiKeys: SampleKey[]
   /** The plan and services of each Cloudflare zone, for Add-ons. */
   addons: SampleAddons
+  /** The team's deploy keys, by repository. */
+  deployKeys: Map<string, SampleDeployKey>
   counter: number
 }
 
@@ -145,6 +148,7 @@ export function createStore(now: Date): Store {
     ...sampleSchedules(now),
     ...sampleReseller(),
     addons: sampleAddons(),
+    deployKeys: new Map(),
     counter: 0,
   }
   const past = (

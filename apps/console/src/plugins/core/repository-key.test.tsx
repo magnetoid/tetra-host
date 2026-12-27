@@ -1,0 +1,149 @@
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import { Toaster } from "@/components/ui/toaster"
+import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { router } from "@/test/navigation"
+
+import { NewProjectForm } from "./new-project-form"
+import { RepositoryKeyPart } from "./repository-key"
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+const api = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
+
+beforeEach(() => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "1")
+  vi.clearAllMocks()
+  resetSampleStore()
+  api.mockImplementation(backend)
+})
+afterEach(() => vi.unstubAllEnvs())
+
+const SECRET = "github.com/acme/private-shop"
+const button = (name: string) => screen.getByRole("button", { name })
+const sent = (method: string) =>
+  api.mock.calls.filter(([, init]) => (init?.method ?? "GET") === method).map(([path]) => path)
+const part = (repository: string, canChange = true) =>
+  render(<><RepositoryKeyPart repository={repository} canChange={canChange} /><Toaster /></>)
+
+/** A key in use, as after an earlier visit. */
+async function inUse(repository: string) {
+  await backend("/repositories/key", { method: "POST", body: { repository } })
+  for (let n = 0; n < 2; n++) await backend("/repositories/check", { method: "POST", body: { repository } })
+}
+
+it("leads from a repository it can't read to a key, and deploys after the check", async () => {
+  render(<NewProjectForm projects={[]} />)
+  await userEvent.type(screen.getByLabelText("Git repository"), SECRET)
+  await userEvent.clear(screen.getByLabelText("Branch to deploy"))
+  await userEvent.type(screen.getByLabelText("Branch to deploy"), "live")
+  await userEvent.click(button("Deploy"))
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The panel can't read this repository. Check the address, or use a private repository.",
+  )
+  expect(sent("POST")).toEqual(["/repositories/check"])
+  // What was typed is still there.
+  expect(screen.getByLabelText("Git repository")).toHaveValue(SECRET)
+  expect(screen.getByLabelText("Branch to deploy")).toHaveValue("live")
+
+  await userEvent.click(button("Use a private repository"))
+  expect(await screen.findByText(/^ssh-ed25519 \S+ tetra github\.com\/acme\/private-shop$/)).toBeInTheDocument()
+  expect(button("Copy deploy key")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Add deploy key on GitHub" })).toHaveAttribute(
+    "href", "https://github.com/acme/private-shop/settings/keys/new",
+  )
+  expect(screen.getByText(/Leave “Allow write access” off/)).toBeInTheDocument()
+
+  await userEvent.click(button("Check access"))
+  expect(await screen.findByText("This repository doesn't know the panel's key.")).toBeInTheDocument()
+  await userEvent.click(button("Check access"))
+  expect(await screen.findByText("The panel can read it.")).toBeInTheDocument()
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+  await userEvent.click(button("Deploy"))
+  await waitFor(() => expect(router.push).toHaveBeenCalledOnce())
+  expect(api).toHaveBeenCalledWith("/console/projects", {
+    method: "POST", body: { name: "private-shop", repository: SECRET, branch: "live" },
+  })
+})
+
+it("deploys a public repository without a word about keys", async () => {
+  render(<NewProjectForm projects={[]} />)
+  await userEvent.type(screen.getByLabelText("Git repository"), "github.com/acme/open-shop")
+  await userEvent.click(button("Deploy"))
+  await waitFor(() => expect(router.push).toHaveBeenCalledOnce())
+  expect(screen.queryByText(/deploy key/)).not.toBeInTheDocument()
+})
+
+it("asks for the key's place again when another repository is typed", async () => {
+  render(<NewProjectForm projects={[]} />)
+  await userEvent.type(screen.getByLabelText("Git repository"), SECRET)
+  await userEvent.click(button("Deploy"))
+  await screen.findByRole("button", { name: "Use a private repository" })
+  await userEvent.type(screen.getByLabelText("Git repository"), "-two")
+  expect(screen.queryByRole("button", { name: "Use a private repository" })).not.toBeInTheDocument()
+})
+
+it("says that a repository read by anybody needs no key", async () => {
+  part("github.com/acme/shop")
+  expect(await screen.findByText(/reads this repository as anybody can/)).toBeInTheDocument()
+  await userEvent.click(button("Check access"))
+  expect(await screen.findByText("The panel can read it.")).toBeInTheDocument()
+})
+
+it("asks for the SSH address of another host", async () => {
+  part("https://git.example.com/acme/shop")
+  expect(await screen.findByText(/Enter its SSH address, such as git@git\.example\.com:acme\/shop\.git/)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Use a private repository" })).not.toBeInTheDocument()
+})
+
+it("says that the old key works until the new one does", async () => {
+  await inUse(SECRET)
+  part(SECRET)
+  expect(await screen.findByText(/deploy key made on/)).toBeInTheDocument()
+  const old = screen.getByText(/^SHA256:/).textContent
+  await userEvent.click(button("Make a new key"))
+  expect(await screen.findByText(/The old key works until a check passes with the new one/)).toBeInTheDocument()
+  expect(screen.getByText(old!)).toBeInTheDocument()
+  await userEvent.click(button("Check access"))
+  await userEvent.click(button("Check access"))
+  await waitFor(() => expect(screen.queryByText(/The old key works/)).not.toBeInTheDocument())
+  expect(screen.queryByText(old!)).not.toBeInTheDocument()
+})
+
+it("shows both fingerprints of a changed host and asks before it accepts", async () => {
+  const moved = "git@git.example.com:acme/moved.git"
+  await backend("/repositories/key", { method: "POST", body: { repository: moved } })
+  part(moved)
+  await userEvent.click(await screen.findByRole("button", { name: "Check access" }))
+  const alert = within(await screen.findByRole("alert"))
+  expect(alert.getAllByText(/^SHA256:/)).toHaveLength(2)
+  await userEvent.click(alert.getByRole("button", { name: "This is the right host" }))
+  expect(sent("POST")).not.toContain("/repositories/host")
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Is this the right Git host?" }))
+  await userEvent.click(dialog.getByRole("button", { name: "This is the right host" }))
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+  expect(sent("POST")).toContain("/repositories/host")
+})
+
+it("removes a key only after asking", async () => {
+  await inUse(SECRET)
+  part(SECRET)
+  await userEvent.click(await screen.findByRole("button", { name: "Remove the key" }))
+  expect(sent("DELETE")).toEqual([])
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove the key" }))
+  expect(await screen.findByText(/reads this repository as anybody can/)).toBeInTheDocument()
+  expect(sent("DELETE")).toHaveLength(1)
+})
+
+it("lets a member copy and check, not change", async () => {
+  await backend("/repositories/key", { method: "POST", body: { repository: SECRET } })
+  part(SECRET, false)
+  expect(await screen.findByRole("button", { name: "Copy deploy key" })).toBeInTheDocument()
+  expect(button("Check access")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Make a new key" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Remove the key" })).not.toBeInTheDocument()
+  expect(screen.getByText("Only team owners and admins can change this.")).toBeInTheDocument()
+})

@@ -8,8 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { AppAdded, Environment } from "@/contract/projects"
+import type { RepositoryCheck } from "@/contract/repositories"
 import { api, reasonOf } from "@/lib/api-client"
 import { appLink } from "@/lib/project-link"
+
+import { RepositoryKeyPart } from "./repository-key"
 
 /** "shop" from "github.com/acme/shop.git" */
 const nameFrom = (repository: string) => /[/:]([^/:]+?)(?:\.git)?\/*$/.exec(repository.trim())?.[1] ?? ""
@@ -19,11 +22,14 @@ export function NewProjectForm({
   projects,
   into,
   environment,
+  canChangeKeys = true,
 }: {
   projects: { slug: string; name: string }[]
   /** The project this was started from, and the environment. The app goes there then. */
   into?: string
   environment?: Environment
+  /** Members see a key and check it. Owners and admins make one. */
+  canChangeKeys?: boolean
 }) {
   const router = useRouter()
   const id = useId()
@@ -34,6 +40,8 @@ export function NewProjectForm({
   const [typedName, setName] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // What the last check found, when the panel couldn't read the repository.
+  const [unread, setUnread] = useState<RepositoryCheck | null>(null)
   // Named after the repository until a name is typed.
   const name = typedName ?? nameFrom(repository)
 
@@ -45,6 +53,19 @@ export function NewProjectForm({
     setProblem(null)
     const place = environment && environment.slug !== "production" ? environment.slug : undefined
     try {
+      // A deployment of a repository that can't be read would only fail, minutes later.
+      const found = await api<RepositoryCheck>("/repositories/check", { method: "POST", body: { repository } })
+      if (!found.readable) {
+        setUnread(found)
+        setProblem(
+          found.reason === "no_access"
+            ? "The panel can't read this repository. Check the address, or use a private repository."
+            : found.message,
+        )
+        sending.current = false
+        return setBusy(false)
+      }
+      setUnread(null)
       const { slug, app, deploymentId } = await api<AppAdded>(
         target
           ? `/console/projects/${encodeURIComponent(target)}/apps${place ? `?${new URLSearchParams({ env: place })}` : ""}`
@@ -69,7 +90,10 @@ export function NewProjectForm({
         <Input
           id={`${id}-repository`} value={repository} autoFocus autoComplete="off" spellCheck={false}
           placeholder="github.com/acme/shop" aria-describedby={`${id}-repository-help`}
-          onChange={(event) => setRepository(event.target.value)}
+          onChange={(event) => {
+            setRepository(event.target.value)
+            setUnread(null)
+          }}
         />
         <p id={`${id}-repository-help`} className="text-[13px] text-muted-foreground">
           It is built with its Dockerfile. Without one, the way to build it is worked out from the code.
@@ -93,6 +117,15 @@ export function NewProjectForm({
         <Input id={`${id}-name`} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </div>
       {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      {unread && (unread.reason === "no_access" || unread.reason === "host_changed") && (
+        <RepositoryKeyPart
+          repository={repository}
+          start={unread.key}
+          canChange={canChangeKeys}
+          onReadable={() => setProblem(null)}
+          inForm
+        />
+      )}
       <div>
         <Button type="submit" variant="primary" disabled={busy}>Deploy</Button>
       </div>
