@@ -3,6 +3,7 @@ import type { PlatformTeam } from "@/contract/platform"
 import type { Deployment, ProjectSummary } from "@/contract/projects"
 
 import { ok, refuse, type Answer } from "./answer"
+import { mailReady } from "./panel-mail"
 import { liveApps, type SamplePlatform } from "./platform"
 import type { Store } from "./store"
 
@@ -91,11 +92,11 @@ function detail(store: Store, team: PlatformTeam, projects: ProjectSummary[]): A
   }
 }
 
-function linkFor(platform: SamplePlatform, slug: string, email: string, now: Date): OwnerLink {
+function linkFor(platform: SamplePlatform, slug: string, email: string, now: Date, emailed: boolean): OwnerLink {
   const expires_at = new Date(now.getTime() + 14 * DAY).toISOString()
   const before = platform.accounts.invites[slug] ?? []
   platform.accounts.invites[slug] = [...before.filter((i) => i.email !== email), { id: crypto.randomUUID(), email, role: "owner", expires_at }]
-  return { email, accept_url: `/auth/accept-invite?token=sample-${slug}`, expires_at }
+  return { email, accept_url: `/auth/accept-invite?token=sample-${slug}`, expires_at, emailed }
 }
 
 /** `/admin/accounts` and what is under it. `ownProjects`: those of the signed-in person's team. */
@@ -132,7 +133,7 @@ export function accounts(
     platform.teams.push(team)
     note("account.create", slug, name)
     note("team.invite", email, "owner")
-    return ok({ account: row(store, team, []), link: linkFor(platform, slug, email, now) }, 201)
+    return ok({ account: row(store, team, []), link: linkFor(platform, slug, email, now, mailReady(store)) }, 201)
   }
 
   const team = platform.teams.find((t) => t.slug === parts[2])
@@ -147,7 +148,7 @@ export function accounts(
     if (home === team) return refuse(409, "They are in this account already. Make them an owner in the list of people.")
     if (home) return refuse(409, TAKEN)
     note("team.invite", email, "owner")
-    return ok(linkFor(platform, team.slug, email, now), 201)
+    return ok(linkFor(platform, team.slug, email, now, mailReady(store)), 201)
   }
   if (method === "DELETE" && parts.length === 5 && parts[3] === "invites") {
     const all = platform.accounts.invites[team.slug] ?? []

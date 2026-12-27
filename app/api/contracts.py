@@ -2,6 +2,25 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
+class SignInWays(BaseModel):
+    # The panel can mail a link for a new password.
+    forgot: bool
+
+
+class ForgotRequest(BaseModel):
+    email: str = Field(max_length=320)
+
+
+class ResetRequest(BaseModel):
+    # The part of the link after the #.
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=1024)
+
+
+class Done(BaseModel):
+    ok: bool = True
+
+
 class SignupRequest(BaseModel):
     """Public signup payload — ONLY these three fields are accepted.
 
@@ -44,7 +63,7 @@ class AuthResponse(BaseModel):
 
 
 class AccountUpdateRequest(BaseModel):
-    full_name: str
+    full_name: str = Field(..., max_length=255)
     email: str
     # Only needed for another email.
     current_password: str = ""
@@ -1402,6 +1421,8 @@ class InviteCreateResponse(BaseModel):
     # Raw token + ready-to-share URL — returned exactly once, never re-fetchable.
     token: str
     accept_url: str
+    # The panel mailed the link too. False while email isn't set up, or after 20 in an hour.
+    emailed: bool = False
 
 
 class InvitePreviewResponse(BaseModel):

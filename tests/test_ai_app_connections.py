@@ -407,17 +407,17 @@ def test_the_migration_goes_up_down_and_up_again(tmp_path):
             "INSERT INTO api_tokens (id, tenant_id, admin_user_id, name, prefix, token_hash, created_at, revoked)"
             " VALUES ('k', 't', 'a', 'old', 'p', 'h', '2026-01-01', 0)"
         )
-    database.move(command.stamp, "0027_mail_backups")
+    database.move(command.stamp, "0030_panel_email")
     assert SIGN_IN <= set(database.move(command.upgrade, "0028_ai_app_sign_in"))
     with database.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT client_id FROM api_tokens").scalar_one() == ""
-    assert not SIGN_IN & set(database.move(command.downgrade, "0027_mail_backups"))
+    assert not SIGN_IN & set(database.move(command.downgrade, "0030_panel_email"))
     assert SIGN_IN <= set(database.move(command.upgrade, "head"))
     database.assert_as_the_models_say(SIGN_IN | {"api_tokens"})
 
 
 def test_the_migration_accepts_tables_that_the_panel_made_when_it_started(tmp_path):
     database = Migrations(tmp_path / "before.db", without=set())
-    database.move(command.stamp, "0027_mail_backups")
+    database.move(command.stamp, "0030_panel_email")
     database.move(command.upgrade, "head")
     database.assert_as_the_models_say(SIGN_IN | {"api_tokens"})

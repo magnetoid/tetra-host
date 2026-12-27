@@ -25,7 +25,8 @@ export type TeamMember = {
 export type TeamInvite = { id: string; email: string; role: string; status: string; created_at: string; expires_at: string }
 export type Team = { members: TeamMember[]; invites: TeamInvite[] }
 /** `POST /team/invites`. `accept_url` has no origin, and is answered only this once. */
-export type InviteCreated = { invite: TeamInvite; token: string; accept_url: string }
+/** `emailed`: the panel mailed the link too. */
+export type InviteCreated = { invite: TeamInvite; token: string; accept_url: string; emailed: boolean }
 /** `GET /auth/invite?token=`, for somebody who isn't signed in. */
 export type InvitePreview = { tenant_name: string; email: string; role: string }
 

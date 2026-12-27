@@ -1,7 +1,7 @@
 """AI apps that connect by signing in
 
 Revision ID: 0028_ai_app_sign_in
-Revises: 0027_mail_backups
+Revises: 0030_panel_email
 Create Date: 2026-12-26
 
 Two new tables, and which app a connection belongs to. A key made by hand has none.
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0028_ai_app_sign_in"
-down_revision: str | None = "0027_mail_backups"
+down_revision: str | None = "0030_panel_email"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

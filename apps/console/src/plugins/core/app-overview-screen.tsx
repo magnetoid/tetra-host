@@ -2,7 +2,7 @@ import Link from "next/link"
 
 import { MakeLiveButton } from "@/components/project/make-live-button"
 import { StatusDot } from "@/components/project/status-dot"
-import { KeepRefreshing } from "@/components/project/use-refresh-while"
+import { StaysCurrent } from "@/components/project/use-refresh-while"
 import type { AppDetail, Deployment } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 import { isRunning, versionName } from "@/lib/format"
@@ -28,6 +28,7 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
   const coming = deployments.find(isRunning)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+      <StaysCurrent busy={coming !== undefined} />
       {preview && (
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg bg-status-live-soft px-3.5 py-2.5">
           <p className="min-w-0 flex-[1_1_200px] wrap-anywhere">
@@ -39,7 +40,6 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
       )}
       {coming && (
         <p className="flex items-center gap-2">
-          <KeepRefreshing />
           <StatusDot tone="live" busy />
           <span className="min-w-0 truncate">
             Deploying now:{" "}

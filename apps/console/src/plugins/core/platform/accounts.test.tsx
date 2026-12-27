@@ -188,9 +188,9 @@ it("makes an account and shows the link for its owner once", async () => {
   expect(client).toHaveBeenCalledWith("/admin/accounts", {
     method: "POST", body: { name: "Blue Door", owner_email: "ida@blue.example", plan_key: "pro" },
   })
-  const link = within(await screen.findByRole("alertdialog", { name: "Send this link to ida@blue.example" }))
+  const link = within(await screen.findByRole("alertdialog", { name: "An invitation is on its way to ida@blue.example" }))
   expect(link.getByText(/^http:\/\/localhost(:\d+)?\/auth\/accept-invite\?token=/)).toBeInTheDocument()
-  expect(link.getByText("It works once, for 14 days, and isn't shown again. If it's lost, make a new one on the account's page.")).toBeInTheDocument()
+  expect(link.getByText("You can also send this link yourself. It works once, for 14 days, and isn't shown again. If it's lost, make a new one on the account's page.")).toBeInTheDocument()
   await userEvent.click(link.getByRole("button", { name: "Done" }))
   expect(router.refresh).toHaveBeenCalled()
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
@@ -204,7 +204,7 @@ it("keeps what was typed when it is refused, and Enter sends it again", async ()
   expect(asked.getByLabelText("Name")).toHaveValue("Blue Door")
   await userEvent.clear(asked.getByLabelText("Owner's email"))
   await userEvent.type(asked.getByLabelText("Owner's email"), "ida@blue.example{Enter}")
-  expect(await screen.findByRole("alertdialog", { name: "Send this link to ida@blue.example" })).toBeInTheDocument()
+  expect(await screen.findByRole("alertdialog", { name: "An invitation is on its way to ida@blue.example" })).toBeInTheDocument()
 })
 
 it("makes accounts without plans too", async () => {

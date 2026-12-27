@@ -436,3 +436,21 @@ def test_quarantine_action_rejects_unknown_action():
 
     with pytest.raises(ProviderAPIError):
         asyncio.run(_client(handler).act_on_quarantine([1], "nuke"))
+
+
+def test_a_silent_mail_server_isnt_asked_again_at_every_reading():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(401, json={})
+
+    async def run():
+        client = _client(handler)
+        for refresh in (False, False, False, True):
+            with pytest.raises(ProviderAPIError):
+                await client.list_domains(refresh=refresh)
+
+    asyncio.run(run())
+    # The three readings share one question. Asking for what is there now is another.
+    assert len(asked) == 2

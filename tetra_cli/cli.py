@@ -125,6 +125,11 @@ def cmd_login(args: argparse.Namespace) -> int:
             code = args.code or input("Two-factor code: ").strip()
             client.login(email, password, code=code)
         else:
+            if exc.status == 401:
+                print(
+                    "Forgot it? Open the panel's sign-in page and choose Forgot your password.",
+                    file=sys.stderr,
+                )
             raise
     admin = client.me()
     key_id, until = _keep_signed_in(client)
@@ -562,7 +567,10 @@ def cmd_team_invite(args: argparse.Namespace) -> int:
     if not isinstance(r, dict) or not r.get("token"):
         return die("could not create invite")
     print(c("✓ invite created", "1;32") + f"  {args.email} ({args.role})")
-    print("  share this link (redeemed in the console):")
+    if r.get("emailed"):
+        print(f"  An invitation is on its way to {args.email}. You can also send the link yourself:")
+    else:
+        print("  share this link (redeemed in the console):")
     _print_link(client, r.get("accept_url", ""))
     return 0
 
@@ -1593,7 +1601,10 @@ def _print_link(client: TetraClient, path: str) -> None:
 
 
 def _print_owner_link(client: TetraClient, link: dict) -> None:
-    print(f"  Send this link to {link['email']}:")
+    if link.get("emailed"):
+        print(f"  An invitation is on its way to {link['email']}. You can also send the link yourself:")
+    else:
+        print(f"  Send this link to {link['email']}:")
     _print_link(client, link["accept_url"])
 
 
@@ -1650,6 +1661,67 @@ def cmd_accounts_new(args: argparse.Namespace) -> int:
 def cmd_accounts_owner_link(args: argparse.Namespace) -> int:
     client = client_from_config()
     _print_owner_link(client, client.account_owner_link(args.slug, args.email))
+    return 0
+
+
+_MAIL_FIELDS = ("host", "port", "security", "username", "from_address", "from_name", "reply_to", "enabled")
+
+
+def _print_panel_mail(setup: dict) -> None:
+    password = "a password is kept" if setup["has_password"] else "no password"
+    if not setup["password_readable"]:
+        password = "The password can't be read any more. Type it again: tetra panel-mail set --password"
+    print_table(["", ""], [
+        ["server", f"{setup['host'] or '(none)'}:{setup['port']} ({setup['security']})"],
+        ["user name", setup["username"] or "(none)"],
+        ["password", password],
+        ["from", f"{setup['from_name']} <{setup['from_address']}>".strip()],
+        ["reply-to", setup["reply_to"] or "(none)"],
+        ["links lead to", setup["console_url"] or "nowhere: set CONSOLE_URL on the server"],
+    ])
+    if setup["ready"]:
+        print(c("✓", "32") + " Sending is on")
+    elif not setup["enabled"]:
+        print("Sending is off. Switch it on with: tetra panel-mail set --on")
+    else:
+        print(c("!", "33") + " Nothing is sent until what is missing above is put right")
+
+
+def cmd_panel_mail_show(args: argparse.Namespace) -> int:
+    _print_panel_mail(client_from_config().panel_mail())
+    return 0
+
+
+def cmd_panel_mail_set(args: argparse.Namespace) -> int:
+    client = client_from_config()
+    setup = {name: value for name, value in client.panel_mail().items() if name in _MAIL_FIELDS}
+    for name in _MAIL_FIELDS:
+        if getattr(args, name) is not None:
+            setup[name] = getattr(args, name)
+    # Never an argument: it would stay in the shell's history.
+    setup["password"] = getpass.getpass("SMTP password: ") if args.password else ""
+    _print_panel_mail(client.set_panel_mail(setup))
+    return 0
+
+
+def cmd_panel_mail_test(args: argparse.Namespace) -> int:
+    result = client_from_config().test_panel_mail()
+    if not result["sent"]:
+        return die(f"the test message wasn't sent: {result['answer']}")
+    print(c("✓", "32") + " a test message is on its way to your address")
+    return 0
+
+
+def cmd_panel_mail_log(args: argparse.Namespace) -> int:
+    messages = client_from_config().panel_mail_log()["messages"]
+    if not messages:
+        print("Nothing was sent yet.")
+        return 0
+    print_table(["WHEN", "TO", "WHAT", "STATE", "TRIES", "THE SERVER SAID"], [
+        [_utc_minute(m["created_at"]), m["to_address"], m["kind"], status_color(m["status"]), str(m["tries"]),
+         m["last_error"]]
+        for m in messages
+    ])
     return 0
 
 
@@ -4055,6 +4127,32 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("slug")
     sp.add_argument("email")
     sp.set_defaults(func=cmd_accounts_cancel_link)
+
+    panel_mail = sub.add_parser(
+        "panel-mail", help="the panel's own email: its setup and what it sent (platform admins)"
+    ).add_subparsers(dest="panel_mail_cmd", required=True)
+    panel_mail.add_parser("show", help="how it is set up; never the password").set_defaults(
+        func=cmd_panel_mail_show
+    )
+    sp = panel_mail.add_parser("set", help="change the setup; what isn't named stays as it is")
+    sp.add_argument("--host", help="the SMTP server")
+    sp.add_argument("--port", type=int)
+    sp.add_argument("--security", choices=["starttls", "tls", "none"])
+    sp.add_argument("--user", dest="username", help="the user name at the server")
+    sp.add_argument("--password", action="store_true", help="ask for a new password here; it is never an argument")
+    sp.add_argument("--from", dest="from_address", metavar="EMAIL", help="the address messages come from")
+    sp.add_argument("--name", dest="from_name", help="the name beside that address")
+    sp.add_argument("--reply-to", dest="reply_to", metavar="EMAIL")
+    switch = sp.add_mutually_exclusive_group()
+    switch.add_argument("--on", dest="enabled", action="store_true", default=None, help="send email")
+    switch.add_argument("--off", dest="enabled", action="store_false", default=None, help="send nothing")
+    sp.set_defaults(func=cmd_panel_mail_set)
+    panel_mail.add_parser("test", help="send a test message to your own address").set_defaults(
+        func=cmd_panel_mail_test
+    )
+    panel_mail.add_parser("log", help="the last 50 messages, without their text").set_defaults(
+        func=cmd_panel_mail_log
+    )
 
     tenants = sub.add_parser("tenants", help="manage tenants (platform-admin)").add_subparsers(
         dest="tenants_cmd", required=True

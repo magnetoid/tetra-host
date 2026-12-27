@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, Text, false
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -48,5 +48,7 @@ class AdminUser(Base):
     totp_backup_codes: Mapped[str | None] = mapped_column(Text)
     # The time step of the last code that was accepted. That one and older ones don't work again.
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    # False for people who sign in through their company's sign-in only: they get no link for a new password.
+    has_password: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
 
     tenant = relationship("Tenant", back_populates="admins")

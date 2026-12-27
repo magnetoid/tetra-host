@@ -10,13 +10,13 @@ tenant-scoped and fail closed.
 import hashlib
 import logging
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AdminUser, Tenant, TenantInvite
+from app.models import AdminUser, OutgoingMail, Tenant, TenantInvite
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_API, KIND_MCP
 from app.models.team import (
@@ -25,14 +25,19 @@ from app.models.team import (
     INVITE_ACCEPTED,
     INVITE_PENDING,
     INVITE_REVOKED,
+    INVITE_TTL_DAYS,
 )
 from app.modules.auth.service import AuthService
+from app.services import mail_texts
 from app.services.api_tokens import ApiTokenService
+from app.services.outbox import Outbox, console_link, one_address
 from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
 
 LAST_OWNER = "An account must keep at least one owner."
+# A team's invitations that the panel mails in an hour. More are made, and their links shown, unmailed.
+INVITES_MAILED_AN_HOUR = 20
 
 
 class TeamError(Exception):
@@ -68,6 +73,8 @@ class TeamService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.auth = AuthService(session)
+        # Whether the last invitation made here was also mailed.
+        self.emailed = False
 
     # ── Reads ────────────────────────────────────────────────────────────
     async def list_members(self, tenant_id: str) -> list[AdminUser]:
@@ -126,7 +133,7 @@ class TeamService:
             raise TeamError("Role must be 'admin' or 'member'.")
 
         normalized = self.auth.normalize_email(email)
-        if not normalized or "@" not in normalized:
+        if not one_address(normalized or ""):
             raise TeamError("A valid email is required.")
 
         # Already an active member of THIS tenant → nothing to invite.
@@ -166,7 +173,37 @@ class TeamService:
             "invite %s created for tenant %s (role %s, by admin %s)",
             invite.id, tenant_id, role, inviter.id,
         )
+        self.emailed = await self._mail_invite(invite, inviter, raw_token, as_owner)
         return invite, raw_token
+
+    async def _mail_invite(self, invite: TenantInvite, inviter: AdminUser, raw_token: str, as_owner: bool) -> bool:
+        """Mail the link, if email is set up. The invitation is made either way."""
+        try:
+            link = console_link(f"/auth/accept-invite?token={raw_token}")
+            if link is None:
+                return False
+            team = await self.session.get(Tenant, invite.tenant_id)
+            name = team.name if team is not None else ""
+            if as_owner:
+                kind, text = "owner_link", mail_texts.owner_invitation(name, link, INVITE_TTL_DAYS)
+            else:
+                # So that a team can't be used to send mail to strangers in bulk.
+                lately = await self.session.scalar(
+                    select(func.count())
+                    .select_from(OutgoingMail)
+                    .where(
+                        OutgoingMail.tenant_id == invite.tenant_id,
+                        OutgoingMail.kind == "invite",
+                        OutgoingMail.created_at > datetime.now(UTC) - timedelta(hours=1),
+                    )
+                )
+                if (lately or 0) >= INVITES_MAILED_AN_HOUR:
+                    return False
+                kind, text = "invite", mail_texts.invitation(name, inviter.email, link, INVITE_TTL_DAYS)
+            return await Outbox(self.session).tell(kind, invite.email, text, tenant_id=invite.tenant_id)
+        except Exception:  # noqa: BLE001 — the link is shown to the inviter anyway
+            logger.exception("an invitation couldn't be mailed")
+            return False
 
     async def revoke_invite(self, tenant_id: str, invite_id: str) -> TenantInvite:
         result = await self.session.execute(
@@ -235,6 +272,7 @@ class TeamService:
         admin.full_name = full_name.strip() or invite.email
         # The new hash ends the sign-ins from before, too.
         admin.password_hash = self.auth.hash_password(password)
+        admin.has_password = True
         admin.role = invite.role
         admin.is_active = True
         try:

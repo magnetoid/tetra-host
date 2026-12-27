@@ -1297,6 +1297,18 @@ def test_an_invitation_is_a_link_that_can_be_sent(monkeypatch, capsys, command, 
     out = capsys.readouterr().out
     assert link in out
     assert ("Put your console's address in front of it." in out) is hint
+    assert "on its way" not in out
+
+
+@pytest.mark.parametrize("command", [
+    ["team", "invite", "ana@harbor.example"], ["accounts", "owner-link", "harbor", "ana@harbor.example"],
+])
+def test_an_invitation_that_was_mailed_says_so(monkeypatch, capsys, command):
+    _accounts_answer(monkeypatch, {"token": "raw", **OWNER_LINK, "emailed": True}, [])
+    assert main(command) == 0
+    out = capsys.readouterr().out
+    assert "An invitation is on its way to ana@harbor.example." in out
+    assert "/auth/accept-invite?token=raw" in out
 
 
 def test_a_link_to_a_wrong_address_is_cancelled(monkeypatch, capsys):
@@ -3182,3 +3194,90 @@ def test_plans_create_asks_for_all_it_needs(missing, capsys):
         build_parser().parse_args(given)
     assert missing in capsys.readouterr().err
     assert build_parser().parse_args(["plans", "edit", "p1", "--name", "n"]).mem_mb is None
+
+
+MAIL_SETUP = {
+    "host": "smtp.host.test", "port": 587, "security": "starttls", "username": "no-reply@host.test",
+    "has_password": True, "password_readable": True, "from_address": "no-reply@host.test", "from_name": "Panel",
+    "reply_to": "", "enabled": True, "console_url": "https://console.test", "ready": True,
+}
+
+
+def test_panel_mail_show(monkeypatch, capsys):
+    asked = []
+    _accounts_answer(monkeypatch, MAIL_SETUP, asked)
+    assert main(["panel-mail", "show"]) == 0
+    assert asked == [("GET", "/api/v1/admin/mail", None)]
+    out = capsys.readouterr().out
+    for text in ("smtp.host.test", "587", "starttls", "no-reply@host.test", "a password is kept", "Sending is on"):
+        assert text in out, text
+
+
+def test_panel_mail_show_says_what_is_missing(monkeypatch, capsys):
+    _accounts_answer(monkeypatch, {**MAIL_SETUP, "password_readable": False, "console_url": "", "ready": False}, [])
+    assert main(["panel-mail", "show"]) == 0
+    out = capsys.readouterr().out
+    assert "The password can't be read any more. Type it again" in out
+    assert "CONSOLE_URL" in out and "Sending is on" not in out
+
+
+def test_panel_mail_set_asks_for_the_password_on_the_terminal(monkeypatch, capsys):
+    asked = []
+    _accounts_answer(monkeypatch, MAIL_SETUP, asked)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "typed-s3cret")
+    assert main(["panel-mail", "set", "--host", "smtp2.host.test", "--port", "465", "--security", "tls",
+                 "--password", "--on"]) == 0
+    assert asked[0] == ("GET", "/api/v1/admin/mail", None)
+    method, path, body = asked[1]
+    assert (method, path) == ("PUT", "/api/v1/admin/mail")
+    assert body == {
+        "host": "smtp2.host.test", "port": 465, "security": "tls", "username": "no-reply@host.test",
+        "password": "typed-s3cret", "from_address": "no-reply@host.test", "from_name": "Panel", "reply_to": "",
+        "enabled": True,
+    }
+    assert "typed-s3cret" not in capsys.readouterr().out
+
+
+def test_panel_mail_set_keeps_the_password_when_it_isnt_asked_for(monkeypatch):
+    asked = []
+    _accounts_answer(monkeypatch, MAIL_SETUP, asked)
+    assert main(["panel-mail", "set", "--off"]) == 0
+    assert asked[1][2]["password"] == "" and asked[1][2]["enabled"] is False
+
+
+def test_the_smtp_password_is_never_an_argument():
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["panel-mail", "set", "--password", "typed-s3cret"])
+
+
+def test_panel_mail_test(monkeypatch, capsys):
+    asked = []
+    _accounts_answer(monkeypatch, {"sent": False, "answer": "535 authentication failed"}, asked)
+    assert main(["panel-mail", "test"]) == 1
+    assert asked == [("POST", "/api/v1/admin/mail/test", None)]
+    assert "535 authentication failed" in capsys.readouterr().err
+    _accounts_answer(monkeypatch, {"sent": True, "answer": "Sent"}, [])
+    assert main(["panel-mail", "test"]) == 0
+
+
+def test_panel_mail_log(monkeypatch, capsys):
+    asked = []
+    message = {
+        "id": "m1", "created_at": "2026-12-27T10:00:00Z", "to_address": "ann@example.com", "kind": "invite",
+        "status": "failed", "tries": 4, "last_error": "550 no such user",
+    }
+    _accounts_answer(monkeypatch, {"messages": [message]}, asked)
+    assert main(["panel-mail", "log"]) == 0
+    assert asked == [("GET", "/api/v1/admin/mail/messages", None)]
+    out = capsys.readouterr().out
+    for text in ("ann@example.com", "invite", "failed", "550 no such user", "2026-12-27 10:00"):
+        assert text in out, text
+
+
+def test_a_wrong_password_at_login_says_how_to_get_a_new_one(monkeypatch, capsys):
+    refused = httpx.MockTransport(lambda request: httpx.Response(401, json={"detail": "Invalid credentials."}))
+    real = TetraClient
+    monkeypatch.setattr("tetra_cli.cli.TetraClient", lambda url, token="": real(url, token, transport=refused))
+    assert main(LOGIN) != 0
+    said = capsys.readouterr().err
+    assert "Invalid credentials." in said and "Forgot your password" in said

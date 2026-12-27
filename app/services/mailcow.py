@@ -239,7 +239,9 @@ class MailcowClient:
 
         if refresh:
             await self.cache.delete("mailcow:domains")
-        return await self.cache.get_or_set("mailcow:domains", settings.provider_cache_ttl_seconds, fetch)
+        return await self.cache.ask(
+            "mailcow:domains", settings.provider_cache_ttl_seconds, fetch, keep=ProviderAPIError
+        )
 
     async def list_mailboxes(self, refresh: bool = False) -> list[MailcowMailbox]:
         if not self.is_configured():

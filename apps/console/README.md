@@ -81,9 +81,11 @@ lead there through `src/lib/old-app-address.ts`. Make links with `appLink` and `
 
 Old addresses of the classic dashboard lead to their new place through `MOVED` in `src/lib/classic.ts`, with or without the classic dashboard.
 Registering, invitations (`/auth/accept-invite`), single sign-on (`/auth/sso/...`), `/docs` and `/status` have the same
-addresses as before, because they are in e-mails and at identity providers.
+addresses as before, because they are in e-mails and at identity providers. So must `/auth/reset` stay: the panel's
+email leads there, with what it carries after a `#`. `/auth/forgot` asks for such a link, and the sign-in page offers it
+only when `GET /auth/ways` says that the panel can send one.
 
-Platform admin (overview, accounts, admins, plans, AI credits, the audit log and plugins) is here, at `/admin`, with its own menu in place of the main one. The classic
+Platform admin (overview, accounts, admins, plans, AI credits, backups, email, the audit log and plugins) is here, at `/admin`, with its own menu in place of the main one. The classic
 dashboard's `/super-admin`, `/tenants`, `/plans`, `/credits` and `/audit` lead there. A section may have pages of its own
 under it, as `/admin/accounts/[slug]` has: `AdminPage` hands the rest of the address to the section's screen as `rest`.
 
@@ -101,6 +103,9 @@ To add something to a plugin:
    tests/test_plugin_manifests.py`, which writes them to `src/sample/manifests.json` for the sample and the tests.
 2. Write the screen in `src/plugins/<plugin>/`.
 3. Name it in `src/plugins/<plugin>/index.ts`, under the same place and id.
+
+A page whose content changes by itself uses `StaysCurrent` (or `useStaysCurrent`), so that nobody has to reload it.
+Forms and settings don't.
 
 A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
 A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
