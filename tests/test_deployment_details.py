@@ -489,10 +489,16 @@ def test_an_app_removed_during_a_deployment_stays_removed(client, host, monkeypa
             await asyncio.sleep(0)
         row = await DeploysService(None).deploy_again(team, "blog")
         await (began if moment == "build" else reached.wait())
-        async with session_scope() as session:
-            await AppsService(_request()).remove_for_tenant(session, team, "blog")
+
+        async def remove():
+            async with session_scope() as session:
+                await AppsService(_request()).remove_for_tenant(session, team, "blog")
+
+        removing = asyncio.create_task(remove())
+        while row not in deploys._removed and not removing.done():
+            await asyncio.sleep(0)  # until it waits for the deployment
         go.set()
-        await settled()
+        await removing
         assert host.images == {}
         assert (await deployment(row)).status == "cancelled"
 

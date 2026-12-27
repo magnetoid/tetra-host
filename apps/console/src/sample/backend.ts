@@ -31,6 +31,7 @@ import { logs, logsCard } from "./logs"
 import { forgetPlaces, projectMap, savePlaces } from "./map"
 import { newcomers, team } from "./team"
 import { templates } from "./templates"
+import { changeVolumes, volumesOf } from "./volumes"
 import { teamsUse } from "./usage"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
@@ -440,19 +441,14 @@ function allVisitors(store: Store, period: string | null, now: Date): AllAnalyti
   return { period: periodOf(period), requests: sum("requests"), visitors: sum("visitors"), pageviews: sum("pageviews"), projects }
 }
 
-/** Made up, the same each time: only Field Notes keeps files of its own. */
-function volumes(project: StoredProject, env: string, name: string | null): Answer {
+function volumes(project: StoredProject, env: string, name: string | null, now: Date): Answer {
   const apps = project.services.filter((s) => s.kind === "app" && s.env === env)
   const app = name ? apps.find((s) => s.name === name) : apps.find((s) => s.name === project.mainApp) ?? apps[0]
   if (name && !app) return refuse(404, "This app isn't in this environment.")
-  if (!app) return ok({ app: null, note: "Add an app first.", mounts: [] })
-  const mounts = project.slug === "field-notes"
-    ? [
-        { service: "app", type: "volume", name: `${project.slug}_uploads`, destination: "/app/uploads", readOnly: false },
-        { service: "app", type: "bind", name: "", destination: "/app/config.json", readOnly: true },
-      ]
-    : []
-  return ok({ app: app.name, note: "", mounts })
+  if (!app) {
+    return ok({ app: null, project: null, note: "Add an app first.", canChange: false, fromGit: false, preview: false, mounts: [], volumes: [] })
+  }
+  return volumesOf(project, app, now)
 }
 
 /** Like the real one: a staging environment, empty until an app goes there. */
@@ -615,6 +611,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return mail(store, method, parts, query, data, now)
   }
   if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2])
+  if (["POST apps/*/volumes", "PATCH apps/*/volumes/*", "DELETE apps/*/volumes/*"].some(at)) {
+    return changeVolumes(store, method, parts, query, data, now)
+  }
   if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {
     if (!isPluginOn(store, "templates")) return refuse(404, "plugin_disabled")
     return templates(store, method, parts, data)
@@ -698,7 +697,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return ok(null, 204)
   }
   if (at("POST console/projects/*/services/*/move")) return moveService(store, project, parts[4], query, data, now)
-  if (at("GET console/projects/*/volumes")) return volumes(project, query("env") ?? "production", query("app"))
+  if (at("GET console/projects/*/volumes")) return volumes(project, query("env") ?? "production", query("app"), now)
   if (at("POST console/projects/*/environments")) return addEnvironment(project, String(data.name ?? ""))
   if (at("DELETE console/projects/*/environments/*")) return deleteEnvironment(project, parts[4])
   if (at("POST console/projects/*/apps")) return addApp(store, project, data, query("env") ?? "production", now)
@@ -752,7 +751,10 @@ function removeService(store: Store, project: StoredProject, id: string, query: 
     forgetDatabase(store, id)
     return ok(null, 204)
   }
-  if (service.origin !== "git" && query("data") !== "true") {
+  // An app from Git leaves only what is in its volumes.
+  const holds = service.origin !== "git" || project.volumes?.[id]?.some((v) => v.holds)
+  if (project.volumes) delete project.volumes[id]
+  if (holds && query("data") !== "true") {
     project.kept = [...(project.kept ?? []), { id: `kept-${id}`, name: service.name, removedAt: now.toISOString(), env }]
   }
   project.services = project.services.filter((s) => !(s.kind === "app" && s.name === service.name && (s.env === env || isPreview(project, s.env))))

@@ -16,6 +16,7 @@ import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
 import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
 import { STARTS_OFF } from "./manifests"
 import type { SampleDeployKey } from "./repositories"
+import type { StoredVolume } from "./volumes"
 
 /** In-memory data for trying the console. Everything here is invented. */
 
@@ -55,6 +56,8 @@ export type StoredProject = {
   settings: Record<string, Record<string, string>>
   /** Of each app in production. Previews and staging read them too. */
   variables: Record<string, { key: string; value: string; secret: boolean }[]>
+  /** The folders that an app from Git keeps, by the app's id. */
+  volumes?: Record<string, StoredVolume[]>
 }
 
 export type StoredZone = {
@@ -280,6 +283,7 @@ export function createStore(now: Date): Store {
         "ai-access": { limit: "20" },
       },
       variables: {},
+      volumes: { web: [{ name: "uploads", path: "/app/uploads", attached: true, runs: "/app/uploads", holds: true, changed: 0 }] },
     },
     {
       slug: "old-journal",

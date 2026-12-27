@@ -37,6 +37,12 @@ it("says when the last deployment failed", () => {
   expect(row("Field Notes")).toHaveTextContent("Failed 15 Dec, old version still live")
 })
 
+it("says when the version that failed is the one that is live", () => {
+  open(projects.map((p) => ({ ...p, deployments: p.deployments.map((d) => (d.status === "error" ? { ...d, liveAt: d.createdAt } : d)) })))
+  expect(row("Field Notes")).toHaveTextContent("Failed 15 Dec, still live")
+  expect(row("Field Notes")).not.toHaveTextContent("old version")
+})
+
 it("doesn't say live when the server couldn't be asked", () => {
   open(projects.map((p) => ({ ...p, state: "unknown" })))
   expect(row("Harbor Cafe")).toHaveTextContent("Deployed 13 Dec")

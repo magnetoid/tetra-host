@@ -1120,15 +1120,57 @@ def cmd_apps_restart(args: argparse.Namespace) -> int:
 
 
 def cmd_apps_volumes(args: argparse.Namespace) -> int:
+    if args.action:
+        return _change_volume(args)
     result = client_from_config().apps_volumes(args.project)
     mounts = result.get("mounts", []) if isinstance(result, dict) else []
-    if not mounts:
+    volumes = result.get("volumes", []) if isinstance(result, dict) else []
+    if not mounts and not volumes:
         print(c("no volumes or mounts", "90"))
         return 0
     for m in mounts:
         mode = "ro" if m.get("read_only") else "rw"
         name = m.get("name") or f"({m.get('type', '')})"
         print(f"{m.get('service', ''):<16} {name:<32} {m.get('destination', '')}  {c(mode, '90')}")
+    if volumes:
+        print("\nFolders the app keeps through its deploys:")
+    for v in volumes:
+        if not v["attached"]:
+            state = "Not used by the app"
+        elif v["in_use"] is None:
+            state = "unknown"
+        else:
+            state = "in use" if v["in_use"] else "from the next deploy"
+        print(f"{v['name']:<16} {v['path']:<32} {c(state, '90')}")
+    return 0
+
+
+def _change_volume(args: argparse.Namespace) -> int:
+    app, name, path = args.project, args.name, args.path
+    if not name or bool(path) != (args.action in ("add", "move")):
+        needs = "NAME PATH" if args.action in ("add", "move") else "NAME"
+        return die(f"say: tetra apps volumes {app} {args.action} {needs}")
+    client = client_from_config()
+    if args.action == "delete":
+        if not args.yes:
+            if not sys.stdin.isatty():
+                return die("add --yes to delete the volume and its files without a question")
+            if input(f"This deletes the files of '{name}'. Type its name to go on: ").strip() != name:
+                return die("that isn't the volume's name, so nothing was deleted")
+        client.app_volume_delete(app, name)
+        print(c("✓", "32") + f" deleted {name} and its files")
+        return 0
+    if args.action == "add":
+        client.app_volume_add(app, name, path)
+        print(c("✓", "32") + f" {name} keeps {path}. Files that are in it now come along.")
+    elif args.action == "move":
+        client.app_volume_change(app, name, path=path)
+        print(c("✓", "32") + f" {name} keeps {path}")
+    else:
+        client.app_volume_change(app, name, attached=args.action == "attach")
+        print(c("✓", "32") + (f" {name} is attached again" if args.action == "attach" else
+                             f" {name} is detached. Its files stay, but aren't backed up any more."))
+    print(f"The change applies at the next deploy. Run: tetra deploys redeploy {app}")
     return 0
 
 
@@ -3677,8 +3719,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp = apps.add_parser("restart", help="restart an installed app's containers")
     sp.add_argument("project")
     sp.set_defaults(func=cmd_apps_restart)
-    sp = apps.add_parser("volumes", help="list an app's volumes and mounts")
+    sp = apps.add_parser("volumes", help="list an app's volumes, or change those of an app from Git")
     sp.add_argument("project")
+    sp.add_argument("action", nargs="?", choices=["add", "move", "detach", "attach", "delete"])
+    sp.add_argument("name", nargs="?", help="the volume, such as uploads")
+    sp.add_argument("path", nargs="?", help="for add and move: the folder in the app, such as /app/uploads")
+    sp.add_argument("--yes", action="store_true", help="delete without typing the name")
     sp.set_defaults(func=cmd_apps_volumes)
     sp = apps.add_parser("rm", help="remove an installed app")
     sp.add_argument("project")

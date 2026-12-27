@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, String, Text
+from sqlalchemy import JSON, ColumnElement, DateTime, String, Text, or_
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -61,3 +61,8 @@ class Deployment(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+
+def went_live() -> ColumnElement[bool]:
+    """Also a version that failed only after it took over, and stayed."""
+    return or_(Deployment.status == STATUS_READY, Deployment.live_at.is_not(None))

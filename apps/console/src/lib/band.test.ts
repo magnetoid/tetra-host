@@ -27,6 +27,12 @@ it("marks a failure without splitting the version", () => {
   expect(band.failures).toEqual([{ ids: ["x"], atPct: near(66.7) }])
 })
 
+it("shows a version that failed after it took over as one that was live", () => {
+  const band = buildBand([failed("x", 5, { liveAt: ready("x", 5).liveAt }), ready("a", 20)], now)
+  expect(band.blocks.map((b) => [b.ids, b.live])).toEqual([[["a"], false], [["x"], true]])
+  expect(band.failures).toEqual([])
+})
+
 it("leaves out cancelled and running deployments", () => {
   const band = buildBand(
     [ready("c", 1, { status: "cancelled", liveAt: null }), ready("r", 0, { status: "building", liveAt: null })], now,

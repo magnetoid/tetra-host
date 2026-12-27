@@ -104,7 +104,8 @@ function lastChange({ state, deployments }: ProjectSummary): { name?: string; te
   const name = versionName(latest)
   if (latest.status === "error") {
     const day = formatDay(latest.createdAt)
-    return { name, failed: true, text: state === "live" ? `Failed ${day}, old version still live` : `Failed ${day}` }
+    if (state !== "live") return { name, failed: true, text: `Failed ${day}` }
+    return { name, failed: true, text: `Failed ${day}, ${latest.liveAt ? "still live" : "old version still live"}` }
   }
   if (!latest.liveAt) return { name, text: "Deploying now" }
   const day = formatDay(latest.liveAt)

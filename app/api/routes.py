@@ -37,9 +37,7 @@ from app.api.contracts import (
     AppEnvVarRequest,
     AppEnvVarSummary,
     AppInstallRequest,
-    AppMount,
     AppTemplateSummary,
-    AppVolumesResponse,
     AuditEventSummary,
     AuditLogResponse,
     AuthResponse,
@@ -1957,22 +1955,6 @@ async def api_apps_restart(
         raise _engine_exc_to_http(exc) from exc
     record(session, current_admin, "app.restart", project)
     return AppActionResponse(message="App restarted.", project=project)
-
-
-@router.get("/apps/{project}/volumes", response_model=AppVolumesResponse)
-async def api_apps_volumes(
-    project: str,
-    request: Request,
-    session: AsyncSession = DB_SESSION,
-    current_admin: AdminUser = Depends(get_current_api_admin),
-) -> AppVolumesResponse:
-    """The app's volumes and bind mounts: service, volume name and container path."""
-    service = AppsService(request)
-    try:
-        mounts = await service.volumes_for_tenant(session, current_admin.tenant_id, project)
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise _engine_exc_to_http(exc) from exc
-    return AppVolumesResponse(project=project, mounts=[AppMount(**m) for m in mounts])
 
 
 @router.delete("/apps/{project}", response_model=AppActionResponse)

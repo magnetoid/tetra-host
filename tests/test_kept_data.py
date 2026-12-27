@@ -399,3 +399,17 @@ def test_a_previews_environment_stays_while_it_holds_data(client, shop, volumes)
 
     _environment = _environment_of("shop")
     assert asyncio.run(main()) == ("preview-menu", None)
+
+
+def test_what_is_kept_of_an_app_adds_up_and_stays_its_teams(client, shop):  # noqa: F811
+    async def go():
+        team, other = await team_id("acme"), await team_id("other")
+        async with session_scope() as session:
+            await kept_data.keep(session, team, "old", "", ["old_b"])
+            row = await kept_data.keep(session, team, "old", "", ["old_a"])
+            assert row.volumes == ["old_a", "old_b"]
+            with pytest.raises(DockerEngineError):
+                await kept_data.keep(session, other, "old", "", ["old_c"])
+            assert (row.tenant_id, row.volumes) == (team, ["old_a", "old_b"])
+
+    asyncio.run(go())

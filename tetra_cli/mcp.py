@@ -253,7 +253,8 @@ _TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "app_volumes",
-        "description": "An app's volumes and mounts: service, volume name and container path.",
+        "description": "An app's volumes and mounts, and the folders that an app from Git keeps through "
+        "its deploys, with whether the running version has each one.",
         "inputSchema": _schema(_project_arg("App/project name"), ["project"]),
         "write": False,
         "handler": lambda c, a: c.apps_volumes(a["project"]),
@@ -504,6 +505,22 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.check_repository(a["repository"]),
     },
     {
+        "name": "add_app_volume",
+        "description": (
+            "Keep a folder of an app from Git through its deploys. Files that are in it now come along "
+            "at the next deploy, which stops the app while they are copied."
+        ),
+        "inputSchema": _schema(
+            {**_project_arg("App/project name"),
+             "name": {"type": "string", "description": "At most 30 of a-z, 0-9 and dashes, such as uploads"},
+             "path": {"type": "string", "description": "The folder in the app, such as /app/uploads"},
+             **_CONFIRM},
+            ["project", "name", "path", "confirm"],
+        ),
+        "write": True,
+        "handler": lambda c, a: c.app_volume_add(a["project"], a["name"], a["path"]),
+    },
+    {
         "name": "make_deploy_key",
         "description": (
             "Make a new deploy key for a private repository and return its public half, which a person "
@@ -749,7 +766,7 @@ _TOOLS: list[dict[str, Any]] = [
 # question mark would lead somewhere the tool was never meant to go, such as a password.
 _FREE_TEXT = frozenset({
     "address", "commit", "confirm", "description", "engine", "environment_id", "git_url", "goto",
-    "key", "name", "period", "ref", "repository", "value", "version",
+    "key", "name", "path", "period", "ref", "repository", "value", "version",
 })
 _IN_ADDRESS = re.compile(r"[A-Za-z0-9@][\w.@:+-]*", re.ASCII)
 

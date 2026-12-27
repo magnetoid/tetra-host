@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AppSettings, DeployHook, Deployment
-from app.models.deployment import KIND_DEPLOYMENT, STATUS_READY
+from app.models.deployment import KIND_DEPLOYMENT, went_live
 from app.services.builder import BuildOptions
 from app.services.docker_engine import DockerEngineError
 from app.services.health import DEFAULT_SECONDS
@@ -165,7 +165,7 @@ class AppSettingsService:
             .where(
                 Deployment.tenant_id == (tenant_id or ""),
                 Deployment.project == project,
-                Deployment.status == STATUS_READY,
+                went_live(),
                 Deployment.removed_at.is_(None),
             )
             .order_by(Deployment.created_at.desc())

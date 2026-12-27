@@ -449,6 +449,16 @@ class TetraClient:
     def apps_volumes(self, project: str) -> Any:
         return self._request("GET", f"/apps/{project}/volumes")
 
+    def app_volume_add(self, project: str, name: str, path: str) -> Any:
+        return self._request("POST", f"/apps/{project}/volumes", json_body={"name": name, "path": path})
+
+    def app_volume_change(self, project: str, name: str, **changes: Any) -> Any:
+        """``path``, or ``attached``: whether the app has it from the next deploy on."""
+        return self._request("PATCH", f"/apps/{project}/volumes/{name}", json_body=changes)
+
+    def app_volume_delete(self, project: str, name: str) -> Any:
+        return self._request("DELETE", f"/apps/{project}/volumes/{name}", params={"confirm": name})
+
     def apps_rm(self, project: str, volumes: bool = False) -> Any:
         return self._request("DELETE", f"/apps/{project}", params={"volumes": "1"} if volumes else None)
 

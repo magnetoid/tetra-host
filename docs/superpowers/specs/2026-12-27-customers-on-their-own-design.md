@@ -97,8 +97,9 @@ In an app's **Volumes**, which only lists today: **Add a volume**, with a name (
 (`/app/uploads`). "Files in this folder stay when you deploy. Everything else starts fresh." The change applies at the
 next deploy, and the screen offers **Deploy now**.
 
-**Files that are already in the folder come along.** At that first deploy the panel pauses the running version, copies
-the folder into the new volume, and only then swaps. If copying fails, the deploy fails and the running version goes
+**Files that are already in the folder come along.** At that first deploy the panel stops the running version, copies
+the folder into the new volume, and only then swaps. (Stops, not pauses: Docker wakes a paused app when it is replaced,
+and what it writes then would be lost.) If copying fails, the deploy fails and the running version goes
 on, with its files. The same happens when the folder of an empty volume is changed.
 
 The folder can be changed later; the name can't. **Detach** leaves the files and lists the volume as "Not used by the
@@ -142,8 +143,8 @@ gone, the new one stays up and the deploy is shown as failed.
 - Removing the app now offers **Also delete its data** for Git apps too, off by default. Kept volumes are listed under
   the project's kept data, as for installed apps.
 - **A bug to fix on the way:** an app removed while it is being deployed loses its volumes
-  (`_replace` calls `remove_stack(volumes=True)`). Removal has to tell the deployment whether to keep the data, and
-  whichever of the two finishes last records what is left, so no volume stays behind without an owner.
+  (`_replace` calls `remove_stack(volumes=True)`). Removal ends the deployment and
+  waits for it, so that it always finishes last, records what is left, and no volume stays behind without an owner.
 - What a volume takes on the disk is already measured once a day and shown in Usage. There is no limit yet, and the
   screen doesn't promise one.
 

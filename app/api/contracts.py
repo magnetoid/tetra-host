@@ -527,11 +527,6 @@ class AppMount(BaseModel):
     read_only: bool = False
 
 
-class AppVolumesResponse(BaseModel):
-    project: str
-    mounts: list[AppMount] = []
-
-
 class InfraServerCreateRequest(BaseModel):
     name: str
     server_type: str = ""  # empty = platform default (role-aware)

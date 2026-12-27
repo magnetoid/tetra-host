@@ -51,7 +51,8 @@ export function buildBand(deployments: Deployment[], now: Date, days = BAND_DAYS
   while (joined.length > MOST_BLOCKS) joinNarrowest(joined)
 
   const failures = deployments
-    .filter((d) => d.status === "error")
+    // One that failed only after it took over was live, and has a block.
+    .filter((d) => d.status === "error" && !d.liveAt)
     .map((d) => ({ ids: [d.id], atPct: Math.min(pct(new Date(d.createdAt).getTime()), 100 - NARROWEST) }))
     .filter((f) => f.atPct >= 0)
     .sort((a, b) => a.atPct - b.atPct)

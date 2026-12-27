@@ -15,6 +15,10 @@ from app.services.docker_engine import DockerEngineError
 _locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _restored: set[str] = set()
 _installed: set[str] = set()
+_still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+_filled: set[str] = set()
+_volumes: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+_pressed: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 @asynccontextmanager
@@ -24,6 +28,76 @@ async def one_at_a_time(stack: str) -> AsyncIterator[None]:
         lock = _locks[stack] = asyncio.Lock()
     async with lock:
         yield
+
+
+@asynccontextmanager
+async def standing_still(stack: str) -> AsyncIterator[None]:
+    """For who stops or pauses an app to read its files, and wakes it again: a backup, or a
+    deployment that copies them. A turn of its own, because a restore makes a backup while it has
+    the other one. Who needs both takes this one last."""
+    lock = _still.get(stack)
+    if lock is None:
+        lock = _still[stack] = asyncio.Lock()
+    async with lock:
+        yield
+
+
+@asynccontextmanager
+async def volumes_change(stack: str) -> AsyncIterator[None]:
+    """For who changes or deletes a volume of an app, until it is saved. Taken after
+    ``one_at_a_time`` by who needs both; a change alone doesn't wait for a deployment."""
+    lock = _volumes.get(stack)
+    if lock is None:
+        lock = _volumes[stack] = asyncio.Lock()
+    async with lock:
+        yield
+
+
+def stands_still(stack: str) -> bool:
+    lock = _still.get(stack)
+    return lock is not None and lock.locked()
+
+
+@contextmanager
+def being_filled(stack: str) -> Iterator[None]:
+    """Its files are copied into a volume, and what starts it now would write past the copy."""
+    _filled.add(stack)
+    try:
+        yield
+    finally:
+        _filled.discard(stack)
+
+
+def refuse_while_filled(stack: str) -> None:
+    if stack in _filled:
+        raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
+
+
+@asynccontextmanager
+async def button_works(stack: str) -> AsyncIterator[None]:
+    """Start, stop or restart, until Docker is done with it."""
+    refuse_while_filled(stack)
+    lock = _pressed.get(stack)
+    if lock is None:
+        lock = _pressed[stack] = asyncio.Lock()
+    async with lock:
+        refuse_while_filled(stack)
+        yield
+
+
+async def no_button_works(stack: str) -> None:
+    """For who has just made ``button_works`` refuse: waits for the one that came before."""
+    if (lock := _pressed.get(stack)) is not None:
+        async with lock:
+            pass
+
+
+def refuse_while_deployed(stack: str) -> None:
+    """From the moment a deployment has its turn. One that is still building doesn't count."""
+    refuse_while_filled(stack)
+    lock = _locks.get(stack)
+    if lock is not None and lock.locked():
+        raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
 
 
 @asynccontextmanager

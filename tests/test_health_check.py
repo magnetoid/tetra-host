@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.services.docker_engine import ContainerState, DockerEngine, DockerEngineError
-from app.services.health import HealthCheck, HealthCheckFailed, ask
+from app.services.health import HealthCheck, HealthCheckFailed, HealthCheckStopped, ask
 
 COMPOSE = "services:\n  app:\n    image: img:1\n    restart: unless-stopped\n"
 
@@ -177,3 +177,34 @@ def test_the_engine_reads_the_state_and_address():
 
     assert asyncio.run(DockerEngine(runner=runner).container_state("x")) == ContainerState("running", "172.18.0.4")
     assert asyncio.run(DockerEngine(runner=nothing).container_state("x")) == ContainerState("missing", "")
+
+
+def test_a_stack_that_is_up_is_only_asked():
+    engine, said = Engine(), []
+
+    async def probe(*_):
+        return None
+
+    async def say(line):
+        said.append(line)
+
+    asyncio.run(HealthCheck(engine, probe=probe).answers(
+        "blog", port=3000, path="", seconds=5, host="", say=say
+    ))
+    assert engine.did == [] and said == ["✓ port 3000 answered"]
+
+
+def test_somebody_who_gave_up_doesnt_wait_for_a_slow_answer():
+    async def probe(*_):
+        await asyncio.sleep(600)
+
+    async def say(line):
+        pass
+
+    async def go():
+        await asyncio.wait_for(HealthCheck(Engine(), probe=probe).answers(
+            "blog", port=3000, path="", seconds=900, host="", say=say, given_up=lambda: True
+        ), 5)
+
+    with pytest.raises(HealthCheckStopped):
+        asyncio.run(go())

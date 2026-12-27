@@ -434,3 +434,272 @@ def test_a_script_that_fails_in_a_service_is_an_error():
     with pytest.raises(DockerEngineError) as failed:
         asyncio.run(_answers([], code=1, err="no such table").exec_output("post", "db", "ask"))
     assert "no such table" in failed.value.message
+
+
+# ── Volumes that are filled before a version starts ──────────────────────
+
+
+class Docker:
+    """Answers by the start of the command, and writes down what was asked."""
+
+    def __init__(self, **answers):
+        self.answers = {key.replace("_", " "): value for key, value in answers.items()}
+        self.asked: list[list[str]] = []
+        self.joined: list[tuple[list[str], list[str]]] = []
+        self.halves = (0, "", 0, "")
+
+    async def run(self, argv, stdin, env):
+        self.asked.append(argv[1:])
+        line = " ".join(argv[1:])
+        found = [key for key in self.answers if line.startswith(key)]
+        answer = self.answers[max(found, key=len)] if found else ""
+        if callable(answer):
+            answer = answer(argv[1:])
+        return answer if isinstance(answer, tuple) else (0, answer, "")
+
+    async def join(self, source, target, enough_room):
+        self.joined.append((source[1:], target[1:]))
+        if isinstance(self.halves, BaseException):
+            raise self.halves
+        return self.halves
+
+    def engine(self):
+        return DockerEngine(runner=self.run, joined=self.join)
+
+    def lines(self, start):
+        return [line for argv in self.asked if (line := " ".join(argv)).startswith(start)]
+
+
+def test_a_volume_is_made_as_compose_would_make_it():
+    docker = Docker(volume_inspect="shop\n")
+    assert asyncio.run(docker.engine().make_volume("shop", "uploads")) == "shop_uploads"
+    assert docker.lines("volume create") == [
+        "volume create --label com.docker.compose.project=shop --label com.docker.compose.volume=uploads shop_uploads"
+    ]
+
+
+@pytest.mark.parametrize("label", ["blog", ""])
+def test_another_stacks_volume_of_that_name_is_refused(label):
+    docker = Docker(volume_inspect=label + "\n")
+    with pytest.raises(DockerEngineError) as problem:
+        asyncio.run(docker.engine().make_volume("shop", "uploads"))
+    assert problem.value.code == 409
+    assert "blog" not in str(problem.value)
+
+
+def test_whose_volumes_are():
+    docker = Docker(volume_ls="shop_a\tshop\nblog_x_db\tblog\nloose\t\n")
+    found = asyncio.run(docker.engine().owners_of(["shop_a", "blog_x_db", "loose", "gone"]))
+    assert found == {"shop_a": "shop", "blog_x_db": "blog", "loose": ""}
+
+
+@pytest.mark.parametrize("answer, empty", [("", True), (".git\n", False)])
+def test_whether_a_volume_is_empty(answer, empty):
+    docker = Docker(run=answer)
+    assert asyncio.run(docker.engine().is_empty("shop_a")) is empty
+    assert "source=shop_a,target=/v,readonly" in docker.lines("run")[0]
+
+
+def test_a_helper_that_fails_is_an_error_and_not_an_empty_volume():
+    docker = Docker(run=(125, "", "no such image"))
+    for work in ("is_empty", "clear"):
+        with pytest.raises(DockerEngineError):
+            asyncio.run(getattr(docker.engine(), work)("shop_a"))
+
+
+def _users(argv):
+    """`docker cp CONTAINER:/etc/passwd -` gives a tar."""
+    import io
+    import tarfile
+
+    name = argv[1].rpartition("/")[2]
+    text = {
+        "passwd": "root:x:0:0::/root:/bin/sh\nnode:x:1000:1000::/home/node:/bin/sh\nbad\n",
+        "group": "root:x:0:\nwww:x:82:node\n",
+    }[name].encode()
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        info = tarfile.TarInfo(name)
+        info.size = len(text)
+        tar.addfile(info, io.BytesIO(text))
+    return 0, out.getvalue().decode(), ""
+
+
+@pytest.mark.parametrize("user, owner", [
+    ("", (0, 0)), ("root", (0, 0)), ("0", (0, 0)), ("1000", (1000, 1000)), ("4321", (4321, 0)),
+    ("1000:1001", (1000, 1001)), ("node", (1000, 1000)), ("node:www", (1000, 82)), ("nobody-here", None),
+    ("node:nogroup", None),
+])
+def test_who_the_image_runs_as(user, owner):
+    docker = Docker(image_inspect=json.dumps({"User": user}), create="abc\n", cp=_users)
+    assert asyncio.run(docker.engine().image_user("shop:1")) == owner
+    assert not docker.lines("run") and not docker.lines("start")
+    assert len(docker.lines("rm --force --volumes")) == len(docker.lines("create"))
+
+
+def test_an_image_without_a_list_of_users():
+    docker = Docker(
+        image_inspect=json.dumps({"User": "node"}), create="abc\n", cp=(1, "", "Could not find the file")
+    )
+    assert asyncio.run(docker.engine().image_user("shop:1")) is None
+    assert docker.lines("rm --force --volumes")
+
+
+def test_the_folders_an_image_declares():
+    docker = Docker(image_inspect=json.dumps({"Volumes": {"/data": {}, "/srv/": {}}}))
+    assert asyncio.run(docker.engine().declared_folders("shop:1")) == {"/data", "/srv"}
+    assert asyncio.run(Docker(image_inspect='{"Volumes":null}').engine().declared_folders("shop:1")) == set()
+
+
+def _bring(docker, folder="/app/uploads"):
+    return asyncio.run(docker.engine().bring_files("old", folder, "shop_uploads", enough_room=lambda: True))
+
+
+def _packed(uid=0, gid=0, mode=0o755):
+    """The start of what `docker cp CONTAINER:FOLDER/. -` gives: the folder itself, then its files."""
+    import io
+    import tarfile
+
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for name, kind in (("./", tarfile.DIRTYPE), ("./photo", tarfile.REGTYPE)):
+            info = tarfile.TarInfo(name)
+            info.type, info.uid, info.gid, info.mode, info.mtime = kind, uid, gid, mode, 1.5
+            tar.addfile(info)
+    return out.getvalue().decode()[:1536 + 200]  # cut off in the middle of what follows
+
+
+def test_files_go_from_one_container_into_the_volume_of_another():
+    docker = Docker(create="helper\n", **{"-c": _packed(1500, 1600, 0o2775)})
+    assert _bring(docker) is True
+    assert docker.joined == [(["cp", "old:/app/uploads/.", "-"], ["cp", "-", "helper:/v"])]
+    assert "type=volume,source=shop_uploads,target=/v" in docker.lines("create")[0]
+    assert "--name tetra-fill-shop_uploads" in docker.lines("create")[0]
+    assert docker.lines("rm --force --volumes helper")
+    assert not docker.lines("start")
+    # Docker leaves out the folder itself when it unpacks into one that is there.
+    (given,) = docker.lines("run")
+    assert "source=shop_uploads,target=/v" in given and given.endswith("1500:1600 2775")
+
+
+def test_a_top_folder_that_cant_be_read_fails_the_copy():
+    """The app might not be able to write into it, and nobody would see why."""
+    docker = Docker(create="helper\n", **{"-c": ""})
+    with pytest.raises(DockerEngineError):
+        _bring(docker)
+
+
+def test_a_folder_that_isnt_there_brings_nothing():
+    docker = Docker(create="helper\n")
+    docker.halves = (1, "Error response from daemon: Could not find the file /app/uploads/. in container old", 0, "")
+    assert _bring(docker) is False
+    assert docker.lines("rm --force --volumes helper")
+
+
+@pytest.mark.parametrize("halves, there", [
+    ((0, "", 0, ""), True), ((1, "write /dev/stdout: broken pipe", 0, ""), True),
+    ((1, "Error response from daemon: Could not find the file /x in container old", 0, ""), False),
+])
+def test_whether_a_folder_is_there(halves, there):
+    docker = Docker()
+    docker.halves = halves
+    assert asyncio.run(docker.engine().has_folder("old", "/x")) is there
+    docker.halves = (1, "not a directory", 0, "")
+    with pytest.raises(DockerEngineError):
+        asyncio.run(docker.engine().has_folder("old", "/x"))
+
+
+@pytest.mark.parametrize("halves", [(1, "not a directory", 0, ""), (0, "", 1, "no space left"), (1, "x", 1, "y")])
+def test_a_failed_half_fails_the_whole(halves):
+    docker = Docker(create="helper\n")
+    docker.halves = halves
+    with pytest.raises(DockerEngineError):
+        _bring(docker)
+    assert docker.lines("rm --force --volumes helper")
+
+
+def test_helpers_are_removed_also_after_a_cancel():
+    docker = Docker(create="helper\n")
+    docker.halves = asyncio.CancelledError()
+    with pytest.raises(asyncio.CancelledError):
+        _bring(docker)
+    assert docker.lines("rm --force --volumes helper")
+
+
+def test_the_images_own_files_come_from_a_container_that_never_runs():
+    docker = Docker(
+        create=lambda argv: "helper\n" if "tetra-fill-shop_uploads" in argv else "fresh\n", **{"-c": _packed()}
+    )
+    engine = docker.engine()
+    assert asyncio.run(engine.bring_from_image("shop:1", "/app/uploads", "shop_uploads", enough_room=lambda: True))
+    assert docker.joined[0][0] == ["cp", "fresh:/app/uploads/.", "-"]
+    assert docker.lines("rm --force --volumes fresh") and not docker.lines("start")
+
+
+def test_two_processes_joined_by_a_pipe(tmp_path):
+    from app.services.docker_engine import NoRoom, _default_joined
+
+    out = tmp_path / "out"
+    many = "import sys; sys.stdout.write('x' * 3000000)"
+    taking = f"import sys; open({str(out)!r}, 'w').write(str(len(sys.stdin.read()))); sys.exit(3)"
+    import sys
+
+    async def run(source, target, room=lambda: True):
+        return await asyncio.wait_for(
+            _default_joined([sys.executable, "-c", source], [sys.executable, "-c", target], room), 60
+        )
+
+    assert asyncio.run(run(many, taking))[::2] == (0, 3)
+    assert out.read_text() == "3000000"
+    # Neither half is waited for in vain when the other one ends.
+    assert asyncio.run(run(many, "import sys; sys.exit(4)"))[2] == 4
+    with pytest.raises(NoRoom):
+        asyncio.run(run("import time; time.sleep(600)", "import sys; sys.stdin.read()", lambda: False))
+
+
+def test_a_folder_in_a_volume_counts_with_the_volumes_size():
+    seen = [{"Id": "old", "SizeRw": 5000, "Mounts": [
+        {"Type": "volume", "Name": "anon", "Destination": "/data"},
+        {"Type": "volume", "Name": "other", "Destination": "/other"},
+    ]}]
+    docker = Docker(inspect=json.dumps(seen), run="7\t/v/0\n")
+    engine = docker.engine()
+    assert asyncio.run(engine.size_to_bring("old", "/data/uploads")) == 5000 + 7 * 1024
+    assert "source=anon" in docker.lines("run")[0] and "other" not in docker.lines("run")[0]
+    assert asyncio.run(engine.size_to_bring("old", "/app")) == 5000
+
+
+def _container(id, status, started, mounts=()):
+    return {
+        "Id": id, "State": {"Status": status, "StartedAt": started},
+        "Mounts": [{"Type": "volume", "Name": n, "Destination": d} for d, n in mounts],
+    }
+
+
+def test_of_two_containers_the_one_started_last_counts():
+    docker = Docker(
+        compose=json.dumps([{"ID": "a"}, {"ID": "b"}, {"ID": "c"}]),
+        inspect=json.dumps([
+            _container("a", "exited", "2026-12-27T10:00:00.5Z"),
+            _container("b", "running", "2026-12-27T11:00:00Z", [("/data", "shop_data")]),
+            _container("c", "created", "0001-01-01T00:00:00Z"),
+        ]),
+    )
+    found = asyncio.run(docker.engine().newest_container("shop"))
+    assert (found.id, found.state, found.mounts) == ("b", "running", {"/data": "shop_data"})
+
+
+def test_one_that_never_started_is_none():
+    docker = Docker(
+        compose=json.dumps([{"ID": "c"}]), inspect=json.dumps([_container("c", "created", "0001-01-01T00:00:00Z")])
+    )
+    assert asyncio.run(docker.engine().newest_container("shop")) is None
+
+
+def test_removing_a_stack_with_its_volumes_ends_a_copy_into_them():
+    docker = Docker(ps="tetra-fill-shop_uploads\ntetra-fill-shop_uploads-image\n")
+    asyncio.run(docker.engine().remove_stack("shop", volumes=True))
+    removed = docker.lines("rm --force tetra-fill-shop_uploads")
+    assert removed
+    down = next(i for i, argv in enumerate(docker.asked) if "down" in argv)
+    assert docker.asked.index(removed[0].split()) < down

@@ -30,7 +30,10 @@ export const isRunning = ({ status }: Pick<Deployment, "status">) => status === 
 export function stateOf(d: Deployment, live: boolean): string {
   if (isRunning(d)) return d.kind === "rollback" ? "Rolling back now" : "Deploying now"
   const day = formatDay(d.liveAt ?? d.createdAt)
-  const words = live ? `live since ${day}` : d.status === "error" ? `failed ${day}` : d.status === "cancelled" ? `cancelled ${day}` : null
+  const words =
+    d.status === "error"
+      ? `failed ${day}${live ? ", still live" : ""}`
+      : live ? `live since ${day}` : d.status === "cancelled" ? `cancelled ${day}` : null
   if (d.kind === "deployment") {
     const text = words ?? `deployed ${day}`
     return text[0].toUpperCase() + text.slice(1)

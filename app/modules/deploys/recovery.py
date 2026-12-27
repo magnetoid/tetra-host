@@ -13,6 +13,7 @@ from app.modules.deploys.service import (
     give_place_back,
     health_copy_name,
 )
+from app.services.docker_engine import FILLER, DockerEngineError
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,10 @@ async def close_interrupted_deployments() -> None:
     if left:
         logger.warning("a restart interrupted %d deployments, %d go on", len(left), len(unfinished))
     if service.actions_enabled:
+        try:
+            await service.engine.remove_named(FILLER)
+        except DockerEngineError as exc:
+            logger.warning("containers that filled volumes may be left: %s", exc)
         for copy in copies:
             await service.health.remove(copy)
     for deployment_id in unfinished:

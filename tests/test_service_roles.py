@@ -28,6 +28,9 @@ WRITES = [
     ("POST", "/api/v1/apps/shop/stop", None),
     ("POST", "/api/v1/apps/shop/restart", None),
     ("DELETE", "/api/v1/apps/shop", None),
+    ("POST", "/api/v1/apps/shop/volumes", {"name": "uploads", "path": "/app/uploads"}),
+    ("PATCH", "/api/v1/apps/shop/volumes/b1", {"attached": False}),
+    ("DELETE", "/api/v1/apps/shop/volumes/b1?confirm=b1", None),
 ]
 REFUSAL = "Only owners and admins can change this."
 

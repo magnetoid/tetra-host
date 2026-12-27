@@ -31,6 +31,7 @@ from app.services.app_catalog import (
 )
 from app.services.app_turns import (
     being_installed,
+    button_works,
     is_being_installed,
     refuse_while_installed,
     refuse_while_restored,
@@ -299,14 +300,15 @@ class AppsService:
         await self._ensure_app_access(session, tenant_id, project)
         refuse_while_restored(sanitize_project_name(project))
         refuse_while_installed(sanitize_project_name(project))
-        logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
-        if action == "start":
-            return await self.engine.start_stack(project)
-        if action == "stop":
-            return await self.engine.stop_stack(project)
-        if action == "restart":
-            return await self.engine.restart_stack(project)
-        raise DockerEngineError(message=f"Unknown action '{action}'.", code=400)
+        work = {
+            "start": self.engine.start_stack, "stop": self.engine.stop_stack,
+            "restart": self.engine.restart_stack,
+        }.get(action)
+        if work is None:
+            raise DockerEngineError(message=f"Unknown action '{action}'.", code=400)
+        async with button_works(sanitize_project_name(project)):
+            logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
+            return await work(project)
 
     async def remove_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, *, volumes: bool = False
@@ -321,6 +323,9 @@ class AppsService:
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
         deploys = DeploysService(self.request)
+        # What a preview keeps is its own and was empty at its start. Left behind, it would hold its
+        # name back at the next push.
+        volumes = volumes or await deploys._preview(session, tenant_id, clean_project) is not None
         previews = await deploys.list_previews_for_tenant(session, tenant_id, clean_project)
         await deploys.remove_previews(session, previews)
         environment_id = await self._environment_of(session, tenant_id, clean_project)
@@ -387,10 +392,3 @@ class AppsService:
         await self._ensure_app_access(session, tenant_id, project)
         raw = await self.engine.stats_for_project(project)
         return parse_compute_samples(raw)
-
-    async def volumes_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, project: str
-    ) -> list[dict]:
-        """The app's volumes and bind mounts, without host paths (read-only)."""
-        await self._ensure_app_access(session, tenant_id, project)
-        return await self.engine.stack_mounts(project)

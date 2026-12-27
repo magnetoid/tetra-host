@@ -205,6 +205,16 @@ describe("steps and log", () => {
     expect(screen.queryByText(/Visitors still see the old version/)).not.toBeInTheDocument()
   })
 
+  it("says that a version which failed after it took over is what visitors see", async () => {
+    const d = ((await backend("/console/projects/field-notes/deployments")) as Deployment[])[0]
+    const whole = (await backend(`/console/projects/field-notes/deployments/${d.id}`)) as Deployment
+    const failed = { ...whole, liveAt: now.toISOString() }
+    render(<DeploymentDetail project="field-notes" env="production" deployment={failed} liveId={failed.id} />)
+    expect(screen.getByText(/It stays up, so visitors see this version\./)).toBeInTheDocument()
+    expect(screen.queryByText(/old version/)).not.toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("Failed 15 Dec, still live")
+  })
+
   it("opens the log of a failure at the line that says why", async () => {
     const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
       return this.dataset.line ? 1000 + Number(this.dataset.line) : 0

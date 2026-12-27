@@ -133,3 +133,38 @@ def test_an_app_that_isnt_there(client, shop, containers):  # noqa: F811
         assert (missing.status_code, missing.json()["detail"]) == (404, "App not found."), path
     assert shop.call("GET", "/apps/shop", who=shop.people.other).status_code == 404
     assert shop.call("GET", "/apps/shop", env="gone").json()["detail"] == "This environment no longer exists."
+
+
+def test_a_version_that_failed_after_it_took_over_is_what_visitors_see(client, shop, containers):  # noqa: F811
+    """No earlier one could be put back, so it stays up, and the earlier one can be tried again."""
+    from datetime import timedelta
+
+    async def add():
+        async with session_scope() as session:
+            failed = Deployment(
+                tenant_id=await team_id("acme"), project="shop", status="error", builder="nixpacks",
+                git_url=GIT, image="tetra-shop:later", commit="b" * 40, port=4000,
+                error="The new version didn't answer after it took over.", live_at=utc_now() + timedelta(minutes=1),
+            )
+            session.add(failed)
+            await session.flush()
+            return failed.id
+
+    earlier, failed = shop.made["deploymentId"], asyncio.run(add())
+    project = shop.call("GET").json()
+    assert (project["live"]["id"], project["live"]["status"]) == (failed, "error")
+    assert project["services"][0]["liveSince"] == project["live"]["liveAt"]
+    listed = {d["id"]: d for d in shop.call("GET", "/deployments").json()}
+    assert (listed[failed]["canRollBack"], listed[earlier]["canRollBack"]) == (False, True)
+
+    async def the_only_one():
+        from app.modules.deploys.app_settings import AppSettingsService
+
+        async with session_scope() as session:
+            await session.delete(await session.get(Deployment, earlier))
+        async with session_scope() as session:
+            return await AppSettingsService(session).live_port(await team_id("acme"), "shop")
+
+    assert asyncio.run(the_only_one()) == 4000
+    [seen] = client.get("/api/v1/console/projects", headers=shop.people.owner).json()
+    assert (seen["state"], seen["address"]) == ("live", "shop.apps.example")

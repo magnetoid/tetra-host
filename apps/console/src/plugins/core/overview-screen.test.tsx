@@ -206,7 +206,7 @@ describe("a service's menu", () => {
     expect(router.refresh).toHaveBeenCalled()
   })
 
-  it("data_box_only_for_template_and_imported_apps", async () => {
+  it("data_box_for_apps_and_never_for_databases", async () => {
     const { unmount } = await open("old-journal")
     await menu("web")
     await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }))
@@ -222,7 +222,7 @@ describe("a service's menu", () => {
     )
     unmount()
     await open("harbor-cafe")
-    await menu("web")
+    await menu("database")
     await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }))
     expect(within(screen.getByRole("alertdialog")).queryByRole("checkbox")).not.toBeInTheDocument()
   })
