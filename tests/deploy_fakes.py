@@ -22,11 +22,11 @@ SECOND = "2" * 40
 @pytest.fixture
 def host(monkeypatch):
     """``host.next`` is the commit a branch points at. ``host.broken`` holds commits whose app
-    stops at once, ``host.unbuildable`` those that don't build. ``host.did`` is what Docker did."""
+    stops at once, ``host.dies`` those that stop once they have taken over, ``host.unbuildable`` those that don't build. ``host.did`` is what Docker did."""
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.example")
     state = SimpleNamespace(
-        next=FIRST, broken=set(), unbuildable=set(), did=[], built=[], gate=None, images={}, down=False,
+        next=FIRST, broken=set(), dies=set(), unbuildable=set(), did=[], built=[], gate=None, images={}, down=False,
         asked=None, writes=[
             "app-1  | 2026-12-23T10:00:00.120000000Z started",
             "app-1  | 2026-12-23T10:00:01.000000000Z Error: no such table",
@@ -56,7 +56,8 @@ def host(monkeypatch):
         state.images.pop(project, None)
 
     async def look(self, project):
-        stopped = any(sha[:12] in state.images[project] for sha in state.broken)
+        broken = state.broken if "_next-" in project else state.broken | state.dies
+        stopped = any(sha[:12] in state.images[project] for sha in broken)
         return ContainerState("exited" if stopped else "running", "10.0.0.5")
 
     async def answer(address, port, path, host_name):

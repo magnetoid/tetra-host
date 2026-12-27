@@ -720,6 +720,10 @@ class DockerEngine:
     async def unnamed_volume(self) -> str:
         return (await self._docker("volume", "create")).strip()
 
+    async def data_root(self) -> str:
+        """The folder on the server that holds the volumes."""
+        return (await self._docker("info", "--format", "{{.DockerRootDir}}")).strip()
+
     async def owners_of(self, volumes: list[str]) -> dict[str, str]:
         """The stack of each volume that is there, "" for one that Compose didn't make."""
         there = await self._all_volumes()

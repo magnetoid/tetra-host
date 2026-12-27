@@ -13,15 +13,16 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import replace
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from secrets import token_hex
 from typing import TYPE_CHECKING
 
 import yaml
 from fastapi import Request
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -45,15 +46,17 @@ from app.models.workspace import KIND_APP
 from app.modules.deploys.app_settings import AppConfig, AppSettingsService, without_password
 from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
 from app.modules.workspaces.service import WorkspaceService
+from app.services import kept_data
 from app.services.app_origin import refuse_other_origins
 from app.services.app_turns import one_at_a_time
+from app.services.app_volumes import AppVolumes, Volume
 from app.services.builder import Builder, BuildError, Source, is_git_address
 from app.services.deploy_keys import DeployKeys, KeyProblem
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import app_hostname, apply_edge, edge_enabled
 from app.services.edge_status import edge_status
-from app.services.health import HealthCheck
+from app.services.health import HealthCheck, HealthCheckFailed, HealthCheckStopped
 from app.services.limits import apply_resource_limits
 from app.services.notifications import DEPLOY_FAILED, DEPLOY_SUCCEEDED, NotificationService
 from app.services.placement import ensure_stack_name_free, placement_environment
@@ -62,6 +65,7 @@ from app.services.registry import ImageRegistry, is_registry_qualified
 from app.services.secrets import decrypt, encrypt
 from app.services.stack_names import LONGEST_NAME
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
+from app.services.volume_filling import VolumeFilling, room_for_volumes
 
 if TYPE_CHECKING:
     from app.services.build_diagnostics import BuildDiagnoser
@@ -96,8 +100,28 @@ _removed: set[str] = set()
 _leaving = False
 
 
+WENT_BACK = (
+    "The new version didn't answer after it took over, so the last working version is back. "
+    "The files stay as the new version left them."
+)
+STAYS_UP = (
+    "The new version didn't answer after it took over. There is no earlier version to go back to, "
+    "so it stays up."
+)
+
+
 class AppRemoved(Exception):
     """The app was removed while it was being deployed."""
+
+
+class StaysUp(DockerEngineError):
+    """The deployment failed, but its version is what runs now."""
+
+
+def _failed(exc: Exception) -> dict[str, object]:
+    """What to save about a deployment that ended with this."""
+    live = {"live_at": utc_now()} if isinstance(exc, StaysUp) else {}
+    return {"status": STATUS_ERROR, "error": str(exc)[:500], **live}
 
 
 async def leave_deployments() -> None:
@@ -149,6 +173,15 @@ def health_copy_name(project: str, deployment_id: str) -> str:
     return f"{project}_next-{deployment_id[:8]}"
 
 
+def _ends_with_app(deployment_id: str) -> Callable[[], None]:
+    """Raises once the app of this deployment is being removed."""
+    def check() -> None:
+        if deployment_id in _removed:
+            raise AppRemoved
+
+    return check
+
+
 def _spawn_background(coro, *, deployment_id: str | None = None, cancellable: bool = False) -> None:
     task = asyncio.create_task(coro)
     _background_tasks.add(task)
@@ -166,22 +199,19 @@ def _spawn_background(coro, *, deployment_id: str | None = None, cancellable: bo
         task.add_done_callback(_forget)
 
 async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    """Also with a version that failed only after it took over, and stayed."""
     return await session.scalar(
         select(Deployment.id)
         .where(
             Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
-            Deployment.status == STATUS_READY, Deployment.removed_at.is_(None),
+            or_(Deployment.status == STATUS_READY, Deployment.live_at.is_not(None)),
+            Deployment.removed_at.is_(None),
         )
         .limit(1)
     ) is not None
 
 
-async def give_place_back(session: AsyncSession, tenant_id: str | None, project: str) -> None:
-    """A deployment has ended without going live. The last one of an app that never was live gives
-    the app's place in the plan back, and with it its record and its name. While another one is
-    still to come they stay: that one may go live."""
-    quota = QuotaService(session, tenant_id or "")
-    await quota.wait_turn()
+async def _place_stays(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
     still_to_come = await session.scalar(
         select(Deployment.id)
         .where(
@@ -190,7 +220,16 @@ async def give_place_back(session: AsyncSession, tenant_id: str | None, project:
         )
         .limit(1)
     )
-    if still_to_come or await was_live(session, tenant_id, project):
+    return still_to_come is not None or await was_live(session, tenant_id, project)
+
+
+async def give_place_back(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+    """A deployment has ended without going live. The last one of an app that never was live gives
+    the app's place in the plan back, and with it its record and its name. While another one is
+    still to come they stay: that one may go live."""
+    quota = QuotaService(session, tenant_id or "")
+    await quota.wait_turn()
+    if await _place_stays(session, tenant_id, project):
         return
     # A preview has no place in the plan.
     if await DeploysService._preview(session, tenant_id, project) is None:
@@ -279,12 +318,16 @@ def preview_project_name(project: str, branch: str) -> str:
     return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}"
 
 
-def compose_for_image(image: str, port: int, env: dict[str, str] | None = None) -> str:
+def compose_for_image(
+    image: str, port: int, env: dict[str, str] | None = None, volumes: Sequence[Volume] = (),
+    fresh: dict[str, str] | None = None,
+) -> str:
     """Minimal one-service compose wrapping a built image; edge labels applied separately.
 
     PORT is injected so Nixpacks-built apps (which listen on $PORT) bind the routed port.
     ``env`` (already-decrypted tenant vars) is layered on top; a user-supplied PORT is
-    ignored so it can't override the router-assigned port.
+    ignored so it can't override the router-assigned port. ``fresh`` has volumes without a name,
+    by folder.
     """
     environment = [f"PORT={port}"]
     for key, value in (env or {}).items():
@@ -292,19 +335,51 @@ def compose_for_image(image: str, port: int, env: dict[str, str] | None = None) 
             continue
         # Compose would read $NAME as one of its own variables.
         environment.append(f"{key}={value}".replace("$", "$$"))
-    return yaml.safe_dump(
-        {
-            "services": {
-                "app": {
-                    "image": image,
-                    "restart": "unless-stopped",
-                    "environment": environment,
-                    "expose": [str(port)],
-                }
-            }
-        },
-        sort_keys=False,
-    )
+    app: dict[str, object] = {
+        "image": image,
+        "restart": "unless-stopped",
+        "environment": environment,
+        "expose": [str(port)],
+    }
+    compose: dict[str, object] = {"services": {"app": app}}
+    mounts = [(v.name, v.path, {}) for v in volumes if v.attached]
+    mounts += [
+        (f"unnamed_{n}", folder, {"external": True, "name": name})
+        for n, (folder, name) in enumerate((fresh or {}).items())
+    ]
+    if mounts:
+        # The panel puts the image's files there itself. Docker would also give the folder back to
+        # root, each time a container is made.
+        app["volumes"] = [
+            {"type": "volume", "source": key, "target": folder, "volume": {"nocopy": True}}
+            for key, folder, _ in mounts
+        ]
+        compose["volumes"] = {key: about for key, _, about in mounts}
+    return yaml.safe_dump(compose, sort_keys=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Version:
+    """An image, and everything it is started with."""
+
+    project: str
+    image: str
+    port: int
+    env: dict[str, str]
+    volumes: list[Volume]
+    # Those of a preview start empty.
+    preview: bool
+    own_hosts: list[str]
+    network: str
+    cpu: int
+    mem: int
+
+    def compose(self, *, public: bool, fresh: dict[str, str] | None = None) -> str:
+        text = compose_for_image(self.image, self.port, self.env, self.volumes, fresh)
+        if public:
+            text = apply_edge(text, project=self.project, port=str(self.port))
+        text = apply_resource_limits(text, cpu_millicores=self.cpu, mem_mb=self.mem)
+        return apply_tenant_network(text, self.network)
 
 
 class DeploysService:
@@ -457,6 +532,9 @@ class DeploysService:
                     platform = owner is not None and owner.is_platform_scope
                     # The team's own key for this repository, if it has one, and then nothing else.
                     access = await DeployKeys(session, self.builder).access(tenant_id or "", git_url)
+                    volumes = await AppVolumes(session).all(tenant_id, env_project or project)
+                if volumes and env_project is None:
+                    await VolumeFilling(self.engine, free=lambda: 0).refuse_strangers(project, volumes)
                 variables, left_out = await self.build_variables(tenant_id, env_project or project, env)
                 if variables:
                     log.append(f"→ the build gets {', '.join(variables)} (can be read in the image)")
@@ -521,7 +599,7 @@ class DeploysService:
                 # Reservation made in start_deploy_for_tenant stays on success.
                 domain = await self._go_live(
                     deployment_id, tenant_id, project=project, image=image_ref, port=effective_port,
-                    env=env, config=config, steps=steps, say=say,
+                    env=env, config=config, steps=steps, say=say, settings_of=env_project or "",
                 )
                 log.append(f"✓ live at https://{domain}" if domain else "✓ running")
                 await save(status=STATUS_READY, domain=domain, live_at=utc_now())
@@ -550,7 +628,7 @@ class DeploysService:
             logger.warning("deployment %s failed for project '%s': %s", deployment_id, project, exc)
             steps.fail()
             log.append(f"✗ {exc}")
-            await save(status=STATUS_ERROR, error=str(exc)[:500])
+            await save(**_failed(exc))
             await self._release_reservation(tenant_id, project)
             if env_project is None:
                 await self._notify_deploy(
@@ -574,30 +652,56 @@ class DeploysService:
     async def _go_live(
         self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int,
         env: dict[str, str], config: AppConfig, steps: StepLog, say: Callable[[str], Awaitable[None]],
+        settings_of: str = "",
     ) -> str:
         """Check the new version beside the old one, then replace it. Returns the address."""
-        plain, finished, own_hosts, network = await self._stack(tenant_id, project, image, port, env)
-        if network:
+        version = await self._version(tenant_id, project, image, port, env, settings_of)
+        if version.network:
             await say("→ joining the private network shared with this team's databases")
         if deployment_id in _removed:
             raise AppRemoved
         steps.start("health")
-        await self.health.run(
-            health_copy_name(project, deployment_id), finished(plain), port=port,
-            path=config.health_path, seconds=config.health_seconds,
-            host=(own_hosts or [app_hostname(project) if self.base_domain else ""])[0], say=say,
-        )
+        await self._try_beside(deployment_id, version, config, say)
         steps.start("live")
         if warning := await self._prepare_edge():
             await say(warning)
         await say("→ sending visitors to the new version")
-        address = await self._replace(
-            deployment_id, project, finished(apply_edge(plain, project=project, port=str(port))),
-            steps,
-        )
+        address = await self._replace(deployment_id, tenant_id, version, config, say)
         if warning := await self._connect_domains(tenant_id, project):
             await say(warning)
+        steps.finish()
         return address
+
+    async def _try_beside(
+        self, deployment_id: str, version: Version, config: AppConfig,
+        say: Callable[[str], Awaitable[None]],
+    ) -> None:
+        """Its volumes are its own and empty, so that two versions never write into one file."""
+        copy = health_copy_name(version.project, deployment_id)
+        if version.volumes:
+            try:
+                filling = await self._filling()
+                await filling.new_ones(
+                    copy, version.image, version.volumes, say=say, check=_ends_with_app(deployment_id)
+                )
+            except BaseException:
+                await self.health.remove(copy)
+                raise
+        try:
+            await self.health.run(
+                copy, version.compose(public=False), port=version.port, path=config.health_path,
+                seconds=config.health_seconds, host=self._asked_as(version), say=say,
+                given_up=lambda: deployment_id in _removed,
+            )
+        except HealthCheckStopped:
+            raise AppRemoved from None
+
+    def _asked_as(self, version: Version) -> str:
+        """Many apps only answer to their own name."""
+        return (version.own_hosts or [app_hostname(version.project) if self.base_domain else ""])[0]
+
+    async def _filling(self) -> VolumeFilling:
+        return VolumeFilling(self.engine, free=await room_for_volumes(self.engine))
 
     async def _prepare_edge(self) -> str:
         """The router's own network, which Docker may have lost. A router that is stopped is no
@@ -622,31 +726,122 @@ class DeploysService:
             return f"! the app's own domains aren't connected yet: {exc}"
         return ""
 
-    async def _replace(self, deployment_id: str, project: str, compose: str, steps: StepLog) -> str:
-        if deployment_id in _removed:
-            raise AppRemoved
-        await self.engine.deploy_public_stack(project, compose, {})
-        if deployment_id in _removed:
-            await self.engine.remove_stack(project, volumes=True)
-            raise AppRemoved
-        steps.finish()
-        return f"{project}.{self.base_domain}" if self.base_domain else ""
+    async def _replace(
+        self, deployment_id: str, tenant_id: str | None, version: Version, config: AppConfig,
+        say: Callable[[str], Awaitable[None]],
+    ) -> str:
+        """Put this version in the place of the one that runs. An app that keeps files is checked
+        again then: the copy that was tried didn't have them."""
+        check = _ends_with_app(deployment_id)
+        if not version.volumes:
+            await self._start(deployment_id, version)
+        elif version.preview:
+            filling = await self._filling()
+            await filling.new_ones(version.project, version.image, version.volumes, say=say, check=check)
+            await self._start(deployment_id, version)
+        else:
+            try:
+                async with self._with_files(tenant_id, version, say, check) as fresh:
+                    await self._start(deployment_id, version, fresh)
+                    if any(v.attached for v in version.volumes):
+                        await say("→ checking the new version with the app's files")
+                        await self.health.answers(
+                            version.project, port=version.port, path=config.health_path,
+                            seconds=config.health_seconds, host=self._asked_as(version), say=say,
+                            given_up=lambda: deployment_id in _removed,
+                        )
+            except HealthCheckStopped:
+                raise AppRemoved from None
+            except HealthCheckFailed as exc:
+                await say(f"✗ {exc}")
+                await self._go_back(deployment_id, tenant_id, version, say, check)
+        return f"{version.project}.{self.base_domain}" if self.base_domain else ""
 
-    async def _stack(
-        self, tenant_id: str | None, project: str, image: str, port: int, env: dict[str, str]
-    ) -> tuple[str, Callable[[str], str], list[str], str]:
-        """What runs the image, how to finish that with limits and network, its own domains, and
-        the team's network."""
-        own_hosts = await self._custom_hosts(tenant_id, project)
+    async def _start(
+        self, deployment_id: str, version: Version, fresh: dict[str, str] | None = None
+    ) -> None:
+        check = _ends_with_app(deployment_id)
+        check()
+        await self.engine.deploy_public_stack(version.project, version.compose(public=True, fresh=fresh), {})
+        if deployment_id in _removed:
+            await self.engine.remove_stack(version.project, volumes=True)
+        check()
+
+    @asynccontextmanager
+    async def _with_files(
+        self, tenant_id: str | None, version: Version, say: Callable[[str], Awaitable[None]],
+        check: Callable[[], None],
+    ) -> AsyncIterator[dict[str, str]]:
+        async def mark_used(names: list[str]) -> None:
+            async with session_scope() as session:
+                await AppVolumes(session).mark_used(tenant_id, version.project, names)
+
+        filling = await self._filling()
+        async with filling.ready(
+            version.project, version.image, version.volumes, say=say, mark_used=mark_used, check=check
+        ) as fresh:
+            yield fresh
+
+    async def _go_back(
+        self, deployment_id: str, tenant_id: str | None, version: Version,
+        say: Callable[[str], Awaitable[None]], check: Callable[[], None],
+    ) -> None:
+        """Always raises: this deployment has failed, whatever runs in the end."""
+        last = await self._last_working(tenant_id, version.project, but=deployment_id)
+        check()
+        if last is None:
+            await self._connect_domains(tenant_id, version.project)
+            raise StaysUp(message=STAYS_UP, code=502)
+        await say(f"→ putting the last working version back ({last.commit[:7] or last.image})")
+        older = replace(version, image=last.image, port=last.port)
+        try:
+            async with self._with_files(tenant_id, older, say, check) as fresh:
+                await self._start(deployment_id, older, fresh)
+        except DockerEngineError as exc:
+            raise DockerEngineError(
+                message="The new version didn't answer after it took over, and the last working "
+                f"version couldn't be started: {exc}", code=502,
+            ) from exc
+        async with session_scope() as session:
+            if (row := await session.get(Deployment, last.id)) is not None:
+                row.live_at = utc_now()
+        await self._connect_domains(tenant_id, version.project)
+        raise DockerEngineError(message=WENT_BACK, code=502)
+
+    async def _last_working(
+        self, tenant_id: str | None, project: str, *, but: str
+    ) -> Deployment | None:
+        """The one that was live last, if its image is still to be had."""
+        async with session_scope() as session:
+            rows = [
+                d for d in await self._history(session, tenant_id, project)
+                if d.status == STATUS_READY and d.image and d.id != but
+            ]
+        gone: set[str] = set()
+        for row in sorted(rows, key=lambda d: d.live_at or d.updated_at, reverse=True):
+            if row.image in gone:
+                continue
+            if await self.registry.image_exists(row.image) or (
+                is_registry_qualified(row.image) and await self.registry.pull(row.image)
+            ):
+                return row
+            gone.add(row.image)
+        return None
+
+    async def _version(
+        self, tenant_id: str | None, project: str, image: str, port: int, env: dict[str, str],
+        settings_of: str = "",
+    ) -> Version:
+        """``settings_of`` is the app that a preview belongs to."""
+        async with session_scope() as session:
+            volumes = await AppVolumes(session).all(tenant_id, settings_of or project)
         cpu, mem = await self._limits_for(tenant_id, project)
-        network = await self._tenant_network(tenant_id)
-        plain = compose_for_image(image, port, env)
-
-        def finished(compose: str) -> str:
-            compose = apply_resource_limits(compose, cpu_millicores=cpu, mem_mb=mem)
-            return apply_tenant_network(compose, network)
-
-        return plain, finished, own_hosts, network
+        return Version(
+            project=project, image=image, port=port, env=env, volumes=volumes,
+            preview=bool(settings_of) and settings_of != project,
+            own_hosts=await self._custom_hosts(tenant_id, project),
+            network=await self._tenant_network(tenant_id), cpu=cpu, mem=mem,
+        )
 
     def go_on(self, deployment_id: str) -> None:
         """Finish a deployment that the panel stopped in while it replaced the old version."""
@@ -660,16 +855,22 @@ class DeploysService:
             log, steps = [*row.log.split("\n"), "→ the panel restarted here, going on"], StepLog.saved(row.steps)
             preview = await self._preview(session, tenant_id, project)
             env_project = preview.project if preview else project
+            config = await AppSettingsService(session).get(tenant_id, env_project)
+
+        async def say(line: str) -> None:
+            log.append(line)
+            await self._set(deployment_id, log, steps=steps.view())
+
         try:
-            async with one_at_a_time(project):
+            async with one_at_a_time(project), self._awake_after_all(tenant_id, project):
                 env = await self.env_map_for_deploy(tenant_id, env_project)
-                plain, finished, _, _ = await self._stack(tenant_id, project, image, port, env)
-                compose = finished(apply_edge(plain, project=project, port=str(port)))
+                version = await self._version(tenant_id, project, image, port, env, env_project)
                 if warning := await self._prepare_edge():
                     log.append(warning)
-                domain = await self._replace(deployment_id, project, compose, steps)
+                domain = await self._replace(deployment_id, tenant_id, version, config, say)
                 if warning := await self._connect_domains(tenant_id, project):
                     log.append(warning)
+                steps.finish()
                 log.append(f"✓ live at https://{domain}" if domain else "✓ running")
                 await self._set(
                     deployment_id, log, steps=steps.view(), status=STATUS_READY, domain=domain,
@@ -681,18 +882,70 @@ class DeploysService:
             removed = isinstance(exc, AppRemoved)
             error = "The app was removed." if removed else str(exc)[:500]
             log.append(f"✗ {error}")
-            await self._set(
-                deployment_id, log, steps=steps.view(), error=error,
-                status=STATUS_CANCELLED if removed else STATUS_ERROR,
-            )
+            ended = {"status": STATUS_CANCELLED, "error": error} if removed else _failed(exc)
+            await self._set(deployment_id, log, steps=steps.view(), **ended)
             await self._release_reservation(tenant_id, project)
+
+    @asynccontextmanager
+    async def _awake_after_all(self, tenant_id: str | None, project: str) -> AsyncIterator[None]:
+        """The panel may have stopped while it had the app stopped, to copy its files. When the
+        deployment fails now, the app must run all the same."""
+        try:
+            yield
+        except AppRemoved:
+            raise
+        except Exception:
+            async with session_scope() as session:
+                keeps_files = await AppVolumes(session).all(tenant_id, project)
+            try:
+                app = await self.engine.newest_container(project) if keeps_files else None
+                if app and app.state == "exited":
+                    await self.engine.start_stack(project)
+            except DockerEngineError as exc:
+                logger.warning("'%s' couldn't be started again: %s", project, exc)
+            raise
 
     async def _release_reservation(self, tenant_id: str | None, project: str) -> None:
         if _leaving:
             return
+        left = await self._volumes_left(tenant_id, project)
         # _run_deploy runs after the request session is closed, so open a fresh scope.
         async with session_scope() as session:
+            if left and not await _place_stays(session, tenant_id, project):
+                environment = await session.scalar(
+                    select(WorkspaceApp.environment_id).where(
+                        WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
+                    )
+                )
+                await kept_data.keep(session, tenant_id, project, environment or "", left)
             await give_place_back(session, tenant_id, project)
+
+    async def _volumes_left(self, tenant_id: str | None, project: str) -> list[str]:
+        """Before the name of an app that never was live is given back: its volumes, or another
+        team's app would get them with the name. Those that no version has had are deleted."""
+        async def volumes_to_go() -> list[Volume]:
+            async with session_scope() as session:
+                if await _place_stays(session, tenant_id, project):
+                    return []
+                return await AppVolumes(session).all(tenant_id, project)
+
+        if not await volumes_to_go():
+            return []
+        async with one_at_a_time(project):
+            # Another deployment may have come and gone.
+            return await self._let_volumes_go(project, await volumes_to_go())
+
+    async def _let_volumes_go(self, project: str, volumes: list[Volume]) -> list[str]:
+        names = [v.docker_name(project) for v in volumes]
+        try:
+            owners = await self.engine.owners_of(names)
+            mine = [name for name in names if owners.get(name) == project]
+            unused = {v.docker_name(project) for v in volumes if not v.used}
+            await self.engine.remove_volumes([name for name in mine if name in unused])
+            return await self.engine.existing_volumes(mine) if mine else []
+        except DockerEngineError as exc:
+            logger.warning("couldn't see which volumes of '%s' are left: %s", project, exc)
+            return names
 
     async def cancel_for_tenant(
         self, tenant_id: str | None, deployment_id: str, *, wait_seconds: float = 10.0
@@ -1250,7 +1503,7 @@ class DeploysService:
         except (BuildError, DockerEngineError) as exc:
             steps.fail()
             log.append(f"✗ {exc}")
-            await save(status=STATUS_ERROR, error=str(exc)[:500])
+            await save(**_failed(exc))
         except Exception as exc:  # never leave a deployment stuck in "building"
             steps.fail()
             log.append(f"✗ unexpected: {exc}")

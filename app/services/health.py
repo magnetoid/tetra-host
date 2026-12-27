@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SECONDS = 60
 _ONE_TRY = 5.0
+_LOOK_UP = 0.5
 _STOPPED = {"exited", "dead", "removing"}
 
 # (address, port, path, host) -> None when it answered, else why not
@@ -26,7 +27,15 @@ Probe = Callable[[str, int, str, str], Awaitable[str | None]]
 
 
 class HealthCheckFailed(DockerEngineError):
-    """The new version didn't answer. The old one was not touched."""
+    """The new version didn't answer."""
+
+
+class HealthCheckStopped(Exception):
+    """Nobody waits for the answer any more."""
+
+
+def _never() -> bool:
+    return False
 
 
 async def ask(
@@ -82,15 +91,35 @@ class HealthCheck:
         seconds: int,
         host: str,
         say: Callable[[str], Awaitable[None]],
+        given_up: Callable[[], bool] = _never,
     ) -> None:
         """Start ``compose`` as ``stack`` and wait until it answers. The copy is always removed."""
         try:
             await say("→ starting the new version beside the old one")
             await self.engine.deploy_stack(stack, _runs_once(compose))
-            await self._wait(stack, port=port, path=path, seconds=seconds, host=host, say=say)
-            await say(f"✓ {path} answered" if path else f"✓ port {port} answered")
+            await self.answers(
+                stack, port=port, path=path, seconds=seconds, host=host, say=say, given_up=given_up
+            )
         finally:
             await self.remove(stack)
+
+    async def answers(
+        self, stack: str, *, port: int, path: str, seconds: int, host: str,
+        say: Callable[[str], Awaitable[None]], given_up: Callable[[], bool] = _never,
+    ) -> None:
+        """Wait until a stack that is up answers. ``given_up`` ends that within a second."""
+        waiting = asyncio.ensure_future(
+            self._wait(stack, port=port, path=path, seconds=seconds, host=host, say=say)
+        )
+        try:
+            while not (await asyncio.wait({waiting}, timeout=_LOOK_UP))[0]:
+                if given_up():
+                    raise HealthCheckStopped
+            waiting.result()
+        finally:
+            waiting.cancel()
+            await asyncio.gather(waiting, return_exceptions=True)
+        await say(f"✓ {path} answered" if path else f"✓ port {port} answered")
 
     async def remove(self, stack: str) -> None:
         """Also after a restart (``recovery.py``). With the volumes its image made: they belong to

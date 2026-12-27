@@ -10,8 +10,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from app.services.app_turns import being_filled, standing_still, stands_still
 from app.services.app_volumes import Volume
@@ -29,6 +31,16 @@ Say = Callable[[str], Awaitable[None]]
 
 def _goes_on() -> None:
     return None
+
+
+async def room_for_volumes(engine: DockerEngine) -> Callable[[], int]:
+    """Reads the free bytes of the disk that Docker keeps volumes on."""
+    try:
+        root = Path(await engine.data_root() or "/")
+    except DockerEngineError:
+        root = Path("/")
+    folder = next((f for f in (root, *root.parents) if f.exists()), Path("/"))
+    return lambda: shutil.disk_usage(folder).free
 
 
 class VolumeFilling:

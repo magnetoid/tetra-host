@@ -1,14 +1,16 @@
 """The files of an app come along into a new volume, and none is lost on the way."""
 
 import asyncio
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from app.modules.apps.service import AppsService
 from app.services.app_turns import refuse_while_filled, standing_still
 from app.services.app_volumes import Volume
-from app.services.docker_engine import DockerEngineError, StackContainer
-from app.services.volume_filling import VolumeFilling
+from app.services.docker_engine import DockerEngine, DockerEngineError, StackContainer
+from app.services.volume_filling import VolumeFilling, room_for_volumes
 from tests.volume_fakes import GB, Server
 
 UPLOADS = Volume("uploads", "/app/uploads")
@@ -293,3 +295,21 @@ def test_new_ones_are_made_for_a_copy_and_left_alone_when_they_hold_something(se
     server.volumes["shop_next-1_uploads"] = {"written"}
     asyncio.run(filling.new_ones("shop_next-1", "shop:3", volumes, say=say))
     assert server.volumes["shop_next-1_uploads"] == {"written"} and server.did == []
+
+
+@pytest.mark.parametrize("answer", [(0, "{root}/docker\n", ""), (0, "\n", ""), (1, "", "no docker")])
+def test_the_room_is_read_from_dockers_own_disk(tmp_path, answer, monkeypatch):
+    """The panel may not look into Docker's folder, and a wrong answer must not stop a deployment."""
+    code, out, err = answer
+    asked = []
+
+    def usage(folder):
+        asked.append(folder)
+        return SimpleNamespace(free=7)
+
+    async def docker(argv, stdin, env):
+        return code, out.format(root=tmp_path), err
+
+    monkeypatch.setattr("app.services.volume_filling.shutil.disk_usage", usage)
+    assert asyncio.run(room_for_volumes(DockerEngine(runner=docker)))() == 7
+    assert asked == [tmp_path if "root" in out else Path("/")]
