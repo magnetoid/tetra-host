@@ -110,9 +110,9 @@ it("checks a repository that was changed in the settings by itself", async () =>
 it("shows the section at once while a changed repository is checked, and says why a check failed", async () => {
   const { rerender } = render(<AppRepositoryKey repository="github.com/acme/shop" canChange />)
   await screen.findByText(/This repository has no deploy key/)
-  let end = (_: Error) => {}
+  let end: (error: Error) => void = () => {}
   api.mockImplementation((path: string, init) =>
-    path === "/repositories/check" ? new Promise((_, fail) => { end = fail }) : backend(path, init))
+    path === "/repositories/check" ? new Promise((_done, fail) => { end = fail }) : backend(path, init))
   rerender(<AppRepositoryKey repository={SECRET} canChange />)
   expect(await screen.findByRole("button", { name: "Working…" })).toBeDisabled()
   expect(screen.getByRole("heading", { name: "Private repository" })).toBeInTheDocument()
