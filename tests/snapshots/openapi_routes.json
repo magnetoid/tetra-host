@@ -330,6 +330,15 @@
     "request": null,
     "response": "object"
   },
+  "DELETE /api/v1/repositories/key": {
+    "operationId": "api_remove_repository_key_api_v1_repositories_key_delete",
+    "parameters": [
+      "header:authorization",
+      "query:repository!"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/sso": {
     "operationId": "api_delete_sso_api_v1_sso_delete",
     "parameters": [
@@ -1539,6 +1548,15 @@
     "request": null,
     "response": "list[PreviewSummary]"
   },
+  "GET /api/v1/repositories/key": {
+    "operationId": "api_repository_key_api_v1_repositories_key_get",
+    "parameters": [
+      "header:authorization",
+      "query:repository!"
+    ],
+    "request": null,
+    "response": "RepositoryKeyOut"
+  },
   "GET /api/v1/sso": {
     "operationId": "api_get_sso_api_v1_sso_get",
     "parameters": [
@@ -2672,6 +2690,30 @@
     ],
     "request": null,
     "response": "PlanSummary"
+  },
+  "POST /api/v1/repositories/check": {
+    "operationId": "api_check_repository_api_v1_repositories_check_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "RepositoryIn",
+    "response": "RepositoryCheckOut"
+  },
+  "POST /api/v1/repositories/host": {
+    "operationId": "api_accept_git_host_api_v1_repositories_host_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "GitHostIn",
+    "response": "RepositoryKeyOut"
+  },
+  "POST /api/v1/repositories/key": {
+    "operationId": "api_make_repository_key_api_v1_repositories_key_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "RepositoryIn",
+    "response": "RepositoryKeyOut"
   },
   "POST /api/v1/storage/buckets": {
     "operationId": "api_provision_bucket_api_v1_storage_buckets_post",

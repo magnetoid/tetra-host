@@ -62,7 +62,7 @@ CORE_ROUTES = [
     r"DELETE /apps/\{project\}$",
     r"GET /apps/\{project\}/(compute|logs|volumes)$",
     r"POST /apps/\{project\}/(start|stop|restart)$",
-    r"\w+ /(deploys|deploy-hooks|previews)(/|$)",
+    r"\w+ /(deploys|deploy-hooks|previews|repositories)(/|$)",
     r"\w+ /console/projects(?!/\{slug\}/(analytics.*|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|security|ai-access.*)$)(/|$)",
     r"\w+ /console/(activity|team)$",
     r"\w+ /(team|teams|sso)(/|$)",
