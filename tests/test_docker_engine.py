@@ -627,7 +627,9 @@ def test_helpers_are_removed_also_after_a_cancel():
 
 
 def test_the_images_own_files_come_from_a_container_that_never_runs():
-    docker = Docker(create=lambda argv: "helper\n" if "tetra-fill-shop_uploads" in argv else "fresh\n")
+    docker = Docker(
+        create=lambda argv: "helper\n" if "tetra-fill-shop_uploads" in argv else "fresh\n", **{"-c": _packed()}
+    )
     engine = docker.engine()
     assert asyncio.run(engine.bring_from_image("shop:1", "/app/uploads", "shop_uploads", enough_room=lambda: True))
     assert docker.joined[0][0] == ["cp", "fresh:/app/uploads/.", "-"]
