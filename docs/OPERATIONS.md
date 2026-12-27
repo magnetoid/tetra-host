@@ -450,7 +450,8 @@ What to know:
 - A message goes to one plain address. An invitation names the address that invited, never a name people chose.
 - A forgotten password: at most 3 links an hour for one person and 5 requests an hour from one address of the
   internet. A link works once, for an hour, and using it ends all sign-ins and revokes all API keys and AI-app keys of
-  that person. People who sign in only through their company's single sign-on get no link.
+  that person. People who sign in only through their company's single sign-on get no link. A changed password or
+  sign-in address ends the links asked for before.
 - A team's invitations are mailed up to 20 in an hour; more are still made and their links shown.
 - For good delivery the sender's domain needs SPF and DKIM at its mail server, as for any mailbox.
 

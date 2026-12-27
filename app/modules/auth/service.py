@@ -270,6 +270,7 @@ class AuthService:
             await self.session.rollback()
             raise ValueError("That email address is already in use.") from None
         if new_email != old_email:
+            await self._end_links(admin)
             # To the old address too: whoever lost the account this way learns of it there.
             text = mail_texts.address_changed(datetime.now(UTC), new_email)
             for address in (old_email, new_email):
@@ -288,9 +289,20 @@ class AuthService:
             raise ValueError("New password must differ from the current one.")
         admin.password_hash = self.hash_password(new_password)
         admin.has_password = True
+        await self._end_links(admin)
         await self.session.flush()
         await self._tell(
             admin, "notice.password", mail_texts.password_changed(datetime.now(UTC), keys_ended=False)
+        )
+
+    async def _end_links(self, admin: AdminUser) -> None:
+        """No link for a new password from before works any more: one may lie in a mailbox that
+        the person has just moved away from, or was asked for by somebody else."""
+        await self.session.execute(
+            update(PasswordReset)
+            .where(PasswordReset.admin_id == admin.id, PasswordReset.used_at.is_(None))
+            .values(used_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
         )
 
     async def _tell(self, admin: AdminUser, kind: str, text: tuple[str, str], *, to: str = "") -> None:
@@ -351,12 +363,7 @@ class AuthService:
         if admin is None or not admin.is_active or not admin.has_password:
             raise LinkGone
         admin.password_hash = self.hash_password(new_password)
-        await self.session.execute(
-            update(PasswordReset)
-            .where(PasswordReset.admin_id == admin.id, PasswordReset.used_at.is_(None))
-            .values(used_at=now)
-            .execution_options(synchronize_session=False)
-        )
+        await self._end_links(admin)
         # Whoever read the mailbox may have made keys before: a new password alone leaves those.
         for kind in (KIND_API, KIND_MCP):
             await ApiTokenService(self.session, kind).revoke_all(admin)

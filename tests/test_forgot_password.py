@@ -313,3 +313,36 @@ def test_the_platform_admin_can_use_it_too(client, post):  # noqa: F811
     token = link(client, post, email)
     assert client.post(RESET, json={"token": token, "password": NEW}).status_code == 200
     assert signs_in(client, NEW, email) == 200
+
+
+def test_a_changed_password_ends_the_links_from_before(client, post):  # noqa: F811
+    people = seed_people(client)
+    token = link(client, post)
+    changed = client.post(
+        "/api/v1/account/password", headers=people.owner, json={"current_password": PASSWORD, "new_password": NEW}
+    )
+    assert changed.status_code < 300, changed.text
+    answer = client.post(RESET, json={"token": token, "password": "yet-another-password"})
+    assert (answer.status_code, answer.json()["detail"]) == (400, GONE)
+    assert signs_in(client, NEW) == 200
+
+
+def test_a_changed_address_ends_the_links_from_before(client, post):  # noqa: F811
+    people = seed_people(client)
+    token = link(client, post)
+    moved = client.patch(
+        "/api/v1/account", headers=people.owner,
+        json={"full_name": "Olive Owner", "email": "olive@safe.example", "current_password": PASSWORD},
+    )
+    assert moved.status_code == 200, moved.text
+    answer = client.post(RESET, json={"token": token, "password": NEW})
+    assert (answer.status_code, answer.json()["detail"]) == (400, GONE)
+    assert signs_in(client, PASSWORD, "olive@safe.example") == 200
+
+
+def test_a_changed_name_leaves_the_link_working(client, post):  # noqa: F811
+    people = seed_people(client)
+    token = link(client, post)
+    renamed = client.patch("/api/v1/account", headers=people.owner, json={"full_name": "Another Name", "email": OWNER})
+    assert renamed.status_code == 200, renamed.text
+    assert client.post(RESET, json={"token": token, "password": NEW}).status_code == 200

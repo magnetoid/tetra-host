@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react"
+import { StrictMode } from "react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
@@ -61,4 +62,12 @@ it("without a token it leads to asking again", async () => {
   expect(await screen.findByText(GONE)).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Ask for a new link" })).toHaveAttribute("href", "/auth/forgot")
   expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+})
+
+it("keeps the token when its effect runs twice, as in development", async () => {
+  const fetch = answers(() => Response.json({ ok: true }))
+  render(<StrictMode><ResetForm /></StrictMode>)
+  await type("a-brand-new-password")
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body)).token).toBe("tok-123")
+  expect(window.location.hash).toBe("")
 })

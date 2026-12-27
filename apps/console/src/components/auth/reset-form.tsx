@@ -19,12 +19,16 @@ export function ResetForm() {
   const [done, setDone] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
+  /** Read once: in development React runs the effect twice, and the second time the address is already clean. */
+  const carried = useRef<string>(undefined)
+
   useEffect(() => {
-    // Out of the address at once: it must not stay in the history of the browser or be copied by mistake.
-    const carried = window.location.hash.slice(1)
-    if (carried) window.history.replaceState(null, "", window.location.pathname)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is known only in the browser
-    setToken(carried)
+    if (carried.current === undefined) {
+      carried.current = window.location.hash.slice(1)
+      // Out of the address at once: it must not stay in the history of the browser or be copied by mistake.
+      if (carried.current) window.history.replaceState(null, "", window.location.pathname)
+    }
+    setToken(carried.current)
   }, [])
 
   async function change(event: FormEvent<HTMLFormElement>) {
