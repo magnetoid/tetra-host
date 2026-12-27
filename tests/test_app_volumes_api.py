@@ -324,3 +324,37 @@ def test_a_change_that_says_nothing_or_a_bad_folder_is_refused(shop, server):  #
     assert shop.call_api("PATCH", f"{AT}/uploads", {"path": "/etc"}).status_code == 422
     assert shop.call_api("PATCH", f"{AT}/nothing", {"path": "/x"}).status_code == 404
     assert shop.call_api("POST", AT, UPLOADS).status_code == 409
+
+
+def test_nobody_attaches_a_volume_while_its_files_are_deleted(shop, server, monkeypatch):  # noqa: F811
+    """The app would be given an empty one, and whoever deleted it would be told that it failed."""
+    from app.modules.deploys.volumes import VolumesOfApp
+
+    _detached(shop, server)
+    remove = DockerEngine.remove_volumes
+
+    async def go():
+        team = await team_id("acme")
+        deleting, go_on = asyncio.Event(), asyncio.Event()
+
+        async def slow(self, names):
+            deleting.set()
+            await go_on.wait()
+            return await remove(self, names)
+
+        monkeypatch.setattr(DockerEngine, "remove_volumes", slow)
+
+        async def work(what):
+            async with session_scope() as session:
+                return await what(VolumesOfApp(session, team, "shop"))
+
+        gone = asyncio.create_task(work(lambda app: app.delete("uploads", confirm="uploads")))
+        await deleting.wait()
+        back = asyncio.create_task(work(lambda app: app.change("uploads", path=None, attached=True)))
+        await asyncio.wait({back}, timeout=0.3)
+        go_on.set()
+        return await asyncio.gather(gone, back, return_exceptions=True)
+
+    gone, back = asyncio.run(go())
+    assert gone is None and str(back) == "Volume not found."
+    assert server.there == {} and shop.call_api("GET", AT).json()["volumes"] == []

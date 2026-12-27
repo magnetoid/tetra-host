@@ -14,7 +14,12 @@ from app.models.team import TEAM_MANAGERS
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.deploys.service import DeploysService
 from app.services.app_origin import NOT_FROM_GIT, app_origin
-from app.services.app_turns import one_at_a_time, refuse_while_deployed, refuse_while_restored
+from app.services.app_turns import (
+    one_at_a_time,
+    refuse_while_deployed,
+    refuse_while_restored,
+    volumes_change,
+)
 from app.services.app_volumes import AppVolumes, Volume, VolumeProblem, clean_name, clean_path
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngine, DockerEngineError
 from app.services.stack_names import name_holder
@@ -129,16 +134,18 @@ class VolumesOfApp:
 
     async def change(self, name: str, *, path: str | None, attached: bool | None) -> list[tuple[str, Volume]]:
         """What was done, for the audit log."""
-        await self._to_change()
-        done = []
-        if attached is False:
-            done.append(("detach", await self.rows.detach(self.tenant_id, self.project, name)))
-        if path is not None:
-            done.append(("move", await self.rows.move(self.tenant_id, self.project, name, path)))
-        if attached:
-            done.append(("attach", await self.rows.attach(self.tenant_id, self.project, name)))
-        if not done:
-            raise _refuse("Say what to change: the folder, or whether the app has the volume.", 422)
+        async with volumes_change(self.project):
+            await self._to_change()
+            done = []
+            if attached is False:
+                done.append(("detach", await self.rows.detach(self.tenant_id, self.project, name)))
+            if path is not None:
+                done.append(("move", await self.rows.move(self.tenant_id, self.project, name, path)))
+            if attached:
+                done.append(("attach", await self.rows.attach(self.tenant_id, self.project, name)))
+            if not done:
+                raise _refuse("Say what to change: the folder, or whether the app has the volume.", 422)
+            await self.session.commit()  # Before somebody else's turn, who may be deleting it.
         return done
 
     async def delete(self, name: str, *, confirm: str) -> None:
@@ -149,7 +156,7 @@ class VolumesOfApp:
             raise _refuse("Type the name of the volume to delete its files.", 422)
         refuse_while_restored(self.project)
         refuse_while_deployed(self.project)
-        async with one_at_a_time(self.project):
+        async with one_at_a_time(self.project), volumes_change(self.project):
             await self._to_change()  # Somebody else can have the name by now.
             row = next((r for r in await self.rows.all(self.tenant_id, self.project) if r.name == name), None)
             if row is None:

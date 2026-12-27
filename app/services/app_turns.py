@@ -17,6 +17,7 @@ _restored: set[str] = set()
 _installed: set[str] = set()
 _still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _filled: set[str] = set()
+_volumes: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _pressed: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -37,6 +38,17 @@ async def standing_still(stack: str) -> AsyncIterator[None]:
     lock = _still.get(stack)
     if lock is None:
         lock = _still[stack] = asyncio.Lock()
+    async with lock:
+        yield
+
+
+@asynccontextmanager
+async def volumes_change(stack: str) -> AsyncIterator[None]:
+    """For who changes or deletes a volume of an app, until it is saved. Taken after
+    ``one_at_a_time`` by who needs both; a change alone doesn't wait for a deployment."""
+    lock = _volumes.get(stack)
+    if lock is None:
+        lock = _volumes[stack] = asyncio.Lock()
     async with lock:
         yield
 
