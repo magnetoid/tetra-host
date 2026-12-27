@@ -48,10 +48,12 @@ beforeEach(() => {
     usage: { mailboxes_used: 4, mailboxes_limit: 25, storage_mb_used: 12288, storage_mb_limit: 25600, unlimited: false },
     webmail_url: "https://webmail.platform.example",
     client_settings: { imap_host: "mail.platform.example", imap_port: 993, smtp_host: "mail.platform.example", smtp_ports: [465, 587] },
+    last_backup_at: null,
   }
   api.mockReset()
   api.mockImplementation(async (path: string, init: ApiInit = {}) => {
     const call = `${init.method ?? "GET"} ${path}`
+    if (/^GET \/mail\/domains\/[^/]+\/backups$/.test(call)) return { ready: true, has_storage: true, last_at: null, deleted: [] }
     const key = Object.keys(instead).find((start) => call.startsWith(start))
     if (key) {
       if (instead[key] instanceof Error) throw instead[key]
@@ -95,7 +97,7 @@ it("asks for the address before deleting a mailbox", async () => {
   await open()
   await actionsOf("full@acme.example", "Delete")
   const dialog = await screen.findByRole("alertdialog", { name: "Delete full@acme.example?" })
-  expect(dialog).toHaveTextContent("Its messages are deleted with it")
+  expect(dialog).toHaveTextContent("Its messages are deleted with it, 900 now. This can't be undone.")
   const remove = within(dialog).getByRole("button", { name: "Delete" })
   expect(remove).toBeDisabled()
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Type the address to delete it" }), "full@acme.example")

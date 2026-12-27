@@ -7,11 +7,12 @@ environment, never through an argument, where every user of the server could rea
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
-from app.services.docker_engine import DockerEngine, Mount
+from app.services.docker_engine import DockerEngine, DockerEngineError, Mount
 
 logger = logging.getLogger("tetra.backups")
 
@@ -24,21 +25,31 @@ TARGET = "/target"
 _REPO = "/repo"
 _FROM = "/from"
 
+_SOME_NOT_READ = 3
 _NOT_THERE = 10
 _LOCKED = 11
 _REASONS = {
-    3: "Some files couldn't be read.",
+    _SOME_NOT_READ: "Some files couldn't be read.",
     _NOT_THERE: "The backups weren't found there.",
     _LOCKED: "Another backup is still using it.",
     12: "The key doesn't fit these backups.",
 }
 
 
+# How restic, du and find end what they say about a file that went away.
+_GONE = "no such file or directory"
+_FIND_GONE = re.compile(rf"^find: (.+): {_GONE}\s*$", re.IGNORECASE | re.MULTILINE)
+
+
 class ResticError(RuntimeError):
-    def __init__(self, message: str, code: int = 1) -> None:
+    """``out`` and ``err`` are all that the program said, for whoever has to look closer."""
+
+    def __init__(self, message: str, code: int = 1, *, out: str = "", err: str = "") -> None:
         super().__init__(message)
         self.message = message
         self.code = code
+        self.out = out
+        self.err = err
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,38 +104,58 @@ class Restic:
 
     async def backup(
         self, repo: Repo, source: Mount, tags: list[str], *, host: str = "tetra",
-        inside: list[Mount] | None = None,
+        inside: list[Mount] | None = None, moving: bool = False,
     ) -> Snapshot:
         """``host`` names what is backed up: restic compares a backup with the last of that name.
-        ``inside`` are more folders, seen within ``source``."""
+        ``inside`` are more folders, seen within ``source``.
+
+        With ``moving`` a file that goes away meanwhile is no error. restic is silent about most of
+        those, so whoever needs all of them compares ``files_in`` with ``listed`` afterwards."""
         every = [source, *(inside or [])]
         if not all(mount.read_only for mount in every):
             raise ValueError("What is backed up must be mounted read only.")
         marks = [part for tag in tags for part in ("--tag", tag)]
-        out = await self._run(
-            repo, ["backup", "--json", "--host", host, *marks, source.target], mounts=every
-        )
+        # Looking first how much there is tells only how far it is, which nobody sees.
+        quick = ["--no-scan"] if moving else []
+        try:
+            out = await self._run(
+                repo, ["backup", "--json", *quick, "--host", host, *marks, source.target],
+                mounts=every,
+            )
+        except ResticError as exc:
+            if not (moving and exc.code == _SOME_NOT_READ and _only_went_away(exc.err)):
+                await self._forget_failed(repo, exc)
+                raise
+            out = exc.out
         made = _summary(out)
         return Snapshot(
             id=str(made["snapshot_id"]), files=int(made.get("total_files_processed") or 0),
             bytes=int(made.get("total_bytes_processed") or 0), added=int(made.get("data_added") or 0),
         )
 
+    async def _forget_failed(self, repo: Repo, failed: ResticError) -> None:
+        """restic keeps a backup that lacks some files. Nobody would know of it or remove it."""
+        try:
+            await self.forget(repo, [str(_summary(failed.out)["snapshot_id"])])
+        except (ResticError, DockerEngineError) as exc:
+            logger.info("a backup that failed may still be in the store: %s", exc)
+
     async def copy(self, source: Repo, target: Repo, snapshot: str, tag: str) -> str:
         """Copy one backup. The copy gets an id of its own, so ``tag`` must be only on this one."""
         await self._run(target, ["copy", snapshot], source=source)
-        found = await self.find(target, tag)
-        if found is None:
+        found = await self.snapshots(target, "--tag", tag)
+        if not found:
             raise ResticError("The copy isn't there although no error was reported.")
-        return found
+        return found[-1][0]
 
-    async def find(self, repo: Repo, tag: str) -> str | None:
-        out = await self._run(repo, ["snapshots", "--json", "--tag", tag])
+    async def snapshots(self, repo: Repo, *which: str) -> list[tuple[str, list[str]]]:
+        """The id and the tags of each backup in a store, the oldest first."""
+        out = await self._run(repo, ["snapshots", "--json", *which])
         try:
             listed = json.loads(out or "[]") or []
         except ValueError as exc:
             raise ResticError("restic's list of backups couldn't be read.") from exc
-        return str(listed[-1]["id"]) if listed else None
+        return [(str(made["id"]), made.get("tags") or []) for made in listed]
 
     async def forget(self, repo: Repo, snapshots: list[str]) -> None:
         """Only those that are named. Without a name restic would take it as a rule for all."""
@@ -144,16 +175,52 @@ class Restic:
             mounts=[target],
         )
 
+    async def take_out(self, repo: Repo, snapshot: str, folder: str, target: Mount) -> None:
+        """Put what was in ``folder`` of a backup into a folder of a volume. Nothing is deleted,
+        and nothing else of the volume is seen. The folder must be there and empty."""
+        if not target.folder:
+            raise ValueError("Only a folder of a volume can be the target.")
+        if not folder.startswith(f"{SOURCE}/") or {"", ".", ".."} & set(folder[1:].split("/")):
+            raise ValueError("That isn't a folder of a backup.")
+        if await self.names_in(target):
+            raise ResticError("The folder for what is taken out isn't empty.")
+        await self._run(
+            repo, ["restore", f"{snapshot}:{folder}", "--target", target.target], mounts=[target]
+        )
+
+    async def listed(self, repo: Repo, snapshot: str, folder: str) -> list[str]:
+        """Every path in ``folder`` of a backup."""
+        return (await self._run(repo, ["ls", "--recursive", snapshot, folder])).splitlines()
+
+    async def files_in(self, source: Mount) -> list[str]:
+        """Every file of a volume or folder, as a path below ``source.target``. One that gets
+        another name meanwhile is named as it was."""
+        try:
+            out = await self._container(
+                [source.target, "-type", "f"], [source], {}, network=False, entrypoint="find"
+            )
+        except ResticError as exc:
+            if not _all_gone(exc.err):
+                raise
+            return exc.out.splitlines() + _FIND_GONE.findall(exc.err)
+        return out.splitlines()
+
     async def empty(self, target: Mount) -> None:
         await self._container(
             [target.target, "-mindepth", "1", "-delete"], [target], {}, network=False, entrypoint="find"
         )
 
-    async def size(self, source: Mount) -> int:
-        """How many bytes a volume or folder takes on the disk."""
-        out = await self._container(
-            ["-sk", source.target], [source], {}, network=False, entrypoint="du"
-        )
+    async def size(self, source: Mount, *, moving: bool = False) -> int:
+        """How many bytes a volume or folder takes on the disk. With ``moving`` a file that goes
+        away meanwhile is no error."""
+        try:
+            out = await self._container(
+                ["-sk", source.target], [source], {}, network=False, entrypoint="du"
+            )
+        except ResticError as exc:
+            if not (moving and _all_gone(exc.err)):
+                raise
+            out = exc.out
         try:
             return int(out.split()[0]) * 1024
         except (IndexError, ValueError) as exc:
@@ -185,7 +252,8 @@ class Restic:
     ) -> str:
         env = {
             "RESTIC_REPOSITORY": repo.location, "RESTIC_PASSWORD": repo.password,
-            "RESTIC_CACHE_DIR": CACHE.target, **repo.keys,
+            # Otherwise it tells how far it is ten times a second, for as long as it takes.
+            "RESTIC_CACHE_DIR": CACHE.target, "RESTIC_PROGRESS_FPS": "0.1", **repo.keys,
         }
         every = [CACHE, *repo.mount(_REPO), *(mounts or [])]
         if source is not None:
@@ -203,12 +271,33 @@ class Restic:
         )
         if code == 0:
             return out
-        said = (err or out).strip()
         for name, value in env.items():
             if value and ("PASSWORD" in name or "SECRET" in name):
-                said = said.replace(value, "…")
+                out, err = out.replace(value, "…"), err.replace(value, "…")
+        said = (err or out).strip()
         logger.info("restic %s ended with %s: %s", args[0], code, said[-300:])
-        raise ResticError(_REASONS.get(code) or said[-300:] or "restic failed.", code)
+        raise ResticError(
+            _REASONS.get(code) or said[-300:] or "restic failed.", code, out=out, err=err
+        )
+
+
+def _all_gone(err: str) -> bool:
+    lines = [line for line in err.splitlines() if line.strip()]
+    return bool(lines) and all(line.lower().rstrip().endswith(_GONE) for line in lines)
+
+
+def _only_went_away(err: str) -> bool:
+    """Whether everything that restic couldn't back up is a file that wasn't there any more. What
+    it says "during scan" is only about how much there is to do."""
+    problems = []
+    for line in err.splitlines():
+        try:
+            said = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(said, dict) and said.get("message_type") == "error" and said.get("during") != "scan":
+            problems.append(str((said.get("error") or {}).get("message") or ""))
+    return bool(problems) and all(problem.strip().endswith(_GONE) for problem in problems)
 
 
 def _summary(out: str) -> dict:

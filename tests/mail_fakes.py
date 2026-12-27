@@ -88,6 +88,7 @@ def mailcow(monkeypatch) -> FakeMailcow:
             MailcowMailbox(
                 username=address, name=m["name"], domain=address.split("@", 1)[1],
                 quota_bytes=m["quota_mb"] * 1024 * 1024, quota_used_bytes=m["used_mb"] * 1024 * 1024,
+                active=m.get("active", True), off=not m.get("active", True),
             )
             for address, m in sorted(fake.mailboxes.items())
         ]
@@ -113,6 +114,8 @@ def mailcow(monkeypatch) -> FakeMailcow:
     def edit_mailbox(username, *, quota_mb=None, name=None, active=None, password=None):
         if quota_mb is not None and username in fake.mailboxes:
             fake.mailboxes[username]["quota_mb"] = quota_mb
+        if active is not None and username in fake.mailboxes:
+            fake.mailboxes[username]["active"] = active
         return OK
 
     def delete_mailbox(username):

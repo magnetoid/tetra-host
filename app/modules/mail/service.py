@@ -9,7 +9,6 @@ report instead of failing the whole operation on a DNS hiccup.
 
 import asyncio
 import logging
-import re
 import secrets
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -39,6 +38,7 @@ from app.services.mailcow import (
     MailcowDomain,
     MailcowMailbox,
     MailcowQuarantineItem,
+    is_address,
 )
 from app.services.quota import MailUsage, QuotaExceeded, QuotaService
 from app.services.tenant_resources import TenantResourceFilter
@@ -48,10 +48,6 @@ logger = logging.getLogger(__name__)
 # App-password plaintext is write-only in mailcow (stored hashed, never echoed),
 # so we generate a strong secret here and reveal it to the caller exactly once.
 _APP_PW_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"  # no ambiguous 0/o/1/l
-
-
-# One "@", and nothing that means something else in the address of a request to Mailcow.
-_MAILBOX = re.compile(r"[^@%?#/\\\s\x00-\x1f\x7f]+@[^@%?#/\\\s\x00-\x1f\x7f]+")
 
 
 def generate_password() -> str:
@@ -210,13 +206,37 @@ class MailService:
     async def _ensure_mailbox_access(
         self, session: AsyncSession, tenant_id: str | None, username: str
     ) -> None:
-        if not _MAILBOX.fullmatch(username) or not await self._mailbox_accessible(
+        if not is_address(username) or not await self._mailbox_accessible(
             session, tenant_id, username
         ):
             # 404, not 403 — don't leak which mailboxes exist on the platform.
             raise ProviderAPIError(
                 service="Mailcow", message="Mailbox not found.", status_code=404
             )
+
+    async def check_mailbox(
+        self, session: AsyncSession, tenant_id: str | None, address: str
+    ) -> None:
+        """That it is the team's, whether it is there or was deleted."""
+        await self._ensure_mailbox_access(session, tenant_id, address)
+
+    async def mailbox_now(self, address: str) -> MailcowMailbox | None:
+        """As Mailcow has it at this moment. Whoever asks has checked whose it is."""
+        there = await self.client.list_mailboxes(refresh=True)
+        return next((m for m in there if m.username.lower() == address.lower()), None)
+
+    async def is_alias(self, address: str) -> bool:
+        """Whether mail to this address goes to others now."""
+        there = await self.client.list_aliases(refresh=True)
+        return any(alias.address.lower() == address.lower() for alias in there)
+
+    async def addresses_in(
+        self, session: AsyncSession, tenant_id: str | None, domain: str
+    ) -> set[str]:
+        """The mailboxes that a domain of the team has now, in small letters."""
+        await self._ensure_domain_access(session, tenant_id, domain)
+        there = await self.client.list_mailboxes(refresh=True)
+        return {m.username.lower() for m in there if m.domain.lower() == domain}
 
     # ── Domain lifecycle ────────────────────────────────────────────────────
 

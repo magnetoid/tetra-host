@@ -218,8 +218,47 @@ installed on the server. Everything is encrypted before it is written.
   until their date. To erase one at once: `DELETE /api/v1/admin/backups/{id}`. The storage still
   holds what was deleted for up to 30 days.
 
+**Mail.** When Mailcow runs on this server, all of it is backed up every 6 hours, at 00, 06, 12 and 18 UTC, or
+once a day at 00 (Platform admin, Backups; `tetra backup mail [--now] [--every 6|24]`). It works like the panel's
+own backup, also while the plugin is off: one store for the whole mail server, 3 days here and 30 days off it.
+
+- It holds every mailbox, the key that opens them, Mailcow's database (accounts, aliases, passwords), its Redis
+  (among others the DKIM keys) and `mailcow.conf`. Mail keeps coming in and going out meanwhile. A message that is
+  moved in that moment can be missing; the panel counts them, says so, and has them in the next backup.
+- **Bringing a mailbox back**: its Mail tab, Change, Backups (`tetra mail backups ADDRESS`, then
+  `tetra mail restore ADDRESS --from ID`), for owners and admins of the team. Its mail goes into a new folder,
+  "Restored 20 Dec", with its dates and marks. Nothing that is in the mailbox changes. It must have room for it, and
+  be switched on (Change, Switch on). Calendars and contacts are in the backup, but only come back with the whole server.
+- **A deleted mailbox** is under "Deleted mailboxes" for as long as a backup has it
+  (`tetra mail backups --deleted DOMAIN`). Bringing it back makes it again, with a new password that is shown once.
+  It gets the size that it had, more when its mail needs that, and less when the plan has less left.
+- A team sees only backups from the time when the domain was theirs. The platform's own team sees them all, except
+  those from when a mailbox was another team's than now: bringing those back would give one team another's mail.
+- When a backup of mail or of the panel fails, or its copy off the server is a day late, the webhooks of the
+  platform's own team hear of it (`backup.failed`, `backup.copy_late`, with `kind` `mail` or `panel`). So do they when
+  Mailcow is still gone an hour after a backup was due. That isn't a watch on the mail server: it may be hours later.
+- When one team has a domain and another has a mailbox in it, that mailbox's backups are those of the domain's team.
+- A mailbox that went from one team to another while it was copied can't be brought back from that backup by anybody.
+- **A Mailcow on another server**, such as one made with `scripts/install-mailcow.sh`, isn't backed up by the panel.
+  Platform admin, Backups and `tetra backup mail` say so. Use Mailcow's own
+  `helper-scripts/backup_and_restore.sh` there, and keep its copies off that server.
+- AI apps see when mail was backed up, and can't bring any back.
+- **Bringing a mailbox back needs Docker 26 or newer**, both the command and the engine. An older one can't open one
+  folder of the mail alone, and opens all of it without a word, so the panel refuses. Backups work with an older one.
+- If a restore is interrupted, the files that it put into `/var/vmail/_restored` are removed when the panel starts
+  again, or at the next backup of mail.
+- What a backup leaves in a store when the panel is stopped in the middle goes with the next backup of mail. The panel
+  only looks for what this server began (`.mail-begun` in the folder of the backups): anything else that its database
+  doesn't know is left alone, as after a lost server it may be the newest mail there is.
+- **Erasing a customer's mail from backups** can't be done for one mailbox alone. It leaves this server after 3 days
+  and the storage after 30, plus the 30 for which the storage keeps what was deleted. To be rid of it sooner, delete the
+  backups of mail that have it (`DELETE /api/v1/admin/backups/{id}`), which deletes everybody's mail in them. Every
+  backup from the time when the mailbox was there has it. All of them are in `GET /api/v1/admin/backups`, under `mail`,
+  with their ids and times. If the storage doesn't answer, its copy goes with the next backup of mail.
+- Putting back the whole mail server is done by hand so far.
+
 **Not backed up:** managed databases (they have their own backups, see above), previews, folders of the server
-that an app uses from outside its stack, images, and mail. No backup is restored by itself to prove that it
+that an app uses from outside its stack, and images. No backup is restored by itself to prove that it
 works yet: try one now and then. Bringing back a whole lost server is done by hand so far.
 
 **Opening the panel's backup by hand**, on any machine with Docker. Leave the variables without a value: then
@@ -377,7 +416,8 @@ the map arranges itself.
 - Relay hosts (`/mail/relayhosts`) are for platform admins only.
 - CLI: `tetra mail show <domain>`, `tetra mail records <domain> [--fix]`, `tetra mail usage`,
   `tetra mail mailbox add … --make-password`, `tetra mail mailbox edit … --new-password`,
-  `tetra mail quarantine --domain <domain>`. MCP reads it with `mail_domain` and `mail_records`.
+  `tetra mail quarantine --domain <domain>`, `tetra mail backups` and `tetra mail restore` (see "Backups").
+  MCP reads it with `mail_domain` and `mail_records`.
 
 ## Plugins
 

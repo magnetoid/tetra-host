@@ -151,12 +151,32 @@ class TeamBackupsOut(BaseModel):
     away_bytes: int
 
 
+class MailServerBackupsOut(BaseModel):
+    # Whether Mailcow is on this server. Null when Docker didn't answer.
+    found: bool | None
+    problem: str
+    every_hours: int
+    backups: list[BackupOut]
+
+    @classmethod
+    def of(cls, state: service.MailBackups) -> "MailServerBackupsOut":
+        return cls(
+            found=state.found, problem=state.problem, every_hours=state.every_hours,
+            backups=[BackupOut.of(b) for b in state.backups],
+        )
+
+
+class MailServerBackupsIn(BaseModel):
+    every_hours: int
+
+
 class AdminBackupsOut(BaseModel):
     recovery_key_made: bool
     recovery_key_confirmed_at: datetime | None
     storage: BackupStorageOut
     teams: list[TeamBackupsOut]
     panel: list[BackupOut]
+    mail: MailServerBackupsOut
     free_bytes: int
     keep_free_bytes: int
 
@@ -337,6 +357,7 @@ async def all_backups(
             for t in await service.all_teams(session)
         ],
         panel=[BackupOut.of(b) for b in await service.of_the_panel(session)],
+        mail=MailServerBackupsOut.of(await service.mail_state(session, BackupRunner().engine)),
         free_bytes=service.room_left(),
         keep_free_bytes=get_settings().backup_keep_free_gb * 1000**3,
     )
@@ -400,6 +421,34 @@ async def back_up_panel(
     start_work()
     record(session, admin, "backup.panel", "platform")
     return BackupOut.of(backup)
+
+
+@admin_router.post("/mail", response_model=BackupOut, status_code=202)
+async def back_up_mail(
+    admin: AdminUser = Depends(require_platform_admin), session: AsyncSession = DB_SESSION
+) -> BackupOut:
+    runner = _runner()
+    await session.commit()
+    try:
+        backup = await runner.enqueue_mail(MANUAL)
+    except _REFUSALS as exc:
+        raise _http(exc) from exc
+    start_work()
+    record(session, admin, "backup.mail", "platform")
+    return BackupOut.of(backup)
+
+
+@admin_router.put("/mail", response_model=MailServerBackupsOut)
+async def set_mail_backups(
+    body: MailServerBackupsIn, admin: AdminUser = Depends(require_platform_admin),
+    session: AsyncSession = DB_SESSION,
+) -> MailServerBackupsOut:
+    try:
+        await service.set_mail_hours(session, body.every_hours)
+    except _REFUSALS as exc:
+        raise _http(exc) from exc
+    record(session, admin, "backup.mail_schedule", "platform", f"every {body.every_hours} hours")
+    return MailServerBackupsOut.of(await service.mail_state(session, BackupRunner().engine))
 
 
 @admin_router.delete("/{backup_id}", response_model=BackupDone, status_code=202)

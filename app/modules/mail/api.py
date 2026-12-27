@@ -1,6 +1,7 @@
 """`/api/v1`: what the console's Mail tab needs besides the endpoints in ``api/routes.py``."""
 
 from dataclasses import asdict
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -10,9 +11,11 @@ from app.api.contracts import MailAliasSummary, MailboxSummary
 from app.api.deps import get_current_api_admin, require_team_manager
 from app.db import DB_SESSION
 from app.models import AdminUser
+from app.modules.backups.mailboxes import Mailboxes
 from app.modules.mail.service import MailService
 from app.services.audit import record
 from app.services.http import ProviderAPIError
+from app.services.tenant_resources import TenantResourceFilter
 
 SILENT = "Mail can't be reached right now."
 
@@ -64,6 +67,8 @@ class MailDomainDetail(BaseModel):
     usage: MailUsageOut
     webmail_url: str = ""
     client_settings: MailClientSettings | None = None
+    # Null when none of its mailboxes was ever backed up.
+    last_backup_at: datetime | None = None
 
 
 class MailRecordsAdded(BaseModel):
@@ -90,9 +95,14 @@ async def api_mail_domain(
         detail = await MailService(request).domain_detail(session, admin.tenant_id, domain)
     except ProviderAPIError as exc:
         raise _refusal(exc) from exc
+    last_backup_at = await Mailboxes().last_in_domain(
+        session, admin.tenant_id or "", detail["domain"],
+        everybody=await TenantResourceFilter(session, admin.tenant_id).is_platform(),
+    )
     return MailDomainDetail(
         **{
             **detail,
+            "last_backup_at": last_backup_at,
             "mailboxes": [
                 MailboxSummary(**m.model_dump(), percent_used=m.percent_used)
                 for m in detail["mailboxes"]

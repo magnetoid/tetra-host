@@ -1,6 +1,7 @@
 "use client"
 
 import { useId, useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -12,22 +13,32 @@ import { formatSize } from "@/lib/format"
 
 import { AppPasswords } from "./app-passwords"
 import type { Send } from "./mail-domain"
+import { MailboxBackups } from "./mailbox-backups"
 import { MailboxForm } from "./mailbox-form"
 import { PasswordChoice } from "./password-choice"
 import { ShownOnce } from "./shown-once"
 
 type Open =
-  | { what: "size" | "password" | "apps" | "delete"; mailbox: Mailbox }
-  | { what: "made"; title: string; password: string }
+  | { what: "size" | "password" | "apps" | "backups" | "delete"; mailbox: Mailbox }
+  | { what: "made"; title: string; password: string; note?: string }
   | null
 
 const path = (username: string) => `/mail/mailboxes/${encodeURIComponent(username)}`
 
-export function Mailboxes({ detail, canChange, send }: { detail: MailDomainDetail; canChange: boolean; send: Send }) {
+export function Mailboxes({
+  detail, canChange, send, readAgain,
+}: {
+  detail: MailDomainDetail
+  canChange: boolean
+  send: Send
+  readAgain: () => void
+}) {
   const [open, setOpen] = useState<Open>(null)
   const [adding, setAdding] = useState(false)
-  const { mailboxes, domain } = detail
+  const { mailboxes } = detail
   const close = () => setOpen(null)
+  const switchOn = (address: string) =>
+    send("PATCH", path(address), { active: true }, `${address} is switched on.`).catch((error: Error) => toast.error(error.message))
   const madeOne = (title: string, answer: MailboxChanged) => setOpen(answer.password ? { what: "made", title, password: answer.password } : null)
 
   return (
@@ -65,9 +76,11 @@ export function Mailboxes({ detail, canChange, send }: { detail: MailDomainDetai
                     <Button>Change{" "}<span className="sr-only">{m.username}</span></Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    {!m.active && <DropdownMenuItem onSelect={() => switchOn(m.username)}>Switch on</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => setOpen({ what: "size", mailbox: m })}>Change size</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setOpen({ what: "password", mailbox: m })}>New password</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setOpen({ what: "apps", mailbox: m })}>App passwords</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setOpen({ what: "backups", mailbox: m })}>Backups</DropdownMenuItem>
                     <DropdownMenuItem className="text-status-err" onSelect={() => setOpen({ what: "delete", mailbox: m })}>Delete</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -84,8 +97,14 @@ export function Mailboxes({ detail, canChange, send }: { detail: MailDomainDetai
         />
       )}
       {open?.what === "apps" && <AppPasswords mailbox={open.mailbox.username} onClose={close} />}
-      {open?.what === "delete" && <DeleteMailbox mailbox={open.mailbox} domain={domain} send={send} onClose={close} />}
-      {open?.what === "made" && <ShownOnce title={open.title} password={open.password} onClose={close} />}
+      {open?.what === "backups" && (
+        <MailboxBackups
+          address={open.mailbox.username} send={send} onEnd={readAgain} onClose={close}
+          onMade={(password, note) => setOpen({ what: "made", title: `The new password of ${open.mailbox.username}`, password, note })}
+        />
+      )}
+      {open?.what === "delete" && <DeleteMailbox mailbox={open.mailbox} lastBackup={detail.last_backup_at} send={send} onClose={close} />}
+      {open?.what === "made" && <ShownOnce title={open.title} password={open.password} note={open.note} onClose={close} />}
     </section>
   )
 }
@@ -167,7 +186,7 @@ function NewPassword({
   )
 }
 
-function DeleteMailbox({ mailbox, send, onClose }: { mailbox: Mailbox; domain: string; send: Send; onClose: () => void }) {
+function DeleteMailbox({ mailbox, lastBackup, send, onClose }: { mailbox: Mailbox; lastBackup: string | null; send: Send; onClose: () => void }) {
   const id = useId()
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState("")
@@ -182,7 +201,9 @@ function DeleteMailbox({ mailbox, send, onClose }: { mailbox: Mailbox; domain: s
   return (
     <ConfirmDialog
       open danger title={`Delete ${mailbox.username}?`}
-      text={`Its messages are deleted with it, ${mailbox.messages} now. This can't be undone.`}
+      text={`Its messages are deleted with it, ${mailbox.messages} now. ${lastBackup
+        ? "Only what is in a backup can be brought back, for as long as backups are kept."
+        : "This can't be undone."}`}
       confirm="Delete" disabled={typed.trim().toLowerCase() !== mailbox.username} onConfirm={remove} onClose={onClose}
     >
       <div className="mt-4 grid gap-1.5">

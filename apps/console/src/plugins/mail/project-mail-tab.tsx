@@ -1,6 +1,6 @@
 import Link from "next/link"
 
-import type { HeldMessage, MailDomainDetail, ProjectMail } from "@/contract/mail"
+import type { ProjectMail } from "@/contract/mail"
 import { api } from "@/lib/api-server"
 import { getCapabilities } from "@/lib/capabilities"
 import { ApiError } from "@/lib/errors"
@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/errors"
 import type { ProjectScreenProps } from "../registry"
 import { MailDomain } from "./mail-domain"
 import { BringMailHere, LetMailGo } from "./project-mail"
+import { readMailOf, type MailOfDomain } from "./read-mail"
 import { canManage } from "./rules"
 import { SetUpMail } from "./set-up-mail"
 
@@ -24,7 +25,7 @@ export async function ProjectMailTab({ project: { slug }, searchParams }: Projec
           {mail.domains.map(({ name }) => (
             <Link
               key={name} href={`/projects/${encodeURIComponent(slug)}/mail?${new URLSearchParams({ mail: name })}`}
-              aria-current={name === open?.detail.domain ? "page" : undefined}
+              aria-current={name === open?.domain ? "page" : undefined}
               className="rounded-md border border-border px-3 py-1.5 wrap-anywhere aria-[current=page]:border-foreground aria-[current=page]:font-medium"
             >
               {name}
@@ -36,12 +37,10 @@ export async function ProjectMailTab({ project: { slug }, searchParams }: Projec
       {open ? (
         <div>
           <div className="mb-6 flex flex-wrap items-center gap-3">
-            <h2 className="mr-auto text-lg font-semibold wrap-anywhere">{open.detail.domain}</h2>
-            {canChange && open.byHand && <LetMailGo project={slug} domain={open.detail.domain} />}
+            <h2 className="mr-auto text-lg font-semibold wrap-anywhere">{open.domain}</h2>
+            {canChange && open.byHand && <LetMailGo project={slug} domain={open.domain} />}
           </div>
-          <MailDomain
-            key={open.detail.domain} initial={open.detail} held={open.held} keptHere={open.keptHere} canChange={canChange}
-          />
+          <MailDomain key={open.domain} initial={open.all} keptHere={open.keptHere} role={person.role} />
         </div>
       ) : (
         <section aria-labelledby="no-project-mail">
@@ -68,7 +67,7 @@ export async function ProjectMailTab({ project: { slug }, searchParams }: Projec
   )
 }
 
-type Read = { mail: ProjectMail; open: { detail: MailDomainDetail; held: HeldMessage[]; keptHere: boolean; byHand: boolean } | null }
+type Read = { mail: ProjectMail; open: { domain: string; all: MailOfDomain; keptHere: boolean; byHand: boolean } | null }
 
 /** Null when the mail server is silent. */
 async function readMail(slug: string, wanted: string | undefined): Promise<Read | null> {
@@ -76,11 +75,8 @@ async function readMail(slug: string, wanted: string | undefined): Promise<Read 
     const mail = await api<ProjectMail>(`/console/projects/${encodeURIComponent(slug)}/mail`)
     const chosen = mail.domains.find((d) => d.name === wanted) ?? mail.domains[0]
     if (!chosen) return { mail, open: null }
-    const [detail, held] = await Promise.all([
-      api<MailDomainDetail>(`/mail/domains/${encodeURIComponent(chosen.name)}`),
-      api<HeldMessage[]>(`/mail/quarantine?${new URLSearchParams({ domain: chosen.name })}`),
-    ])
-    return { mail, open: { detail, held, keptHere: chosen.keptHere, byHand: chosen.byHand } }
+    const all = await readMailOf(chosen.name, api)
+    return { mail, open: { domain: chosen.name, all, keptHere: chosen.keptHere, byHand: chosen.byHand } }
   } catch (error) {
     if (error instanceof ApiError && error.status === 503) return null
     throw error

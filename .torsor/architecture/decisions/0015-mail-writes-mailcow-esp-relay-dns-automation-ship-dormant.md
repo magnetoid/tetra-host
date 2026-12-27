@@ -23,6 +23,9 @@ rules:
 
 # ADR 0015: Mail writes — Mailcow + ESP relay + DNS automation, shipped dormant
 
+> **Changed on 2026-12-26:** Mailcow runs on the same server as the panel, and no separate mail server is planned.
+> Where this record speaks of a dedicated host, read that Mailcow. Everything else here still holds.
+
 ## Context
 Phase 2 of the program (ADR 0004): per-tenant mailboxes with deliverable outbound. The
 platform decision (charter + shared-box constraint) is a **dedicated Mailcow host** —

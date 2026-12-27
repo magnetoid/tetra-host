@@ -1,8 +1,10 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 
-import type { BackupItem } from "@/contract/backups"
+import type { Backup, BackupItem } from "@/contract/backups"
 import type { Role } from "@/contract/plugins"
+
+import { awayOf, hereOf, whenOf } from "./words"
 
 export function Section({ children }: { children: ReactNode }) {
   return (
@@ -25,6 +27,20 @@ export function NotSetUp({ role }: { role: Role }) {
         <p className="text-muted-foreground">Backups aren't set up yet. Ask the platform's admin.</p>
       )}
     </Section>
+  )
+}
+
+/** How the last backup of the panel or of the mail server went. */
+export function LastOne({ last }: { last: Backup | null }) {
+  return (
+    <>
+      <p className={last?.status === "error" ? "text-status-err" : undefined}>{whenOf(last)}</p>
+      {last && <p className="text-[13px] text-muted-foreground">{`On this server: ${hereOf(last)}. Off the server: ${awayOf(last)}.`}</p>}
+      {last?.note && <p className="text-[13px] text-muted-foreground">{last.note}</p>}
+      {[last?.error, last?.away_error].filter(Boolean).map((text) => (
+        <p key={text} className="text-[13px] text-status-err wrap-anywhere">{text}</p>
+      ))}
+    </>
   )
 }
 

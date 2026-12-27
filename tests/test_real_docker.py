@@ -276,15 +276,15 @@ def _counted(panel: Panel) -> None:
     """What the router served at the app's own address and at its own domains is counted from the
     router's log, which holds nothing of what follows a question mark."""
     for host in (f"{APP}.apps.example", "www.acme.example"):
-        httpx.get("http://127.0.0.1:8097/menu?email=ada@new.example", headers={
-            "Host": host, "User-Agent": "Mozilla/5.0 Firefox/140.0", "Referer": "https://news.example/?q=ada",
+        httpx.get("http://127.0.0.1:8097/menu?email=zoe@new.example", headers={
+            "Host": host, "User-Agent": "Mozilla/5.0 Firefox/140.0", "Referer": "https://news.example/?q=zoe",
         }, timeout=5)
     log = subprocess.run(
         ["docker", "logs", ROUTER["EDGE_CONTAINER"]], capture_output=True, text=True, check=True
     )
     lines = [line for line in (log.stdout + log.stderr).splitlines() if "http.log.access" in line]
     assert [line for line in lines if "/menu" in line], "the router doesn't write down requests"
-    assert "ada" not in "".join(lines)
+    assert "zoe" not in "".join(lines)
     # What the scheduler does each minute, in a panel with its plugins. It is off here.
     subprocess.run(
         [sys.executable, "-c",

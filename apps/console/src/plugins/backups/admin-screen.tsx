@@ -5,6 +5,7 @@ import type { AdminBackups, TeamBackups } from "@/contract/backups"
 import { api } from "@/lib/api-server"
 import { formatDay, formatDayTime, formatSize } from "@/lib/format"
 
+import { MailBackup } from "./mail-backup"
 import { PanelBackup } from "./panel-backup"
 import { SetupKey } from "./setup-key"
 import { StorageForm } from "./storage-form"
@@ -19,9 +20,14 @@ export async function AdminScreen() {
       <div>
         <h2 className="mb-1.5 text-base font-semibold">Backups</h2>
         <p className="max-w-[640px] text-muted-foreground">
-          Every team's files and databases, and the panel itself, copied each night. Everything is encrypted before it is
-          written.
+          Every team's files and databases and the panel itself are copied each night. Everything is encrypted before it
+          is written.
         </p>
+        {!confirmed ? (
+          <p className="mt-2 font-medium text-status-err">Nothing is protected yet: no app, no mail and not the panel.</p>
+        ) : !storage.connected && (
+          <p className="mt-2 font-medium text-status-err">Everything is lost together with this server until a storage is connected.</p>
+        )}
       </div>
 
       <Card aria-labelledby="recovery-key">
@@ -50,7 +56,7 @@ export async function AdminScreen() {
             <p className="mb-4 max-w-[640px] text-muted-foreground">
               {storage.connected
                 ? `Backups are copied to ${storage.bucket} at Backblaze B2.${storage.checked_at ? ` Checked on ${formatDayTime(storage.checked_at)}.` : ""}`
-                : "Without it, backups are lost together with this server. Make a private bucket at Backblaze B2, and a key for that bucket alone that can't delete files."}
+                : "Make a private bucket at Backblaze B2, and a key for that bucket alone that can't delete files."}
             </p>
             <StorageForm connected={storage.connected} bucket={storage.bucket} />
           </>
@@ -60,6 +66,7 @@ export async function AdminScreen() {
       {confirmed && (
         <>
           <PanelBackup backups={seen.panel} />
+          <MailBackup mail={seen.mail} />
           <div>
             <h3 className="mb-3 font-semibold">Teams</h3>
             {seen.teams.length === 0 ? (

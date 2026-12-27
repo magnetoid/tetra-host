@@ -1,11 +1,12 @@
 import Link from "next/link"
 
-import type { HeldMessage, MailDomainDetail, MailSetup } from "@/contract/mail"
+import type { MailSetup } from "@/contract/mail"
 import { api } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 
 import type { DomainScreenProps } from "../registry"
 import { MailDomain } from "./mail-domain"
+import { readMailOf, type MailOfDomain } from "./read-mail"
 import { canManage } from "./rules"
 import { SetUpMail } from "./set-up-mail"
 
@@ -13,7 +14,7 @@ const SILENT = "Mail can't be reached right now."
 
 type Read =
   | { what: "setup"; setup: MailSetup }
-  | { what: "mail"; detail: MailDomainDetail; held: HeldMessage[] }
+  | { what: "mail"; mail: MailOfDomain }
   | { what: "silent" }
 
 /**
@@ -46,21 +47,16 @@ export async function MailTab({ domain, silent, role, searchParams }: DomainScre
       ) : read.what === "setup" ? (
         <SetUpMail domain={chosen} setup={read.setup} canChange={canManage(role)} />
       ) : (
-        <MailDomain key={chosen} initial={read.detail} held={read.held} keptHere={domain.zone !== null} canChange={canManage(role)} />
+        <MailDomain key={chosen} initial={read.mail} keptHere={domain.zone !== null} role={role} />
       )}
     </>
   )
 }
 
 async function readMail(domain: string, hasMail: boolean): Promise<Read> {
-  const name = encodeURIComponent(domain)
   try {
-    if (!hasMail) return { what: "setup", setup: await api<MailSetup>(`/mail/domains/${name}/setup`) }
-    const [detail, held] = await Promise.all([
-      api<MailDomainDetail>(`/mail/domains/${name}`),
-      api<HeldMessage[]>(`/mail/quarantine?${new URLSearchParams({ domain })}`),
-    ])
-    return { what: "mail", detail, held }
+    if (!hasMail) return { what: "setup", setup: await api<MailSetup>(`/mail/domains/${encodeURIComponent(domain)}/setup`) }
+    return { what: "mail", mail: await readMailOf(domain, api) }
   } catch (error) {
     if (error instanceof ApiError && error.status === 503) return { what: "silent" }
     throw error
