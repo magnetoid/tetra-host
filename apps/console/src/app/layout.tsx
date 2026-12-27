@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 import { cookies } from "next/headers"
 
+import { build } from "@/lib/build"
 import { THEME_COOKIE, normalizeTheme } from "@/lib/theme"
 
 import "./globals.css"
@@ -18,7 +19,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Read on the server so the right theme is there on first paint.
   const theme = normalizeTheme((await cookies()).get(THEME_COOKIE)?.value)
   return (
-    <html lang="en" data-theme={theme} className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+    // An open page compares its build with the server's: see src/lib/may-read-again.ts.
+    <html
+      lang="en"
+      data-theme={theme}
+      data-build={build}
+      className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+    >
       <body>{children}</body>
     </html>
   )

@@ -1,5 +1,6 @@
-/** Which build of the console this page came from, as far as it was told. */
-let ours: string | undefined
+/** The build of the console that made this page. Read once, from the page itself: the first answer may already come from
+ * the next build. */
+const ours = typeof document === "undefined" ? undefined : document.documentElement.dataset.build
 
 /** Somebody has typed something, or has a question open. */
 const inUse = () =>
@@ -19,7 +20,6 @@ export async function mayReadAgain(): Promise<boolean> {
     const answer = await fetch("/api/awake", { cache: "no-store", signal: AbortSignal.timeout(5000) })
     if (!answer.ok) return false
     const { build } = (await answer.json()) as { build: string }
-    ours ??= build
     return build === ours || !inUse()
   } catch {
     return false
