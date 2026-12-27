@@ -34,6 +34,9 @@ it("answers for keys as the backend does", () => {
     reason: "no_access", message: "The panel can't read this repository. Check the address. A private one needs a deploy key.",
   })
   expect(reason("git@github.com:acme/shop.git")).toBe("")
+  call("POST", "/repositories/key", { repository: "github.com/acme/shop" })
+  expect(reason("github.com/acme/shop")).toBe("public")
+  expect(reason("github.com/acme/shop")).toBe("")
   expect(reason("git@git.example.com:acme/shop.git")).toBe("no_access")
   expect(reason("https://git.example.com/acme/shop")).toBe("")
   expect(reason("https://git.example.com/acme/private-shop")).toBe("no_access")

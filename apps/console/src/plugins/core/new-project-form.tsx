@@ -42,6 +42,7 @@ export function NewProjectForm({
   const [busy, setBusy] = useState(false)
   // What the last check found, when the panel couldn't read the repository.
   const [unread, setUnread] = useState<RepositoryCheck | null>(null)
+  const [checks, setChecks] = useState(0)
   // Named after the repository until a name is typed.
   const name = typedName ?? nameFrom(repository)
 
@@ -57,6 +58,7 @@ export function NewProjectForm({
       const found = await api<RepositoryCheck>("/repositories/check", { method: "POST", body: { repository } })
       if (!found.readable) {
         setUnread(found)
+        setChecks((now) => now + 1)
         setProblem(found.message)
         sending.current = false
         return setBusy(false)
@@ -115,10 +117,11 @@ export function NewProjectForm({
       {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
       {unread && ["no_access", "host_changed", "key_lost"].includes(unread.reason) && (
         <RepositoryKeyPart
+          key={checks} // starts again from what each check found
           repository={repository}
           start={unread.key}
           canChange={canChangeKeys}
-          onReadable={() => setProblem(null)}
+          onProgress={() => setProblem(null)}
           inForm
         />
       )}

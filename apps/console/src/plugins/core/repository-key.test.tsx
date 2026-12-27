@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { Toaster } from "@/components/ui/toaster"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
+import { ApiError } from "@/lib/errors"
 import { router } from "@/test/navigation"
 
 import { NewProjectForm } from "./new-project-form"
@@ -106,6 +107,33 @@ it("checks a repository that was changed in the settings by itself", async () =>
   expect(button("Use a private repository")).toBeInTheDocument()
 })
 
+it("shows the section at once while a changed repository is checked, and says why a check failed", async () => {
+  const { rerender } = render(<AppRepositoryKey repository="github.com/acme/shop" canChange />)
+  await screen.findByText(/This repository has no deploy key/)
+  let end = (_: Error) => {}
+  api.mockImplementation((path: string, init) =>
+    path === "/repositories/check" ? new Promise((_, fail) => { end = fail }) : backend(path, init))
+  rerender(<AppRepositoryKey repository={SECRET} canChange />)
+  expect(await screen.findByRole("button", { name: "Working…" })).toBeDisabled()
+  expect(screen.getByRole("heading", { name: "Private repository" })).toBeInTheDocument()
+  end(new ApiError(503, { detail: "This server can't read private repositories yet." }))
+  expect(await screen.findByText("This server can't read private repositories yet.")).toBeInTheDocument()
+  expect(button("Check access")).toBeEnabled()
+})
+
+it("shows both fingerprints when Deploy finds another host, also after a key was made", async () => {
+  const moved = "git@git.example.com:acme/moved.git"
+  render(<NewProjectForm projects={[]} />)
+  await userEvent.type(screen.getByLabelText("Git repository"), moved)
+  await userEvent.click(button("Deploy"))
+  await userEvent.click(await screen.findByRole("button", { name: "Use a private repository" }))
+  await screen.findByRole("group", { name: "New deploy key" })
+  // What was wrong before the key was made isn't wrong any more.
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  await userEvent.click(button("Deploy"))
+  expect(await screen.findByRole("button", { name: "This is the right host" })).toBeInTheDocument()
+})
+
 it("knows the Git host by its address, not by the repository's name", async () => {
   await backend("/repositories/key", { method: "POST", body: { repository: "gitlab.com/acme/github.com-private" } })
   part("gitlab.com/acme/github.com-private")
@@ -131,13 +159,13 @@ it("says that the old key works until the new one does", async () => {
   expect(await screen.findByText(/Deploy key made on/)).toBeInTheDocument()
   const old = screen.getByText(/^SHA256:/).textContent
   await userEvent.click(button("Make a new key"))
-  expect(await screen.findByText(/The old key works until a check passes with the new one/)).toBeInTheDocument()
+  expect(await screen.findByText(/It takes the old one's place when a check passes with it/)).toBeInTheDocument()
   expect(screen.getByText(old!)).toBeInTheDocument()
   await userEvent.click(button("Check access"))
   // Not a success of the new key: nobody should remove the old one at the Git host now.
   expect(await screen.findByText(/^The panel can read it with the old key\./)).toHaveClass("text-status-warn")
   await userEvent.click(button("Check access"))
-  await waitFor(() => expect(screen.queryByText(/The old key works/)).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByText(/takes the old one's place/)).not.toBeInTheDocument())
   expect(screen.queryByText(old!)).not.toBeInTheDocument()
 })
 

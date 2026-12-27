@@ -27,6 +27,7 @@ const MESSAGES: Record<RepositoryCheck["reason"], string> = {
   no_answer: "The Git host didn't answer. Try again in a moment.",
   key_lost: "The key can't be read any more. Make a new one.",
   old_key: "The panel can read it with the old key. The Git host doesn't know the new one yet.",
+  public: "The panel can read it, as anybody can. The Git host doesn't know the new key yet.",
 }
 const NO_KEY = "The panel can't read this repository. Check the address. A private one needs a deploy key."
 
@@ -70,8 +71,8 @@ const view = (parsed: Parsed | null, stored?: SampleDeployKey): RepositoryKey =>
 function check(typed: string, parsed: Parsed | null, stored: SampleDeployKey | undefined, now: Date): RepositoryCheck["reason"] {
   // Over SSH a host asks everybody for a key. For the big ones the panel takes the web address then.
   const open = parsed?.addUrl || !/^ssh:|^[^/]+@/.test(typed)
-  if (open && !/private|moved/.test(typed.toLowerCase())) return ""
-  if (!parsed || !stored) return "no_access"
+  const anybody = open && !/private|moved/.test(typed.toLowerCase())
+  if (!parsed || !stored) return anybody ? "" : "no_access"
   if (parsed.key.includes("moved") && stored.host !== NOW) {
     stored.offered = NOW
     return "host_changed"
@@ -81,7 +82,7 @@ function check(typed: string, parsed: Parsed | null, stored: SampleDeployKey | u
     stored.waiting = null
     return ""
   }
-  if (!stored.inUse) return "no_access"
+  if (!stored.inUse) return anybody ? "public" : "no_access"
   stored.inUse.checked_at = now.toISOString()
   return stored.waiting ? "old_key" : ""
 }
@@ -115,7 +116,7 @@ export function repositories(
   if (route === "POST check") {
     const reason = check(typed, parsed, stored, now)
     const message = reason === "no_access" && !stored ? NO_KEY : MESSAGES[reason]
-    return ok({ readable: ["", "old_key"].includes(reason), reason, message, key: view(parsed, stored) } satisfies RepositoryCheck)
+    return ok({ readable: ["", "old_key", "public"].includes(reason), reason, message, key: view(parsed, stored) } satisfies RepositoryCheck)
   }
   if (route === "POST host") {
     if (!stored?.offered || data.fingerprint !== stored.offered) {
