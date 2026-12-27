@@ -1,10 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import { useRef } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useEffect, useRef } from "react"
 
 import { StatusDot } from "@/components/project/status-dot"
-import { useRefreshWhile } from "@/components/project/use-refresh-while"
+import { useStaysCurrent } from "@/components/project/use-refresh-while"
 import type { Deployment } from "@/contract/projects"
 import { isRunning, stateOf, versionName } from "@/lib/format"
 import { appLink } from "@/lib/project-link"
@@ -31,8 +32,19 @@ export function DeploymentList({
     .reduce<Deployment | null>((last, d) => (last && last.liveAt! >= d.liveAt! ? last : d), null)
 
   // The chosen one reports for itself. Another one that is running needs the page read again.
-  const otherRuns = deployments.some((d) => d.id !== current.id && isRunning(d))
-  useRefreshWhile(otherRuns)
+  useStaysCurrent(deployments.some((d) => d.id !== current.id && isRunning(d)))
+
+  // Without its id in the address, the page would jump to a newer deployment when it is read again.
+  // Through the router: it reads the page at the address that it knows, and scrolls when the two differ.
+  const router = useRouter()
+  const path = usePathname()
+  const params = useSearchParams().toString()
+  useEffect(() => {
+    const address = new URLSearchParams(params)
+    if (address.get("id") === current.id) return
+    address.set("id", current.id)
+    router.replace(`${path}?${address}`, { scroll: false })
+  }, [router, path, params, current.id])
 
   function showDetail() {
     if (matchMedia("(max-width: 820px)").matches) detail.current?.scrollIntoView()

@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from app.db import session_scope
 from app.models import Domain, Tenant, TenantResource, WorkspaceProject
 from app.models.domain import DOMAIN_VERIFIED
+from app.modules.mail.api import SILENT
 from tests.deploy_fakes import host  # noqa: F401
 from tests.mail_fakes import cloudflare, mailcow  # noqa: F401
 from tests.plugin_people import team_id
@@ -196,3 +197,27 @@ def test_deleting_the_project_leaves_its_mail_to_the_team(shop, mailcow, cloudfl
 
     assert asyncio.run(project()) is None
     assert names(shop.call("GET", "/mail").json()["unlinked"]) == [FREE]
+
+
+def test_an_open_page_doesnt_ask_the_mail_server_each_time(shop, mailcow, cloudflare):  # noqa: F811
+    """It is read every half minute. What is changed asks the mail server itself."""
+    mailcow.add_domain(FREE)
+    own("acme", FREE)
+
+    def asked_anew() -> list[bool]:
+        found = [kwargs.get("refresh", False) for name, _, kwargs in mailcow.calls if name == "list_domains"]
+        mailcow.calls.clear()
+        return found
+
+    asked_anew()
+    shop.call("GET", "/mail")
+    assert asked_anew() == [False]
+    shop.call("POST", f"/mail/{FREE}/move")
+    assert asked_anew() == [True]
+
+
+def test_an_open_page_doesnt_wait_long_for_the_mail_server(shop, mailcow, cloudflare, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("app.modules.mail.project_api.PATIENCE", 0.05)
+    mailcow.delay = 0.5
+    answer = shop.call("GET", "/mail")
+    assert (answer.status_code, answer.json()["detail"]) == (503, SILENT)

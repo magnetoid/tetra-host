@@ -1,6 +1,9 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
-import { afterEach } from "vitest"
+import { afterEach, vi } from "vitest"
+
+// A page asks this before it is read again. In tests the panel always answers.
+vi.mock("@/lib/may-read-again", () => ({ mayReadAgain: vi.fn(async () => true) }))
 
 // jsdom lacks these browser APIs that Radix/cmdk (and other UI primitives) rely on.
 class ResizeObserverMock {

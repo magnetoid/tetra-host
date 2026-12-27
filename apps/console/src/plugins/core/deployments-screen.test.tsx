@@ -8,8 +8,8 @@ import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { appTab } from "@/test/app-pages"
 import { now } from "@/test/deployments"
-import { router } from "@/test/navigation"
-import { renderServer } from "@/test/render-server"
+import { place, router } from "@/test/navigation"
+import { renderServer, settled } from "@/test/render-server"
 
 import { DeploymentDetail } from "./deployment-detail"
 
@@ -31,6 +31,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  Object.assign(place, { pathname: "/projects", search: "" })
   vi.useRealTimers()
   vi.unstubAllEnvs()
 })
@@ -88,6 +89,31 @@ describe("list", () => {
     expect(list().getAllByRole("link")[0]).toHaveTextContent("Deploying now")
     await wait(4)
     expect(router.refresh).toHaveBeenCalled()
+  })
+
+  it("stays current", async () => {
+    await open("harbor-cafe")
+    await wait(29)
+    expect(router.refresh).not.toHaveBeenCalled()
+    await wait(1)
+    expect(router.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("stays at the deployment that is read when a newer one starts", async () => {
+    Object.assign(place, { pathname: "/projects/harbor-cafe/apps/web/deployments", search: "env=production" })
+    const [read] = await backend<Deployment[]>("/console/projects/harbor-cafe/deployments?env=production&app=web")
+    await open("harbor-cafe")
+    const address = `/projects/harbor-cafe/apps/web/deployments?env=production&id=${read.id}`
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(address, { scroll: false })
+    // The tab leads to the address without it again, and the same deployment is still the newest.
+    cleanup()
+    place.search = `env=production&id=${read.id}`
+    vi.mocked(router.replace).mockClear()
+    const { rerender } = await open("harbor-cafe")
+    expect(router.replace).not.toHaveBeenCalled()
+    place.search = "env=production"
+    rerender(await settled(<>{await appTab("harbor-cafe", "deployments", {})}<Toaster /></>))
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(address, { scroll: false })
   })
 })
 
