@@ -20,6 +20,7 @@ const SCREENS = {
   Variables: "/projects/harbor-cafe/apps/web/variables",
   "App git settings": "/projects/harbor-cafe/apps/web/settings/git",
   "App backups": "/projects/harbor-cafe/apps/web/settings/backups",
+  "App volumes": "/projects/field-notes/apps/web/settings/volumes",
   "Remove an app": "/projects/old-journal/apps/web/settings/remove",
   Domains: "/domains",
   "All analytics": "/analytics",
