@@ -92,6 +92,9 @@ _background_tasks: set[asyncio.Task] = set()
 _deploy_tasks: dict[str, asyncio.Task] = {}
 _cancellable: set[str] = set()
 
+# How long a removal waits for a deployment to end.
+END_SECONDS = 45.0
+
 # Deployments whose app is being removed. They end without starting anything.
 _removed: set[str] = set()
 
@@ -141,10 +144,39 @@ def accept_deployments() -> None:
 
 
 async def stop_deployments(tenant_id: str | None, project: str) -> None:
-    """The app or preview is being removed. Call before its stack is taken down: a build ends at
-    once, and a version that is already being started is taken down again by its deployment."""
+    """The app or preview is being removed. Returns once none of its deployments runs any more, so
+    that the removal has the last word on what stays. Call with nothing written in a session:
+    a deployment that ends writes too. One that builds is cancelled, one that starts a version is
+    waited for, and when that takes too long nothing may be removed."""
+    loop = asyncio.get_running_loop()
+    until = loop.time() + END_SECONDS
+    marked: set[str] = set()
+    while running := await _running(tenant_id, project):
+        tasks = {i: _deploy_tasks[i] for i in running if i in _deploy_tasks}
+        _removed.update(tasks)
+        marked.update(tasks)
+        for i, task in tasks.items():
+            if i in _cancellable:
+                _cancellable.discard(i)
+                task.cancel()
+        if tasks:
+            _, late = await asyncio.wait(tasks.values(), timeout=max(0.0, until - loop.time()))
+            if late:
+                _removed.difference_update(marked)
+                raise DockerEngineError(
+                    message=f"{project} is still being deployed. Try again in a minute.", code=409
+                )
+        async with session_scope() as session:
+            for i in running:
+                row = await session.get(Deployment, i)
+                # Without a task, or cancelled before its first step: nobody else ends it.
+                if row and row.status not in _TERMINAL_STATES:
+                    _mark_cancelled(row, "the app was removed")
+
+
+async def _running(tenant_id: str | None, project: str) -> list[str]:
     async with session_scope() as session:
-        running = list(
+        return list(
             await session.scalars(
                 select(Deployment.id).where(
                     Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
@@ -152,19 +184,6 @@ async def stop_deployments(tenant_id: str | None, project: str) -> None:
                 )
             )
         )
-    tasks = {i: _deploy_tasks[i] for i in running if i in _deploy_tasks}
-    _removed.update(tasks)
-    stopped = {task for i, task in tasks.items() if i in _cancellable}
-    for task in stopped:
-        task.cancel()
-    if stopped:
-        await asyncio.wait(stopped, timeout=10)
-    async with session_scope() as session:
-        for i in running:
-            row = await session.get(Deployment, i)
-            # Without a task, or cancelled before its first step: nobody else ends it.
-            if row and row.status not in _TERMINAL_STATES and (i not in tasks or tasks[i].done()):
-                _mark_cancelled(row, "the app was removed")
 
 
 def health_copy_name(project: str, deployment_id: str) -> str:
@@ -763,8 +782,6 @@ class DeploysService:
         check = _ends_with_app(deployment_id)
         check()
         await self.engine.deploy_public_stack(version.project, version.compose(public=True, fresh=fresh), {})
-        if deployment_id in _removed:
-            await self.engine.remove_stack(version.project, volumes=True)
         check()
 
     @asynccontextmanager
@@ -1473,7 +1490,7 @@ class DeploysService:
         logger.info("rollback %s queued for project '%s' -> image %s", new_id, project, image)
         _spawn_background(
             self._run_rollback(new_id, tenant_id, project=project, image=image, port=port),
-            deployment_id=new_id,
+            deployment_id=new_id, cancellable=True,
         )
         return new_id
 
@@ -1492,6 +1509,8 @@ class DeploysService:
 
         try:
             async with one_at_a_time(project):
+                # Only while it waits: there is no build to cancel.
+                _cancellable.discard(deployment_id)
                 await self._roll_back(
                     deployment_id, tenant_id, project=project, image=image, port=port,
                     log=log, steps=steps, save=save, say=say,
@@ -1514,6 +1533,7 @@ class DeploysService:
         log: list[str], steps: StepLog, save: Callable[..., Awaitable[None]],
         say: Callable[[str], Awaitable[None]],
     ) -> None:
+        _ends_with_app(deployment_id)()
         log.append(f"→ rolling back to {image}")
         steps.start("health")
         await save(status=STATUS_BUILDING)

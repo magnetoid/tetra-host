@@ -1,19 +1,23 @@
 """An app from Git keeps the files of its volumes through every deployment."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 import yaml
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Deployment, KeptData, TenantResource
+from app.models import Deployment, KeptData, PreviewEnv, TenantResource
+from app.modules.apps.service import AppsService
 from app.modules.deploys import service as deploys
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import STAYS_UP, WENT_BACK, DeploysService, health_copy_name
 from app.modules.deploys.steps import StepLog
+from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes
 from app.services.docker_engine import (
+    ContainerState,
     DockerEngine,
     DockerEngineError,
     StackContainer,
@@ -355,5 +359,176 @@ def test_a_first_deploy_that_fails_leaves_no_volume_behind(client, host, disks, 
             kept = [(k.stack, k.volumes) for k in await session.scalars(select(KeptData))]
         assert kept == ([("blog", ["blog_uploads"])] if used else [])
         assert list(disks.volumes) == (["blog_uploads"] if used else [])
+
+    run(client, scenario)
+
+
+# ── An app that is removed while it is deployed ──────────────────────────
+
+
+def _request():
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))
+
+
+async def remove(team, *, data=False):
+    async with session_scope() as session:
+        await AppsService(_request()).remove_for_tenant(session, team, "blog", volumes=data)
+
+
+async def kept() -> list[tuple[str, list[str]]]:
+    async with session_scope() as session:
+        return [(k.stack, k.volumes) for k in await session.scalars(select(KeptData))]
+
+
+async def removal_waits():
+    """Until a removal has told the deployment to end."""
+    async with asyncio.timeout(30):
+        while not deploys._removed:
+            await asyncio.sleep(0)
+
+
+class Held:
+    """Holds up one thing that Docker does, until ``go``."""
+
+    def __init__(self, monkeypatch, name, only=lambda *args: True):
+        self.reached, self.go, work = asyncio.Event(), asyncio.Event(), getattr(DockerEngine, name)
+
+        async def slow(engine, *args, **more):
+            if only(*args) and not self.reached.is_set():
+                self.reached.set()
+                await self.go.wait()
+            return await work(engine, *args, **more)
+
+        monkeypatch.setattr(DockerEngine, name, slow)
+
+    async def let_go(self):
+        await removal_waits()
+        self.go.set()
+
+
+@pytest.fixture
+def sees_volumes(monkeypatch):
+    async def mounts(self, stack):
+        app = await self.newest_container(stack)
+        return [{"type": "volume", "name": name, "path": path} for path, name in (app.mounts if app else {}).items()]
+
+    monkeypatch.setattr(DockerEngine, "stack_mounts", mounts)
+
+
+@pytest.mark.parametrize("data", [False, True])
+def test_a_removal_during_the_swap_has_the_last_word_on_the_data(
+    client, host, disks, sees_volumes, monkeypatch, data  # noqa: F811
+):
+    async def scenario(team):
+        await first_deploy(team)
+        await keep(team)
+        held = Held(monkeypatch, "deploy_stack", lambda project, *_: project == "blog")
+        host.next = SECOND
+        row = await DeploysService(None).deploy_again(team, "blog")
+        await held.reached.wait()
+        removing = asyncio.create_task(remove(team, data=data))
+        await held.let_go()
+        await removing
+        assert (await deployment(row)).status == "cancelled" and host.images == {}
+        assert disks.volumes == ({} if data else {"blog_uploads": {"a.png"}})
+        assert await kept() == ([] if data else [("blog", ["blog_uploads"])])
+
+    run(client, scenario)
+
+
+def test_a_removal_during_the_copy_starts_nothing_and_keeps_the_files(client, host, disks, sees_volumes, monkeypatch):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        await keep(team)
+        held = Held(monkeypatch, "bring_files")
+        host.next = SECOND
+        row = await DeploysService(None).deploy_again(team, "blog")
+        await held.reached.wait()
+        removing = asyncio.create_task(remove(team))
+        await held.let_go()
+        await removing
+        assert (await deployment(row)).status == "cancelled"
+        assert host.did.count(("up", "blog")) == 1 and host.images == {}
+        assert await kept() == [("blog", ["blog_uploads"])]
+        async with session_scope() as session:
+            assert await session.scalar(select(KeptData.environment_id))
+
+    run(client, scenario)
+
+
+def test_a_removal_during_the_second_check_ends_it_and_puts_nothing_back(client, host, disks, monkeypatch):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        await keep(team)
+        look, checking = DockerEngine.container_state, asyncio.Event()
+
+        async def starting(self, project):
+            if project != "blog":
+                return await look(self, project)
+            checking.set()
+            return ContainerState("restarting", "")
+
+        monkeypatch.setattr(DockerEngine, "container_state", starting)
+        host.next = SECOND
+        row = await DeploysService(None).deploy_again(team, "blog")
+        await checking.wait()
+        await asyncio.wait_for(remove(team), 10)
+        assert (await deployment(row)).status == "cancelled"
+        assert host.did.count(("up", "blog")) == 2 and host.images == {}
+
+    run(client, scenario)
+
+
+def test_a_deployment_that_doesnt_end_stops_the_removal(client, host, disks, sees_volumes, monkeypatch):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        await keep(team)
+        held = Held(monkeypatch, "deploy_stack", lambda project, *_: project == "blog")
+        monkeypatch.setattr(deploys, "END_SECONDS", 0.2)
+        host.next = SECOND
+        row = await DeploysService(None).deploy_again(team, "blog")
+        await held.reached.wait()
+        with pytest.raises(DockerEngineError) as problem:
+            await remove(team)
+        assert (problem.value.code, str(problem.value)) == (
+            409, "blog is still being deployed. Try again in a minute."
+        )
+        # Nothing was removed, the name is still taken, and the deployment goes on.
+        assert await apps() == ["blog"] and ("down", "blog") not in host.did
+        held.go.set()
+        await settled()
+        assert (await deployment(row)).status == "ready" and disks.volumes == {"blog_uploads": {"a.png"}}
+
+    run(client, scenario)
+
+
+def test_a_rollback_that_waits_for_its_turn_ends_too(client, host, disks, monkeypatch):  # noqa: F811
+    async def scenario(team):
+        first = await first_deploy(team)
+        async with one_at_a_time("blog"):
+            row = await DeploysService(None).rollback_for_tenant(team, first)
+            await asyncio.sleep(0)
+            await asyncio.wait_for(remove(team), 10)
+        await settled()
+        assert (await deployment(row)).status == "cancelled" and host.images == {}
+
+    run(client, scenario)
+
+
+def test_a_preview_removed_while_it_starts_leaves_nothing(client, host, disks, monkeypatch):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        await keep(team)
+        held = Held(monkeypatch, "deploy_stack", lambda project, *_: project == "blog-git-next")
+        service = DeploysService(None)
+        await service.deploy_preview_for_tenant(team, git_url=GIT, branch="next", project="blog", port=3000)
+        await held.reached.wait()
+        removing = asyncio.create_task(service.teardown_preview_for_branch(team, "blog", "next"))
+        await removal_waits()
+        async with session_scope() as session:  # its name isn't free yet
+            assert await session.scalar(select(PreviewEnv.preview_project)) == "blog-git-next"
+        held.go.set()
+        assert await removing
+        assert list(host.images) == ["blog"] and not [v for v in disks.volumes if "next" in v]
 
     run(client, scenario)

@@ -26,10 +26,13 @@ async def keep(
 ) -> KeptData:
     row = await session.scalar(select(KeptData).where(KeptData.stack == stack))
     if row is None:
-        row = KeptData(stack=stack)
+        row = KeptData(stack=stack, tenant_id=tenant_id or "", volumes=[])
         session.add(row)
-    row.tenant_id, row.environment_id = tenant_id or "", environment_id
-    row.volumes, row.removed_at = sorted(volumes), utc_now()
+    elif row.tenant_id != (tenant_id or ""):
+        logger.error("data of '%s' is kept for another team already", stack)
+        raise DockerEngineError(message=f"The name '{stack}' is taken.", code=409)
+    row.environment_id = environment_id
+    row.volumes, row.removed_at = sorted({*row.volumes, *volumes}), utc_now()
     await session.flush()
     return row
 
