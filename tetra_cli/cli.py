@@ -2305,7 +2305,12 @@ def cmd_deploys_git(args: argparse.Namespace) -> int:
         print(c("✓ deployed", "1;32") + (c(f"  https://{domain}", "90") if domain else ""))
         return 0
     cancelled = status["status"] == "cancelled"
-    return die(status.get("error") or ("the deployment was cancelled" if cancelled else "build failed"))
+    error = status.get("error") or ""
+    code = die(error or ("the deployment was cancelled" if cancelled else "build failed"))
+    if "repository is private" in error or "panel's key" in error:
+        print(c(f"a private repository needs a deploy key: tetra deploys key make {args.git_url}", "90"),
+              file=sys.stderr)
+    return code
 
 
 def cmd_deploys_list(args: argparse.Namespace) -> int:
@@ -2438,6 +2443,80 @@ def cmd_deploys_settings(args: argparse.Namespace) -> int:
         print(f"{c(name.replace('_', '-'), '1;36')}  {settings.get(name) or c('not set', '90')}")
     if changes:
         print(c("✓", "32") + " saved; used from the next deployment")
+    return 0
+
+
+def _print_key_half(half: dict, note: str) -> None:
+    print(f"{c(half.get('fingerprint', ''), '1;36')}  made {str(half.get('made_at', ''))[:10]}  {note}")
+
+
+def _print_key_to_paste(key: dict) -> None:
+    waiting = key.get("waiting") or {}
+    print("Add this key to the repository as a deploy key:\n")
+    print(waiting.get("public_key", ""))
+    print()
+    if key.get("add_url"):
+        print(f"  {key['add_url']}")
+    print("  Leave write access off. The panel only reads.")
+
+
+def cmd_deploys_key_show(args: argparse.Namespace) -> int:
+    key = client_from_config().repository_key(args.repository)
+    in_use, waiting = key.get("in_use"), key.get("waiting")
+    if not in_use and not waiting:
+        print(c("no key", "90") + f"  make one: tetra deploys key make {args.repository}")
+        return 0
+    print(c(key.get("address", ""), "90"))
+    if in_use:
+        checked = str(in_use.get("checked_at") or "")[:10]
+        _print_key_half(in_use, f"in use, last checked {checked}" if checked else "in use")
+    if waiting:
+        _print_key_half(waiting, "waits until a check passes with it")
+        print()
+        _print_key_to_paste(key)
+    if key.get("host_fingerprint"):
+        print(c(f"Git host: {key['host_fingerprint']}", "90"))
+    return 0
+
+
+def cmd_deploys_key_make(args: argparse.Namespace) -> int:
+    key = client_from_config().make_repository_key(args.repository)
+    _print_key_to_paste(key)
+    if key.get("in_use"):
+        print("  The old key works until a check passes with this one.")
+    print(f"\nThen: tetra deploys key check {args.repository}")
+    return 0
+
+
+def cmd_deploys_key_check(args: argparse.Namespace) -> int:
+    found = client_from_config().check_repository(args.repository)
+    if found.get("readable"):
+        print(c("✓ ", "32") + found.get("message", ""))
+        return 0
+    code = die(found.get("message") or "The panel can't read it.")
+    key = found.get("key") or {}
+    if found.get("reason") == "host_changed" and key.get("offered_host_fingerprint"):
+        print(f"  it was:    {key.get('host_fingerprint', '')}", file=sys.stderr)
+        print(f"  it is now: {key['offered_host_fingerprint']}", file=sys.stderr)
+        print("  If the host's own pages show the new one: "
+              f"tetra deploys key accept-host {args.repository} {key['offered_host_fingerprint']}", file=sys.stderr)
+    elif found.get("reason") == "no_access" and not key.get("in_use") and not key.get("waiting"):
+        print(c(f"  a private repository needs a deploy key: tetra deploys key make {args.repository}", "90"),
+              file=sys.stderr)
+    return code
+
+
+def cmd_deploys_key_rm(args: argparse.Namespace) -> int:
+    if not args.yes:
+        return die("deploys of this repository stop unless it is public. Add --yes to remove its key.")
+    client_from_config().remove_repository_key(args.repository)
+    print(c("✓", "32") + " removed. Remove it at the Git host too.")
+    return 0
+
+
+def cmd_deploys_key_accept_host(args: argparse.Namespace) -> int:
+    client_from_config().accept_git_host(args.repository, args.fingerprint)
+    print(c("✓", "32") + " this is the Git host from now on")
     return 0
 
 
@@ -3644,6 +3723,24 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--port", type=int, default=3000)
     _add_placement_args(sp)
     sp.set_defaults(func=cmd_deploys_git)
+
+    key = deploys.add_parser("key", help="the deploy key of a private repository").add_subparsers(
+        dest="deploys_key_cmd", required=True
+    )
+    for name, text, func in (
+        ("show", "the team's key for a repository", cmd_deploys_key_show),
+        ("make", "make a new key to paste at the Git host", cmd_deploys_key_make),
+        ("check", "whether the panel can read the repository now", cmd_deploys_key_check),
+        ("rm", "remove the key", cmd_deploys_key_rm),
+        ("accept-host", "the Git host changed its identity, and the new one is right", cmd_deploys_key_accept_host),
+    ):
+        sp = key.add_parser(name, help=text)
+        sp.add_argument("repository", help="its address, such as github.com/acme/shop")
+        if name == "rm":
+            sp.add_argument("--yes", action="store_true")
+        if name == "accept-host":
+            sp.add_argument("fingerprint", help="the new one, as `key check` shows it")
+        sp.set_defaults(func=func)
 
     sp = deploys.add_parser("rollback", help="redeploy a prior deployment's image (no rebuild)")
     sp.add_argument("deployment_id")

@@ -596,6 +596,25 @@ class TetraClient:
     def app_settings_update(self, project: str, changes: dict[str, Any]) -> Any:
         return self._request("PATCH", f"/deploys/{project}/settings", json_body=changes)
 
+    def repository_key(self, repository: str) -> Any:
+        """The public half of the team's deploy key for a repository."""
+        return self._request("GET", f"/repositories/key?{urlencode({'repository': repository})}")
+
+    def make_repository_key(self, repository: str) -> Any:
+        return self._request("POST", "/repositories/key", json_body={"repository": repository})
+
+    def remove_repository_key(self, repository: str) -> Any:
+        return self._request("DELETE", f"/repositories/key?{urlencode({'repository': repository})}")
+
+    def check_repository(self, repository: str) -> Any:
+        """Whether the team's deploys can read it now."""
+        return self._request("POST", "/repositories/check", json_body={"repository": repository})
+
+    def accept_git_host(self, repository: str, fingerprint: str) -> Any:
+        return self._request(
+            "POST", "/repositories/host", json_body={"repository": repository, "fingerprint": fingerprint}
+        )
+
     def explain_deployment(self, deployment_id: str) -> Any:
         return self._request("GET", f"/deploys/{deployment_id}/explain")
 

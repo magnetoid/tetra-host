@@ -3179,3 +3179,113 @@ def test_plans_create_asks_for_all_it_needs(missing, capsys):
         build_parser().parse_args(given)
     assert missing in capsys.readouterr().err
     assert build_parser().parse_args(["plans", "edit", "p1", "--name", "n"]).mem_mb is None
+
+
+# ── Deploy keys of private repositories ────────────────────────────────────
+
+_KEY = {
+    "repository": "github.com/acme/shop", "address": "git@github.com:acme/shop.git",
+    "add_url": "https://github.com/acme/shop/settings/keys/new", "in_use": None,
+    "waiting": {"public_key": "ssh-ed25519 AAAA tetra github.com/acme/shop", "fingerprint": "SHA256:new",
+                "made_at": "2026-12-27T10:00:00Z", "checked_at": None},
+    "host_fingerprint": "", "offered_host_fingerprint": "",
+}
+
+
+def _keys_panel(monkeypatch, check=None, key=None):
+    calls: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        calls.append((request.method, request.url.raw_path.decode().removeprefix("/api/v1"), body))
+        if request.url.path.endswith("/check"):
+            return httpx.Response(200, json=check)
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(201 if request.method == "POST" else 200, json=key or _KEY)
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    return calls
+
+
+def test_key_make_prints_the_public_half_and_where_it_goes(monkeypatch, capsys):
+    calls = _keys_panel(monkeypatch)
+    assert main(["deploys", "key", "make", "https://github.com/acme/shop"]) == 0
+    assert calls == [("POST", "/repositories/key", {"repository": "https://github.com/acme/shop"})]
+    out = capsys.readouterr().out
+    assert "\nssh-ed25519 AAAA tetra github.com/acme/shop\n" in out
+    assert "https://github.com/acme/shop/settings/keys/new" in out
+    assert "Leave write access off" in out and "tetra deploys key check https://github.com/acme/shop" in out
+
+
+def test_key_show(monkeypatch, capsys):
+    in_use = {**_KEY["waiting"], "fingerprint": "SHA256:old", "checked_at": "2026-12-20T10:00:00Z"}
+    calls = _keys_panel(monkeypatch, key={**_KEY, "in_use": in_use})
+    assert main(["deploys", "key", "show", "git@github.com:acme/shop.git"]) == 0
+    assert calls == [("GET", "/repositories/key?repository=git%40github.com%3Aacme%2Fshop.git", None)]
+    out = capsys.readouterr().out
+    assert "SHA256:old" in out and "SHA256:new" in out and "waits" in out
+
+
+def test_key_show_without_a_key(monkeypatch, capsys):
+    _keys_panel(monkeypatch, key={**_KEY, "waiting": None})
+    assert main(["deploys", "key", "show", "github.com/acme/shop"]) == 0
+    assert "no key" in capsys.readouterr().out
+
+
+def test_key_check(monkeypatch, capsys):
+    _keys_panel(monkeypatch, check={"readable": True, "reason": "", "message": "The panel can read it.", "key": _KEY})
+    assert main(["deploys", "key", "check", "github.com/acme/shop"]) == 0
+    assert "The panel can read it." in capsys.readouterr().out
+
+
+def test_key_check_exits_1_when_it_cant_be_read(monkeypatch, capsys):
+    calls = _keys_panel(monkeypatch, check={
+        "readable": False, "reason": "no_access", "message": "This repository doesn't know the panel's key.",
+        "key": _KEY,
+    })
+    assert main(["deploys", "key", "check", "github.com/acme/shop"]) == 1
+    assert calls == [("POST", "/repositories/check", {"repository": "github.com/acme/shop"})]
+    shown = capsys.readouterr()
+    assert "This repository doesn't know the panel's key." in shown.out + shown.err
+
+
+def test_key_check_shows_both_fingerprints_when_the_host_changed(monkeypatch, capsys):
+    key = {**_KEY, "host_fingerprint": "SHA256:was", "offered_host_fingerprint": "SHA256:now"}
+    _keys_panel(monkeypatch, check={"readable": False, "reason": "host_changed", "message": "The Git host isn't the one it was.", "key": key})
+    assert main(["deploys", "key", "check", "git@git.example.com:a/b"]) == 1
+    shown = capsys.readouterr()
+    text = shown.out + shown.err
+    assert "SHA256:was" in text and "SHA256:now" in text
+    assert "tetra deploys key accept-host git@git.example.com:a/b SHA256:now" in text
+
+
+def test_key_rm_needs_yes(monkeypatch, capsys):
+    calls = _keys_panel(monkeypatch)
+    assert main(["deploys", "key", "rm", "github.com/acme/shop"]) == 1
+    assert calls == []
+    assert main(["deploys", "key", "rm", "github.com/acme/shop", "--yes"]) == 0
+    assert calls == [("DELETE", "/repositories/key?repository=github.com%2Facme%2Fshop", None)]
+
+
+def test_key_accept_host(monkeypatch, capsys):
+    calls = _keys_panel(monkeypatch)
+    assert main(["deploys", "key", "accept-host", "git@git.example.com:a/b", "SHA256:now"]) == 0
+    assert calls == [("POST", "/repositories/host", {"repository": "git@git.example.com:a/b", "fingerprint": "SHA256:now"})]
+
+
+def test_a_failed_deploy_of_a_private_repository_leads_to_the_key(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, json={"deployment_id": "dep-1"})
+        if request.url.path.endswith("/logs/stream"):
+            return httpx.Response(200, text='event: done\ndata: {"status": "error"}\n\n')
+        return httpx.Response(200, json={
+            "id": "dep-1", "status": "error", "log": "",
+            "error": "This repository is private, or its address is wrong.",
+        })
+
+    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.cli.time.sleep", lambda seconds: None)
+    assert main(["deploys", "git", "github.com/acme/shop", "--name", "shop"]) == 1
+    assert "tetra deploys key make github.com/acme/shop" in capsys.readouterr().err

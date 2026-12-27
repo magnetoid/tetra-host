@@ -491,6 +491,33 @@ _TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.redeploy(a["project"], commit=a.get("commit", "")),
     },
     {
+        "name": "check_repository",
+        "description": (
+            "Whether the team's deploys can read a Git repository now, and the public half of its deploy "
+            "key if it has one. A private repository needs that key added at the Git host by a person."
+        ),
+        "inputSchema": _schema(
+            {"repository": {"type": "string", "description": "Its address, such as github.com/acme/shop"}},
+            ["repository"],
+        ),
+        "write": False,
+        "handler": lambda c, a: c.check_repository(a["repository"]),
+    },
+    {
+        "name": "make_deploy_key",
+        "description": (
+            "Make a new deploy key for a private repository and return its public half, which a person "
+            "adds at the Git host (read-only). A key in use works until a check passes with the new one."
+        ),
+        "inputSchema": _schema(
+            {"repository": {"type": "string", "description": "Its address, such as github.com/acme/shop"},
+             **_CONFIRM},
+            ["repository", "confirm"],
+        ),
+        "write": True,
+        "handler": lambda c, a: c.make_repository_key(a["repository"]),
+    },
+    {
         "name": "rollback_deployment",
         "description": "Instant rollback: redeploy a prior successful deployment's image (no rebuild).",
         "inputSchema": _schema(
@@ -722,7 +749,7 @@ _TOOLS: list[dict[str, Any]] = [
 # question mark would lead somewhere the tool was never meant to go, such as a password.
 _FREE_TEXT = frozenset({
     "address", "commit", "confirm", "description", "engine", "environment_id", "git_url", "goto",
-    "key", "name", "period", "ref", "value", "version",
+    "key", "name", "period", "ref", "repository", "value", "version",
 })
 _IN_ADDRESS = re.compile(r"[A-Za-z0-9@][\w.@:+-]*", re.ASCII)
 
