@@ -17,6 +17,7 @@ from app.modules.jobs.plugin import plugin as cron
 from app.modules.mail.plugin import MailPlugin
 from app.modules.mcp.plugin import McpPlugin
 from app.modules.oidc.plugin import OIDCPlugin
+from app.modules.panel_mail.plugin import PanelMailPlugin
 from app.modules.platform_accounts.plugin import PlatformAccountsPlugin
 from app.modules.public.plugin import PublicPlugin
 from app.modules.reseller.plugins import addons, ai, storage
@@ -42,6 +43,7 @@ def load_plugins() -> None:
     registry.add(DeploysPlugin())
     registry.add(ConsolePlugin())
     registry.add(PlatformAccountsPlugin())
+    registry.add(PanelMailPlugin())
     registry.add(DatabasesPlugin())
     registry.add(BackupsPlugin())
     for plugin in (analytics, uptime, errors, cron, templates, usage, storage, security, ai, addons):

@@ -19,6 +19,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db import session_scope
 from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, JobRun, ScheduledJob
+from app.services import outbox
 from app.services.cron import cron_matches
 from app.services.docker_engine import DockerEngine
 from app.services.plugin_settings import plugin_settings
@@ -153,6 +154,13 @@ async def _uptime_round() -> None:
         logger.exception("uptime check tick failed")
 
 
+async def _mail_round() -> None:
+    try:
+        await outbox.send_due()
+    except Exception:  # noqa: BLE001 — what wasn't sent now is sent the next time
+        logger.exception("the panel's email couldn't be sent")
+
+
 async def _take_back(app, cut_off: Collection[str]) -> None:
     from app.modules.apps.unfinished import take_back_unfinished
 
@@ -186,6 +194,7 @@ async def _loop(
     last = _this_minute()
     uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
     uptime_round: asyncio.Task | None = None
+    mail_round: asyncio.Task | None = None
     start(_take_back(app, cut_off))
     try:
         from app.modules.apps.upkeep import keep_installed_templates_up
@@ -214,6 +223,8 @@ async def _loop(
         # The next round waits for the end of this one.
         if uptime_enabled and (uptime_round is None or uptime_round.done()):
             uptime_round = start(_uptime_round())
+        if mail_round is None or mail_round.done():
+            mail_round = start(_mail_round())
         try:
             backups = await run_database_backups(*minutes)
             if backups:

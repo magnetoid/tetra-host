@@ -46,5 +46,5 @@ export type AccountDetail = AccountRow & {
 /** `POST /admin/accounts`. Without a plan it gets the one new accounts start on. */
 export type NewAccountInput = { name: string; owner_email: string; plan_key: string }
 /** `POST /admin/accounts/{slug}/owner-link`. `accept_url` has no origin, and is answered only this once. */
-export type OwnerLink = { email: string; accept_url: string; expires_at: string }
+export type OwnerLink = { email: string; accept_url: string; expires_at: string; emailed: boolean }
 export type AccountMade = { account: AccountRow; link: OwnerLink }

@@ -7,6 +7,7 @@ import { sampleBackups, type SampleBackups } from "./backups"
 import { sampleAiApps } from "./ai-apps"
 import { sampleAccount, type SampleAccount } from "./account"
 import { samplePlatform, type SamplePlatform } from "./platform"
+import { samplePanelMail, type SamplePanelMail } from "./panel-mail"
 import { sampleTeam, type SampleTeam } from "./team"
 import { sampleDomains } from "./domains"
 import { sampleMail, type SampleMail } from "./mail"
@@ -99,6 +100,8 @@ export type Store = {
   aiApps: AiApp[]
   /** All teams, their plans and credit, for Platform admin. */
   platform: SamplePlatform
+  /** How the panel sends its own email, and what it sent. */
+  panelMail: SamplePanelMail
   /** The team's cron jobs and uptime checks, each in a project or in none. */
   cronJobs: SampleJob[]
   uptimeChecks: SampleCheck[]
@@ -142,6 +145,7 @@ export function createStore(now: Date): Store {
     account: sampleAccount(now),
     aiApps: sampleAiApps(now),
     platform: samplePlatform(now),
+    panelMail: samplePanelMail(now),
     ...sampleSchedules(now),
     ...sampleReseller(),
     addons: sampleAddons(),

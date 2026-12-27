@@ -419,6 +419,42 @@ the map arranges itself.
   `tetra mail quarantine --domain <domain>`, `tetra mail backups` and `tetra mail restore` (see "Backups").
   MCP reads it with `mail_domain` and `mail_records`.
 
+## Email from the panel
+
+The panel sends its own email: links for a new password, invitations, and notices about accounts. It is not the mail
+of customers' domains (see "Mail" above), only a sender.
+
+To switch it on:
+
+1. Make a mailbox for it at any mail server, for example `no-reply@` at your own domain, with a long password.
+2. Put `CONSOLE_URL=https://<where people open the console>` in the server's `.env` and restart the panel. Links in
+   messages start with it. Without it no message with a link is sent.
+3. In the console open Platform admin, Email. Fill in the server, port and security (587 with STARTTLS, or 465 with
+   TLS), the mailbox as user name and From address, and its password. Save, then "Send a test message": it goes to your
+   own address and shows what the mail server said when it fails.
+4. Switch on "Send email".
+
+From the terminal the same is `tetra panel-mail show|set|test|log`; `set --password` asks for the password there and
+never takes it as an argument. The setup is not available to AI apps.
+
+What to know:
+
+- The password is kept encrypted with `APP_SECRET` and never shown again. After `APP_SECRET` changes it can't be read:
+  the Email section says "The password can't be read any more. Type it again."
+- Messages wait in the table `outgoing_mail` and are sent by the scheduler (`SCHEDULER_ENABLED`), once a minute and
+  right after they are queued. A failure is tried again after 1, 5, 15 and 60 minutes; a password link is given up
+  after an hour, anything else after a day. "Last messages" in the Email section shows the last 50 with what the
+  server said, never their text. Rows are deleted after 30 days.
+- Sending without encryption works only to a server on the same machine (`localhost`).
+- Another server needs the password typed again: the kept one is never sent to a server it wasn't typed for.
+- A message goes to one plain address. An invitation names the address that invited, never a name people chose.
+- A forgotten password: at most 3 links an hour for one person and 5 requests an hour from one address of the
+  internet. A link works once, for an hour, and using it ends all sign-ins and revokes all API keys and AI-app keys of
+  that person. People who sign in only through their company's single sign-on get no link. A changed password or
+  sign-in address ends the links asked for before.
+- A team's invitations are mailed up to 20 in an hour; more are still made and their links shown.
+- For good delivery the sender's domain needs SPF and DKIM at its mail server, as for any mailbox.
+
 ## Plugins
 
 - Switch a plugin off for everyone under Platform admin, Plugins in the new console, or with

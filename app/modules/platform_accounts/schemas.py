@@ -87,6 +87,8 @@ class OwnerLink(BaseModel):
     # Without the console's address, which the backend doesn't know.
     accept_url: str
     expires_at: datetime
+    # The panel mailed the link too. False while its email isn't set up.
+    emailed: bool = False
 
 
 class AccountMade(BaseModel):

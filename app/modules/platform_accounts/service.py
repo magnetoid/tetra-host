@@ -280,7 +280,8 @@ class AccountsService:
         invite, token = await self.team.create_invite(account.id, self.admin, email, as_owner=True)
         record(self.session, self.admin, "team.invite", email, ROLE_OWNER, account=account.id)
         return OwnerLink(
-            email=email, accept_url=f"/auth/accept-invite?token={token}", expires_at=aware(invite.expires_at)
+            email=email, accept_url=f"/auth/accept-invite?token={token}", expires_at=aware(invite.expires_at),
+            emailed=self.team.emailed,
         )
 
     async def cancel_invite(self, slug: str, invite_id: str) -> None:

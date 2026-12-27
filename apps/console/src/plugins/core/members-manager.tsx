@@ -28,7 +28,7 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
   const [cutting, setCutting] = useState<TeamMember | null>(null)
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<string>("member")
-  const [link, setLink] = useState<{ email: string; url: string } | null>(null)
+  const [link, setLink] = useState<{ email: string; url: string; emailed: boolean } | null>(null)
   const members = team.members.filter((m) => m.is_active)
   const oneOwner = members.filter((m) => m.role === "owner").length === 1
 
@@ -51,7 +51,7 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
     setBusy(true)
     try {
       const made = await api<InviteCreated>("/team/invites", { method: "POST", body: { email: email.trim(), role } })
-      setLink({ email: made.invite.email, url: `${window.location.origin}${made.accept_url}` })
+      setLink({ email: made.invite.email, url: `${window.location.origin}${made.accept_url}`, emailed: made.emailed })
       setEmail("")
     } catch (error) {
       toast.error(reasonOf(error))
@@ -176,8 +176,8 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
       />
       {link && (
         <ShownOnce
-          title={`Send this link to ${link.email}`}
-          text={"It works once, for 14 days, and isn't shown again. If it's lost, cancel the invitation and make a new one."}
+          title={link.emailed ? `An invitation is on its way to ${link.email}` : `Send this link to ${link.email}`}
+          text={`${link.emailed ? "You can also send this link yourself. " : ""}It works once, for 14 days, and isn't shown again. If it's lost, cancel the invitation and make a new one.`}
           value={link.url}
           what="Invitation link"
           onDone={() => (setLink(null), router.refresh())}

@@ -1,18 +1,23 @@
+import hashlib
 import json
 import logging
-from datetime import UTC, datetime
+import secrets
+from datetime import UTC, datetime, timedelta
 
 from passlib.context import CryptContext
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import Settings, get_settings
-from app.models import AdminUser, Tenant
+from app.models import AdminUser, AuditEvent, PasswordReset, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.models.api_token import KIND_API, KIND_MCP
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING
-from app.services import totp
+from app.services import mail_texts, totp
+from app.services.api_tokens import ApiTokenService
+from app.services.outbox import Outbox, console_link
 from app.services.sign_in_limits import SignInLimits, WrongSecret
 
 logger = logging.getLogger(__name__)
@@ -23,8 +28,21 @@ _NOBODYS_HASH = pwd_context.hash("nobody has this password")
 WRONG_CODE = "That code is wrong or was used already. Wait for the next one and try again."
 
 
+# A link for a new password works this long, and so many are made for one person in an hour.
+LINK_WORKS = timedelta(hours=1)
+LINKS_AN_HOUR = 3
+
+
 class CodeNeeded(Exception):
     """The password was right, and the account also asks for a code."""
+
+
+class LinkGone(Exception):
+    """The link for a new password was used, ran out, or never was."""
+
+
+def _hash_of(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class AuthService:
@@ -152,6 +170,7 @@ class AuthService:
         admin.totp_enabled = True
         await self.session.flush()
         logger.info("2fa enabled for admin %s", admin.id)
+        await self._tell(admin, "notice.second_step", mail_texts.second_step(datetime.now(UTC), True))
         return backup_codes
 
     async def disable_totp(self, admin: AdminUser, *, password: str, limits: SignInLimits) -> None:
@@ -163,6 +182,7 @@ class AuthService:
         admin.totp_last_step = None
         await self.session.flush()
         logger.info("2fa disabled for admin %s", admin.id)
+        await self._tell(admin, "notice.second_step", mail_texts.second_step(datetime.now(UTC), False))
 
     async def verify_totp_login(self, admin: AdminUser, code: str) -> bool:
         """Verify a login-time 2FA challenge: a TOTP code, or a one-time backup code.
@@ -241,6 +261,7 @@ class AuthService:
             reserved = self.is_reserved_email(new_email) and admin.role != ROLE_PLATFORM_ADMIN
             if reserved or (existing is not None and existing.id != admin.id):
                 raise ValueError("That email address is already in use.")
+        old_email = admin.email
         admin.full_name = new_name
         admin.email = new_email
         try:
@@ -248,6 +269,12 @@ class AuthService:
         except IntegrityError:
             await self.session.rollback()
             raise ValueError("That email address is already in use.") from None
+        if new_email != old_email:
+            await self._end_links(admin)
+            # To the old address too: whoever lost the account this way learns of it there.
+            text = mail_texts.address_changed(datetime.now(UTC), new_email)
+            for address in (old_email, new_email):
+                await self._tell(admin, "notice.address", text, to=address)
         return await self.get_admin_by_id(admin.id)
 
     async def change_password(
@@ -261,7 +288,91 @@ class AuthService:
         if new_password == current_password:
             raise ValueError("New password must differ from the current one.")
         admin.password_hash = self.hash_password(new_password)
+        admin.has_password = True
+        await self._end_links(admin)
         await self.session.flush()
+        await self._tell(
+            admin, "notice.password", mail_texts.password_changed(datetime.now(UTC), keys_ended=False)
+        )
+
+    async def _end_links(self, admin: AdminUser) -> None:
+        """No link for a new password from before works any more: one may lie in a mailbox that
+        the person has just moved away from, or was asked for by somebody else."""
+        await self.session.execute(
+            update(PasswordReset)
+            .where(PasswordReset.admin_id == admin.id, PasswordReset.used_at.is_(None))
+            .values(used_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
+        )
+
+    async def _tell(self, admin: AdminUser, kind: str, text: tuple[str, str], *, to: str = "") -> None:
+        """A notice to a person about their own account. Without a link, so that nobody learns
+        to click links in such messages."""
+        await Outbox(self.session).tell(kind, to or admin.email, text, tenant_id=admin.tenant_id)
+
+    # --- A forgotten password ------------------------------------------------
+
+    async def forgot(self, email: str) -> None:
+        """Mail a link for a new password, if this is the address of a person who signs in with
+        one. Says nothing to the caller either way: who has an account here is nobody's business."""
+        admin = await self.get_admin_by_email(email)
+        if admin is None or not admin.is_active or not admin.has_password:
+            return
+        box = Outbox(self.session)
+        link_start = console_link("/auth/reset")
+        if link_start is None or not await box.is_on():
+            return
+        now = datetime.now(UTC)
+        lately = await self.session.scalar(
+            select(func.count())
+            .select_from(PasswordReset)
+            .where(PasswordReset.admin_id == admin.id, PasswordReset.created_at > now - LINK_WORKS)
+        )
+        if (lately or 0) >= LINKS_AN_HOUR:
+            return
+        token = secrets.token_urlsafe(32)
+        self.session.add(
+            PasswordReset(admin_id=admin.id, token_hash=_hash_of(token), expires_at=now + LINK_WORKS, created_at=now)
+        )
+        # After the #, which browsers keep to themselves: the token reaches no server's log.
+        await box.put(
+            "reset", admin.email, mail_texts.reset_link(f"{link_start}#{token}"),
+            tenant_id=admin.tenant_id, give_up_after=LINK_WORKS,
+        )
+
+    async def reset_password(self, token: str, new_password: str) -> AdminUser:
+        """Set a new password with a link from ``forgot``. Raises LinkGone, or ValueError for a
+        password that won't do (the link then still works)."""
+        now = datetime.now(UTC)
+        live = (
+            PasswordReset.token_hash == _hash_of(token),
+            PasswordReset.used_at.is_(None),
+            PasswordReset.expires_at > now,
+        )
+        admin_id = await self.session.scalar(select(PasswordReset.admin_id).where(*live))
+        if admin_id is None:
+            raise LinkGone
+        self.validate_password(new_password)
+        # The database decides, so that of two at the same moment one gets through.
+        taken = await self.session.execute(
+            update(PasswordReset).where(*live).values(used_at=now).execution_options(synchronize_session=False)
+        )
+        if taken.rowcount != 1:
+            raise LinkGone
+        admin = await self.get_admin_by_id(admin_id)
+        if admin is None or not admin.is_active or not admin.has_password:
+            raise LinkGone
+        admin.password_hash = self.hash_password(new_password)
+        await self._end_links(admin)
+        # Whoever read the mailbox may have made keys before: a new password alone leaves those.
+        for kind in (KIND_API, KIND_MCP):
+            await ApiTokenService(self.session, kind).revoke_all(admin)
+        self.session.add(
+            AuditEvent(tenant_id=admin.tenant_id, actor_email=admin.email, action="auth.password_reset", target=admin.email)
+        )
+        await self.session.flush()
+        await self._tell(admin, "notice.password", mail_texts.password_changed(now, keys_ended=True))
+        return admin
 
     async def _unique_slug(self, base: str) -> str:
         """Return a slug derived from base that is not already taken."""
