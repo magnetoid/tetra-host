@@ -27,9 +27,8 @@ from app.models.tenant_resource import (
     RESOURCE_TYPE_MAILBOX,
 )
 from app.modules.dns.service import DnsService
-from app.modules.domains import dns_lookup
-from app.modules.mail.records import compare
-from app.services.cloudflare import CloudflareDNSRecord, CloudflareZone
+from app.modules.mail.domain_records import DomainRecords, to_leave
+from app.services.cloudflare import CloudflareZone
 from app.services.http import ProviderAPIError
 from app.services.mailcow import (
     MailcowAlias,
@@ -59,12 +58,6 @@ def generate_password() -> str:
 
 NOT_YOURS = "Add this domain under Domains first."
 TAKEN = "This domain already has mail set up."
-UNREADABLE = (
-    "The DNS records of this domain couldn't be read, so nothing was added. "
-    "Try again in a few minutes."
-)
-DIFFERENT = "A different record is there. Change it where you keep this domain's DNS."
-MAIL_ELSEWHERE = "This domain's mail goes to another server, so this wasn't added."
 NOT_KEPT_HERE = "This domain's DNS isn't kept here. Add these records where it is."
 NO_MAIL = "Your plan doesn't include mail. Ask for a larger plan."
 
@@ -75,27 +68,6 @@ def _has_mailboxes(domain: str, what: str) -> ProviderAPIError:
         service="Mailcow", status_code=409,
         message=f"{domain} still has {what}. Delete {them} first, then stop its mail.",
     )
-
-
-def _at(in_zone: list[CloudflareDNSRecord], rtype: str, name: str) -> list[str]:
-    """What the zone has at this name, of this type."""
-    return [
-        r.content for r in in_zone if r.type == rtype and r.name.rstrip(".").lower() == name.lower()
-    ]
-
-
-def _to_leave(checks: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
-    """The records not to add, by (type, name), and why. A second SPF or DMARC would break
-    both. While mail goes to another server, our SPF and DMARC would have the mail that is
-    sent from there taken for spam; DKIM only adds a key."""
-    elsewhere = any(c["type"] == "MX" and c["state"] == "different" for c in checks)
-    leave = {}
-    for c in checks:
-        if c["state"] != "missing":
-            leave[c["type"], c["name"]] = "Already there." if c["state"] == "ok" else DIFFERENT
-        elif elsewhere and not c["wanted"].lower().startswith("v=dkim1"):
-            leave[c["type"], c["name"]] = MAIL_ELSEWHERE
-    return leave
 
 
 # One mail write at a time per team, so two at once can't both pass the plan's check.
@@ -118,9 +90,7 @@ class MailService:
         )
         settings = get_settings()
         self.actions_enabled = settings.enable_provider_actions
-        self.mail_hostname = settings.mail_hostname
-        self.spf_record = settings.mail_spf_record
-        self.dmarc_record = settings.mail_dmarc_record
+        self.records = DomainRecords(request, self.client)
         self.default_relayhost_id = settings.mail_default_relayhost_id
 
     # ── Reads ───────────────────────────────────────────────────────────────
@@ -328,7 +298,7 @@ class MailService:
                 logger.warning("relayhost assignment failed for mail domain %s", domain)
 
         try:
-            dns_zone, dns_records = await self._provision_mail_dns(
+            dns_zone, dns_records = await self.records.add(
                 session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt
             )
         except Exception:  # noqa: BLE001
@@ -693,19 +663,7 @@ class MailService:
                 return int(host.get("id") or 0)
         return 0
 
-    # ── DNS automation ──────────────────────────────────────────────────────
-
-    def _planned_records(
-        self, domain: str, *, dkim_name: str, dkim_txt: str
-    ) -> list[tuple[str, str, str, int | None]]:
-        planned: list[tuple[str, str, str, int | None]] = []
-        if self.mail_hostname:
-            planned.append(("MX", domain, self.mail_hostname, 10))
-        planned.append(("TXT", domain, self.spf_record, None))
-        if dkim_txt:
-            planned.append(("TXT", dkim_name, dkim_txt, None))
-        planned.append(("TXT", f"_dmarc.{domain}", self.dmarc_record, None))
-        return planned
+    # ── A domain and its DNS ────────────────────────────────────────────────
 
     async def usage_for_tenant(self, session: AsyncSession, tenant_id: str | None) -> MailUsage:
         """The team's mail against its plan: its mailboxes, and the storage given to them."""
@@ -716,44 +674,6 @@ class MailService:
         return await QuotaService(session, tenant_id).mail_usage(
             mailboxes_used=len(mailboxes), storage_mb_used=storage_mb
         )
-
-    async def _dkim(self, domain: str) -> tuple[str, str]:
-        dkim = await self.client.get_dkim(domain)
-        txt = str(dkim.get("dkim_txt") or "")
-        selector = str(dkim.get("dkim_selector") or "dkim")
-        return (f"{selector}._domainkey.{domain}" if txt else ""), txt
-
-    async def record_checks(
-        self, session: AsyncSession, tenant_id: str | None, domain: str, *, zone_only: bool = False
-    ) -> list[dict[str, Any]]:
-        """What the domain needs in DNS against what it has: read from the team's own zone
-        when Cloudflare keeps it, else from public DNS. With ``zone_only`` the zone must be
-        read, or it raises 409 UNREADABLE: public DNS can't say what is in the zone."""
-        dkim_name, dkim_txt = await self._dkim(domain)
-        planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
-        in_zone: list[CloudflareDNSRecord] | None = None
-        try:
-            zone = await self.teams_zone(session, tenant_id, domain)
-            if zone is not None:
-                in_zone = await DnsService(self.request).client.list_dns_records(
-                    zone.id, refresh=zone_only
-                )
-        except ProviderAPIError:
-            zone, in_zone = None, None
-        if zone_only and in_zone is None:
-            raise ProviderAPIError(service="Cloudflare", message=UNREADABLE, status_code=409)
-        checks = []
-        for rtype, name, wanted, _priority in planned:
-            answers: list[str] | None
-            if in_zone is not None:
-                answers = _at(in_zone, rtype, name)
-            else:
-                try:
-                    answers = await dns_lookup.look_up(rtype, name)
-                except dns_lookup.DnsSilent:
-                    answers = None
-            checks.append(compare(rtype, name, wanted, answers))
-        return checks
 
     async def domain_detail(
         self, session: AsyncSession, tenant_id: str | None, domain: str
@@ -773,7 +693,7 @@ class MailService:
             "active": found.active,
             "mailboxes": [m for m in mailboxes if m.domain.lower() == domain],
             "aliases": [a for a in aliases if a.domain.lower() == domain],
-            "records": await self.record_checks(session, tenant_id, domain),
+            "records": await self.records.checks(session, tenant_id, domain),
             "usage": await self.usage_for_tenant(session, tenant_id),
             "webmail_url": settings.mail_webmail_url,
             "client_settings": (
@@ -786,17 +706,17 @@ class MailService:
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> tuple[str, list[dict[str, str]]]:
         """Add the records the domain is missing to the team's own zone. A different record
-        already there is left as it is (see ``_to_leave``)."""
+        already there is left as it is (see ``to_leave``)."""
         domain = domain.strip().lower()
         await self._ensure_domain_access(session, tenant_id, domain)
         self._require_actions()
         if await self.teams_zone(session, tenant_id, domain) is None:
             raise ProviderAPIError(service="Cloudflare", message=NOT_KEPT_HERE, status_code=409)
-        checks = await self.record_checks(session, tenant_id, domain, zone_only=True)
-        dkim_name, dkim_txt = await self._dkim(domain)
-        return await self._provision_mail_dns(
+        checks = await self.records.checks(session, tenant_id, domain, zone_only=True)
+        dkim_name, dkim_txt = await self.records.dkim(domain)
+        return await self.records.add(
             session, tenant_id, domain, dkim_name=dkim_name, dkim_txt=dkim_txt,
-            leave=_to_leave(checks),
+            leave=to_leave(checks),
         )
 
     async def teams_zone(
@@ -836,70 +756,3 @@ class MailService:
         if any(d.domain_name.lower() == domain for d in await self.client.list_domains(refresh=True)):
             return TAKEN
         return ""
-
-    async def _provision_mail_dns(
-        self,
-        session: AsyncSession,
-        tenant_id: str | None,
-        domain: str,
-        *,
-        dkim_name: str,
-        dkim_txt: str,
-        leave: dict[tuple[str, str], str] | None = None,
-    ) -> tuple[str, list[dict[str, str]]]:
-        """Create MX/SPF/DKIM/DMARC in the tenant's matching Cloudflare zone.
-
-        ``leave`` names records not to create, by (type, name), with the reason reported.
-        Without it the zone is read first; if it can't be, nothing is created.
-
-        Entirely best-effort: every outcome is reported per record ("created" /
-        "failed" / "skipped") and never fails the domain creation itself.
-        """
-        planned = self._planned_records(domain, dkim_name=dkim_name, dkim_txt=dkim_txt)
-
-        def skipped(reason: str) -> tuple[str, list[dict[str, str]]]:
-            return "", [
-                {"name": name, "record_type": rtype, "status": "skipped", "detail": reason}
-                for rtype, name, _content, _prio in planned
-            ]
-
-        dns = DnsService(self.request)
-        if not dns.client.is_configured():
-            return skipped("Cloudflare is not configured.")
-        try:
-            zone = await self.teams_zone(session, tenant_id, domain)
-        except ProviderAPIError as exc:
-            return skipped(f"Could not list zones: {exc}")
-        if zone is None:
-            return skipped("No matching Cloudflare zone.")
-        if leave is None:
-            try:
-                in_zone = await dns.client.list_dns_records(zone.id, refresh=True)
-            except ProviderAPIError:
-                return skipped(UNREADABLE)
-            leave = _to_leave([
-                compare(rtype, name, content, _at(in_zone, rtype, name))
-                for rtype, name, content, _prio in planned
-            ])
-
-        report: list[dict[str, str]] = []
-        for rtype, name, content, priority in planned:
-            if (rtype, name) in leave:
-                report.append(
-                    {"name": name, "record_type": rtype, "status": "skipped",
-                     "detail": leave[(rtype, name)]}
-                )
-                continue
-            try:
-                await dns.create_record_for_tenant(
-                    session, tenant_id, zone.id,
-                    record_type=rtype, name=name, content=content, priority=priority,
-                )
-                report.append(
-                    {"name": name, "record_type": rtype, "status": "created", "detail": ""}
-                )
-            except ProviderAPIError as exc:
-                report.append(
-                    {"name": name, "record_type": rtype, "status": "failed", "detail": str(exc)}
-                )
-        return zone.name, report
