@@ -19,7 +19,7 @@ from app.modules.mail import backups_api
 from app.services.plugin_state import PLATFORM
 from tests.mail_fakes import mailcow  # noqa: F401
 from tests.plugin_people import seed_people, team_id
-from tetra_cli.mcp import _TOOLS
+from tetra_cli.tools import TOOLS
 
 API = "/api/v1/mail"
 ANA, GONE = "ana@shop.example", "gone@shop.example"
@@ -318,7 +318,7 @@ def test_mailcow_that_is_silent_is_said_in_words(client, people, mailcow):  # no
 
 
 def test_an_ai_app_sees_when_but_brings_nothing_back():
-    names = {tool["name"] for tool in _TOOLS}
+    names = {tool["name"] for tool in TOOLS}
     assert "mail_domain" in names
     assert not [name for name in names if "mail" in name and ("restore" in name or "backup" in name)]
 

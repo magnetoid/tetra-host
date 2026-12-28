@@ -137,7 +137,7 @@ class Mailboxes:
     ) -> MailboxRestore:
         """``room`` is how many bytes the mailbox has left, and None when it has no limit."""
         if not is_address(address):
-            raise BackupNotFound(backup_id)
+            raise BackupNotFound
         restore_id = str(uuid4())
         _going.add(restore_id)
         try:
@@ -213,7 +213,7 @@ class Mailboxes:
         )
         if everybody or any(held.backup_id == backup_id for _, held in of_domain):
             raise BackupsNotReady("This mailbox isn't in that backup.")
-        raise BackupNotFound(backup_id)
+        raise BackupNotFound
 
     async def run(self, restore_id: str) -> None:
         _going.add(restore_id)

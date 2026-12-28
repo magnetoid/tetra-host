@@ -16,9 +16,8 @@ from app.db import DB_SESSION
 from app.models import AdminUser, Tenant
 from app.modules.deploys.app_settings import clean_repository
 from app.services.audit import record
-from app.services.builder import Builder, BuildError
-from app.services.deploy_keys import Check, DeployKeys, KeyProblem, KeyView
-from app.services.docker_engine import DockerEngineError
+from app.services.builder import Builder
+from app.services.deploy_keys import Check, DeployKeys, KeyView
 
 router = APIRouter(prefix="/api/v1/repositories", tags=["api"])
 
@@ -64,20 +63,9 @@ def _out(view: KeyView) -> RepositoryKeyOut:
     return RepositoryKeyOut.model_validate(view, from_attributes=True)
 
 
-def _clean(address: str) -> str:
-    try:
-        return clean_repository(address)
-    except DockerEngineError as exc:
-        raise HTTPException(status_code=exc.code or 422, detail=exc.message) from exc
-
-
 def _keys(session: AsyncSession) -> DeployKeys:
     settings = get_settings()
     return DeployKeys(session, Builder(github_token=settings.github_token))
-
-
-def _refused(problem: KeyProblem) -> HTTPException:
-    return HTTPException(status_code=problem.code, detail=problem.message)
 
 
 @router.get("/key", response_model=RepositoryKeyOut)
@@ -87,7 +75,7 @@ async def api_repository_key(
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> RepositoryKeyOut:
     """The public half of the team's key for a repository, to paste at the Git host."""
-    return _out(await _keys(session).get(admin.tenant_id, _clean(repository)))
+    return _out(await _keys(session).get(admin.tenant_id, clean_repository(repository)))
 
 
 @router.post("/key", response_model=RepositoryKeyOut, status_code=201)
@@ -97,10 +85,7 @@ async def api_make_repository_key(
     admin: AdminUser = Depends(require_team_manager),
 ) -> RepositoryKeyOut:
     """A new key. One that is in use works until a check passes with the new one."""
-    try:
-        view = await _keys(session).make(admin.tenant_id, _clean(payload.repository))
-    except KeyProblem as problem:
-        raise _refused(problem) from problem
+    view = await _keys(session).make(admin.tenant_id, clean_repository(payload.repository))
     record(session, admin, "deploy_key.make", view.repository, view.waiting.fingerprint if view.waiting else "")
     return _out(view)
 
@@ -113,7 +98,7 @@ async def api_remove_repository_key(
 ) -> Response:
     """Deploys of this repository go on only if it can be read without a key."""
     keys = _keys(session)
-    view = await keys.get(admin.tenant_id, _clean(repository))
+    view = await keys.get(admin.tenant_id, clean_repository(repository))
     if view.in_use or view.waiting:
         await keys.remove(admin.tenant_id, repository)
         record(session, admin, "deploy_key.remove", view.repository)
@@ -128,18 +113,13 @@ async def api_check_repository(
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> RepositoryCheckOut:
     """Whether the team's deploys can read the repository now. Asks the Git host."""
-    address = _clean(payload.repository)
+    address = clean_repository(payload.repository)
     if not get_settings().enable_provider_actions:
         raise HTTPException(status_code=403, detail="Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).")
     team = await session.get(Tenant, admin.tenant_id) if admin.tenant_id else None
-    try:
-        found: Check = await _keys(session).check(
-            admin.tenant_id, address, panel_access=bool(team and team.is_platform_scope)
-        )
-    except KeyProblem as problem:
-        raise _refused(problem) from problem
-    except BuildError as exc:
-        raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
+    found: Check = await _keys(session).check(
+        admin.tenant_id, address, panel_access=bool(team and team.is_platform_scope)
+    )
     return RepositoryCheckOut(
         readable=found.readable, reason=found.reason, message=found.message, key=_out(found.key)
     )
@@ -153,9 +133,6 @@ async def api_accept_git_host(
 ) -> RepositoryKeyOut:
     """The Git host changed its identity, and this is the right one. Compare the fingerprint with
     what the host's own pages or its administrator say first."""
-    try:
-        view = await _keys(session).accept_host(admin.tenant_id, _clean(payload.repository), payload.fingerprint)
-    except KeyProblem as problem:
-        raise _refused(problem) from problem
+    view = await _keys(session).accept_host(admin.tenant_id, clean_repository(payload.repository), payload.fingerprint)
     record(session, admin, "deploy_key.host", view.repository, view.host_fingerprint)
     return _out(view)

@@ -32,6 +32,7 @@ from app.modules.backups.runner import (
 from app.modules.backups.stores import BackupsNotReady, ones_turn, stores_of
 from app.services.app_turns import being_restored
 from app.services.docker_engine import Mount
+from app.services.refusals import Refused
 from app.services.restic import TARGET, Repo
 
 logger = logging.getLogger("tetra.backups")
@@ -47,12 +48,15 @@ _PATIENCE = timedelta(hours=1)
 KEEP_FREE_GB = 5
 
 
-class BackupNotFound(LookupError):
+class BackupNotFound(Refused):
     """It doesn't exist, or is another team's. Nobody learns which."""
 
+    def __init__(self) -> None:
+        super().__init__("There is no such backup or project.", 404)
 
-class WrongName(ValueError):
-    pass
+
+class WrongName(Refused):
+    status_code = 422
 
 
 async def app_of(session: AsyncSession, backup: Backup) -> WorkspaceApp | None:
@@ -86,7 +90,7 @@ class Restores:
         async with session_scope() as session:
             backup = await session.get(Backup, backup_id)
             if backup is None or backup.tenant_id != tenant_id or backup.kind in {PANEL, MAIL}:
-                raise BackupNotFound(backup_id)
+                raise BackupNotFound
             app = await app_of(session, backup)
             if app is None or not backup.environment_id:
                 raise BackupsNotReady("This app was removed.")

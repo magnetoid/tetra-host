@@ -20,7 +20,8 @@ pnpm console:check  # console lint + typecheck + vitest
 
 - **Thin handlers, fat services.** Route handlers stay thin; provider and domain logic lives in
   `app/modules/*/service.py` / `app/services/*`. Provider HTTP goes through
-  `app/services/http.py` (`request_json`) and surfaces `ProviderAPIError`.
+  `app/services/http.py` (`request_json`) and raises `ProviderAPIError`. `app/api/errors.py` turns it,
+  and every `Refused` of a service, into an answer.
 - **Features are plugins.** New capability = new module under `app/modules/<name>/` added to
   `INSTALLED` in `app/modules/installed.py` — don't grow `app/main.py` or bolt routes onto unrelated modules.
 - **Parity is a charter rule.** A dashboard feature ships with the matching `tetra` CLI command

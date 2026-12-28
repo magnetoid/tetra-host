@@ -23,11 +23,11 @@ from app.modules.backups.nightly import start_work
 from app.modules.backups.restore import BackupNotFound, Restores, WrongName
 from app.modules.backups.runner import BackupRunner
 from app.modules.backups.setup import confirm_recovery_key, connect_storage, new_recovery_key
-from app.modules.backups.stores import BackupsNotReady
 from app.services.audit import record
 from app.services.backblaze import Backblaze
 from app.services.docker_engine import DockerEngineError
 from app.services.http import ProviderAPIError
+from app.services.refusals import Refused
 from app.times import aware
 
 router = APIRouter(
@@ -205,21 +205,6 @@ class BackupDone(BaseModel):
     message: str
 
 
-def _http(exc: Exception) -> HTTPException:
-    if isinstance(exc, BackupNotFound):
-        return HTTPException(404, "There is no such backup or project.")
-    if isinstance(exc, ValueError):
-        return HTTPException(422, str(exc))
-    if isinstance(exc, DockerEngineError):
-        return HTTPException(int(exc.code or 502), str(exc))
-    if isinstance(exc, ProviderAPIError):
-        return HTTPException(int(exc.status_code or 502), str(exc))
-    return HTTPException(409, str(exc))
-
-
-_REFUSALS = (BackupNotFound, ValueError, DockerEngineError, ProviderAPIError, BackupsNotReady)
-
-
 def _runner() -> BackupRunner:
     if not get_settings().enable_provider_actions:
         raise HTTPException(403, "Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).")
@@ -238,12 +223,9 @@ async def project_backups(
     environment_id: str, admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
 ) -> ProjectBackupsOut:
-    try:
-        found = await service.of_environment(
-            session, _team(admin), environment_id, BackupRunner().engine
-        )
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    found = await service.of_environment(
+        session, _team(admin), environment_id, BackupRunner().engine
+    )
     return ProjectBackupsOut(
         ready=found.ready, has_storage=found.has_storage, plan=BackupPlanOut.of(found.plan),
         problem=found.problem,
@@ -268,11 +250,8 @@ async def set_backup_plan(
     environment_id: str, body: BackupPlanIn, admin: AdminUser = Depends(require_team_manager),
     session: AsyncSession = DB_SESSION,
 ) -> BackupPlanOut:
-    try:
-        plan = await service.set_plan(session, _team(admin), environment_id, **body.model_dump())
-        where = await service.environment(session, _team(admin), environment_id)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    plan = await service.set_plan(session, _team(admin), environment_id, **body.model_dump())
+    where = await service.environment(session, _team(admin), environment_id)
     record(
         session, admin, "backup.plan", where.name,
         f"{plan.time} UTC, {plan.days_here} days here, {plan.days_away} days away",
@@ -288,12 +267,9 @@ async def back_up_now(
     runner = _runner()
     # The queue writes in a session of its own, and SQLite has one writer.
     await session.commit()
-    try:
-        queued = await service.start_now(
-            runner, _team(admin), environment_id, days_away=body.days_away
-        )
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    queued = await service.start_now(
+        runner, _team(admin), environment_id, days_away=body.days_away
+    )
     record(session, admin, "backup.start", ", ".join(sorted({b.stack for b in queued})))
     return [BackupOut.of(b) for b in queued]
 
@@ -304,10 +280,7 @@ async def backup_history(
     admin: AdminUser = Depends(get_current_api_admin),
     session: AsyncSession = DB_SESSION,
 ) -> list[BackupOut]:
-    try:
-        rows = await service.history(session, _team(admin), environment_id, item, app)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    rows = await service.history(session, _team(admin), environment_id, item, app)
     return [BackupOut.of(b) for b in rows]
 
 
@@ -320,13 +293,14 @@ async def restore_backup(
     await session.commit()
     try:
         backup = await Restores(runner).start(_team(admin), backup_id, body.confirm)
-    except _REFUSALS as exc:
-        if not isinstance(exc, BackupNotFound):
-            why = "the wrong name was typed" if isinstance(exc, WrongName) else str(exc)
-            # An error undoes this request's own changes.
-            async with session_scope() as own:
-                record(own, admin, "backup.restore_refused", backup_id, why)
-        raise _http(exc) from exc
+    except BackupNotFound:
+        raise
+    except (Refused, DockerEngineError, ProviderAPIError) as exc:
+        why = "the wrong name was typed" if isinstance(exc, WrongName) else str(exc)
+        # An error undoes this request's own changes.
+        async with session_scope() as own:
+            record(own, admin, "backup.restore_refused", backup_id, why)
+        raise
     record(
         session, admin, "backup.restore", backup.stack,
         f"{backup.label}, of {aware(backup.created_at):%Y-%m-%d %H:%M} UTC",
@@ -376,10 +350,7 @@ def _storage_out(storage: BackupStorage) -> BackupStorageOut:
 async def make_recovery_key(
     admin: AdminUser = Depends(require_platform_admin), session: AsyncSession = DB_SESSION
 ) -> RecoveryKeyOut:
-    try:
-        key = await new_recovery_key(session)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    key = await new_recovery_key(session)
     record(session, admin, "backup.recovery_key", "platform")
     return RecoveryKeyOut(key=key)
 
@@ -401,10 +372,7 @@ async def set_storage(
     session: AsyncSession = DB_SESSION,
 ) -> BackupStorageOut:
     client: httpx.AsyncClient = request.app.state.http_client
-    try:
-        storage = await connect_storage(session, Backblaze(client), **body.model_dump())
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    storage = await connect_storage(session, Backblaze(client), **body.model_dump())
     record(session, admin, "backup.storage", body.bucket)
     return _storage_out(storage)
 
@@ -415,10 +383,7 @@ async def back_up_panel(
 ) -> BackupOut:
     runner = _runner()
     await session.commit()
-    try:
-        backup = await runner.enqueue_panel(MANUAL)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    backup = await runner.enqueue_panel(MANUAL)
     start_work()
     record(session, admin, "backup.panel", "platform")
     return BackupOut.of(backup)
@@ -430,10 +395,7 @@ async def back_up_mail(
 ) -> BackupOut:
     runner = _runner()
     await session.commit()
-    try:
-        backup = await runner.enqueue_mail(MANUAL)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    backup = await runner.enqueue_mail(MANUAL)
     start_work()
     record(session, admin, "backup.mail", "platform")
     return BackupOut.of(backup)
@@ -444,10 +406,7 @@ async def set_mail_backups(
     body: MailServerBackupsIn, admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ) -> MailServerBackupsOut:
-    try:
-        await service.set_mail_hours(session, body.every_hours)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    await service.set_mail_hours(session, body.every_hours)
     record(session, admin, "backup.mail_schedule", "platform", f"every {body.every_hours} hours")
     return MailServerBackupsOut.of(await service.mail_state(session, BackupRunner().engine))
 
@@ -459,10 +418,7 @@ async def delete_backup(
 ) -> BackupDone:
     runner = _runner()
     await session.commit()
-    try:
-        backup = await service.delete_now(runner, backup_id)
-    except _REFUSALS as exc:
-        raise _http(exc) from exc
+    backup = await service.delete_now(runner, backup_id)
     record(session, admin, "backup.delete", backup.stack, backup.label)
     return BackupDone(
         message="It is being deleted. The storage keeps what was deleted for up to 30 more days."

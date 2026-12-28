@@ -23,10 +23,18 @@ _SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$")
 
 # What the names of the helper containers start with.
 HELPER = "tetra-import-"
+_IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+_PGDATA_CHECK = (
+    'set -eu; p="$1"; test -s "$p/PG_VERSION"; test -s "$p/global/pg_control"; '
+    'test -d "$p/base"; test -d "$p/pg_wal"; test ! -e "$p/postmaster.pid"; '
+    'links=$(find "$p" -type l -print -quit); test -z "$links"; '
+)
 
 # A folder that is there from a copy before is emptied first: cp would put the new one inside it.
 COPY_FILES = (
-    'set -e; for f in "$@"; do mkdir -p "/dst/$(dirname "$f")"; '
+    'set -e; for f in "$@"; do '
+    'marker=$(find -H "/src/$f" -name PG_VERSION -print -quit); test -z "$marker"; '
+    'mkdir -p "/dst/$(dirname "$f")"; '
     'if [ -d "/src/$f" ]; then mkdir -p "/dst/$f"; find "/dst/$f" -mindepth 1 -delete; '
     'cp -a "/src/$f/." "/dst/$f/"; else cp -a "/src/$f" "/dst/$f"; fi; done'
 )
@@ -115,7 +123,64 @@ class HostOps:
         except (IndexError, ValueError):
             return None
 
-    async def copy_volume(self, source: str, target: str) -> None:
+    async def verify_restore(self, name: str, labels: dict[str, str]) -> None:
+        name = _check_name(name)
+        try:
+            (info,) = json.loads(await self.engine._docker("volume", "inspect", name))
+            if (
+                info["Name"] != name or info["Driver"] != "local" or info["Scope"] != "local"
+                or info["Options"] not in (None, {})
+                or any((info["Labels"] or {}).get(k) != v for k, v in labels.items())
+            ):
+                raise ValueError
+            attached = await self.engine._docker("ps", "--all", "--quiet", "--filter", f"volume={name}")
+            if attached.strip():
+                raise ValueError
+            await self._run(
+                "--mount", f"type=volume,src={name},dst=/pg,readonly,volume-nocopy",
+                self.helper_image, "sh", "-c", _PGDATA_CHECK, "sh", "/pg",
+            )
+        except (DockerEngineError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise DockerEngineError(
+                message="PostgreSQL stage requires a verified, detached restore for this tenant/run/source.",
+                code=409,
+            ) from exc
+
+    async def running_image(self, project: str, service: str) -> str:
+        out = await self.engine._docker(
+            "ps", "--quiet", "--no-trunc", "--filter", f"label=com.docker.compose.project={project}",
+            "--filter", f"label=com.docker.compose.service={service}",
+        )
+        ids = out.split()
+        if len(ids) != 1 or not re.fullmatch(r"[0-9a-f]{64}", ids[0]):
+            raise DockerEngineError(message="Expected one running Kong container.", code=409)
+        raw = await self.engine._docker(
+            "container", "inspect", "--format", "[{{json .State.Running}},{{json .Image}}]", ids[0],
+        )
+        try:
+            running, image = json.loads(raw)
+        except (TypeError, ValueError) as exc:
+            raise DockerEngineError(message="Cannot inspect the running Kong image.", code=409) from exc
+        if running is not True or not isinstance(image, str):
+            raise DockerEngineError(message="Cannot inspect the running Kong image.", code=409)
+        await self.verify_image_id(image)
+        return image
+
+    async def verify_image_id(self, image: str) -> None:
+        if not _IMAGE_ID.fullmatch(image) or (await self.engine._docker(
+            "image", "inspect", "--format", "{{.Id}}", image,
+        )).strip() != image:
+            raise DockerEngineError(message="Cannot verify the exact local Kong image ID.", code=409)
+
+    async def copy_restore(self, source: str, target: str, labels: dict[str, str]) -> None:
+        await self.verify_restore(source, labels)
+        target = _check_name(target)
+        # The copy empties its target. Do not touch an existing or shared volume.
+        if target in await self.engine.existing_volumes([target]):
+            raise DockerEngineError(message="Remove the old PostgreSQL trial volume before restaging.", code=409)
+        await self.copy_volume(source, target, postgres_restore=True)
+
+    async def copy_volume(self, source: str, target: str, *, postgres_restore: bool = False) -> None:
         """Replace ``target``'s contents with an exact copy of ``source`` (ownership kept)."""
         source, target = _check_name(source), _check_name(target)
         if source == target:
@@ -124,9 +189,17 @@ class HostOps:
             raise DockerEngineError(message=f"Source volume {source} does not exist", code=404)
         await self.engine._docker("volume", "create", target)
         script = "set -e; find /to -mindepth 1 -delete; cp -a /from/. /to/"
+        if postgres_restore:
+            script = _PGDATA_CHECK + script
+        else:
+            # Additional protection for PGDATA hidden behind an unrecognized image/layout.
+            script = (
+                'set -eu; marker=$(find /from -name PG_VERSION -print -quit); '
+                'test -z "$marker"; ' + script
+            )
         await self._run(
             "-v", f"{source}:/from:ro", "-v", f"{target}:/to",
-            self.helper_image, "sh", "-c", script,
+            self.helper_image, "sh", "-c", script, "sh", "/from",
         )
 
     async def remove_volume(self, name: str) -> None:

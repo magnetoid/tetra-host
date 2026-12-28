@@ -28,6 +28,7 @@ from secrets import token_hex
 
 from app.config import get_settings
 from app.models.audit import through
+from app.models.deployment import STATUS_ERROR
 
 # (log, status, error) -> Diagnosis, or None when the enricher can't run (→ heuristic).
 BuildDiagnoser = Callable[[str, str, str], Awaitable["Diagnosis | None"]]
@@ -225,6 +226,18 @@ def _diagnosis_from_payload(payload: dict) -> Diagnosis | None:
         )
     except (KeyError, TypeError):
         return None
+
+
+async def diagnose(log: str, status: str, error: str) -> Diagnosis:
+    """Why a deployment ended as it did. AI is asked only about one that failed, and when it
+    can't tell, the answer is what the log itself shows."""
+    found = analyze_build_log(log, status=status, error=error)
+    if status != STATUS_ERROR:
+        return found
+    try:
+        return await anthropic_diagnoser(log, status, error) or found
+    except Exception:  # noqa: BLE001 — AI only adds to the answer
+        return found
 
 
 async def anthropic_diagnoser(log: str, status: str, error: str) -> Diagnosis | None:

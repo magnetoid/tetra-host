@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,7 @@ from app.db.session import DB_SESSION
 from app.models.admin import AdminUser
 from app.models.import_run import ImportRun
 from app.modules.importers.coolify_source import CoolifyClient
-from app.modules.importers.service import CoolifyImporter, ImporterError, spawn_background
+from app.modules.importers.service import CoolifyImporter, spawn_background
 from app.times import aware
 
 router = APIRouter(
@@ -87,10 +87,7 @@ async def api_get_import_run(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> ImportRunDetail:
-    try:
-        run = await _importer(request).get_run(session, current_admin.tenant_id, run_id)
-    except ImporterError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    run = await _importer(request).get_run(session, current_admin.tenant_id, run_id)
     return _detail(run)
 
 
@@ -101,17 +98,14 @@ async def api_plan_coolify_import(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> ImportRunDetail:
-    try:
-        run = await _importer(request).plan(
-            session,
-            tenant_id=current_admin.tenant_id,
-            actor=current_admin.email,
-            app_uuid=payload.app_uuid,
-            project=payload.project,
-            stage_exclude=payload.stage_exclude,
-        )
-    except ImporterError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    run = await _importer(request).plan(
+        session,
+        tenant_id=current_admin.tenant_id,
+        actor=current_admin.email,
+        app_uuid=payload.app_uuid,
+        project=payload.project,
+        stage_exclude=payload.stage_exclude,
+    )
     return _detail(run)
 
 
@@ -124,16 +118,13 @@ async def api_import_action(
     current_admin: AdminUser = Depends(require_platform_admin),
 ) -> ImportRunDetail:
     importer = _importer(request)
-    try:
-        run = await importer.request(
-            session,
-            tenant_id=current_admin.tenant_id,
-            actor=current_admin.email,
-            run_id=run_id,
-            action=action,
-        )
-    except ImporterError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    run = await importer.request(
+        session,
+        tenant_id=current_admin.tenant_id,
+        actor=current_admin.email,
+        run_id=run_id,
+        action=action,
+    )
     # Commit the claimed state before the background step opens its own session.
     await session.commit()
     spawn_background(importer.execute(run.id, action))

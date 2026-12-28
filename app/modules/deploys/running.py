@@ -1,0 +1,160 @@
+"""The deployments that run in this panel now: starting one, ending one, and the end of the panel."""
+
+import asyncio
+from collections.abc import Callable, Coroutine
+
+from sqlalchemy import select
+
+from app.db import session_scope
+from app.models.deployment import (
+    STATUS_BUILDING,
+    STATUS_CANCELLED,
+    STATUS_ERROR,
+    STATUS_QUEUED,
+    STATUS_READY,
+    Deployment,
+)
+from app.services.docker_engine import DockerEngineError
+
+TERMINAL_STATES = {STATUS_READY, STATUS_ERROR, STATUS_CANCELLED}
+
+# Fire-and-forget background builds must outlive the (per-request) service that
+# spawned them. asyncio keeps only a *weak* reference to a task, so without a
+# strong ref here a queued deploy/rollback can be garbage-collected mid-build.
+# Hold the ref until the task finishes, then drop it.
+_background_tasks: set[asyncio.Task] = set()
+
+# Running deploy/rollback tasks by deployment id, and the ids that may still be cancelled.
+# A deploy is cancellable while it clones and builds; once the image is built it leaves
+# ``_cancellable`` so cancelling can never leave a half-started stack behind. Both maps are
+# per-process, which matches the single uvicorn worker the panel runs with.
+_deploy_tasks: dict[str, asyncio.Task] = {}
+_cancellable: set[str] = set()
+
+# How long a removal waits for a deployment to end.
+END_SECONDS = 45.0
+
+# Deployments whose app is being removed. They end without starting anything.
+_removed: set[str] = set()
+
+# The panel is stopping. What was running stays as it is in the database, so that the next start
+# finds it (``recovery.py``), instead of being recorded as cancelled or failed.
+_leaving = False
+
+
+class AppRemoved(Exception):
+    """The app was removed while it was being deployed."""
+
+
+def start(coro: Coroutine, *, deployment_id: str | None = None, cancellable: bool = False) -> None:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    if deployment_id is not None:
+        _deploy_tasks[deployment_id] = task
+        if cancellable:
+            _cancellable.add(deployment_id)
+
+        def _forget(_task: asyncio.Task) -> None:
+            _deploy_tasks.pop(deployment_id, None)
+            _cancellable.discard(deployment_id)
+            _removed.discard(deployment_id)
+
+        task.add_done_callback(_forget)
+
+
+def task_of(deployment_id: str) -> asyncio.Task | None:
+    return _deploy_tasks.get(deployment_id)
+
+
+def may_be_cancelled(deployment_id: str) -> bool:
+    return deployment_id in _cancellable
+
+
+def too_late_to_cancel(deployment_id: str) -> None:
+    """Its version starts now."""
+    _cancellable.discard(deployment_id)
+
+
+def is_removed(deployment_id: str) -> bool:
+    """Whether the app of this deployment is being removed."""
+    return deployment_id in _removed
+
+
+def panel_stops() -> bool:
+    return _leaving
+
+
+def ends_with_app(deployment_id: str) -> Callable[[], None]:
+    """Raises once the app of this deployment is being removed."""
+    def check() -> None:
+        if is_removed(deployment_id):
+            raise AppRemoved
+
+    return check
+
+
+def mark_cancelled(deployment: Deployment, reason: str) -> None:
+    deployment.status = STATUS_CANCELLED
+    deployment.error = "Cancelled by user."
+    line = f"✗ cancelled — {reason}"
+    deployment.log = f"{deployment.log}\n{line}" if deployment.log else line
+
+
+async def leave_deployments() -> None:
+    """Call while the panel stops, before the database closes."""
+    global _leaving
+    _leaving = True
+    tasks = set(_background_tasks)
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=10)
+
+
+def accept_deployments() -> None:
+    global _leaving
+    _leaving = False
+
+
+async def stop_deployments(tenant_id: str | None, project: str) -> None:
+    """The app or preview is being removed. Returns once none of its deployments runs any more, so
+    that the removal has the last word on what stays. Call with nothing written in a session:
+    a deployment that ends writes too. One that builds is cancelled, one that starts a version is
+    waited for, and when that takes too long nothing may be removed."""
+    loop = asyncio.get_running_loop()
+    until = loop.time() + END_SECONDS
+    marked: set[str] = set()
+    while running := await _running(tenant_id, project):
+        tasks = {i: _deploy_tasks[i] for i in running if i in _deploy_tasks}
+        _removed.update(tasks)
+        marked.update(tasks)
+        for i, task in tasks.items():
+            if i in _cancellable:
+                _cancellable.discard(i)
+                task.cancel()
+        if tasks:
+            _, late = await asyncio.wait(tasks.values(), timeout=max(0.0, until - loop.time()))
+            if late:
+                _removed.difference_update(marked)
+                raise DockerEngineError(
+                    message=f"{project} is still being deployed. Try again in a minute.", code=409
+                )
+        async with session_scope() as session:
+            for i in running:
+                row = await session.get(Deployment, i)
+                # Without a task, or cancelled before its first step: nobody else ends it.
+                if row and row.status not in TERMINAL_STATES:
+                    mark_cancelled(row, "the app was removed")
+
+
+async def _running(tenant_id: str | None, project: str) -> list[str]:
+    async with session_scope() as session:
+        return list(
+            await session.scalars(
+                select(Deployment.id).where(
+                    Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+                    Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)),
+                )
+            )
+        )

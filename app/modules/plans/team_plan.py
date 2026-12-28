@@ -9,18 +9,17 @@ from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.tenant import TENANT_REJECTED
 from app.models.tenant_resource import PROVIDER_MAILCOW, RESOURCE_TYPE_MAIL_DOMAIN
 from app.modules.mail.service import MailService
-from app.modules.plans.service import PlanService
+from app.modules.plans.service import PlanRefused, PlanService
 from app.services.audit import record
 from app.services.http import ProviderAPIError
 from app.services.quota import QuotaService, format_gb
+from app.services.refusals import Refused
 
 
-class PlanRefused(ValueError):
-    """The team can't have this plan."""
-
-
-class PlanTooSmall(Exception):
+class PlanTooSmall(Refused):
     """The team has more than the plan allows, or that couldn't be ruled out."""
+
+    status_code = 409
 
 
 def _counted(number: int, one: str, many: str, allowed: int) -> str:

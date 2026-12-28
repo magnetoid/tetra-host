@@ -109,7 +109,7 @@ def _deploy(client, monkeypatch, status: EdgeStatus):
     async def answer(engine):
         return status
 
-    monkeypatch.setattr("app.modules.deploys.service.edge_status", answer)
+    monkeypatch.setattr("app.modules.deploys.taking_over.edge_status", answer)
 
     async def go():
         return await deployment(await first_deploy(await team_id("acme")))
@@ -138,7 +138,7 @@ def test_going_on_after_a_restart_does_the_same(client, host, networks, monkeypa
     async def go():
         async with session_scope() as session:
             (await session.get(type(row), row.id)).status = "building"
-        DeploysService(None).go_on(row.id)
+        DeploysService().work.go_on(row.id)
         await settled()
         return await deployment(row.id)
 

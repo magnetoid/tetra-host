@@ -50,6 +50,7 @@ from app.services.app_turns import is_being_installed
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.map_places import forget_places
 from app.services.project_links import unlink_project
+from app.services.refusals import Refused
 
 # Where sync puts a database that was not created into an environment.
 DATABASES_PROJECT = "databases"
@@ -61,11 +62,8 @@ logger = logging.getLogger(__name__)
 WRITE_ROLES = TEAM_MANAGERS
 
 
-class WorkspaceError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class WorkspaceError(Refused):
+    pass
 
 
 def slugify(value: str, *, fallback: str = "default", max_length: int = 63) -> str:

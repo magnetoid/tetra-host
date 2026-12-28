@@ -318,16 +318,17 @@ class AppsService:
         refuse_while_restored(sanitize_project_name(project))
         refuse_while_installed(sanitize_project_name(project))
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        from app.modules.deploys.service import DeploysService, stop_deployments
+        from app.modules.deploys.records import preview_of, previews_of
+        from app.modules.deploys.running import stop_deployments
+        from app.modules.deploys.service import DeploysService
 
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
-        deploys = DeploysService(self.request)
         # What a preview keeps is its own and was empty at its start. Left behind, it would hold its
         # name back at the next push.
-        volumes = volumes or await deploys._preview(session, tenant_id, clean_project) is not None
-        previews = await deploys.list_previews_for_tenant(session, tenant_id, clean_project)
-        await deploys.remove_previews(session, previews)
+        volumes = volumes or await preview_of(session, tenant_id, clean_project) is not None
+        previews = await previews_of(session, tenant_id, clean_project)
+        await DeploysService().remove_previews(session, previews)
         environment_id = await self._environment_of(session, tenant_id, clean_project)
         had = await self.engine.stack_volumes(clean_project)
         result = await self.engine.remove_stack(project, volumes=volumes)

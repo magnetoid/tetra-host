@@ -1,7 +1,7 @@
 """What the console shows of analytics: a project's tab and card, and the page of all apps; and the
 numbers of one app, with what Cloudflare counted for its domains."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_api_admin, require_plugin
@@ -208,10 +208,7 @@ async def api_app_at_cloudflare(
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AtCloudflare:
     """What Cloudflare counted for the app's own domains that are in the team's Cloudflare."""
-    try:
-        return await at_cloudflare(request, session, admin.tenant_id, project, period)
-    except EngineAppNotFound as exc:
-        raise HTTPException(status_code=404, detail="App not found.") from exc
+    return await at_cloudflare(request, session, admin.tenant_id, project, period)
 
 
 @apps_router.get("/{project}/analytics", response_model=ProjectAnalytics)
@@ -221,10 +218,7 @@ async def api_app_analytics(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectAnalytics:
-    try:
-        data = await AnalyticsService(session).get_analytics_for_project(
-            current_admin.tenant_id, project, period=period
-        )
-    except EngineAppNotFound as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
+    data = await AnalyticsService(session).get_analytics_for_project(
+        current_admin.tenant_id, project, period=period
+    )
     return ProjectAnalytics(**data)

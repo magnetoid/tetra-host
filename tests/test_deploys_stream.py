@@ -6,7 +6,7 @@ from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant
 from app.models.deployment import STATUS_BUILDING, STATUS_ERROR, STATUS_READY, Deployment
 from app.modules.auth.service import AuthService
-from app.modules.deploys.service import stream_deploy_log_events
+from app.modules.deploys.log_stream import stream_deploy_log_events
 
 
 class _FakeRequest:

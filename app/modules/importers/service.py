@@ -6,7 +6,8 @@ Flow for one Coolify compose application (roadmap phase 4):
    them (``compose.build_stack``), check images and volumes exist, record a run. Read-only.
 2. **stage**: a trial copy next to the live app — project ``<project>-staging``, host
    ports shifted by ``STAGE_PORT_OFFSET``, background workers excluded, volumes copied
-   hot. Passes when every port answers like the live one does.
+   hot except PostgreSQL, which requires a detached verified restore. Passes when every
+   port answers like the live one does.
 3. **cutover**: stop the Coolify containers (``docker compose stop``, so they stay on
    disk), copy volumes cold, start ``<project>`` on the original ports. nginx already
    proxies those ports, so no proxy change is needed. Passes when every port answers as
@@ -35,6 +36,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,12 +65,14 @@ from app.modules.importers.compose import (
     ImportPlan,
     MissingRoutePort,
     build_stack,
+    image_repository,
 )
 from app.modules.importers.host import HostOps, probe_port, probe_upstream
 from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.http import ProviderAPIError
 from app.services.placement import taken, why_taken
+from app.services.refusals import Refused
 from app.services.secrets import decrypt, encrypt
 from app.services.stack_names import is_reserved, stack_owner
 
@@ -103,7 +107,7 @@ UpstreamProbe = Callable[[str, str], Awaitable[str]]  # (proxy_url, vhost) -> an
 Sleep = Callable[[float], Awaitable[None]]
 SessionFactory = Callable[[], Any]
 
-# Background steps must outlive the request that started them (see deploys/service.py).
+# Background steps must outlive the request that started them (see deploys/running.py).
 _background_tasks: set[asyncio.Task] = set()
 
 
@@ -113,11 +117,8 @@ def spawn_background(coro) -> None:
     task.add_done_callback(_background_tasks.discard)
 
 
-class ImporterError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class ImporterError(Refused):
+    pass
 
 
 def default_stacks_dir() -> str:
@@ -214,7 +215,8 @@ class CoolifyImporter:
                 | (set(run_like.get("stage_exclude", [])) if stage else set())
             ),
             image_ports=run_like.get("image_ports"),
-            image_overrides=run_like.get("image_overrides") or {},
+            local_only_images=list(run_like.get("kong_images") or {}),
+            image_overrides={**(run_like.get("image_overrides") or {}), **(run_like.get("kong_images") or {})},
             publish={r["service"]: int(r["host_port"]) for r in run_like.get("routes") or []},
         )
 
@@ -253,13 +255,23 @@ class CoolifyImporter:
                     _, detected = self._build(base, compose_text, env_text, stage=False)
                     break
                 except MissingRoutePort as missing:
-                    port = await self.host.route_port(missing.image)
+                    ref = missing.image
+                    if missing.postgres_stack and image_repository(ref) in {"kong", "kong-gateway"}:
+                        ref = await self.host.running_image(app_uuid, missing.service)
+                        base.setdefault("kong_images", {})[missing.service] = ref
+                    port = await self.host.route_port(ref)
                     if port is None:
                         raise
                     base.setdefault("image_ports", {})[missing.image] = port
             if detected.routes:
                 base["routes"] = await self._allocate_routes(session, detected)
             _, first = self._build(base, compose_text, env_text, stage=False)
+            if first.postgres_services:
+                for svc in sorted(first.kong_services):
+                    if svc not in base.get("kong_images", {}):
+                        base.setdefault("kong_images", {})[svc] = await self.host.running_image(app_uuid, svc)
+        except DockerEngineError as exc:
+            raise ImporterError("Could not verify the running Kong image.", 409) from exc
         except ComposeImportError as exc:
             raise ImporterError(str(exc), 422) from exc
         # A locally built image that is missing means Coolify never built or ran that
@@ -268,15 +280,18 @@ class CoolifyImporter:
         skip: list[str] = []
         built: dict[str, str] = {}
         for svc, ref in first.locally_built.items():
+            if svc in base.get("kong_images", {}):
+                continue
             if await self.host.image_exists(ref):
                 built[svc] = ref
             elif svc in first.background:
                 skip.append(svc)
             else:
                 raise ImporterError(f"Image {ref} for {svc} is not on this host.", 422)
-        exclude = sorted(stage_exclude) if stage_exclude is not None else first.background
+        exclude = sorted(stage_exclude) if stage_exclude is not None else sorted(set(first.background) - first.postgres_services)
         exclude = [svc for svc in exclude if svc not in skip]
         overrides = {svc: _imported_tag(project, svc, ref) for svc, ref in built.items()}
+        overrides.update(base.get("kong_images") or {})
         run_like = {
             **base, "skip": sorted(skip), "stage_exclude": exclude, "image_overrides": overrides,
         }
@@ -293,13 +308,19 @@ class CoolifyImporter:
                 "the import, as it is not part of the running app today"
             )
         for svc, ref in prod.images.items():
-            if svc not in prod.locally_built and not await self.host.image_exists(ref):
+            if svc not in prod.locally_built and svc not in base.get("kong_images", {}) and not await self.host.image_exists(ref):
                 warnings.append(f"{svc}: image {ref} is not local and will be pulled")
         volumes: list[dict[str, Any]] = []
         stage_names = {v.key: v.target_name for v in staged.volumes}
+        run_id = str(uuid4())
+        if prod.postgres_keys:
+            warnings.append("PostgreSQL requires a verified isolated restore for stage; automated cutover is disabled.")
         for vol in prod.volumes:
-            size = await self.host.volume_size(vol.source_name)
-            if size is None:
+            protected = vol.key in prod.postgres_keys
+            size = None if protected else await self.host.volume_size(vol.source_name)
+            if (protected and not await self.host.volume_exists(vol.source_name)) or (
+                not protected and size is None
+            ):
                 raise ImporterError(f"Volume {vol.source_name} does not exist.", 422)
             volumes.append(
                 {
@@ -308,6 +329,8 @@ class CoolifyImporter:
                     "target": vol.target_name,
                     "stage_target": stage_names.get(vol.key, ""),
                     "size_bytes": size,
+                    **({"stage_restore": f"tetra-pg-restore-{run_id}-{vol.key}"}
+                       if vol.key in prod.postgres_keys else {}),
                 }
             )
 
@@ -363,6 +386,7 @@ class CoolifyImporter:
             "coolify": coolify_info,
         }
         run = ImportRun(
+            id=run_id,
             tenant_id=tenant_id,
             source="coolify",
             source_ref=app_uuid,
@@ -488,6 +512,8 @@ class CoolifyImporter:
         run = await self.get_run(session, tenant_id, run_id)
         if run.state not in _ALLOWED_FROM[action]:
             raise ImporterError(f"Cannot {action} a run that is {run.state}.", 409)
+        if action == ACTION_CUTOVER:
+            self._guard_postgres_cutover(run)
         run.state = _BUSY_STATE[action]
         run.error = ""
         run.log += f"[{_now()}] {action} requested by {actor}\n"
@@ -670,10 +696,56 @@ class CoolifyImporter:
             await self.host.copy_files(summary["source_dir"], binds, self._files_dir(project))
             await self._log(session, run, f"copied files: {', '.join(binds)}")
 
+    def _guard_postgres_cutover(self, run: ImportRun) -> None:
+        # Re-detect from the frozen Compose, including legacy plans and retries.
+        try:
+            _, plan = self._build(run.summary, *self._secrets(run), stage=False)
+        except ComposeImportError as exc:
+            raise ImporterError(str(exc), 409) from exc
+        if plan.postgres_services:
+            raise ImporterError(
+                "PostgreSQL cutover is disabled: the trial restore cannot prove a final write fence.", 409,
+            )
+
     async def _stage(self, session: AsyncSession, run: ImportRun) -> None:
         summary = dict(run.summary)
         compose_text, env_text = self._secrets(run)
-        stage_yaml, _ = self._build(summary, compose_text, env_text, stage=True)
+        stage_yaml, stage_plan = self._build(summary, compose_text, env_text, stage=True)
+        restores: dict[str, tuple[str, dict[str, str]]] = {}
+        stage_volumes = {vol.key: vol for vol in stage_plan.volumes}
+        if stage_plan.postgres_services:
+            pins = summary.get("kong_images") or {}
+            if set(pins) != stage_plan.kong_services:
+                raise ImporterError("Replan this import to pin the exact running Kong image.", 409)
+            for svc, image in pins.items():
+                if await self.host.running_image(run.source_ref, svc) != image:
+                    raise ImporterError("The running Kong image changed; replan this import.", 409)
+            live_names = {v["source"] for v in summary["volumes"]} | {v.source_name for v in stage_volumes.values()}
+            dest_names = {v["target"] for v in summary["volumes"]} | {v.target_name for v in stage_volumes.values()}
+            if live_names & dest_names:
+                raise ImporterError("Stage volumes must not alias any live source volume.", 409)
+            if len({v.target_name for v in stage_volumes.values()}) != len(stage_volumes):
+                raise ImporterError("Duplicate stage volume targets.", 409)
+            if await self.engine.existing_volumes([v.target_name for v in stage_volumes.values()]):
+                raise ImporterError("Remove old trial volumes before restaging PostgreSQL.", 409)
+            planned = {v["key"]: v for v in summary["volumes"]}
+            for key in sorted(stage_plan.postgres_keys):
+                vol = stage_volumes[key]
+                restore = f"tetra-pg-restore-{run.id}-{key}"
+                if (
+                    planned.get(key, {}).get("stage_restore") != restore
+                    or restore in live_names | dest_names
+                    or planned[key]["source"] != vol.source_name
+                ):
+                    raise ImporterError("Replan this import to bind the PostgreSQL restore.", 409)
+                labels = {
+                    "tetra.import.tenant": run.tenant_id,
+                    "tetra.import.run": run.id,
+                    "tetra.import.source": vol.source_name,
+                    "tetra.import.kind": "verified-postgres-restore",
+                }
+                await self.host.verify_restore(restore, labels)
+                restores[key] = (restore, labels)
         await self._ensure_still_free(session, run.tenant_id, summary["stage_project"])
         await self._tag_images(session, run)
         try:
@@ -681,9 +753,14 @@ class CoolifyImporter:
         except DockerEngineError:
             pass
         await self._copy_files(session, run, summary["stage_project"])
-        for vol in summary["volumes"]:
-            await self._log(session, run, f"copying {vol['source']} → {vol['stage_target']} (live copy)")
-            await self.host.copy_volume(vol["source"], vol["stage_target"])
+        for vol in stage_volumes.values():
+            if vol.key in restores:
+                restore, labels = restores[vol.key]
+                await self.host.copy_restore(restore, vol.target_name, labels)
+                await self._log(session, run, f"copied isolated restore → {vol.target_name}")
+            else:
+                await self._log(session, run, f"copying {vol.source_name} → {vol.target_name} (live copy)")
+                await self.host.copy_volume(vol.source_name, vol.target_name)
         await self._log(session, run, f"starting {summary['stage_project']}")
         await self.engine.deploy_stack(summary["stage_project"], stage_yaml)
         baseline = await self._source_snapshot(run)
@@ -701,6 +778,7 @@ class CoolifyImporter:
         )
 
     async def _cutover(self, session: AsyncSession, run: ImportRun) -> None:
+        self._guard_postgres_cutover(run)
         summary = dict(run.summary)
         compose_text, env_text = self._secrets(run)
         prod_yaml, _ = self._build(summary, compose_text, env_text, stage=False)

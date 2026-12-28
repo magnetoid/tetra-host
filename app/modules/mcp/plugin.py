@@ -1,4 +1,4 @@
-"""The tools themselves are in tetra_cli/mcp.py, one list for this address and `tetra mcp serve`."""
+"""The tools themselves are in tetra_cli/tools/, one list for this address and `tetra mcp serve`."""
 
 from app.modules.mcp.address import router as address
 from app.modules.mcp.api import router as api

@@ -17,6 +17,7 @@ from app.config import Settings
 from app.models import AdminUser, AuditEvent, PluginSwitch, Tenant
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.plugins import PLACES, Item, PluginMeta, registry
+from app.services.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +44,10 @@ class Paused:
         return self.everywhere or tenant_id in self.teams
 
 
-class PluginSwitchError(Exception):
+class PluginSwitchError(Refused):
     """A switch that was refused. ``message`` is ready to show."""
 
-    def __init__(self, message: str, status_code: int = 409) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+    status_code = 409
 
 
 class PluginDisabled(Exception):

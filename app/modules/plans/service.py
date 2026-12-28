@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Plan
+from app.services.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -14,8 +15,16 @@ logger = logging.getLogger(__name__)
 DEFAULT_PLAN_KEY = "free"
 
 
-class PlanInUse(ValueError):
+class PlanRefused(Refused):
+    """The plan can't be made or changed like this."""
+
+    status_code = 422
+
+
+class PlanInUse(Refused):
     """The plan can't be archived, because new teams start on it."""
+
+    status_code = 409
 
 
 def describe_changes(plan: Plan, fields: dict[str, object]) -> str:
@@ -62,11 +71,11 @@ class PlanService:
         required_mem = max_apps * settings.default_app_mem_mb
         apps = "1 app needs" if max_apps == 1 else f"{max_apps} apps need"
         if required_cpu > cpu_millicores:
-            raise ValueError(
+            raise PlanRefused(
                 f"{apps} {required_cpu / 1000:g} vCPU, and this plan has {cpu_millicores / 1000:g}."
             )
         if required_mem > mem_mb:
-            raise ValueError(
+            raise PlanRefused(
                 f"{apps} {required_mem} MB of memory, and this plan has {mem_mb} MB."
             )
 
@@ -90,7 +99,7 @@ class PlanService:
         self._validate_coherence(max_apps, cpu_millicores, mem_mb)
         key = key.strip().lower()
         if await self._session.scalar(select(Plan.id).where(Plan.key == key)) is not None:
-            raise ValueError(f"There is already a plan with the key {key}.")
+            raise PlanRefused(f"There is already a plan with the key {key}.")
         plan = Plan(
             key=key,
             name=name.strip(),

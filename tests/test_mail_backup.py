@@ -20,6 +20,7 @@ from app.modules.backups.stores import BackupsNotReady
 from app.services.docker_engine import DockerEngineError
 from app.services.notifications import NotificationService
 from app.services.plugin_state import PLATFORM
+from app.services.refusals import Refused
 from app.services.restic import ResticError
 
 NOON = NIGHT.replace(hour=12)
@@ -97,7 +98,7 @@ def test_only_six_and_twenty_four_hours_can_be_chosen(world):
         async with session_scope() as session:
             await service.set_mail_hours(session, 1)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(Refused):
         run(work)
 
 

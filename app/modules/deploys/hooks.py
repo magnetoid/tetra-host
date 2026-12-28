@@ -1,0 +1,46 @@
+"""Which repository deploys which app when somebody pushes to it."""
+
+from secrets import token_hex
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import DeployHook
+from app.modules.deploys.app_settings import require_git_address
+from app.services.app_origin import refuse_other_origins
+from app.services.secrets import encrypt
+
+
+class DeployHooks:
+    def __init__(self, session: AsyncSession, tenant_id: str | None) -> None:
+        self.session, self.tenant_id = session, tenant_id or ""
+
+    async def create(
+        self, project: str, *, git_url: str, ref: str = "main", port: int = 3000, previews: bool = True
+    ) -> tuple[DeployHook, str]:
+        """The hook, and its secret for GitHub, which is shown only now."""
+        require_git_address(git_url)
+        await refuse_other_origins(self.session, self.tenant_id, project)
+        secret = token_hex(20)
+        hook = DeployHook(
+            tenant_id=self.tenant_id, project=project, git_url=git_url, ref=ref, port=port,
+            secret=encrypt(secret), enabled=True, previews=previews,
+        )
+        self.session.add(hook)
+        await self.session.flush()
+        return hook, secret
+
+    async def all(self) -> list[DeployHook]:
+        rows = await self.session.scalars(
+            select(DeployHook)
+            .where(DeployHook.tenant_id == self.tenant_id)
+            .order_by(DeployHook.created_at.desc())
+        )
+        return list(rows.all())
+
+    async def delete(self, hook_id: str) -> bool:
+        hook = await self.session.get(DeployHook, hook_id)
+        if hook is None or hook.tenant_id != self.tenant_id:
+            return False
+        await self.session.delete(hook)
+        return True

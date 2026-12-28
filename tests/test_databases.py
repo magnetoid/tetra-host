@@ -574,11 +574,12 @@ def test_schedule_update_and_scheduled_backups_prune(client, engine_fakes):
 
 
 def test_deploys_join_the_tenant_network_only_with_a_database(client, engine_fakes):
-    from app.modules.deploys.service import DeploysService
+    from app.modules.deploys.taking_over import TakingOver
+    from app.modules.deploys.tools import Tools
 
     tenant_id = asyncio.run(_seed("acme"))
-    service = DeploysService(None)
-    assert asyncio.run(service._tenant_network(tenant_id)) == ""
+    taking_over = TakingOver(Tools())
+    assert asyncio.run(taking_over._tenant_network(tenant_id)) == ""
 
     async def add_db() -> None:
         async with session_scope() as session:
@@ -590,7 +591,7 @@ def test_deploys_join_the_tenant_network_only_with_a_database(client, engine_fak
             )
 
     asyncio.run(add_db())
-    assert asyncio.run(service._tenant_network(tenant_id)) == tenant_network_name(tenant_id)
+    assert asyncio.run(taking_over._tenant_network(tenant_id)) == tenant_network_name(tenant_id)
 
 
 def test_service_status_survives_docker_outage(client, engine_fakes, monkeypatch):

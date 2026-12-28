@@ -698,7 +698,7 @@ def test_two_teams_asking_for_one_name_at_the_same_moment_dont_both_get_it(monke
 
     look = placement.ensure_stack_name_free
     monkeypatch.setattr("app.modules.deploys.service.ensure_stack_name_free", both_look)
-    monkeypatch.setattr(DeploysService, "_run_deploy", no_build)
+    monkeypatch.setattr("app.modules.deploys.work.DeploymentWork.deploy", no_build)
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     (refused,) = [answer for answer in asyncio.run(go()) if not isinstance(answer, str)]
     assert isinstance(refused, DockerEngineError) and refused.code == 409

@@ -195,7 +195,7 @@ def live_version(rows: Sequence[Deployment]) -> Deployment | None:
 
 
 def kept_images(rows: Sequence[Deployment], keep: int | None) -> set[str]:
-    """The images that a rollback can start. Counted as ``DeploysService._prune_old_images`` does:
+    """The images that a rollback can start. Counted as ``drop_old_images`` does:
     different images, newest first. Without ``keep`` nothing is ever cleaned up."""
     ready = sorted((d for d in rows if d.status == STATUS_READY and d.image), key=lambda d: aware(d.created_at))
     return set(list(dict.fromkeys(d.image for d in reversed(ready)))[:keep])

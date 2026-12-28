@@ -9,18 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AdminUser, PluginSettings
 from app.plugins import Setting, registry
 from app.services.audit import record
+from app.services.refusals import Refused
 
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MOST_ADDRESSES = 50
 
 
-class PluginSettingError(Exception):
+class PluginSettingError(Refused):
     """A value that was refused. ``message`` is ready to show."""
 
-    def __init__(self, message: str, status_code: int = 422) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+    status_code = 422
 
 
 def _settings_of(key: str) -> tuple[Setting, ...]:

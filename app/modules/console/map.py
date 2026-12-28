@@ -90,7 +90,7 @@ async def _data(
     console: ConsoleService, services: list[WorkspaceApp]
 ) -> tuple[list[view.ServiceDataOut], str]:
     try:
-        volumes = await console.deploys.engine.mounted_volumes()
+        volumes = await console.deploys.tools.engine.mounted_volumes()
     except DockerEngineError as exc:
         logger.info("console: data for the map not read: %s", exc)
         return [], "The server couldn't be asked about data just now."

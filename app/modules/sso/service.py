@@ -31,6 +31,7 @@ from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services import secrets as secret_box
 from app.services.http import ProviderAPIError, request_json
+from app.services.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +44,8 @@ DISCOVERY_TIMEOUT = 10.0
 _discovery_cache: dict[str, dict] = {}
 
 
-class SSOError(Exception):
-    def __init__(self, message: str, *, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class SSOError(Refused):
+    pass
 
 
 class SSOService:

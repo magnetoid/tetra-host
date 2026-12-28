@@ -33,7 +33,7 @@ def names(**who) -> list[str]:
 def refused(code, method, *args, **who) -> str:
     with pytest.raises(VolumeProblem) as problem:
         do(method, *args, **who)
-    assert problem.value.code == code
+    assert problem.value.status_code == code
     return problem.value.message
 
 
@@ -44,7 +44,7 @@ def refused(code, method, *args, **who) -> str:
 def test_folders_that_cant_be_kept(path):
     with pytest.raises(VolumeProblem) as problem:
         clean_path(path)
-    assert problem.value.code == 422
+    assert problem.value.status_code == 422
 
 
 def test_a_folder_is_written_one_way():
@@ -56,7 +56,7 @@ def test_a_folder_is_written_one_way():
 def test_names_that_arent_allowed(name):
     with pytest.raises(VolumeProblem) as problem:
         clean_name(name)
-    assert problem.value.code == 422
+    assert problem.value.status_code == 422
 
 
 def test_dockers_name_of_a_volume():

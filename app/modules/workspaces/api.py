@@ -11,7 +11,7 @@ import logging
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -142,10 +142,6 @@ def _app_out(row: AppRow) -> WorkspaceAppOut:
     )
 
 
-def _http(exc: WorkspaceError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=exc.message)
-
-
 # ── Sync ──────────────────────────────────────────────────────────
 
 
@@ -171,10 +167,7 @@ async def _synced(session: AsyncSession) -> WorkspaceService:
 async def _team(
     team: str, admin: AdminUser, service: WorkspaceService
 ) -> Tenant:
-    try:
-        return await service.resolve_team(admin, team)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    return await service.resolve_team(admin, team)
 
 
 # ── Teams ─────────────────────────────────────────────────────────
@@ -240,13 +233,10 @@ async def api_create_team_project(
 ) -> ProjectOut:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        service.ensure_can_write(current_admin)
-        project = await service.create_project(
-            tenant.id, name=payload.name, slug=payload.slug, actor=current_admin.email
-        )
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    service.ensure_can_write(current_admin)
+    project = await service.create_project(
+        tenant.id, name=payload.name, slug=payload.slug, actor=current_admin.email
+    )
     await session.commit()
     return ProjectOut(
         **_project_ref(project).model_dump(),
@@ -267,10 +257,7 @@ async def api_get_team_project(
 ) -> ProjectOut:
     service = await _synced(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        found = await service.get_project(tenant.id, project)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    found = await service.get_project(tenant.id, project)
     envs = await service.list_environments(found)
     return ProjectOut(
         **_project_ref(found).model_dump(),
@@ -292,12 +279,9 @@ async def api_update_team_project(
 ) -> ProjectRef:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        service.ensure_can_write(current_admin)
-        found = await service.get_project(tenant.id, project)
-        await service.rename_project(found, name=payload.name, actor=current_admin.email)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    service.ensure_can_write(current_admin)
+    found = await service.get_project(tenant.id, project)
+    await service.rename_project(found, name=payload.name, actor=current_admin.email)
     await session.commit()
     return _project_ref(found)
 
@@ -311,12 +295,9 @@ async def api_delete_team_project(
 ) -> Response:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        service.ensure_can_write(current_admin)
-        found = await service.get_project(tenant.id, project)
-        await service.delete_project(found, actor=current_admin.email)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    service.ensure_can_write(current_admin)
+    found = await service.get_project(tenant.id, project)
+    await service.delete_project(found, actor=current_admin.email)
     await session.commit()
     return Response(status_code=204)
 
@@ -333,10 +314,7 @@ async def api_list_project_environments(
 ) -> list[WorkspaceEnvironmentOut]:
     service = await _synced(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        found = await service.get_project(tenant.id, project)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    found = await service.get_project(tenant.id, project)
     return [
         WorkspaceEnvironmentOut(**_env_ref(row.environment).model_dump(), project=_project_ref(found), apps=row.apps)
         for row in await service.list_environments(found)
@@ -357,14 +335,11 @@ async def api_create_project_environment(
 ) -> WorkspaceEnvironmentOut:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        service.ensure_can_write(current_admin)
-        found = await service.get_project(tenant.id, project)
-        env = await service.create_environment(
-            found, name=payload.name, kind=payload.kind, slug=payload.slug, actor=current_admin.email
-        )
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    service.ensure_can_write(current_admin)
+    found = await service.get_project(tenant.id, project)
+    env = await service.create_environment(
+        found, name=payload.name, kind=payload.kind, slug=payload.slug, actor=current_admin.email
+    )
     await session.commit()
     return WorkspaceEnvironmentOut(**_env_ref(env).model_dump(), project=_project_ref(found), apps=0)
 
@@ -379,13 +354,10 @@ async def api_delete_project_environment(
 ) -> Response:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        service.ensure_can_write(current_admin)
-        found = await service.get_project(tenant.id, project)
-        env = await service.get_environment(found, environment)
-        await service.delete_environment(env, actor=current_admin.email)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    service.ensure_can_write(current_admin)
+    found = await service.get_project(tenant.id, project)
+    env = await service.get_environment(found, environment)
+    await service.delete_environment(env, actor=current_admin.email)
     await session.commit()
     return Response(status_code=204)
 
@@ -405,16 +377,13 @@ async def api_list_team_apps(
     service = await _synced(session)
     tenant = await _team(team, current_admin, service)
     project_id = env_id = None
-    try:
-        if project:
-            found = await service.get_project(tenant.id, project)
-            project_id = found.id
-            if environment:
-                env_id = (await service.get_environment(found, environment)).id
-        elif environment:
-            raise WorkspaceError("Filtering by environment needs a project.", 422)
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    if project:
+        found = await service.get_project(tenant.id, project)
+        project_id = found.id
+        if environment:
+            env_id = (await service.get_environment(found, environment)).id
+    elif environment:
+        raise WorkspaceError("Filtering by environment needs a project.", 422)
     rows = await service.list_apps(tenant_id=tenant.id, project_id=project_id, environment_id=env_id)
     return [_app_out(row) for row in rows]
 
@@ -429,13 +398,10 @@ async def api_move_team_app(
 ) -> WorkspaceAppOut:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
-    try:
-        service.ensure_can_write(current_admin)
-        app = await service.move_app(
-            tenant.id, app_id, environment_id=payload.environment_id, actor=current_admin.email
-        )
-    except WorkspaceError as exc:
-        raise _http(exc) from exc
+    service.ensure_can_write(current_admin)
+    app = await service.move_app(
+        tenant.id, app_id, environment_id=payload.environment_id, actor=current_admin.email
+    )
     await session.commit()
     [row] = [r for r in await service.list_apps(tenant_id=tenant.id) if r.app.id == app.id]
     return _app_out(row)

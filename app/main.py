@@ -6,12 +6,12 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.api.errors import add_error_answers
 from app.api.graphql import build_graphql_router
 from app.cache import TTLCache
 from app.config import get_settings
@@ -19,7 +19,7 @@ from app.csrf import CSRFMiddleware
 from app.db import close_db, init_db, session_scope
 from app.modules.auth.service import AuthService
 from app.modules.deploys.recovery import close_interrupted_deployments
-from app.modules.deploys.service import leave_deployments
+from app.modules.deploys.running import leave_deployments
 from app.modules.installed import load_plugins
 from app.observability import (
     RequestContextMiddleware,
@@ -30,9 +30,7 @@ from app.plugins import registry
 from app.rate_limit import InMemoryRateLimiter
 from app.services import outbox
 from app.services.git_ssh import clear_old_files
-from app.services.http import ProviderAPIError
-from app.services.plugin_state import PluginDisabled, warn_about_ignored_keys
-from app.services.quota import QuotaExceeded
+from app.services.plugin_state import warn_about_ignored_keys
 from app.services.scheduler import start_scheduler, stop_scheduler
 from app.templating import build_templates
 
@@ -104,54 +102,7 @@ def create_app() -> FastAPI:
     templates: Jinja2Templates = build_templates()
     app.state.templates = templates
 
-    async def _quota_exceeded_handler(request: Request, exc: QuotaExceeded) -> JSONResponse:
-        return JSONResponse(
-            status_code=402,
-            content={
-                # Structured error contract (code/detail/request_id) + legacy keys.
-                "code": "quota_exceeded",
-                "detail": exc.reason,
-                "request_id": getattr(request.state, "request_id", ""),
-                "error": exc.error,
-                "reason": exc.reason,
-                "limit": exc.limit,
-                "used": exc.used,
-            },
-        )
-
-    app.add_exception_handler(QuotaExceeded, _quota_exceeded_handler)
-
-    async def _plugin_disabled_handler(request: Request, exc: PluginDisabled) -> JSONResponse:
-        return JSONResponse(
-            status_code=404,
-            content={
-                "code": "plugin_disabled",
-                "plugin": exc.key,
-                "detail": exc.message,
-                "request_id": getattr(request.state, "request_id", ""),
-            },
-        )
-
-    app.add_exception_handler(PluginDisabled, _plugin_disabled_handler)
-
-    async def _provider_error_handler(request: Request, exc: ProviderAPIError) -> JSONResponse:
-        # Safety net for provider failures not translated by a route: a clean 502
-        # instead of a stack-trace 500, with the provider named.
-        logging.getLogger("app.providers").error(
-            "unhandled provider error from %s: %s", exc.service, exc.message
-        )
-        return JSONResponse(
-            status_code=502,
-            content={
-                "code": "provider_error",
-                "detail": f"{exc.service}: {exc.message}",
-                "provider": exc.service,
-                "request_id": getattr(request.state, "request_id", ""),
-            },
-        )
-
-    app.add_exception_handler(ProviderAPIError, _provider_error_handler)
-
+    add_error_answers(app)
     load_plugins()
     warn_about_ignored_keys(settings)
     registry.register_all(app)

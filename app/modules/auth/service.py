@@ -18,6 +18,7 @@ from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING
 from app.services import mail_texts, totp
 from app.services.api_tokens import ApiTokenService
 from app.services.outbox import Outbox, console_link
+from app.services.refusals import Refused
 from app.services.sign_in_limits import SignInLimits, WrongSecret
 
 logger = logging.getLogger(__name__)
@@ -37,8 +38,11 @@ class CodeNeeded(Exception):
     """The password was right, and the account also asks for a code."""
 
 
-class LinkGone(Exception):
+class LinkGone(Refused):
     """The link for a new password was used, ran out, or never was."""
+
+    def __init__(self) -> None:
+        super().__init__("This link doesn't work any more. Ask for a new one.")
 
 
 def _hash_of(token: str) -> str:
