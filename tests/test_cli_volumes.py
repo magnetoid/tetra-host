@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from tests.test_cli import make_client
+from tetra_cli import panel
 from tetra_cli.cli import main
 from tetra_cli.mcp import _TOOLS, MCPServer
 
@@ -34,7 +35,7 @@ def sent(monkeypatch):
             return httpx.Response(204)
         return httpx.Response(200, json={"name": "uploads", "path": "/app/uploads", "attached": True})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return asked
 
 
@@ -81,9 +82,7 @@ def test_a_command_with_a_word_too_few_or_too_many_sends_nothing(sent, words):
 
 
 def _ask(sent, **arguments):
-    from tetra_cli import cli
-
-    server = MCPServer(cli.client_from_config(), allow_writes=True)
+    server = MCPServer(panel.client(), allow_writes=True)
     answer = server.handle_message({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "add_app_volume", "arguments": arguments},

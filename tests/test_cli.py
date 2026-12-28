@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from tetra_cli import cli
+from tetra_cli import panel as cli_panel
 from tetra_cli.cli import build_parser, main
 from tetra_cli.client import TetraClient, TetraError
 from tetra_cli.config import save_config, saved_key
@@ -341,7 +342,7 @@ def test_main_deploys_git_streams_sse_then_reports_domain(monkeypatch, capsys):
             return httpx.Response(200, json={"status": "ready", "domain": "demo.apps.test"})
         return httpx.Response(404)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["deploys", "git", "https://github.com/x/y", "--name", "demo"])
     out = capsys.readouterr().out
     assert code == 0
@@ -368,7 +369,7 @@ def _git_deploy(monkeypatch, streams: list, states: list[dict]) -> int:
             ))
         return httpx.Response(200, json=states.pop(0))
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     monkeypatch.setattr("time.sleep", lambda _: None)
     return main(["deploys", "git", "https://github.com/x/y", "--name", "demo"])
 
@@ -585,7 +586,7 @@ def test_main_usage_on_a_panel_that_doesnt_measure(monkeypatch, capsys):
             return httpx.Response(200, json={"plan_key": "pro", "apps_used": 2, "apps_limit": 10})
         return httpx.Response(404, json={"detail": "Not Found"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["usage"]) == 0
     out = capsys.readouterr().out
     assert "2/10" in out and "measure" in out
@@ -601,7 +602,7 @@ def test_main_usage_takes_only_a_name_for_an_account(monkeypatch, capsys):
         paths.append(request.url.raw_path)
         return httpx.Response(404, json={"detail": "Account not found."})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["usage", "--account", "../accounts/acme"]) != 0
     assert paths == [b"/api/v1/admin/usage/..%2Faccounts%2Facme?period=7d"]
 
@@ -632,7 +633,7 @@ def test_main_plans_take_mail_limits(monkeypatch, capsys):
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"id": "p1", "key": "mailer", "name": "Mailer"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["plans", "create", "mailer", "Mailer", "--price-cents", "0", "--max-apps", "1",
                  "--max-domains", "1", "--cpu-millicores", "500", "--mem-mb", "512", "--disk-mb", "1024",
                  "--max-mailboxes", "5", "--mail-storage-mb", "5120"]) == 0
@@ -698,7 +699,7 @@ def test_main_analytics_renders(monkeypatch, capsys):
             "top_referrers": [{"label": "google.com", "count": 5}],
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["analytics", "app-1", "--period", "7d"])
     out = capsys.readouterr().out
     assert code == 0
@@ -718,7 +719,7 @@ def test_main_analytics_without_an_app_lists_all(monkeypatch, capsys):
             ]}],
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["analytics", "--period", "30d"]) == 0
     out = capsys.readouterr().out
     assert "visitors=12" in out and "shop.example" in out
@@ -743,7 +744,7 @@ def test_main_errors_renders(monkeypatch, capsys):
             "issues": [{"level": "error", "count": 7, "title": "TypeError: boom"}],
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["errors", "app-1"])
     out = capsys.readouterr().out
     assert code == 0
@@ -764,7 +765,7 @@ def test_main_admin_overview_renders(monkeypatch, capsys):
             ],
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["admin", "overview"])
     out = capsys.readouterr().out
     assert code == 0
@@ -806,7 +807,7 @@ def _account_calls(monkeypatch, typed="my-password"):
             calls.append((request.method, request.url.path, json.loads(request.content)))
         return httpx.Response(200, json=me)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     monkeypatch.setattr("getpass.getpass", lambda prompt="": typed)
     return calls
 
@@ -826,7 +827,7 @@ def test_main_account_password_says_what_ends_and_stays_signed_in(monkeypatch, t
     monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
     save_config("http://panel.test", saved)
     client = make_client(lambda request: httpx.Response(200, json={"ok": True, "token": "a-new-token"}))
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: client)
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: client)
     monkeypatch.setattr("getpass.getpass", lambda prompt="": "a-long-password")
     assert main(["account", "password"]) == 0
     out = capsys.readouterr().out
@@ -857,7 +858,7 @@ def test_main_team_activity_of_one_project(monkeypatch, capsys):
         asked.append(dict(request.url.params))
         return httpx.Response(200, json={"events": [], "more": False})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["team", "activity", "--project", "shop"]) == 0
     assert asked == [{"limit": "50", "project": "shop"}]
 
@@ -920,7 +921,7 @@ def test_main_previews_renders(monkeypatch, capsys):
              "domain": "blog-git-feat-login.apps.test"},
         ])
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["previews", "list"])
     out = capsys.readouterr().out
     assert code == 0
@@ -935,7 +936,7 @@ def test_main_deploys_list_renders(monkeypatch, capsys):
              "domain": "blog.apps.test"},
         ])
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["deploys", "list"])
     out = capsys.readouterr().out
     assert code == 0
@@ -963,7 +964,7 @@ def test_main_ai_explain_renders(monkeypatch, capsys):
             "suggested_fixes": ["commit a lockfile"], "confidence": "high", "source": "ai",
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["ai", "explain", "dep-1"])
     out = capsys.readouterr().out
     assert code == 0
@@ -992,7 +993,7 @@ def test_main_ai_explain_error_renders(monkeypatch, capsys):
             "confidence": "medium", "source": "ai",
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["ai", "explain-error", "app-7", "42"])
     out = capsys.readouterr().out
     assert code == 0
@@ -1018,7 +1019,7 @@ def test_audit_csv_holds_no_formulas(monkeypatch, capsys, start):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"events": [event], "total": 1})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["audit", "--csv"]) == 0
     row = list(csv.reader(io.StringIO(capsys.readouterr().out, newline="")))[1]
     assert row[-3:-1] == [f"'{start}1+1", f"'{start}SUM(A1)"]
@@ -1031,7 +1032,7 @@ def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
              "action": "tenant.approve", "target": "t1", "details": ""},
         ], "total": 1})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["audit", "--csv"])
     out = capsys.readouterr().out
     assert code == 0
@@ -1046,7 +1047,7 @@ def test_audit_shows_the_team(monkeypatch, capsys):
              "action": "domain.add", "target": "www.b.c", "details": "", "team": "Acme"},
         ], "total": 1})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["audit"]) == 0
     assert "a@b.c (Acme)" in capsys.readouterr().out
     assert main(["audit", "--csv"]) == 0
@@ -1066,7 +1067,7 @@ def test_main_tokens_create_reveals_secret_once(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(201, json={"id": "t1", "name": "ci", "prefix": "tetra_ab", "token": "tetra_topsecret"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["tokens", "create", "ci"])
     out = capsys.readouterr().out
     assert code == 0
@@ -1080,7 +1081,7 @@ def test_main_tokens_list_and_revoke(monkeypatch, capsys):
                                               "prefix": "tetra_ab", "last_used_at": "", "expires_at": ""}])
         return httpx.Response(200, json={"ok": True})  # DELETE
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["tokens", "list"]) == 0
     assert "laptop" in capsys.readouterr().out
     assert main(["tokens", "revoke", "tok-123456789"]) == 0
@@ -1227,7 +1228,7 @@ def _accounts_answer(monkeypatch, answer, asked):
         asked.append((request.method, request.url.path, body))
         return httpx.Response(200, json=answer)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
 
 
 def test_accounts_list(monkeypatch, capsys):
@@ -1291,7 +1292,7 @@ def test_a_new_account_and_a_new_owner_link(monkeypatch, capsys):
 def test_an_invitation_is_a_link_that_can_be_sent(monkeypatch, capsys, command, panel, link, hint):
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"token": "raw", **OWNER_LINK}))
     monkeypatch.setattr(
-        "tetra_cli.cli.client_from_config", lambda require_auth=True: TetraClient(panel, "tok", transport=transport)
+        "tetra_cli.panel.client", lambda require_auth=True: TetraClient(panel, "tok", transport=transport)
     )
     assert main(command) == 0
     out = capsys.readouterr().out
@@ -1359,7 +1360,7 @@ def test_main_import_coolify_posts_plan(monkeypatch, capsys):
                         "volumes": [{"source": "abc_db", "target": "mtio_db"}], "warnings": []},
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     code = main(["import", "coolify", "abc123", "--project", "mtio", "--stage-exclude", "mailer, x"])
     out = capsys.readouterr().out
     assert code == 0
@@ -1376,7 +1377,7 @@ def test_main_import_cutover_needs_yes(monkeypatch, capsys):
         called.append(request.url.path)
         return httpx.Response(200, json={"id": "run-1"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["import", "cutover", "run-1"]) == 1
     assert called == []
     assert main(["import", "cutover", "run-1", "--yes"]) == 0
@@ -1395,7 +1396,7 @@ def test_main_import_stage_follow_streams_log(monkeypatch, capsys):
             "source": "coolify", "source_ref": "abc", "error": "", "summary": {},
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     monkeypatch.setattr("time.sleep", lambda _: None)
     assert main(["import", "stage", "run-1", "--follow"]) == 0
     out = capsys.readouterr().out
@@ -1445,7 +1446,7 @@ def _workspace_handler(request: httpx.Request) -> httpx.Response:
 
 
 def test_main_workspace_apps_defaults_to_only_team(monkeypatch, capsys):
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_workspace_handler))
     assert main(["workspace", "apps"]) == 0
     out = capsys.readouterr().out
@@ -1453,7 +1454,7 @@ def test_main_workspace_apps_defaults_to_only_team(monkeypatch, capsys):
 
 
 def test_main_project_delete_needs_yes(monkeypatch, capsys):
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_workspace_handler))
     assert main(["project", "delete", "shop"]) == 1
     assert "--yes" in capsys.readouterr().out
@@ -1522,7 +1523,7 @@ def _db_handler(seen: list):
 
 def test_main_db_commands_resolve_names(monkeypatch, capsys):
     seen: list = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_db_handler(seen)))
     assert main(["db", "create", "blog-db", "--engine", "postgres"]) == 0
     assert main(["db", "list"]) == 0
@@ -1547,7 +1548,7 @@ def test_main_db_commands_resolve_names(monkeypatch, capsys):
 
 def test_main_db_destructive_commands_need_yes(monkeypatch, capsys):
     seen: list = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_db_handler(seen)))
     assert main(["db", "rm", "blog-db"]) == 1
     assert main(["db", "restore", "blog-db", "bk-1"]) == 1
@@ -1578,7 +1579,7 @@ def _placement_handler(seen: list[dict]):
 
 def test_main_db_create_resolves_project_and_env(monkeypatch, capsys):
     seen: list[dict] = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_placement_handler(seen)))
     assert main(["db", "create", "shop-db", "--project", "shop", "--env", "staging"]) == 0
     assert seen[-1]["environment_id"] == "env-stg"
@@ -1592,7 +1593,7 @@ def test_main_db_create_resolves_project_and_env(monkeypatch, capsys):
 
 def test_main_placement_flag_errors(monkeypatch, capsys):
     seen: list[dict] = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_placement_handler(seen)))
     assert main(["db", "create", "shop-db", "--env", "staging"]) != 0
     assert main(["db", "create", "shop-db", "--project", "shop", "--env", "qa"]) != 0
@@ -1625,7 +1626,7 @@ def test_main_domains_overview_renders(monkeypatch, capsys):
                                         "stack": "web", "service": None}]}],
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["domains", "overview"]) == 0
     out = capsys.readouterr().out
     assert "Mailcow: down" in out
@@ -1633,14 +1634,14 @@ def test_main_domains_overview_renders(monkeypatch, capsys):
 
 
 def test_main_services_lists_like_workspace_apps(monkeypatch, capsys):
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_workspace_handler))
     assert main(["services"]) == 0
     assert "shop/production" in capsys.readouterr().out
 
 
 def test_templates_commands_parse_like_their_apps_aliases():
-    from tetra_cli.cli import build_parser, cmd_apps_catalog, cmd_apps_install
+    from tetra_cli.commands.apps import cmd_apps_catalog, cmd_apps_install
 
     parser = build_parser()
     listed = parser.parse_args(["templates", "list", "--search", "wp"])
@@ -1666,7 +1667,7 @@ def test_main_env_refs_prints_placeholders(monkeypatch, capsys):
                    "fields": ["url", "host"]}],
         )
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(handler))
     assert main(["deploys", "env", "refs", "blog"]) == 0
     out = capsys.readouterr().out
@@ -1681,7 +1682,7 @@ def test_main_env_list_shows_references(monkeypatch, capsys):
                    "references": ["blog-db.url"]}],
         )
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(handler))
     assert main(["deploys", "env", "list", "blog"]) == 0
     assert "→ blog-db.url" in capsys.readouterr().out
@@ -1694,7 +1695,7 @@ def test_main_import_finalize_needs_yes(monkeypatch, capsys):
         called.append(request.url.path)
         return httpx.Response(200, json={"id": "run-1"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["import", "finalize", "run-1"]) == 1
     assert "rollback is no longer possible" in capsys.readouterr().out
     assert called == []
@@ -1710,7 +1711,7 @@ def test_main_import_finalize_follow_waits_and_reports_failure(monkeypatch, caps
             return httpx.Response(200, json={"id": "run-1", "state": "finalizing"})
         return httpx.Response(200, json={"id": "run-1", "state": next(states), "log": ""})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     monkeypatch.setattr("time.sleep", lambda _: None)
     # It keeps polling through "finalizing"; ending back on "live" means finalize failed.
     assert main(["import", "finalize", "run-1", "--yes", "--follow"]) == 1
@@ -1744,7 +1745,7 @@ def plugin_calls(monkeypatch):
         calls.append((request.method, path, json.loads(request.content or "null")))
         return httpx.Response(200, json=PLUGINS)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(handler))
     return calls
 
@@ -1789,7 +1790,7 @@ def test_plugins_settings_are_shown_and_changed(monkeypatch, capsys):
         calls.append((request.method, path, body))
         return httpx.Response(200, json=body or ({"keep_days": "90"} if "analytics" in path else {}))
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["plugins", "settings", "analytics"]) == 0
     out = capsys.readouterr().out
     assert "keep_days" in out and "90" in out and "30 | 90" in out
@@ -1828,7 +1829,7 @@ def test_a_switched_off_plugin_gives_its_reason(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, json={"code": "plugin_disabled", "plugin": "cron", "detail": reason})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(handler))
     assert main(["jobs", "list"]) == 1
     assert reason in capsys.readouterr().err
@@ -1849,7 +1850,7 @@ def test_deploys_redeploy_settings_and_list(monkeypatch, capsys):
             return httpx.Response(200, json=[{"id": "dep-1", "project": "blog", "ref": "main", "status": "ready"}])
         return httpx.Response(200, json={"deployment_id": "dep-12345"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["deploys", "redeploy", "blog", "--commit", "abc"]) == 0
     assert main(["deploys", "settings", "blog"]) == 0
     assert main(["deploys", "settings", "blog", "--branch", "live", "--folder", "", "--health-seconds", "30"]) == 0
@@ -1891,7 +1892,7 @@ def domain_calls(monkeypatch):
             return httpx.Response(409, json={"detail": "TXT record not found."})
         return httpx.Response(200, json={"ok": True})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return calls
 
 
@@ -1960,7 +1961,7 @@ def _services_handler(seen: list[tuple[str, str, dict, dict]], *, refuse_move: b
 
 def test_main_project_move_finds_the_service_and_the_place(monkeypatch, capsys):
     seen: list = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_services_handler(seen)))
     assert main(["project", "move", "shop", "orders", "--to", "blog/staging"]) == 0
     method, path, params, body = seen[-1]
@@ -1971,7 +1972,7 @@ def test_main_project_move_finds_the_service_and_the_place(monkeypatch, capsys):
 
 def test_main_project_move_names_the_variables_in_the_way(monkeypatch, capsys):
     seen: list = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_services_handler(seen, refuse_move=True)))
     assert main(["project", "move", "shop", "web", "--to", "blog"]) != 0
     assert seen[-1][3] == {"environment": "env-blog-prod"}
@@ -1980,7 +1981,7 @@ def test_main_project_move_names_the_variables_in_the_way(monkeypatch, capsys):
 
 def test_main_project_rm_service_needs_yes_and_keeps_data_unless_asked(monkeypatch, capsys):
     seen: list = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_services_handler(seen)))
     for service, data, said, unsaid in (
         ("web", [], "Any data it has stays on the server", "backups"),
@@ -2001,7 +2002,7 @@ def test_main_project_rm_service_needs_yes_and_keeps_data_unless_asked(monkeypat
 
 def test_main_db_schedule_for_an_environment(monkeypatch, capsys):
     seen: list = []
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_services_handler(seen)))
     assert main(["db", "schedule", "shop/staging", "--time", "04:30", "--days", "21"]) == 0
     method, path, params, body = seen[-1]
@@ -2042,7 +2043,7 @@ def _mail_cli(monkeypatch, answers: dict):
         sent.append((key, str(request.url.query, "utf-8") if isinstance(request.url.query, bytes) else str(request.url.query), body))
         return httpx.Response(200, json=answers.get(key, {"ok": True, "message": "Done."}))
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return sent
 
 
@@ -2113,7 +2114,7 @@ def _team_handler(request: httpx.Request) -> httpx.Response:
 
 
 def test_main_team_activity_lists_events_and_says_how_to_page(monkeypatch, capsys):
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_team_handler))
     assert main(["team", "activity", "--limit", "1"]) == 0
     out = capsys.readouterr().out
@@ -2124,7 +2125,7 @@ def test_main_team_activity_lists_events_and_says_how_to_page(monkeypatch, capsy
 
 
 def test_main_team_rename(monkeypatch, capsys):
-    monkeypatch.setattr("tetra_cli.cli.client_from_config",
+    monkeypatch.setattr("tetra_cli.panel.client",
                         lambda require_auth=True: make_client(_team_handler))
     assert main(["team", "rename", "Alpha Studio"]) == 0
     assert "Alpha Studio" in capsys.readouterr().out
@@ -2146,7 +2147,7 @@ def test_monitors_and_jobs_belong_to_projects(monkeypatch, capsys):
             return httpx.Response(200, json=monitors)
         return httpx.Response(200, json={"id": "x1", "name": "nightly", "cron": "0 3 * * *"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
 
     assert main(["monitors", "list", "--project", "-"]) == 0
     out = capsys.readouterr().out
@@ -2178,7 +2179,7 @@ def test_cloudflare_zones_show_plan_and_services(monkeypatch, capsys):
         assert (request.method, request.url.path) == ("GET", "/api/v1/cloudflare/zones")
         return httpx.Response(200, json=answer)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["cloudflare", "zones"]) == 0
     out = capsys.readouterr().out
     assert "shop.example" in out and "Pro Plan, 20 USD monthly" in out and "argo" in out
@@ -2210,7 +2211,7 @@ def test_buckets_and_ai_keys_belong_to_projects(monkeypatch, capsys):
             return httpx.Response(200, json={"name": "acme-new", "endpoint": "https://r2.test"})
         return httpx.Response(200, json={"key": "sk-x", "hash": "h3", "label": "New"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
 
     assert main(["storage", "list", "--project", "-"]) == 0
     out = capsys.readouterr().out
@@ -2273,7 +2274,7 @@ def _ai_apps(monkeypatch) -> list[tuple]:
             return httpx.Response(200, json={"ok": True, "disconnected": 2})
         return httpx.Response(200, json=_AI_APPS)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return asked
 
 
@@ -2320,7 +2321,7 @@ def test_main_team_activity_names_the_ai_app(monkeypatch, capsys):
                  "target": "x", "details": "", "through": "Claude Code"}
         return httpx.Response(200, json={"events": [event], "more": False})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["team", "activity"]) == 0
     assert "through Claude Code" in capsys.readouterr().out
 
@@ -2334,7 +2335,7 @@ def test_project_security_names_what_to_put_right(monkeypatch, capsys):
             {"id": "network", "title": "Own network", "text": "Good.", "state": "ok", "found": []},
         ]})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "security", "shop"]) == 0
     out = capsys.readouterr().out
     assert "- SMTP_PASSWORD in shop" in out
@@ -2360,7 +2361,7 @@ def test_project_show_lists_every_kind_of_service(monkeypatch, capsys):
             return httpx.Response(404, json={"detail": "plugin_disabled"})
         return httpx.Response(200, json=answers[part])
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "show", "shop"]) == 0
     out = capsys.readouterr().out
     assert "shop  running  App from Git, shop.example" in out
@@ -2392,7 +2393,7 @@ def _one_service(monkeypatch, **more) -> None:
         assert request.url.path.startswith("/api/v1/databases") or request.url.params["env"] == "staging"
         return httpx.Response(200, json=answers[request.url.path.removeprefix("/api/v1")])
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
 
 
 def test_project_service_says_how_an_app_is_doing(monkeypatch, capsys):
@@ -2426,7 +2427,7 @@ def test_project_show_outside_production_has_no_mail(monkeypatch, capsys):
         return httpx.Response(200, json={
             "name": "Shop", "environment": {"kind": "staging", "name": "Staging"}, "services": []})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "show", "shop", "--env", "staging"]) == 0
     assert "No apps or databases here yet." in capsys.readouterr().out
 
@@ -2442,7 +2443,7 @@ def _with_kept_data(monkeypatch) -> list[tuple[str, dict]]:
             "name": "Shop", "environment": {"kind": "staging", "name": "Staging"}, "services": [],
             "keptData": [{"id": "k1", "name": "wiki", "removedAt": "2026-12-20T10:00:00Z"}]})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return deleted
 
 
@@ -2473,7 +2474,7 @@ def test_project_mail_lists_brings_in_and_takes_out(monkeypatch, capsys):
         domain = {"name": "shop.example", "active": True, "mailboxes": 2, "aliases": 1, "keptHere": True}
         return httpx.Response(200, json={"domains": [domain], "unlinked": [], "canSetUp": ["new.example"]})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "mail", "shop"]) == 0
     out = capsys.readouterr().out
     assert "shop.example  2 mailboxes, 1 aliases" in out
@@ -2496,7 +2497,7 @@ def test_project_dns_says_where_it_is_kept(monkeypatch, capsys):
                      "nameServers": ["ada.ns.example"], "nameServersNow": None},
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "dns", "shop", "--domain", "shop.example"]) == 0
     out = capsys.readouterr().out
     assert "at Cloudflare, managed here" in out and "now: no answer" in out
@@ -2512,7 +2513,7 @@ def test_project_storage_lists_buckets(monkeypatch, capsys):
         bucket = {"name": "acme-photos", "label": "photos", "endpoint": "https://r2.example"}
         return httpx.Response(200, json={"buckets": [bucket], "unlinked": [], "configured": True})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "storage", "shop"]) == 0
     assert "photos  acme-photos  https://r2.example" in capsys.readouterr().out
 
@@ -2521,15 +2522,13 @@ def test_project_storage_lists_buckets(monkeypatch, capsys):
 
 
 def _team_plan(monkeypatch, *args: str, status: int = 200, body: dict | None = None):
-    from tetra_cli import cli
-
     asked = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         asked.append((request.method, request.url.path, json.loads(request.content)))
         return httpx.Response(status, json=body or {"slug": "acme", "plan_key": "pro"})
 
-    monkeypatch.setattr(cli, "client_from_config", lambda *a, **k: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda *a, **k: make_client(handler))
     return cli.main(["tenants", "plan", "acme", *args]), asked
 
 
@@ -2585,8 +2584,8 @@ def _backups_panel(monkeypatch, sent):
                 "plan": plan, "apps": [{"app": "shop", "name": "shop", "paused": False, "items": items}]})
         return httpx.Response(202, json=last)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
-    monkeypatch.setattr("tetra_cli.cli._default_team", lambda client, team: "t1")
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.default_team", lambda client, team: "t1")
 
 
 def test_backup_list_now_and_schedule(monkeypatch, capsys):
@@ -2633,7 +2632,7 @@ def test_backup_status_for_platform_admins(monkeypatch, capsys):
             }]},
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["backup", "status"]) == 0
     out = capsys.readouterr().out
     assert "not confirmed yet" in out and "nothing is kept off the server" in out and "Acme" in out
@@ -2723,7 +2722,7 @@ def panel(monkeypatch, tmp_path):
     monkeypatch.setenv("TETRA_CONFIG_DIR", str(tmp_path))
     monkeypatch.delenv("TETRA_API_URL", raising=False)
     monkeypatch.delenv("TETRA_TOKEN", raising=False)
-    monkeypatch.setattr("tetra_cli.cli.socket.gethostname", lambda: "olive-laptop.local")
+    monkeypatch.setattr("socket.gethostname", lambda: "olive-laptop.local")
 
     class Panel:
         asked: list[tuple[str, str, str, dict]] = []
@@ -2764,7 +2763,7 @@ def panel(monkeypatch, tmp_path):
     here.asked = []
     real = TetraClient
     monkeypatch.setattr(
-        "tetra_cli.cli.TetraClient",
+        "tetra_cli.panel.TetraClient",
         lambda url, token="": real(url, token, transport=httpx.MockTransport(here)),
     )
     return here
@@ -2827,9 +2826,9 @@ def test_a_login_says_when_the_old_key_could_not_be_ended(panel, capsys):
 def test_the_old_key_of_another_panel_ends_there(panel, monkeypatch):
     main(LOGIN)
     asked = []
-    known = cli.TetraClient
+    known = cli_panel.TetraClient
     monkeypatch.setattr(
-        "tetra_cli.cli.TetraClient", lambda url, token="": asked.append((url, token)) or known(url, token)
+        "tetra_cli.panel.TetraClient", lambda url, token="": asked.append((url, token)) or known(url, token)
     )
     main(["login", "--url", "https://other.test", *LOGIN[3:]])
     assert asked[-1] == (LOGIN[2].rstrip("/"), "tetra_long1")
@@ -2869,7 +2868,7 @@ def test_logout_says_when_the_key_could_not_be_ended(panel, capsys):
 
 def test_a_login_that_ran_out_says_what_to_do(monkeypatch, capsys):
     refused = lambda request: httpx.Response(401, json={"detail": "Invalid session token."})  # noqa: E731
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(refused))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda *a, **k: make_client(refused))
     assert main(["whoami"]) == 1
     said = capsys.readouterr().err
     assert "Your sign-in has run out or was ended. Run `tetra login`." in said
@@ -2877,7 +2876,7 @@ def test_a_login_that_ran_out_says_what_to_do(monkeypatch, capsys):
 
 def test_a_wrong_password_isnt_called_a_sign_in_that_ran_out(monkeypatch, capsys):
     refused = lambda request: httpx.Response(401, json={"detail": "Wrong email or password."})  # noqa: E731
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(refused))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda *a, **k: make_client(refused))
     main(["whoami"])
     assert "Wrong email or password." in capsys.readouterr().err
 
@@ -2891,7 +2890,7 @@ def test_the_key_of_a_login_works_on_the_real_panel(panel, client, monkeypatch):
 
     real = TetraClient
     monkeypatch.setattr(
-        "tetra_cli.cli.TetraClient",
+        "tetra_cli.panel.TetraClient",
         lambda url, token="": real(url, token, transport=httpx.MockTransport(through)),
     )
     login = ["login", "--url", "http://testserver", "--email", os.environ["ADMIN_BOOTSTRAP_EMAIL"],
@@ -2913,7 +2912,7 @@ def test_logout_without_a_network_still_signs_out_here(panel, capsys, monkeypatc
     def nobody(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("no route")
 
-    monkeypatch.setattr("tetra_cli.cli.TetraClient", lambda url, token="": make_client(nobody, token))
+    monkeypatch.setattr("tetra_cli.panel.TetraClient", lambda url, token="": make_client(nobody, token))
     assert main(["logout"]) == 1
     assert "still works" in capsys.readouterr().err
     assert panel.saved()["token"] == ""
@@ -2923,7 +2922,7 @@ def test_a_panel_that_cant_be_reached_is_said_in_a_line(monkeypatch, capsys):
     def nobody(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("no route")
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda *a, **k: make_client(nobody))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda *a, **k: make_client(nobody))
     assert main(["whoami"]) == 1
     assert "the panel can't be reached" in capsys.readouterr().err
 
@@ -2948,7 +2947,7 @@ def test_project_map_prints_cards_and_arrows(monkeypatch, capsys):
             service(3, "worker", "app", crashing=True, state="stopped"),
         ]})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(answer))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(answer))
     assert main(["project", "map", "shop", "--env", "staging"]) == 0
     assert capsys.readouterr().out == (
         "website  app, live\n"
@@ -2995,7 +2994,7 @@ def _id_panel(monkeypatch, lists=_ID_LISTS) -> list[tuple[str, str]]:
         row = _ID_LISTS["/teams/acme/apps"][1] if path.startswith("/teams") else _ROW
         return httpx.Response(200, json={**row, "ok": True, "deployment_id": "d-1"})
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return asked
 
 
@@ -3073,7 +3072,7 @@ def _dns_panel(monkeypatch, *, records=(), status="connected", detail="1 DNS zon
             "selected_zone": "z1", "zones": [], "records": list(records),
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return asked
 
 
@@ -3155,7 +3154,7 @@ def test_login_at_an_address_that_moved_says_the_right_one(monkeypatch, tmp_path
         return httpx.Response(308, headers={"Location": "https://panel.test/api/v1/auth/login"})
 
     monkeypatch.setattr(
-        "tetra_cli.cli.TetraClient", lambda url, token="": TetraClient(url, token, transport=httpx.MockTransport(handler))
+        "tetra_cli.panel.TetraClient", lambda url, token="": TetraClient(url, token, transport=httpx.MockTransport(handler))
     )
     assert main(["login", "--url", "http://panel.test", "--email", "a@b.c", "--password", "secretpass"]) == 1
     said = capsys.readouterr().err
@@ -3277,7 +3276,7 @@ def test_panel_mail_log(monkeypatch, capsys):
 def test_a_wrong_password_at_login_says_how_to_get_a_new_one(monkeypatch, capsys):
     refused = httpx.MockTransport(lambda request: httpx.Response(401, json={"detail": "Invalid credentials."}))
     real = TetraClient
-    monkeypatch.setattr("tetra_cli.cli.TetraClient", lambda url, token="": real(url, token, transport=refused))
+    monkeypatch.setattr("tetra_cli.panel.TetraClient", lambda url, token="": real(url, token, transport=refused))
     assert main(LOGIN) != 0
     said = capsys.readouterr().err
     assert "Invalid credentials." in said and "Forgot your password" in said
@@ -3306,7 +3305,7 @@ def _keys_panel(monkeypatch, check=None, key=None):
             return httpx.Response(204)
         return httpx.Response(201 if request.method == "POST" else 200, json=key or _KEY)
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     return calls
 
 
@@ -3426,8 +3425,8 @@ def test_a_failed_deploy_of_a_private_repository_leads_to_the_key(monkeypatch, c
             "id": "dep-1", "status": "error", "log": "", "error": error,
         })
 
-    monkeypatch.setattr("tetra_cli.cli.client_from_config", lambda require_auth=True: make_client(handler))
-    monkeypatch.setattr("tetra_cli.cli.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
     assert main(["deploys", "git", "github.com/acme/shop", "--name", "shop"]) == 1
     err = capsys.readouterr().err
     assert f"tetra deploys key {command} github.com/acme/shop" in err and err.count("tetra deploys key") == 1
