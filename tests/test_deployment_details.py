@@ -13,10 +13,12 @@ from app.modules.apps.service import AppsService
 from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.deploys.hooks import DeployHooks
+from app.modules.deploys.records import page_of_deployments
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.running import leave_deployments
-from app.modules.deploys.service import DeploysService, health_copy_name
+from app.modules.deploys.service import DeploysService
 from app.modules.deploys.steps import StepLog
+from app.modules.deploys.taking_over import health_copy_name
 from app.modules.deploys.variables import AppVariables
 from app.services.builder import Builder
 from app.services.docker_engine import DockerEngine, DockerEngineError
@@ -407,7 +409,7 @@ def test_a_new_app_doesnt_inherit_the_history_of_a_removed_one(client, host):  #
         assert host.built[-1].options.folder == ""
         service = DeploysService(None)
         async with session_scope() as session:
-            rows, total = await service.page_of_deployments(session, team)
+            rows, total = await page_of_deployments(session, team)
             assert ([d.id for d in rows], total) == ([new], 1)
         with pytest.raises(DockerEngineError, match="Deployment not found."):
             await service.rollback_for_tenant(team, old)

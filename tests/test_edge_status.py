@@ -109,7 +109,7 @@ def _deploy(client, monkeypatch, status: EdgeStatus):
     async def answer(engine):
         return status
 
-    monkeypatch.setattr("app.modules.deploys.service.edge_status", answer)
+    monkeypatch.setattr("app.modules.deploys.taking_over.edge_status", answer)
 
     async def go():
         return await deployment(await first_deploy(await team_id("acme")))

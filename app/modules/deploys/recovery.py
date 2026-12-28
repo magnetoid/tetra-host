@@ -7,12 +7,11 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import Deployment
 from app.models.deployment import STATUS_BUILDING, STATUS_ERROR, STATUS_QUEUED
+from app.modules.deploys.records import give_place_back
 from app.modules.deploys.running import accept_deployments
-from app.modules.deploys.service import (
-    DeploysService,
-    give_place_back,
-    health_copy_name,
-)
+from app.modules.deploys.taking_over import health_copy_name
+from app.modules.deploys.tools import Tools
+from app.modules.deploys.work import DeploymentWork
 from app.services.docker_engine import FILLER, DockerEngineError
 
 logger = logging.getLogger(__name__)
@@ -26,7 +25,7 @@ async def close_interrupted_deployments() -> None:
     One that was replacing the old version goes on: its version passed the health check, and the
     old one may be stopped already. Every other one failed, and the old version still runs."""
     accept_deployments()
-    service = DeploysService(None)
+    tools = Tools()
     copies: list[str] = []
     unfinished: list[str] = []
     async with session_scope() as session:
@@ -39,7 +38,7 @@ async def close_interrupted_deployments() -> None:
             copies.append(health_copy_name(deployment.project, deployment.id))
             running = next((s["name"] for s in deployment.steps or [] if s["state"] == "running"), None)
             removed = deployment.removed_at is not None
-            if running == "live" and deployment.image and service.actions_enabled and not removed:
+            if running == "live" and deployment.image and tools.actions_enabled and not removed:
                 unfinished.append(deployment.id)
                 continue
             deployment.status = STATUS_ERROR
@@ -54,12 +53,12 @@ async def close_interrupted_deployments() -> None:
             await give_place_back(session, tenant_id, project)
     if left:
         logger.warning("a restart interrupted %d deployments, %d go on", len(left), len(unfinished))
-    if service.actions_enabled:
+    if tools.actions_enabled:
         try:
-            await service.engine.remove_named(FILLER)
+            await tools.engine.remove_named(FILLER)
         except DockerEngineError as exc:
             logger.warning("containers that filled volumes may be left: %s", exc)
         for copy in copies:
-            await service.health.remove(copy)
+            await tools.health.remove(copy)
     for deployment_id in unfinished:
-        service.go_on(deployment_id)
+        DeploymentWork(tools).go_on(deployment_id)

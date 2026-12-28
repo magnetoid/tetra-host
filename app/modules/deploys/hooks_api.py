@@ -11,6 +11,7 @@ from app.db import DB_SESSION
 from app.models import AdminUser, DeployHook
 from app.modules.deploys.hooks import DeployHooks
 from app.modules.deploys.pushes import heard
+from app.modules.deploys.records import previews_of
 from app.modules.deploys.schemas import (
     DeployHookCreated,
     DeployHookRequest,
@@ -107,10 +108,7 @@ async def api_list_previews(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[PreviewSummary]:
-    service = DeploysService(request)
-    previews = await service.list_previews_for_tenant(
-        session, current_admin.tenant_id, project=project
-    )
+    previews = await previews_of(session, current_admin.tenant_id, project)
     items = [
         PreviewSummary(
             id=p.id, project=p.project, branch=p.branch, preview_project=p.preview_project,

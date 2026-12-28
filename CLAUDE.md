@@ -83,7 +83,9 @@ with `UPDATE_SNAPSHOTS=1` only for intended changes. An endpoint's function name
 A module typically has: `api.py` (its `/api/v1` endpoints, thin handlers), `service.py` (business/provider logic),
 `plugin.py`, and often `schemas.py` (what the endpoints take and answer). `project_api.py` is what a project's page in
 the console shows of it, and `<what>_api.py` a part big enough for a file (`deploys/volumes_api.py`). `routes.py` is only
-for the old server-rendered pages (and `oidc`). What several modules' answers share is `app/api/answers.py`; the current
+for the old server-rendered pages (and `oidc`). In `deploys/`, `service.py` is what can be asked for, `work.py` what then
+happens in the background and `taking_over.py` how a new version replaces the one that runs; `console/app_page.py` is the
+page of one app. What several modules' answers share is `app/api/answers.py`; the current
 time and times with a zone are `app/times.py`. The keys of some plugins aren't their folder's name: `jobs` is `cron`,
 `apps` is `templates`, `billing` is `usage`, and `reseller` holds `storage`, `ai` and `addons`. `dns`, `infra`, `plans`,
 `sso` and `team` have no plugin of their own; another module's mounts their endpoints. An app's own domains are routes beside it: `app/modules/domains/state.py` says whether one

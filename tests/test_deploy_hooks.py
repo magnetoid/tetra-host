@@ -201,7 +201,7 @@ def test_redeploy_requires_existing_app(client):
     async def go():
         tenant_id = await _seed(slug="ng", email="owner@ng.test")  # no app resource
         service = DeploysService(request=object())
-        service.actions_enabled = True  # bypass the ENABLE_PROVIDER_ACTIONS gate for the guard path
+        service.tools.actions_enabled = True  # bypass the ENABLE_PROVIDER_ACTIONS gate for the guard path
         try:
             await service.redeploy_for_tenant(
                 tenant_id, git_url="https://github.com/x/y", ref="main", project="ghost", port=3000

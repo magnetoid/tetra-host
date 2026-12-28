@@ -108,7 +108,7 @@ class SecurityChecks:
 
     async def _networks(self, slug: str, apps: list[tuple[WorkspaceApp, Environment]]) -> Check:
         try:
-            routed = await self.console.deploys.engine.edge_containers()
+            routed = await self.console.deploys.tools.engine.edge_containers()
         except DockerEngineError:
             return Check(
                 "network", "Networks couldn't be checked", "Docker didn't answer. Try again later.", "unknown"

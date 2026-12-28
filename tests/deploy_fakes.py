@@ -10,10 +10,15 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models import Deployment
 from app.modules.deploys import running
-from app.modules.deploys import service as deploys
 from app.modules.deploys.service import DeploysService
 from app.services.builder import BuildError, BuildResult, Source
-from app.services.docker_engine import ContainerState, EdgeContainer, SingleContainer
+from app.services.docker_engine import (
+    ContainerState,
+    DockerEngineError,
+    EdgeContainer,
+    SingleContainer,
+)
+from app.services.health import HealthCheck
 
 GIT = "https://github.com/example/blog.git"
 FIRST = "1" * 40
@@ -67,14 +72,14 @@ def host(monkeypatch):
     async def logs(self, project, *, tail=200, since="", timestamps=False):
         state.asked = (project, tail, since)
         if state.down:
-            raise deploys.DockerEngineError(message="docker not available", code=503)
+            raise DockerEngineError(message="docker not available", code=503)
         if timestamps:
             return "".join(f"{line}\n" for line in state.writes[-tail:])
         return "app-1  | started\napp-1  | Error: no such table"
 
     async def stacks(self):
         if state.down:
-            raise deploys.DockerEngineError(message="docker not available", code=503)
+            raise DockerEngineError(message="docker not available", code=503)
         return [{"Name": name, "Status": "running(1)"} for name in state.images]
 
     async def edge_containers(self):
@@ -117,7 +122,7 @@ def host(monkeypatch):
     }.items():
         monkeypatch.setattr(engine + name, fake)
     monkeypatch.setattr("app.services.health.HealthCheck.__init__.__kwdefaults__", {
-        **deploys.HealthCheck.__init__.__kwdefaults__, "probe": answer,
+        **HealthCheck.__init__.__kwdefaults__, "probe": answer,
     })
     monkeypatch.setattr("app.services.registry.ImageRegistry.image_exists", exists)
     return state

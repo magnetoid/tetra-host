@@ -7,8 +7,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from fastapi import Request
 
 from app.db import session_scope
+from app.modules.deploys.records import deployment_of
 from app.modules.deploys.running import TERMINAL_STATES
-from app.modules.deploys.service import deployment_of
 
 # fetch() -> (status, log_text) for the deployment, or None if it is gone/inaccessible.
 DeploymentFetch = Callable[[], Awaitable[tuple[str, str] | None]]

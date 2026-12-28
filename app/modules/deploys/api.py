@@ -17,6 +17,7 @@ from app.db import DB_SESSION
 from app.models import AdminUser, PreviewEnv
 from app.modules.deploys.app_settings import AppSettingsService, shown, without_password
 from app.modules.deploys.log_stream import stream_log
+from app.modules.deploys.records import deployment_of, page_of_deployments
 from app.modules.deploys.schemas import (
     AppEnvVarRequest,
     AppEnvVarSummary,
@@ -26,7 +27,7 @@ from app.modules.deploys.schemas import (
     GitDeployRequest,
     ServiceReferenceTarget,
 )
-from app.modules.deploys.service import DeploysService, deployment_of
+from app.modules.deploys.service import DeploysService
 from app.modules.deploys.variables import AppVariables
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.services.app_origin import app_origin, refuse_other_origins
@@ -158,7 +159,7 @@ async def api_list_deploys(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DeploymentStatus]:
     """Newest first. ``X-Total-Count`` says how many there are in all."""
-    deployments, total = await DeploysService(request).page_of_deployments(
+    deployments, total = await page_of_deployments(
         session, current_admin.tenant_id, project=project, environment_id=environment, since=since,
         limit=limit, offset=offset,
     )

@@ -10,6 +10,7 @@ from app.db import session_scope
 from app.models import AdminUser, Plan, PreviewEnv, Tenant
 from app.modules.auth.service import AuthService
 from app.modules.deploys.service import DeploysService, preview_project_name
+from app.modules.deploys.work import DeploymentWork
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.github_webhook import sign
 
@@ -50,8 +51,8 @@ def _create_hook(client, headers, *, project="blog", ref="main", previews=True) 
 
 def _service(tenant_unused=None) -> DeploysService:
     service = DeploysService(request=object())
-    service.actions_enabled = True
-    service.base_domain = "apps.test"
+    service.tools.actions_enabled = True
+    service.tools.base_domain = "apps.test"
     return service
 
 
@@ -87,7 +88,7 @@ def test_a_preview_keeps_the_name_it_has(client, monkeypatch):
     async def fake_run(self, deployment_id, tenant_id, **kwargs):
         runs.append(kwargs["project"])
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr(DeploymentWork, "deploy", fake_run)
 
     async def go():
         tenant_id = await _seed(slug="pn", email="o@pn.test")
@@ -118,7 +119,7 @@ def test_deploy_preview_creates_env_and_deployment(client, monkeypatch):
     async def fake_run(self, deployment_id, tenant_id, **kwargs):
         runs.append(kwargs)
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr(DeploymentWork, "deploy", fake_run)
 
     async def go():
         tenant_id = await _seed(slug="pv", email="o@pv.test")
@@ -145,7 +146,7 @@ def test_second_push_same_branch_reuses_env(client, monkeypatch):
     async def fake_run(self, deployment_id, tenant_id, **kwargs):
         return None
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr(DeploymentWork, "deploy", fake_run)
 
     async def go():
         tenant_id = await _seed(slug="pw", email="o@pw.test")
@@ -167,7 +168,7 @@ def test_preview_cap_is_enforced(client, monkeypatch):
     async def fake_run(self, deployment_id, tenant_id, **kwargs):
         return None
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr(DeploymentWork, "deploy", fake_run)
     monkeypatch.setattr(get_settings(), "max_previews_per_project", 1)
 
     async def go():
@@ -194,7 +195,7 @@ def test_branches_pushed_at_the_same_moment_count_each_other(client, monkeypatch
     async def slowly(*args, **more):
         await asyncio.sleep(0.05)
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr(DeploymentWork, "deploy", fake_run)
     monkeypatch.setattr("app.modules.deploys.service.ensure_stack_name_free", slowly)
     monkeypatch.setattr(get_settings(), "max_previews_per_project", 1)
 
@@ -223,7 +224,7 @@ def test_teardown_removes_stack_and_row(client, monkeypatch):
         removed.append(project)
         return {}
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", fake_run)
+    monkeypatch.setattr(DeploymentWork, "deploy", fake_run)
     monkeypatch.setattr(DockerEngine, "remove_stack", fake_remove)
 
     async def go():

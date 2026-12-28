@@ -164,13 +164,13 @@ def test_one_mistyped_webhook_doesnt_stop_the_others():
 def test_deploys_service_notify_helper_dispatches_best_effort():
     """The deploy path's _notify_deploy attempts delivery and never raises, even
     when the endpoint is unreachable."""
-    from app.modules.deploys.service import DeploysService
+    from app.modules.deploys.work import DeploymentWork
 
     async def go():
         await init_db()
         async with session_scope() as s:
             await NotificationService(s).create("t1", name="x", url="http://127.0.0.1:9/hook")
-        svc = DeploysService.__new__(DeploysService)  # skip heavy __init__; helper is self-contained
+        svc = DeploymentWork.__new__(DeploymentWork)  # skip heavy __init__; helper is self-contained
         await svc._notify_deploy("t1", "blog", "dep1", DEPLOY_SUCCEEDED, {"status": "ready"})
         async with session_scope() as s:
             ch = (await NotificationService(s).list_for_tenant("t1"))[0]

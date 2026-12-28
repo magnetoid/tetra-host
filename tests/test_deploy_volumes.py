@@ -11,10 +11,10 @@ from app.db import session_scope
 from app.models import Deployment, KeptData, PreviewEnv, TenantResource
 from app.modules.apps.service import AppsService
 from app.modules.deploys import running
-from app.modules.deploys import service as deploys
 from app.modules.deploys.recovery import close_interrupted_deployments
-from app.modules.deploys.service import STAYS_UP, WENT_BACK, DeploysService, health_copy_name
+from app.modules.deploys.service import DeploysService
 from app.modules.deploys.steps import StepLog
+from app.modules.deploys.taking_over import STAYS_UP, WENT_BACK, health_copy_name
 from app.modules.deploys.variables import AppVariables
 from app.modules.deploys.version import compose_for_image
 from app.services.app_turns import one_at_a_time
@@ -77,7 +77,7 @@ def disks(host, monkeypatch):  # noqa: F811
     monkeypatch.setattr(DockerEngine, "deploy_stack", start)
     monkeypatch.setattr(DockerEngine, "remove_stack", stop)
     monkeypatch.setattr(DockerEngine, "remove_named", one_removed)
-    monkeypatch.setattr(deploys, "room_for_volumes", room)
+    monkeypatch.setattr("app.modules.deploys.taking_over.room_for_volumes", room)
     return server
 
 

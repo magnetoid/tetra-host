@@ -104,7 +104,7 @@ UpstreamProbe = Callable[[str, str], Awaitable[str]]  # (proxy_url, vhost) -> an
 Sleep = Callable[[float], Awaitable[None]]
 SessionFactory = Callable[[], Any]
 
-# Background steps must outlive the request that started them (see deploys/service.py).
+# Background steps must outlive the request that started them (see deploys/running.py).
 _background_tasks: set[asyncio.Task] = set()
 
 
