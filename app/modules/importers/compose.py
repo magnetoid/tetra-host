@@ -42,7 +42,8 @@ class ComposeImportError(ValueError):
 
 
 class MissingRoutePort(ComposeImportError):
-    def __init__(self, service: str, image: str):
+    def __init__(self, service: str, image: str, *, postgres_stack: bool = False):
+        self.postgres_stack = postgres_stack
         self.service = service
         self.image = image
         super().__init__(f"Service {service} has an ambiguous route port; specify expose or a Traefik port.")
@@ -93,6 +94,21 @@ class ImportPlan:
     routes: list[Route] = field(default_factory=list)
     excluded: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    postgres_keys: set[str] = field(default_factory=set)
+    postgres_services: set[str] = field(default_factory=set)
+    kong_services: set[str] = field(default_factory=set)
+
+
+def image_repository(ref: str) -> str:
+    return ref.split("@", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0].lower()
+
+
+def _postgres_image(ref: str) -> bool:
+    return image_repository(ref) in {"postgres", "postgresql", "postgis", "timescaledb", "timescaledb-ha"}
+
+
+def _postgres_path(path: str) -> bool:
+    return path == "/var/lib/postgresql" or path.startswith("/var/lib/postgresql/")
 
 
 # ── .env + interpolation ────────────────────────────────────────────────────
@@ -412,6 +428,7 @@ def build_stack(
     exclude: tuple[str, ...] | list[str] = (),
     image_overrides: dict[str, str] | None = None,
     image_ports: dict[str, int] | None = None,
+    local_only_images: tuple[str, ...] | list[str] = (),
     publish: dict[str, int] | None = None,
 ) -> tuple[str, ImportPlan]:
     """Return ``(compose_yaml, plan)`` for running the source app as ``project``.
@@ -447,9 +464,17 @@ def build_stack(
     external_networks = {
         name for name, spec in top_networks.items() if isinstance(spec, dict) and spec.get("external")
     }
-    plan.routes = detect_routes(services, image_ports)
+    # Classify the mounts before route fallback so the caller knows whether to pin Kong.
+    try:
+        plan.routes = detect_routes(services, image_ports)
+    except MissingRoutePort as exc:
+        missing_route = exc
+    else:
+        missing_route = None
     routed = {r.service: r for r in plan.routes}
     for name, host_port in (publish or {}).items():
+        if missing_route is not None:
+            break
         if name not in routed:
             raise ComposeImportError(f"Cannot publish {name}: it is not routed by Coolify.")
         svc = services[name]
@@ -478,8 +503,16 @@ def build_stack(
                     f"Service {name} is built from source but has no image tag to reuse."
                 )
             plan.locally_built[name] = str(svc["image"])
+        original_image = str(svc.get("image") or "")
+        postgres = _postgres_image(original_image)
+        if postgres:
+            plan.postgres_services.add(name)
+        if image_repository(original_image) in {"kong", "kong-gateway"}:
+            plan.kong_services.add(name)
         if name in overrides:
             svc["image"] = overrides[name]
+        if name in local_only_images:
+            svc["pull_policy"] = "never"
         if not svc.get("image"):
             raise ComposeImportError(f"Service {name} has no image.")
         plan.images[name] = str(svc["image"])
@@ -521,6 +554,13 @@ def build_stack(
             plan.warnings.append(f"{name}: network_mode {svc['network_mode']!r} kept as-is")
 
         new_volumes: list[Any] = []
+        pg_mounts = 0
+        pgdata = str(_environment_dict(svc.get("environment")).get("PGDATA") or "")
+        postgres = postgres or pgdata.startswith("/")
+        if postgres:
+            plan.postgres_services.add(name)
+        if postgres and svc.get("volumes_from"):
+            raise ComposeImportError(f"{name}: PostgreSQL volumes_from is not supported.")
         for entry in svc.get("volumes") or []:
             if isinstance(entry, dict):
                 source = str(entry.get("source") or "")
@@ -528,6 +568,35 @@ def build_stack(
             else:
                 source = str(entry).split(":", 1)[0]
                 kind = "volume" if _is_named_volume(source) else "bind"
+            if isinstance(entry, dict):
+                destination = str(entry.get("target") or "")
+                readonly = entry.get("read_only") is True
+            else:
+                parts = str(entry).split(":")
+                destination = parts[1] if len(parts) > 1 else parts[0]
+                readonly = len(parts) > 2 and "ro" in parts[2].split(",")
+            pg_path = _postgres_path(destination)
+            init_config = (
+                kind == "bind" and readonly
+                and destination.startswith("/docker-entrypoint-initdb.d/")
+                and _rel_within(
+                    f"{source_dir.rstrip('/')}/{source[2:]}" if source.startswith("./") else source,
+                    source_dir,
+                ) is not None
+            )
+            if pg_path or (postgres and not init_config):
+                plan.postgres_services.add(name)
+                if (
+                    kind != "volume" or not _is_named_volume(source) or not destination
+                    or (pgdata and pgdata != destination)
+                    or (isinstance(entry, dict) and (entry.get("volume") or {}).get("subpath"))
+                ):
+                    raise ComposeImportError(
+                        f"{name}: PostgreSQL requires a named volume rooted at PGDATA; "
+                        "unsupported mount layout."
+                    )
+                pg_mounts += 1
+                plan.postgres_keys.add(_clean_volume_key(source, source_project))
             if kind == "volume" and _is_named_volume(source):
                 key = _clean_volume_key(source, source_project)
                 used_volume_keys.add(source)
@@ -555,6 +624,8 @@ def build_stack(
                 new_volumes.append(entry)
                 continue
             new_volumes.append(entry)
+        if name in plan.postgres_services and pg_mounts != 1:
+            raise ComposeImportError(f"{name}: exactly one PostgreSQL data volume is required.")
         if new_volumes:
             svc["volumes"] = new_volumes
 
@@ -573,6 +644,10 @@ def build_stack(
         if new_ports:
             svc["ports"] = new_ports
 
+    if missing_route is not None:
+        raise MissingRoutePort(
+            missing_route.service, missing_route.image, postgres_stack=bool(plan.postgres_services),
+        )
     for name in excluded:
         services.pop(name, None)
     plan.ports = [p for p in plan.ports if p.service not in excluded]
@@ -589,11 +664,17 @@ def build_stack(
             else:
                 svc.pop("depends_on")
 
+    if plan.postgres_services and set(excluded) & plan.postgres_services:
+        raise ComposeImportError("PostgreSQL cannot be excluded from the trial stack.")
+
     # Old uuid-suffixed container names become service names (service DNS still works).
     if container_names:
         pattern = re.compile("|".join(re.escape(n) for n in sorted(container_names, key=len, reverse=True)))
         doc["services"] = _map_strings(services, lambda s: pattern.sub(lambda m: container_names[m.group(0)], s))
         services = doc["services"]
+        for name in local_only_images:
+            if name in services:
+                services[name]["image"] = overrides[name]
 
     # Top-level volumes: only those still referenced, renamed into the target project.
     still_used = {
@@ -618,6 +699,15 @@ def build_stack(
         target_name = f"{project}_{key}"
         plan.volumes.append(VolumeMap(key=key, source_name=str(source_name), target_name=target_name))
         new_top_volumes[key] = {"name": target_name}
+    # Count resolved Docker names, not Compose keys: an ordinary volume helper
+    # would otherwise mount live PGDATA through a differently named Compose key.
+    postgres_sources = {v.source_name for v in plan.volumes if v.key in plan.postgres_keys}
+    seen_postgres_sources: set[str] = set()
+    for vol in plan.volumes:
+        if vol.source_name in postgres_sources:
+            if vol.source_name in seen_postgres_sources:
+                raise ComposeImportError("A PostgreSQL data volume resolves from multiple Compose volume keys.")
+            seen_postgres_sources.add(vol.source_name)
     if new_top_volumes:
         doc["volumes"] = new_top_volumes
     else:
