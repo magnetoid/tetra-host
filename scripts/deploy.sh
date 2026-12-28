@@ -11,15 +11,10 @@
 # Backend: back up the database → pull → install deps → migrate → preflight → restart →
 # wait for /ready. Nothing is restarted if an earlier step fails.
 #
-# Console: two Next.js apps at one address. `tetra-console` (apps/console) answers it, and passes
-# /classic on to `tetra-classic` (apps/web), the dashboard from before it. Each is built into
-# the idle one of its two slots (.next-a, .next-b) while the current build keeps serving; the
-# service is switched to the new slot only after the build succeeds, and switched back if the
-# new build doesn't answer. The active slots are recorded in data/console.env and
-# data/classic.env (TETRA_NEXT_DIST_DIR), read by the services.
-#
-# On a server where apps/web still is the console, the first run puts apps/console in its place.
-# --rollback-console undoes that too, until the next deploy.
+# Console: a Next.js app (apps/console), built into the idle one of its two slots (.next-a,
+# .next-b) while the current build keeps serving. The service is switched to the new slot only
+# after the build succeeds, and switched back if the new build doesn't answer. The active slot
+# is recorded in data/console.env (TETRA_NEXT_DIST_DIR), read by the service.
 #
 # Env overrides: APP_DIR (/opt/tetra-host), USER_NAME (tetrahost), NODE_DIR (directory
 # with node + pnpm; default $APP_DIR/.node/bin when present), KEEP_BACKUPS (10).
@@ -35,9 +30,6 @@ DO_CONSOLE=1
 ROLLBACK_CONSOLE=0
 
 UNIT_DIR=/etc/systemd/system
-# What served the console before apps/console did.
-OLD_UNIT="$APP_DIR/data/tetra-console.service.before"
-OLD_ENV="$APP_DIR/data/console.env.before"
 BACKUP_DIR="$APP_DIR/data/backups"
 
 STEP="starting"
@@ -85,20 +77,11 @@ wait_for_200() {
 }
 
 # ── Console slots ─────────────────────────────────────────────────────────
-# The functions below work on the app that was last chosen with `use`.
-CLASSIC_URL="http://127.0.0.1:8097"
-use() {
-  case "$1" in
-    console)
-      NAME="console"; UNIT="tetra-console"; WEB_DIR="$APP_DIR/apps/console"
-      LOGIN="http://127.0.0.1:8099/auth/login"; BUILD_ENV="TETRA_CLASSIC_URL=$CLASSIC_URL" ;;
-    classic)
-      NAME="classic dashboard"; UNIT="tetra-classic"; WEB_DIR="$APP_DIR/apps/web"
-      LOGIN="$CLASSIC_URL/classic/auth/login"; BUILD_ENV="NEXT_PUBLIC_BASE_PATH=/classic" ;;
-  esac
-  SLOT_ENV="$APP_DIR/data/$1.env"
-  BUILD_LOG="$APP_DIR/logs/$1-build.log"
-}
+UNIT="tetra-console"
+WEB_DIR="$APP_DIR/apps/console"
+LOGIN="http://127.0.0.1:8099/auth/login"
+SLOT_ENV="$APP_DIR/data/console.env"
+BUILD_LOG="$APP_DIR/logs/console-build.log"
 
 slot_setting()  { [[ -f "$SLOT_ENV" ]] && sed -n "s/^$1=//p" "$SLOT_ENV" || true; }
 active_slot()   { local s; s="$(slot_setting TETRA_NEXT_DIST_DIR)"; printf '%s' "${s:-.next}"; }
@@ -124,58 +107,51 @@ install_unit() {
 switch_to() { write_slots "$1" "$2"; systemctl restart "$UNIT"; }
 answers()   { wait_for_200 "$LOGIN" 30; }
 
-# True where apps/web still answers the console's address.
-before_takeover() { grep -qs "^WorkingDirectory=.*/apps/web$" "$UNIT_DIR/tetra-console.service"; }
+# Build the console beside the running build, then switch to it.
+deploy_console() {
+  local built=1 current next
+  current="$(active_slot)"; next="$(other_slot "$current")"
 
-undo_takeover() {
-  log "Putting the earlier dashboard back in its place"
-  install -m 0644 "$OLD_UNIT" "$UNIT_DIR/tetra-console.service"
-  if [[ -f "$OLD_ENV" ]]; then cp -p "$OLD_ENV" "$APP_DIR/data/console.env"; else rm -f "$APP_DIR/data/console.env"; fi
-  systemctl daemon-reload
-  systemctl restart tetra-console
-  wait_for_200 "http://127.0.0.1:8099/auth/login" 30
-}
-
-# Build the app chosen with `use` beside the running build, then switch to it.
-deploy_app() {
-  local takeover=0 built=1 current next
-  if [[ "$UNIT" == "tetra-console" ]] && before_takeover; then
-    takeover=1; current=""; next=".next-a"
-  else
-    current="$(active_slot)"; next="$(other_slot "$current")"
-  fi
-
-  log "Building the $NAME into $next (${current:-the earlier dashboard} is still serving)"
+  log "Building the console into $next ($current is still serving)"
   as_app rm -rf "${WEB_DIR:?}/$next"
-  as_app bash -c "cd '$WEB_DIR' && NODE_ENV=production TETRA_NEXT_DIST_DIR='$next' $BUILD_ENV pnpm build" \
+  as_app bash -c "cd '$WEB_DIR' && NODE_ENV=production TETRA_NEXT_DIST_DIR='$next' pnpm build" \
     > "$BUILD_LOG" 2>&1 || built=0
   # `next build` may add its build folder's type paths to tsconfig.json; keep the
   # checkout clean so the next deploy's working-tree check passes.
   [[ ! -d "$APP_DIR/.git" ]] || as_app git -C "$APP_DIR" checkout -q -- "$WEB_DIR/tsconfig.json"
-  [[ $built -eq 1 ]] || { tail -n 30 "$BUILD_LOG" >&2; die "The build of the $NAME failed; nothing was switched."; }
-  [[ -f "$WEB_DIR/$next/BUILD_ID" ]] || die "The build of the $NAME left no BUILD_ID; nothing was switched."
+  [[ $built -eq 1 ]] || { tail -n 30 "$BUILD_LOG" >&2; die "The build of the console failed; nothing was switched."; }
+  [[ -f "$WEB_DIR/$next/BUILD_ID" ]] || die "The build of the console left no BUILD_ID; nothing was switched."
 
-  log "Switching the $NAME to $next"
-  if [[ $takeover -eq 1 ]]; then
-    cp -p "$UNIT_DIR/tetra-console.service" "$OLD_UNIT"
-    if [[ -f "$SLOT_ENV" ]]; then cp -p "$SLOT_ENV" "$OLD_ENV"; else rm -f "$OLD_ENV"; fi
-  fi
+  log "Switching the console to $next"
   install_unit
   switch_to "$next" "$current"
   if ! answers; then
     journalctl -u "$UNIT" -n 20 --no-pager >&2 || true
-    if [[ $takeover -eq 1 ]]; then
-      undo_takeover || warn "The earlier dashboard does not answer either."
-      die "The new console did not answer. The earlier dashboard is back."
-    fi
-    [[ -f "$WEB_DIR/$current/BUILD_ID" ]] || die "The $NAME does not answer, and has no earlier build."
-    warn "The new build of the $NAME does not answer; switching back to $current"
+    [[ -f "$WEB_DIR/$current/BUILD_ID" ]] || die "The console does not answer, and has no earlier build."
+    warn "The new build of the console does not answer; switching back to $current"
     # Nothing to go back to: the other slot holds the build that doesn't answer.
     switch_to "$current" ""
     answers || warn "$current does not answer either."
-    die "The $NAME was rolled back to $current."
+    die "The console was rolled back to $current."
   fi
-  ok "$NAME serving $next"
+  ok "console serving $next"
+}
+
+# The dashboard from before the console ran beside it, from apps/web (ADR 0033). Git removes its
+# code, and this its service and what it built. Nothing is left to do on a server without it.
+remove_old_dashboard() {
+  local unit="$UNIT_DIR/tetra-classic.service"
+  [[ ! -f "$APP_DIR/apps/web/package.json" ]] || return 0
+  [[ -f "$unit" || -d "$APP_DIR/apps/web" ]] || return 0
+  log "Removing the old dashboard"
+  if [[ -f "$unit" ]]; then
+    systemctl disable -q --now tetra-classic || warn "tetra-classic did not stop."
+    rm -f "$unit"
+    systemctl daemon-reload
+  fi
+  rm -rf "${APP_DIR:?}/apps/web"
+  rm -f "$APP_DIR"/data/{classic.env,console.env.before,tetra-console.service.before} "$APP_DIR/logs/classic-build.log"
+  ok "the old dashboard is gone"
 }
 
 if [[ $DO_CONSOLE -eq 1 || $ROLLBACK_CONSOLE -eq 1 ]]; then
@@ -189,12 +165,6 @@ if [[ $DO_CONSOLE -eq 1 || $ROLLBACK_CONSOLE -eq 1 ]]; then
 fi
 
 if [[ $ROLLBACK_CONSOLE -eq 1 ]]; then
-  use console
-  if [[ -f "$OLD_UNIT" ]] && ! before_takeover; then
-    undo_takeover || die "The earlier dashboard does not answer."
-    ok "the earlier dashboard is back; the next deploy replaces it again"
-    exit 0
-  fi
   current="$(active_slot)"
   previous="$(previous_slot)"
   [[ -n "$previous" && -f "$WEB_DIR/$previous/BUILD_ID" ]] \
@@ -241,7 +211,7 @@ if [[ $DO_BACKEND -eq 1 ]]; then
   # The running console reads its own folder, so a version without it would take it down.
   if grep -qs "^WorkingDirectory=.*/apps/console$" "$UNIT_DIR/tetra-console.service"; then
     as_app git -C "$APP_DIR" cat-file -e "origin/$REF:apps/console/package.json" 2>/dev/null \
-      || die "origin/$REF is from before the new console. Run --rollback-console first, or choose another --ref."
+      || die "origin/$REF is from before this console. Choose another --ref."
   fi
   as_app git -C "$APP_DIR" reset -q --hard "origin/$REF"
   NEW_COMMIT="$(as_app git -C "$APP_DIR" rev-parse --short HEAD)"
@@ -270,19 +240,8 @@ if [[ $DO_CONSOLE -eq 1 ]]; then
   log "Installing console dependencies"
   as_app bash -c "cd '$APP_DIR' && pnpm install --frozen-lockfile --reporter=silent"
 
-  if before_takeover; then
-    # The build that apps/web serves now stays, and the classic one goes into its other slot.
-    use console; serving="$(active_slot)"
-    use classic; write_slots "$serving" ""
-  else
-    # The undo of the takeover needs a build that is overwritten now.
-    rm -f "$OLD_UNIT" "$OLD_ENV"
-  fi
-  # The new console passes /classic on, so that has to be there first.
-  use classic
-  deploy_app
-  use console
-  deploy_app
+  deploy_console
+  remove_old_dashboard
 fi
 
 STEP="done"

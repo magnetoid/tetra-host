@@ -52,35 +52,6 @@ jobs:
       - name: Test
         run: .venv/bin/python -m pytest -q
 
-  web:
-    name: Web (lint + typecheck + vitest + build)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/web
-    steps:
-      - uses: actions/checkout@v4
-      # pnpm version comes from the root package.json "packageManager" field;
-      # specifying it here too would error ("Multiple versions of pnpm specified").
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
-      - name: Install
-        run: pnpm install --frozen-lockfile
-      - name: Lint
-        run: pnpm exec eslint .
-      - name: Typecheck
-        run: pnpm exec tsc --noEmit
-      - name: Test
-        run: pnpm exec vitest run
-      - name: Build
-        run: pnpm build
-        env:
-          BACKEND_API_BASE_URL: http://127.0.0.1:8088/api/v1
-
   console:
     name: Console (lint + typecheck + vitest + build + playwright)
     runs-on: ubuntu-latest
@@ -172,18 +143,13 @@ jobs:
         run: |
           sudo /opt/tetra-host/scripts/deploy.sh --ref candidate --backend-only
           sudo /opt/tetra-host/scripts/deploy.sh --console-only
-          scripts/ci/check-consoles.sh
-      - name: A version without the new console is refused
-        run: |
-          git cat-file -e origin/main:apps/console/package.json 2>/dev/null && exit 0
-          if sudo /opt/tetra-host/scripts/deploy.sh --ref main --backend-only; then exit 1; fi
-          scripts/ci/check-consoles.sh
+          scripts/ci/check-console.sh
       - name: Back, and forward again
         run: |
           sudo /opt/tetra-host/scripts/deploy.sh --rollback-console
           curl -fsS -o /dev/null http://127.0.0.1:8099/auth/login
           sudo /opt/tetra-host/scripts/deploy.sh --console-only
-          scripts/ci/check-consoles.sh
+          scripts/ci/check-console.sh
       - name: What the services said
         if: failure()
-        run: sudo journalctl -u tetra-host -u tetra-console -u tetra-classic -n 120 --no-pager
+        run: sudo journalctl -u tetra-host -u tetra-console -n 120 --no-pager

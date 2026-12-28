@@ -15,7 +15,6 @@ export async function SettingsSection({
   section,
   fields,
   app,
-  classic,
   children,
   after,
 }: {
@@ -25,8 +24,6 @@ export async function SettingsSection({
   /** Can depend on what is saved now. */
   fields: Field[] | ((values: Record<string, string>) => Field[])
   app?: string | null
-  /** See `Later`. */
-  classic?: string
   children?: ReactNode
   /** What comes under the form, from what is saved now. */
   after?: (values: Record<string, string>) => ReactNode
@@ -38,7 +35,7 @@ export async function SettingsSection({
   try {
     values = await api<Record<string, string>>(path)
   } catch (error) {
-    if (error instanceof NotBuiltError) return <Later title={title} text="Comes when this plugin moves to the new panel." classic={classic} />
+    if (error instanceof NotBuiltError) return <Later title={title} text="Comes when this plugin moves to the new panel." />
     throw error
   }
   return (

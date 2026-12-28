@@ -29,6 +29,8 @@ rules:
 
 # ADR 0016: Account menu + role-gated Super Admin + cookie-driven theme, on both surfaces (Slice A)
 
+> `apps/web` is gone (ADR 0033). The rules stand for the panel in `app/` and for `apps/console`.
+
 ## Context
 Both surfaces (FastAPI/Jinja panel in app/, Next.js console in apps/web/) rendered a bare upper-right header (static name/email + a logout form), had no account/profile page, and the panel never exposed the signed-in admin's role to templates — so it could not gate a Super Admin link and even leaked a "Platform controls" link to non-admin owners. User asked for a tenant/profile/settings dropdown containing a Super Admin page, plus a light/dark theme toggle, on both surfaces. First of a multi-slice program (account menu → account settings/change-password → audit viewer → status page → command palette → tenant impersonation).
 

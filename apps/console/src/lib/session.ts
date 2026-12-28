@@ -1,6 +1,5 @@
 import { cookies } from "next/headers"
 
-// The same cookie as apps/web, so that people stay signed in when this console replaces it.
 export const SESSION_COOKIE = "tetra_host_console_session"
 
 export async function readToken(): Promise<string | undefined> {

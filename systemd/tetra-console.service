@@ -1,7 +1,7 @@
 [Unit]
 Description=Tetra Host Console (Next.js)
-After=network.target tetra-host.service tetra-classic.service
-Wants=tetra-host.service tetra-classic.service
+After=network.target tetra-host.service
+Wants=tetra-host.service
 
 [Service]
 Type=simple
@@ -11,8 +11,6 @@ WorkingDirectory=/opt/tetra-host/apps/console
 Environment=NODE_ENV=production
 Environment=PORT=8099
 Environment=HOSTNAME=127.0.0.1
-# Where tetra-classic listens. Also needed when the console is built; scripts/deploy.sh sets it.
-Environment=TETRA_CLASSIC_URL=http://127.0.0.1:8097
 Environment=BACKEND_API_BASE_URL=http://127.0.0.1:8088/api/v1
 # Node 22: a private copy in /opt/tetra-host/.node when the system node is older.
 Environment=PATH=/opt/tetra-host/.node/bin:/usr/local/bin:/usr/bin:/bin

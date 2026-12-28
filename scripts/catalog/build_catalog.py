@@ -7,7 +7,7 @@ app/catalog/NOTICE.md for provenance and licence) into our format:
     python scripts/catalog/build_catalog.py <export.json> [--logos <dir>]
 
 Each entry keeps its compose file (base64) and gets a plain logo filename that the
-console serves from apps/web/public/catalog/logos/. With --logos, the logo files are
+console serves from apps/console/public/catalog/logos/. With --logos, the logo files are
 copied there from <dir>. Templates whose logo is missing keep an empty logo.
 """
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "app" / "catalog" / "templates.json"
-LOGO_DIR = ROOT / "apps" / "web" / "public" / "catalog" / "logos"
+LOGO_DIR = ROOT / "apps" / "console" / "public" / "catalog" / "logos"
 
 
 def convert(slug: str, raw: dict, logos: set[str] | None) -> dict:

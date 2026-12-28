@@ -12,7 +12,7 @@ export async function UptimeSection({ project }: ProjectScreenProps) {
     uptime = await api<Uptime>(`/console/projects/${encodeURIComponent(project.slug)}/uptime`)
   } catch (error) {
     if (error instanceof NotBuiltError) {
-      return <Later title="Uptime" text="Checks that your sites answer, and alerts when one doesn't." classic="/monitors" />
+      return <Later title="Uptime" text="Checks that your sites answer, and alerts when one doesn't." />
     }
     throw error
   }

@@ -6,12 +6,6 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "web:dev": "pnpm --dir apps/web dev",
-    "web:build": "pnpm --dir apps/web build",
-    "web:lint": "pnpm --dir apps/web lint",
-    "web:typecheck": "pnpm --dir apps/web typecheck",
-    "web:test": "pnpm --dir apps/web test",
-    "web:check": "pnpm --dir apps/web check",
     "console:dev": "pnpm --dir apps/console dev",
     "console:build": "pnpm --dir apps/console build",
     "console:lint": "pnpm --dir apps/console lint",

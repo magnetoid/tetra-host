@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs"
+
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -34,6 +36,14 @@ it("finds a template by its name or what it does, and by category", async () => 
   await userEvent.clear(screen.getByLabelText("Search templates"))
   await userEvent.click(screen.getByRole("button", { name: "Monitoring" }))
   expect(cards()).toEqual(["Gatus", "Grafana", "Uptime Kuma"])
+})
+
+it("shows the logos that come with the console", async () => {
+  await open({ project: "harbor-cafe" })
+  const ghost = screen.getByRole("button", { name: "Ghost" }).closest("li")!.querySelector("img")!
+  expect(ghost).toHaveAttribute("src", "/catalog/logos/ghost.svg")
+  const missing = [...document.querySelectorAll("li img")].filter((i) => !existsSync(`public${i.getAttribute("src")}`))
+  expect(missing).toEqual([])
 })
 
 it("installs into the environment it was opened from, then opens Overview", async () => {

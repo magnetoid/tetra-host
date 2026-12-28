@@ -5,8 +5,8 @@ from app.plugins import Contributes, Item, PluginMeta
 
 
 class ErrorsPlugin:
-    # The classic console's /api/v1/apps/{project}/errors endpoints stay in api/routes.py; what
-    # the new console reads is in api.py.
+    # /api/v1/apps/{project}/errors, for `tetra` and AI apps, is in api/routes.py; what the console
+    # reads is in api.py.
     meta = PluginMeta(
         "errors", "Errors", "Collects crashes from your apps",
         contributes=Contributes(app_cards=(Item("errors.errors", "Errors", 30),)),

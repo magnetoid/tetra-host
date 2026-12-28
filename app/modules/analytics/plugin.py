@@ -5,8 +5,8 @@ from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
 
 
 class AnalyticsPlugin:
-    # /api/v1/apps/{project}/analytics, for the classic console and `tetra`, is in api/routes.py;
-    # what the new console reads is in api.py, and what reads the router's log is in counting.py.
+    # /api/v1/apps/{project}/analytics, for `tetra` and AI apps, is in api/routes.py; what the
+    # console reads is in api.py, and what reads the router's log is in counting.py.
     meta = PluginMeta(
         "analytics", "Analytics", "Requests, visitors and top pages, counted from the server's log",
         contributes=Contributes(

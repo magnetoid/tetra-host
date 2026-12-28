@@ -17,11 +17,10 @@ not list, deploy or configure Coolify apps; the only Coolify code is the importe
 cancel, a read-only volume listing and managed databases with backups are back already. Target tenancy is platform → reseller (hosting company) → customer → team member,
 with plugins toggled at runtime. Check the roadmap phase before starting structural work.
 
-The repo contains **three independent applications**:
+The repo contains **two independent applications**:
 
-- `app/` — the primary backend: Python **FastAPI** + **Jinja2/HTMX** server-rendered panel. This is the mature, deployed app (systemd → `uvicorn app.main:app` on `127.0.0.1:8088`).
-- `apps/web/` — a separate **Next.js 16 / React 19** frontend (its own toolchain, tests, and `CLAUDE.md`/`AGENTS.md`). It talks to the FastAPI `/api/v1` contract. Treat it as a distinct project; see `apps/web/AGENTS.md` (note its warning: this Next.js has breaking changes vs. training data — read `node_modules/next/dist/docs/` before writing Next code).
-- `apps/console/` — the project-first console (same stack, port 3100). On servers it answers the console's address and passes `/classic` on to `apps/web`, which is only a way back now: no address leads there by itself, and old addresses are redirected in `src/lib/classic.ts`; in `apps/web`, addresses outside `<Link>` and the router need `withBase`. Platform admin (`/admin`: accounts, admins, plans, AI credits, audit log, plugins) is here too, from the manifests' `admin_sections`. Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data (`TETRA_SAMPLE_DATA=1 pnpm console:dev`) or against a real backend (`BACKEND_API_BASE_URL`, default this machine's port 8088), where the core's screens and Domains work and what the other plugins show comes with stage 4 of `docs/superpowers/specs/2026-12-15-project-first-console-design.md`. Its project endpoints are `/api/v1/console/*` in `app/modules/console/`; the sample in `src/sample/backend.ts` answers the same ones, so change both. Check with `pnpm console:check`, and both halves together in a browser with `pnpm --dir apps/console test:real`. It must not import from `apps/web`; see `apps/console/README.md`.
+- `app/` — the backend: Python **FastAPI**, and an older server-rendered panel (**Jinja2/HTMX**) at the panel's own address (systemd → `uvicorn app.main:app` on `127.0.0.1:8088`).
+- `apps/console/` — the project-first console (**Next.js 16 / React 19**, port 3100), and the only one (ADR 0033): old addresses are redirected in `src/lib/moved.ts`. This Next.js has breaking changes vs. training data — read `node_modules/next/dist/docs/` before writing Next code. Platform admin (`/admin`: accounts, admins, plans, AI credits, audit log, plugins) is here too, from the manifests' `admin_sections`. Every screen comes from a plugin's manifest, so no file outside `src/plugins/` may import a plugin. It runs on sample data (`TETRA_SAMPLE_DATA=1 pnpm console:dev`) or against a real backend (`BACKEND_API_BASE_URL`, default this machine's port 8088). Its project endpoints are `/api/v1/console/*` in `app/modules/console/`; the sample in `src/sample/backend.ts` answers the same ones, so change both. Check with `pnpm console:check`, and both halves together in a browser with `pnpm --dir apps/console test:real`. See `apps/console/README.md`.
 
 ## Commands
 
@@ -35,15 +34,15 @@ ruff check .                    # lint (line-length 100)
 uvicorn app.main:app --reload --port 8088     # run locally
 ```
 
-Web frontend (from repo root, via root `package.json` proxy scripts, or inside `apps/web/`):
+Console (from repo root, via root `package.json` proxy scripts, or inside `apps/console/`):
 
 ```bash
-pnpm web:dev      # next dev
-pnpm web:check    # lint + typecheck + vitest (run this before claiming web work is done)
-pnpm web:test     # vitest run
+pnpm console:dev      # next dev
+pnpm console:check    # lint + typecheck + vitest (run this before claiming console work is done)
+pnpm console:test     # vitest run
 ```
 
-Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrate, restart, slot swap of both consoles), `scripts/install.sh` (systemd install), `scripts/bootstrap-admin.sh` (seed admin),
+Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrate, restart, slot swap of the console), `scripts/install.sh` (systemd install), `scripts/bootstrap-admin.sh` (seed admin),
 `scripts/check-production.sh` (run before restarting prod — it gates `systemd/tetra-host.service`).
 
 ## Tetra CLI (`tetra_cli/`)
@@ -105,7 +104,7 @@ go through the shared retrying HTTP helper
 
 **Three entry surfaces share the same services:**
 - Server-rendered HTML/HTMX routes (the `app/modules/*` routers) — session-cookie auth, `require_admin`.
-- A JSON contract API at `/api/v1` ([app/api/routes.py](app/api/routes.py), Pydantic models in `app/api/contracts.py`, token auth in `app/api/security.py`) — this is what `apps/web`, the `tetra` CLI, and the MCP server all consume.
+- A JSON contract API at `/api/v1` ([app/api/routes.py](app/api/routes.py), Pydantic models in `app/api/contracts.py`, token auth in `app/api/security.py`) — this is what the console, the `tetra` CLI, and the MCP server all consume.
 - The MCP server (`tetra mcp serve`, and `/mcp` for people's own AI apps) — a thin AI-agent surface over the same `/api/v1` contract (see Tetra CLI above). Dashboard ↔ CLI ↔ MCP parity is a charter rule.
 
 **App wiring** is in [app/main.py](app/main.py) `create_app()`: middleware (signed `SessionMiddleware`,

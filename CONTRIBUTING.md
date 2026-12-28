@@ -13,7 +13,7 @@ Run the same checks CI runs:
 ```bash
 ruff check .        # backend lint (line length 100)
 pytest              # backend tests
-pnpm web:check      # console lint + typecheck + vitest
+pnpm console:check  # console lint + typecheck + vitest
 ```
 
 ## Ground rules
@@ -28,10 +28,11 @@ pnpm web:check      # console lint + typecheck + vitest
   contract typed in `app/api/contracts.py`.
 - **Multi-tenancy is mandatory.** Data access, API responses, and admin behavior isolate by
   tenant; platform-global shortcuts are debt.
-- **Console conventions.** Server components fetch via `lib/api.ts` / `lib/fetch-degraded.ts`
-  (never swallow provider failures silently); client mutations use `hooks/use-action.ts` +
-  `lib/client-api.ts`; primitives live in `components/ui/*`. This Next.js version has breaking
-  changes vs. tutorials — check `node_modules/next/dist/docs/` first (see `apps/web/AGENTS.md`).
+- **Console conventions.** Screens belong to plugins (`src/plugins/<plugin>/`) and call `api()`
+  from `lib/api-server.ts` or `lib/api-client.ts`; primitives live in `components/ui/*`; the
+  sample in `src/sample/backend.ts` answers what the backend does. See
+  [apps/console/README.md](apps/console/README.md). This Next.js version has breaking changes
+  vs. tutorials — check `node_modules/next/dist/docs/` first.
 - **Tests ride along.** Behavioral changes come with pytest coverage (backend) or vitest
   component tests (console). CSRF-protected form flows have a helper:
   `extract_csrf_token(html)` in `tests/conftest.py`.

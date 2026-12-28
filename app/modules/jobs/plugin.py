@@ -5,8 +5,8 @@ from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
 
 
 class CronPlugin:
-    # The scheduler is in app/modules/jobs/service.py, the classic console's endpoints in
-    # api/routes.py, and what the new console reads in api.py.
+    # The scheduler is in app/modules/jobs/service.py, the endpoints of `tetra` in api/routes.py,
+    # and what the console reads in api.py.
     meta = PluginMeta(
         "cron", "Cron jobs", "Runs tasks on a schedule",
         pauses="Scheduled jobs stop running until you switch it on again.",

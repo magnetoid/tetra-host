@@ -13,7 +13,7 @@ the engine with the importer (`tetra import`), not managed through Coolify (ADR 
 | Path | What it is |
 | --- | --- |
 | `app/` | The control plane — Python FastAPI. Plugin-modular features (`app/modules/*`), provider clients (`app/services/*`), JSON contract at `/api/v1`, plus a legacy server-rendered admin panel. |
-| `apps/web/` | The customer console — Next.js 16 / React 19 / Tailwind v4, shadcn-style design system. Talks only to `/api/v1`. See [apps/web/README.md](apps/web/README.md). |
+| `apps/console/` | The console — Next.js 16 / React 19 / Tailwind v4, shadcn-style design system. Talks only to `/api/v1`. See [apps/console/README.md](apps/console/README.md). |
 | `tetra_cli/` | `tetra` — CLI with dashboard parity (`tetra deploy`, `tetra dns`, `tetra env`, …) and `tetra mcp serve`, an MCP server exposing the same contract to AI agents. |
 | `scripts/` | Install, bootstrap-admin, and production-gate scripts. |
 | `docs/` | Architecture, deployment, and operations notes. `.torsor/` holds architectural intent. |
@@ -33,10 +33,9 @@ bash scripts/bootstrap-admin.sh      # seed an admin account
 Console (Node 22+, pnpm):
 
 ```bash
-cd apps/web
 pnpm install
-cp .env.example .env.local
-pnpm dev                             # http://127.0.0.1:3000
+pnpm console:dev                             # http://localhost:3100, against the backend above
+TETRA_SAMPLE_DATA=1 pnpm console:dev         # the same on invented data, without a backend
 ```
 
 Without provider credentials the console runs in a degraded-but-honest mode: pages render and
@@ -47,7 +46,7 @@ tell you which sources are unavailable.
 ```bash
 pytest             # backend suite (throwaway SQLite, no providers needed)
 ruff check .       # backend lint
-pnpm web:check     # console lint + typecheck + vitest (root proxy script)
+pnpm console:check # console lint + typecheck + vitest (root proxy script)
 ```
 
 CI runs all of the above on every push/PR (`.github/workflows/ci.yml`).
@@ -65,8 +64,8 @@ sudo ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='***' bash scripts/bootstrap-a
 - `scripts/check-production.sh` gates restarts; `/health` is liveness, `/ready` probes the DB.
 - Set `SESSION_HTTPS_ONLY=true`, `FORCE_HTTPS_REDIRECT=true` behind TLS, and enable
   `ENABLE_PROVIDER_ACTIONS=true` only after validating provider credentials.
-- All configuration is documented in [.env.example](.env.example) (backend) and
-  [apps/web/.env.example](apps/web/.env.example) (console).
+- The backend's settings are documented in [.env.example](.env.example). The console needs one,
+  `BACKEND_API_BASE_URL`, and only when the backend isn't at `http://127.0.0.1:8088/api/v1`.
 
 ## Architecture in one paragraph
 

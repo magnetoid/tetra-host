@@ -93,20 +93,15 @@ sudo /opt/tetra-host/scripts/deploy.sh --rollback-console # back to the previous
     `check-production.sh`;
   - restarts `tetra-host` and waits for `/ready`.
   - If it isn't ready, it prints the commit and backup to go back to.
-- **Console:** two Next.js apps at one address.
-  - `tetra-console` (`apps/console`, port 8099) is the console. It passes `/classic` on to
-    `tetra-classic` (`apps/web`, port 8097), the dashboard from before it, as a way back.
-    One sign-in counts for both. Old addresses such as `/mail` lead to their new place in the
-    console, also once the classic dashboard is gone. `/api/health` is the console's own.
-  - Each app builds into its idle slot (`.next-a` or `.next-b`) while the current build keeps
-    serving, and is switched only after a successful build. If the new build doesn't answer, the
-    old one comes back.
-  - The active slots are recorded in `data/console.env` and `data/classic.env`.
-  - On a server where `apps/web` was the console, the first run of this script puts the new one in
-    its place. `--rollback-console` brings the earlier dashboard back as it was, until the next
-    deploy. nginx needs no change.
-  - That first time, run it in two steps, because the script that is on the server doesn't know the
-    new console yet: `deploy.sh --backend-only`, then `deploy.sh --console-only`.
+- **Console:** `tetra-console` (`apps/console`, port 8099).
+  - It builds into its idle slot (`.next-a` or `.next-b`) while the current build keeps serving, and
+    is switched only after a successful build. If the new build doesn't answer, the old one comes
+    back. The active slot is recorded in `data/console.env`.
+  - Old addresses such as `/mail` lead to their new place. `/api/health` is the console's own.
+  - The dashboard from before it (`tetra-classic`, `apps/web`, at `/classic`) is gone (ADR 0033).
+    The first console deploy without it, once the new build answers, removes its service, its
+    settings and what it had built. Run that deploy in two steps, because the script that is on the
+    server still tries to build it: `deploy.sh --backend-only`, then at once `deploy.sh --console-only`.
 - **Node:** the console needs Node 22. If the system `node` is older, put a Node 22
   install (with `pnpm`) in `/opt/tetra-host/.node`. Both the script and
   `tetra-console.service` look there first.
@@ -165,8 +160,8 @@ systemctl restart tetra-host
   volume in the way can be of an app with a shorter name: `wiki` with `db_data` and `wiki_db` with `data` are the
   same volume. Look at one with `docker volume inspect <name>`, and remove it by hand only when you know whose it
   was: `docker volume ls --filter label=com.docker.compose.project=<app>`.
-- The classic dashboard's `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` now lead
-  into the new console; `/databases/<id>` finds the database's page through
+- The old addresses `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` lead
+  into the console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
   `/go/app/<name>` to its project.
 
@@ -453,9 +448,9 @@ the map arranges itself.
 
 - One Mailcow serves every team (`MAILCOW_URL`, `MAILCOW_API_KEY`); each team sees and changes
   only its own mail domains. Its credentials never reach a team.
-- In the new console a domain's mail is its Mail tab (Domains, a domain, Mail): set up, DNS for
+- In the console a domain's mail is its Mail tab (Domains, a domain, Mail): set up, DNS for
   mail, mailboxes, aliases, held messages and what people need to read their mail. "+ New",
-  Mailbox adds one on any of the team's mail domains. The classic `/mail` pages lead to Domains.
+  Mailbox adds one on any of the team's mail domains. The old `/mail` addresses lead to Domains.
 - Mail goes only on a domain the team has under Domains: a Cloudflare zone that is it or holds
   it, or a verified address with exactly that name. The refusal never says which team has it.
   Mail domains that teams set up before this check aren't checked again.
