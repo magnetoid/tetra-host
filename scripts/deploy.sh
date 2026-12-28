@@ -148,6 +148,8 @@ remove_old_dashboard() {
     systemctl disable -q --now tetra-classic || warn "tetra-classic did not stop."
     rm -f "$unit"
     systemctl daemon-reload
+    # Node ends with an error code when it is stopped, which would stay on the list of failed services.
+    systemctl reset-failed tetra-classic 2>/dev/null || true
   fi
   rm -rf "${APP_DIR:?}/apps/web"
   rm -f "$APP_DIR"/data/{classic.env,console.env.before,tetra-console.service.before} "$APP_DIR/logs/classic-build.log"
