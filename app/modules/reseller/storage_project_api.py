@@ -15,11 +15,9 @@ from app.models.tenant_resource import PROVIDER_CLOUDFLARE, RESOURCE_TYPE_BUCKET
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
-from app.modules.reseller.service import ResellerError
 from app.modules.reseller.storage_service import StorageService
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
-from app.services.http import ProviderAPIError
 
 router = APIRouter(
     prefix="/api/v1/console/projects", tags=["api"], dependencies=[Depends(require_plugin("storage"))]
@@ -145,14 +143,9 @@ class Storage:
             raise HTTPException(status_code=422, detail=NO_NAME)
         if not self.configured:
             raise HTTPException(status_code=503, detail=NOT_SET_UP)
-        try:
-            out = await self.service.provision_bucket_for_tenant(
-                self.session, self.team, name=label, project_id=project_id
-            )
-        except ResellerError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        except ProviderAPIError as exc:
-            raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+        out = await self.service.provision_bucket_for_tenant(
+            self.session, self.team, name=label, project_id=project_id
+        )
         self._record("storage.create", slug, label)
         return BucketMade(
             bucket=self._view(await self._owned(out["name"])),
@@ -178,14 +171,9 @@ class Storage:
             raise HTTPException(
                 status_code=422, detail=f"Type the bucket's name, {label}, to delete it."
             )
-        try:
-            await self.service.delete_bucket_for_tenant(
-                self.session, self.team, row.external_id, with_files=True
-            )
-        except ResellerError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        except ProviderAPIError as exc:
-            raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+        await self.service.delete_bucket_for_tenant(
+            self.session, self.team, row.external_id, with_files=True
+        )
         self._record("storage.delete", slug, label)
 
 

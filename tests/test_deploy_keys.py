@@ -91,7 +91,7 @@ def access(git, address=SHOP, team=TEAM):
 def refused(work, code, words=""):
     with pytest.raises(KeyProblem) as problem:
         work()
-    assert problem.value.code == code and words in problem.value.message
+    assert problem.value.status_code == code and words in problem.value.message
 
 
 def pasted(git, address=SHOP, team=TEAM):

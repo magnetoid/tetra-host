@@ -17,7 +17,6 @@ from app.services.hetzner import (
     mailcow_cloud_init,
     normalize_server,
 )
-from app.services.http import ProviderAPIError
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -50,10 +49,7 @@ async def api_infra_servers(
     client = _hetzner(request)
     if not client.is_configured():
         return paginate(response, [], limit, offset)
-    try:
-        servers = await client.list_servers()
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    servers = await client.list_servers()
     return paginate(response, [_infra_summary(s) for s in servers], limit, offset)
 
 
@@ -96,17 +92,14 @@ async def api_infra_provision(
     else:
         user_data = DEFAULT_CLOUD_INIT
         default_server_type = settings.hetzner_server_type
-    try:
-        result = await client.create_server(
-            name=payload.name.strip(),
-            server_type=payload.server_type or default_server_type,
-            image=payload.image or settings.hetzner_image,
-            location=payload.location or settings.hetzner_location,
-            user_data=user_data,
-            labels={"managed-by": "tetra", "role": role},
-        )
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    result = await client.create_server(
+        name=payload.name.strip(),
+        server_type=payload.server_type or default_server_type,
+        image=payload.image or settings.hetzner_image,
+        location=payload.location or settings.hetzner_location,
+        user_data=user_data,
+        labels={"managed-by": "tetra", "role": role},
+    )
     server_item = result.get("server") or {}
     action = result.get("action") or {}
     action_status = str(action.get("status") or "")
@@ -130,8 +123,5 @@ async def api_infra_destroy(
     client = _hetzner(request)
     if not client.is_configured():
         raise HTTPException(status_code=503, detail="Hetzner is not configured (HETZNER_API_TOKEN).")
-    try:
-        await client.delete_server(server_id)
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    await client.delete_server(server_id)
     return {"ok": True}

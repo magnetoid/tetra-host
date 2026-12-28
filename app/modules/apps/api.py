@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.answers import engine_error, paginate
+from app.api.answers import paginate
 from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
 from app.db import DB_SESSION
 from app.models import AdminUser
@@ -18,8 +18,6 @@ from app.modules.apps.schemas import (
 from app.modules.apps.service import AppsService
 from app.services.app_logs import MOST_LINES, Period
 from app.services.audit import record
-from app.services.docker_engine import DockerEngineError
-from app.services.http import ProviderAPIError
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -37,13 +35,10 @@ async def api_apps_catalog(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AppTemplateSummary]:
     service = AppsService(request)
-    try:
-        templates = await service.list_catalog(
-            search=request.query_params.get("search"),
-            category=request.query_params.get("category"),
-        )
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    templates = await service.list_catalog(
+        search=request.query_params.get("search"),
+        category=request.query_params.get("category"),
+    )
     items = [
         AppTemplateSummary(
             slug=t.slug, name=t.name, description=t.description,
@@ -77,13 +72,10 @@ async def api_apps_install(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
-    try:
-        result = await service.install_for_tenant(
-            session, current_admin.tenant_id, slug=payload.slug, name=payload.name,
-            domain=payload.domain, environment_id=payload.environment_id,
-        )
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    result = await service.install_for_tenant(
+        session, current_admin.tenant_id, slug=payload.slug, name=payload.name,
+        domain=payload.domain, environment_id=payload.environment_id,
+    )
     record(session, current_admin, "app.install", str(result.get("project", "")), payload.slug)
     return AppActionResponse(
         message="App installed.",
@@ -100,10 +92,7 @@ async def api_apps_start(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
-    try:
-        await service.control_for_tenant(session, current_admin.tenant_id, project, "start")
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    await service.control_for_tenant(session, current_admin.tenant_id, project, "start")
     record(session, current_admin, "app.start", project)
     return AppActionResponse(message="App started.", project=project)
 
@@ -116,10 +105,7 @@ async def api_apps_stop(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
-    try:
-        await service.control_for_tenant(session, current_admin.tenant_id, project, "stop")
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    await service.control_for_tenant(session, current_admin.tenant_id, project, "stop")
     record(session, current_admin, "app.stop", project)
     return AppActionResponse(message="App stopped.", project=project)
 
@@ -132,10 +118,7 @@ async def api_apps_restart(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> AppActionResponse:
     service = AppsService(request)
-    try:
-        await service.control_for_tenant(session, current_admin.tenant_id, project, "restart")
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    await service.control_for_tenant(session, current_admin.tenant_id, project, "restart")
     record(session, current_admin, "app.restart", project)
     return AppActionResponse(message="App restarted.", project=project)
 
@@ -149,10 +132,7 @@ async def api_apps_remove(
 ) -> AppActionResponse:
     service = AppsService(request)
     volumes = request.query_params.get("volumes") in {"1", "true", "yes"}
-    try:
-        await service.remove_for_tenant(session, current_admin.tenant_id, project, volumes=volumes)
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    await service.remove_for_tenant(session, current_admin.tenant_id, project, volumes=volumes)
     record(session, current_admin, "app.remove", project, "with its data" if volumes else "")
     return AppActionResponse(message="App removed.", project=project)
 
@@ -169,12 +149,9 @@ async def api_apps_logs(
 ) -> dict[str, str]:
     """The newest ``lines`` of each container. ``period`` leaves out older ones, ``times`` adds when."""
     service = AppsService(request)
-    try:
-        logs = await service.logs_for_tenant(
-            session, current_admin.tenant_id, project, tail=lines, since=period or "", timestamps=times
-        )
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    logs = await service.logs_for_tenant(
+        session, current_admin.tenant_id, project, tail=lines, since=period or "", timestamps=times
+    )
     return {"logs": logs}
 
 
@@ -187,10 +164,7 @@ async def api_apps_compute(
 ) -> AppComputeResponse:
     """Live per-container CPU/mem/net snapshot for a tenant's app (Vercel-style compute)."""
     service = AppsService(request)
-    try:
-        samples = await service.compute_for_tenant(session, current_admin.tenant_id, project)
-    except (ProviderAPIError, DockerEngineError) as exc:
-        raise engine_error(exc) from exc
+    samples = await service.compute_for_tenant(session, current_admin.tenant_id, project)
     out = [
         AppComputeSample(
             name=s.name, cpu_percent=s.cpu_percent, mem_used_mb=s.mem_used_mb,

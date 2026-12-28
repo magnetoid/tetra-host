@@ -14,7 +14,7 @@ from app.db import DB_SESSION, session_scope
 from app.models import Tenant
 from app.models.tenant import TENANT_PENDING
 from app.modules.auth.schemas import Done, ForgotRequest, ResetRequest, SignInWays, SignupRequest
-from app.modules.auth.service import AuthService, CodeNeeded, LinkGone
+from app.modules.auth.service import AuthService, CodeNeeded
 from app.routes.deps import get_auth_service
 from app.services.account_mail import new_account_waits
 from app.services.outbox import Outbox
@@ -82,10 +82,6 @@ async def api_reset_password(
         )
     try:
         await auth_service.reset_password(payload.token, payload.password)
-    except LinkGone as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="This link doesn't work any more. Ask for a new one."
-        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return Done()

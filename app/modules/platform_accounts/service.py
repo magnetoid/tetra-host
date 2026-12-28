@@ -38,6 +38,7 @@ from app.modules.workspaces.service import slugify
 from app.services.audit import record
 from app.services.http import ProviderAPIError
 from app.services.quota import QuotaService
+from app.services.refusals import Refused
 from app.services.tenant_resources import TenantResourceFilter
 from app.times import aware
 
@@ -50,11 +51,8 @@ PANELS_OWN = "This is the panel's own account, so it can't get an owner."
 TAKEN = "That email already belongs to somebody in another account."
 
 
-class AccountError(Exception):
-    def __init__(self, message: str, status_code: int) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class AccountError(Refused):
+    pass
 
 
 def short_name(name: str) -> str:

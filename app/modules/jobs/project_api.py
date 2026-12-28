@@ -13,7 +13,7 @@ from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, ScheduledJob
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
-from app.modules.jobs.service import ALLOWED_METHODS, JobError, JobsService
+from app.modules.jobs.service import ALLOWED_METHODS, JobsService
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
 from app.services.cron import is_valid_cron
@@ -207,20 +207,14 @@ async def api_console_cron_jobs(slug: str, jobs: Jobs = _Jobs) -> JobsOut:
 
 @router.post("/{slug}/cron-jobs", response_model=JobOut, status_code=201)
 async def api_console_add_cron_job(slug: str, payload: JobIn, jobs: Jobs = _Jobs) -> JobOut:
-    try:
-        return await jobs.add(slug, payload)
-    except JobError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await jobs.add(slug, payload)
 
 
 @router.patch("/{slug}/cron-jobs/{job_id}", response_model=JobOut)
 async def api_console_change_cron_job(
     slug: str, job_id: str, payload: JobChange, jobs: Jobs = _Jobs
 ) -> JobOut:
-    try:
-        return await jobs.change(slug, job_id, payload)
-    except JobError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await jobs.change(slug, job_id, payload)
 
 
 @router.post("/{slug}/cron-jobs/{job_id}/move", response_model=JobOut)

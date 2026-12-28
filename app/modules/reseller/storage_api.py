@@ -1,6 +1,6 @@
 """`/api/v1/storage`: a team's file storage. What a project shows of it is in ``storage_project_api.py``."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import paginate, project_of
@@ -13,9 +13,7 @@ from app.modules.reseller.schemas import (
     BucketSummary,
     StorageStatusResponse,
 )
-from app.modules.reseller.service import ResellerError
 from app.modules.reseller.storage_service import StorageService
-from app.services.http import ProviderAPIError
 from app.services.project_links import project_slugs
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("storage"))])
@@ -68,14 +66,9 @@ async def api_provision_bucket(
     """Provision a tenant R2 bucket; S3 credentials (if configured) are returned ONCE."""
     service = StorageService(request)
     project_id = await project_of(session, current_admin, payload.project)
-    try:
-        out = await service.provision_bucket_for_tenant(
-            session, current_admin.tenant_id, name=payload.name, project_id=project_id
-        )
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    out = await service.provision_bucket_for_tenant(
+        session, current_admin.tenant_id, name=payload.name, project_id=project_id
+    )
     return BucketCreated(**out)
 
 
@@ -87,10 +80,5 @@ async def api_delete_bucket(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = StorageService(request)
-    try:
-        await service.delete_bucket_for_tenant(session, current_admin.tenant_id, name)
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    await service.delete_bucket_for_tenant(session, current_admin.tenant_id, name)
     return {"ok": True}

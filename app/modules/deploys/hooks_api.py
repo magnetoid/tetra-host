@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.answers import engine_error, paginate
+from app.api.answers import paginate
 from app.api.deps import get_current_api_admin
 from app.db import DB_SESSION
 from app.models import AdminUser, Tenant
@@ -17,10 +17,7 @@ from app.modules.deploys.schemas import (
     PreviewSummary,
 )
 from app.modules.deploys.service import DeploysService
-from app.services.builder import BuildError
-from app.services.docker_engine import DockerEngineError
 from app.services.github_webhook import branch_from_ref, hook_url, push_ref, verify_signature
-from app.services.http import ProviderAPIError
 from app.services.secrets import decrypt
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -36,13 +33,10 @@ async def api_create_deploy_hook(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployHookCreated:
     service = DeploysService(request)
-    try:
-        hook, secret = await service.create_hook_for_tenant(
-            session, current_admin.tenant_id, payload.project,
-            git_url=payload.git_url, ref=payload.ref, port=payload.port, previews=payload.previews,
-        )
-    except DockerEngineError as exc:
-        raise engine_error(exc) from exc
+    hook, secret = await service.create_hook_for_tenant(
+        session, current_admin.tenant_id, payload.project,
+        git_url=payload.git_url, ref=payload.ref, port=payload.port, previews=payload.previews,
+    )
     return DeployHookCreated(
         id=hook.id, project=hook.project, ref=hook.ref, secret=secret,
         url=hook_url(hook.id),
@@ -136,13 +130,10 @@ async def api_github_webhook(
     if branch == hook.ref:
         if payload.get("deleted"):
             return JSONResponse(status_code=200, content={"ok": True, "ignored": True})
-        try:
-            deployment_id = await service.redeploy_for_tenant(
-                hook.tenant_id, git_url=hook.git_url, ref=hook.ref,
-                project=hook.project, port=hook.port,
-            )
-        except (ProviderAPIError, DockerEngineError, BuildError) as exc:
-            raise engine_error(exc) from exc
+        deployment_id = await service.redeploy_for_tenant(
+            hook.tenant_id, git_url=hook.git_url, ref=hook.ref,
+            project=hook.project, port=hook.port,
+        )
         return JSONResponse(status_code=202, content={"ok": True, "deployment_id": deployment_id})
 
     # Non-production branch → preview environment (when enabled on the hook).
@@ -154,13 +145,10 @@ async def api_github_webhook(
     if payload.get("deleted"):
         removed = await service.teardown_preview_for_branch(hook.tenant_id, hook.project, branch)
         return JSONResponse(status_code=200, content={"ok": True, "preview_removed": removed})
-    try:
-        deployment_id, domain = await service.deploy_preview_for_tenant(
-            hook.tenant_id, git_url=hook.git_url, branch=branch,
-            project=hook.project, port=hook.port,
-        )
-    except (ProviderAPIError, DockerEngineError, BuildError) as exc:
-        raise engine_error(exc) from exc
+    deployment_id, domain = await service.deploy_preview_for_tenant(
+        hook.tenant_id, git_url=hook.git_url, branch=branch,
+        project=hook.project, port=hook.port,
+    )
     return JSONResponse(
         status_code=202,
         content={"ok": True, "preview": True, "deployment_id": deployment_id, "domain": domain},
@@ -198,10 +186,7 @@ async def api_delete_preview(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = DeploysService(request)
-    try:
-        removed = await service.delete_preview_for_tenant(current_admin.tenant_id, preview_id)
-    except DockerEngineError as exc:
-        raise engine_error(exc) from exc
+    removed = await service.delete_preview_for_tenant(current_admin.tenant_id, preview_id)
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview not found.")
     return {"ok": True}

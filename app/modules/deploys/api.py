@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.answers import engine_error, paginate, when
+from app.api.answers import paginate, when
 from app.api.deps import get_current_api_admin
 from app.db import DB_SESSION
 from app.models import AdminUser, PreviewEnv
@@ -28,9 +28,7 @@ from app.modules.deploys.schemas import (
 from app.modules.deploys.service import DeploysService
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.services.app_origin import app_origin, refuse_other_origins
-from app.services.builder import BuildError
 from app.services.docker_engine import DockerEngineError
-from app.services.http import ProviderAPIError
 from app.services.secrets import decrypt
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -61,10 +59,6 @@ class AppSettingsUpdate(BaseModel):
     health_seconds: int | None = None
 
 
-def to_http(exc: DockerEngineError) -> HTTPException:
-    return HTTPException(status_code=exc.code or 502, detail=exc.message)
-
-
 async def _require_app(session: AsyncSession, admin: AdminUser, project: str) -> None:
     if await app_origin(session, admin.tenant_id, project) is None:
         raise DockerEngineError(message="App not found.", code=404)
@@ -79,12 +73,9 @@ async def api_redeploy(
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployStartResponse:
     """Build and deploy an app from Git again."""
-    try:
-        deployment_id = await DeploysService(request).deploy_again(
-            admin.tenant_id, project, commit=payload.commit, started_by=admin.full_name
-        )
-    except DockerEngineError as exc:
-        raise to_http(exc) from exc
+    deployment_id = await DeploysService(request).deploy_again(
+        admin.tenant_id, project, commit=payload.commit, started_by=admin.full_name
+    )
     return DeployStartResponse(deployment_id=deployment_id)
 
 
@@ -95,10 +86,7 @@ async def api_app_settings(
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppSettingsOut:
     """Where the app's code is, how it is built, and how a new version is checked."""
-    try:
-        await _require_app(session, admin, project)
-    except DockerEngineError as exc:
-        raise to_http(exc) from exc
+    await _require_app(session, admin, project)
     return AppSettingsOut(**shown(await AppSettingsService(session).get(admin.tenant_id, project)))
 
 
@@ -110,19 +98,16 @@ async def api_update_app_settings(
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppSettingsOut:
     """Change some of them. They count from the next deployment."""
-    try:
-        await _require_app(session, admin, project)
-        if await session.scalar(
-            select(PreviewEnv.id).where(
-                PreviewEnv.tenant_id == (admin.tenant_id or ""), PreviewEnv.preview_project == project
-            )
-        ):
-            raise DockerEngineError(message="A preview uses the settings of its app.", code=409)
-        config = await AppSettingsService(session).update(
-            admin.tenant_id, project, payload.model_dump(exclude_none=True)
+    await _require_app(session, admin, project)
+    if await session.scalar(
+        select(PreviewEnv.id).where(
+            PreviewEnv.tenant_id == (admin.tenant_id or ""), PreviewEnv.preview_project == project
         )
-    except DockerEngineError as exc:
-        raise to_http(exc) from exc
+    ):
+        raise DockerEngineError(message="A preview uses the settings of its app.", code=409)
+    config = await AppSettingsService(session).update(
+        admin.tenant_id, project, payload.model_dump(exclude_none=True)
+    )
     return AppSettingsOut(**shown(config))
 
 
@@ -149,14 +134,11 @@ async def api_deploy_git(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployStartResponse:
     service = DeploysService(request)
-    try:
-        deployment_id = await service.start_deploy_for_tenant(
-            current_admin.tenant_id,
-            git_url=payload.git_url, ref=payload.ref, name=payload.name, port=payload.port,
-            environment_id=payload.environment_id, started_by=current_admin.full_name,
-        )
-    except (ProviderAPIError, DockerEngineError, BuildError) as exc:
-        raise engine_error(exc) from exc
+    deployment_id = await service.start_deploy_for_tenant(
+        current_admin.tenant_id,
+        git_url=payload.git_url, ref=payload.ref, name=payload.name, port=payload.port,
+        environment_id=payload.environment_id, started_by=current_admin.full_name,
+    )
     return DeployStartResponse(deployment_id=deployment_id)
 
 
@@ -256,12 +238,9 @@ async def api_rollback_deploy(
 ) -> DeployStartResponse:
     """Instant rollback: redeploy a prior successful deployment's image (no rebuild)."""
     service = DeploysService(request)
-    try:
-        new_id = await service.rollback_for_tenant(
-            current_admin.tenant_id, deployment_id, started_by=current_admin.full_name
-        )
-    except (ProviderAPIError, DockerEngineError, BuildError) as exc:
-        raise engine_error(exc) from exc
+    new_id = await service.rollback_for_tenant(
+        current_admin.tenant_id, deployment_id, started_by=current_admin.full_name
+    )
     return DeployStartResponse(deployment_id=new_id)
 
 
@@ -273,10 +252,7 @@ async def api_cancel_deploy(
 ) -> DeployStartResponse:
     """Cancel a queued or building deploy; the app keeps running its current version."""
     service = DeploysService(request)
-    try:
-        status = await service.cancel_for_tenant(current_admin.tenant_id, deployment_id)
-    except (ProviderAPIError, DockerEngineError, BuildError) as exc:
-        raise engine_error(exc) from exc
+    status = await service.cancel_for_tenant(current_admin.tenant_id, deployment_id)
     return DeployStartResponse(deployment_id=deployment_id, status=status)
 
 
@@ -320,14 +296,11 @@ async def api_set_deploy_env(
     if not key:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Env var key is required.")
     service = DeploysService(request)
-    try:
-        await service.set_env_for_tenant(
-            session, current_admin.tenant_id, project,
-            key=key, value=payload.value, is_secret=payload.is_secret,
-            is_build_time=payload.is_build_time,
-        )
-    except DockerEngineError as exc:
-        raise engine_error(exc) from exc
+    await service.set_env_for_tenant(
+        session, current_admin.tenant_id, project,
+        key=key, value=payload.value, is_secret=payload.is_secret,
+        is_build_time=payload.is_build_time,
+    )
     rows = await service.list_env_for_tenant(session, current_admin.tenant_id, project)
     return [_env_summary(row) for row in rows]
 

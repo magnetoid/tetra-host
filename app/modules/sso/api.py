@@ -1,6 +1,6 @@
 """`/api/v1/sso` and `/auth/sso`: signing in through a team's own identity provider."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import AuthResponse, admin_summary
@@ -14,7 +14,7 @@ from app.modules.sso.schemas import (
     SSOConfigRequest,
     SSOConfigResponse,
 )
-from app.modules.sso.service import SSOError, SSOService
+from app.modules.sso.service import SSOService
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -49,19 +49,16 @@ async def api_put_sso(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> SSOConfigResponse:
-    try:
-        config = await SSOService(session).upsert_config(
-            current_admin.tenant_id,
-            issuer=payload.issuer,
-            client_id=payload.client_id,
-            client_secret=payload.client_secret or None,
-            allowed_domains=payload.allowed_domains,
-            default_role=payload.default_role,
-            provider_label=payload.provider_label,
-            enabled=payload.enabled,
-        )
-    except SSOError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    config = await SSOService(session).upsert_config(
+        current_admin.tenant_id,
+        issuer=payload.issuer,
+        client_id=payload.client_id,
+        client_secret=payload.client_secret or None,
+        allowed_domains=payload.allowed_domains,
+        default_role=payload.default_role,
+        provider_label=payload.provider_label,
+        enabled=payload.enabled,
+    )
     return _sso_config_response(config)
 
 
@@ -82,12 +79,9 @@ async def api_sso_authorize(
     session: AsyncSession = DB_SESSION,
 ) -> SSOAuthorizeResponse:
     """Public — build the IdP authorize URL for a workspace's SSO login."""
-    try:
-        url = await SSOService(session).build_authorize_url(
-            request.state.settings, slug, redirect_uri
-        )
-    except SSOError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    url = await SSOService(session).build_authorize_url(
+        request.state.settings, slug, redirect_uri
+    )
     return SSOAuthorizeResponse(authorize_url=url)
 
 
@@ -98,11 +92,8 @@ async def api_sso_callback(
     session: AsyncSession = DB_SESSION,
 ) -> AuthResponse:
     """Public — exchange the IdP code, provision the member, sign them in."""
-    try:
-        admin = await SSOService(session).handle_callback(
-            request.state.settings, payload.code, payload.state, payload.redirect_uri
-        )
-    except SSOError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    admin = await SSOService(session).handle_callback(
+        request.state.settings, payload.code, payload.state, payload.redirect_uri
+    )
     token = create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=admin_summary(admin))

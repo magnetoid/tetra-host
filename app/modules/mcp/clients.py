@@ -14,6 +14,7 @@ import httpx
 
 from app.rate_limit import InMemoryRateLimiter
 from app.services.public_fetch import FetchRefused, fetch_public_json
+from app.services.refusals import Refused
 
 LONGEST_NAME = 60
 _LOCAL = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -32,12 +33,8 @@ class AiAppClient:
     redirect_uris: tuple[str, ...]
 
 
-class NotVerified(Exception):
-    """It isn't known who asks, so nobody is sent anywhere. ``message`` is ready to show."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = message
+class NotVerified(Refused):
+    """It isn't known who asks, so nobody is sent anywhere."""
 
 
 # Letters that look like nothing.

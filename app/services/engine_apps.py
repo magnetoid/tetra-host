@@ -13,11 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models import Deployment, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.services.refusals import Refused
 from app.services.tenant_resources import TenantResourceFilter
 
 
-class EngineAppNotFound(Exception):
-    """The app does not exist or is not this tenant's (callers answer 403/404)."""
+class EngineAppNotFound(Refused):
+    """There is no such app, or it is another team's. Nobody learns which."""
+
+    def __init__(self) -> None:
+        super().__init__("App not found.", 404)
 
 
 @dataclass(frozen=True)
@@ -36,7 +40,7 @@ async def resolve_engine_app(
         provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=project
     )
     if not allowed:
-        raise EngineAppNotFound(project)
+        raise EngineAppNotFound
     # Platform scope may look at any tenant's app; everyone else only at their own.
     platform = await access.is_platform()
     resource_q = select(TenantResource).where(
@@ -55,7 +59,7 @@ async def resolve_engine_app(
         deploy_q = deploy_q.where(Deployment.tenant_id == (tenant_id or ""))
     resource = (await session.scalars(resource_q.limit(1))).first()
     if resource is None:
-        raise EngineAppNotFound(project)
+        raise EngineAppNotFound
     domain = await session.scalar(deploy_q) or ""
     if not domain and get_settings().apps_base_domain:
         domain = f"{project}.{get_settings().apps_base_domain}"

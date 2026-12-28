@@ -24,9 +24,7 @@ from app.modules.console.service import (
     ReferencesInTheWay,
     Variable,
 )
-from app.modules.workspaces.service import WorkspaceError
 from app.services.app_logs import DEFAULT_LINES, MOST_LINES, Period
-from app.services.docker_engine import DockerEngineError
 from app.services.quota import QuotaExceeded
 
 router = APIRouter(prefix="/api/v1/console/projects", tags=["api"])
@@ -103,13 +101,9 @@ async def get_console(
     session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AsyncIterator[ConsoleService]:
-    """The service, with its refusals turned into answers."""
+    """The service, which says it in a sentence when the plan allows no more apps."""
     try:
         yield ConsoleService(session, admin, request)
-    except WorkspaceError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except DockerEngineError as exc:
-        raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
     except QuotaExceeded as exc:
         # Plans only limit how many apps there are.
         apps = "1 app" if exc.limit == 1 else f"{exc.limit} apps"

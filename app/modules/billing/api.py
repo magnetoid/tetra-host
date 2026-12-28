@@ -25,7 +25,7 @@ from app.modules.billing.schemas import (
     TenantCreditOverview,
     UsageResponse,
 )
-from app.modules.billing.service import BillingError, BillingService, compute_resale_cents
+from app.modules.billing.service import BillingService, compute_resale_cents
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.mail.service import MailService
@@ -188,10 +188,7 @@ async def api_billing_quote(
 ) -> PriceQuote:
     """Resolve the resale price for an offering (its rule, else the platform default markup)."""
     service = BillingService(session, request.state.settings)
-    try:
-        quote = await service.quote(offering_key, wholesale_cents=wholesale_cents)
-    except BillingError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    quote = await service.quote(offering_key, wholesale_cents=wholesale_cents)
     return PriceQuote(**quote)
 
 

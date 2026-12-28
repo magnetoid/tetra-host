@@ -19,15 +19,13 @@ from app.models.billing import (
     PricingRule,
     ResellerCharge,
 )
+from app.services.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
 
-class BillingError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class BillingError(Refused):
+    pass
 
 
 def compute_resale_cents(wholesale_cents: int, rule: str, rule_value: float) -> int:

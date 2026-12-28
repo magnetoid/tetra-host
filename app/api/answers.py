@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import TypeVar
 
-from fastapi import HTTPException, Response, status
+from fastapi import Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AdminUser, Tenant
-from app.services.project_links import ProjectNotFound, project_id_of
+from app.services.project_links import project_id_of
 from app.times import aware
 
 _T = TypeVar("_T")
@@ -104,16 +104,8 @@ def tenant_summary(tenant: Tenant, plan_key: str | None = "") -> TenantSummary:
     )
 
 
-def engine_error(exc: Exception) -> HTTPException:
-    code = getattr(exc, "code", None) or getattr(exc, "status_code", None) or status.HTTP_502_BAD_GATEWAY
-    return HTTPException(status_code=int(code), detail=str(exc))
-
-
 async def project_of(session: AsyncSession, admin: AdminUser, slug: str) -> str | None:
     """The id of the team's project with that address, None for no project."""
     if not slug.strip():
         return None
-    try:
-        return await project_id_of(session, admin.tenant_id or "", slug.strip())
-    except ProjectNotFound as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.") from exc
+    return await project_id_of(session, admin.tenant_id or "", slug.strip())

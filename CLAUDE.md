@@ -102,8 +102,9 @@ classes (`app/modules/*/service.py` and `app/services/`). Provider clients —
 `app/services/{mailcow,cloudflare,hetzner,glitchtip}.py`, plus supporting services
 (`builder`, `registry`, `docker_engine`, `edge`, `github_webhook`, `secrets`, `quota`, `limits`) —
 go through the shared retrying HTTP helper
-[app/services/http.py](app/services/http.py) (`request_json`, raises `ProviderAPIError`). Catch
-`ProviderAPIError` in routes for user-facing errors.
+[app/services/http.py](app/services/http.py) (`request_json`, raises `ProviderAPIError`). A service that won't do
+something raises a `Refused` (`app/services/refusals.py`) with a message for people and a status. `app/api/errors.py`
+turns that, engine errors and provider errors into answers, so an endpoint catches only what it answers differently.
 
 **Three entry surfaces share the same services:**
 - Server-rendered HTML/HTMX routes (the `app/modules/*` routers) — session-cookie auth, `require_admin`.
@@ -157,5 +158,5 @@ form flows.
 
 - Keep handlers thin; put logic in services. Add/extend a module + plugin rather than fattening `main.py`.
 - Typed boundaries: Pydantic contracts for the JSON API, explicit service method signatures.
-- When adding provider calls, route them through `app/services/http.py` and surface `ProviderAPIError`.
+- When adding provider calls, route them through `app/services/http.py` and let `ProviderAPIError` through.
 - `.torsor/` markdown is project memory/architectural intent (the `torsor-helper` MCP server reads it); keep it accurate when architecture changes. `AGENTS.md` is generated from it.

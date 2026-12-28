@@ -23,14 +23,12 @@ from app.services.cloudflare import CloudflareClient
 from app.services.docker_engine import DockerEngineError
 from app.services.http import ProviderAPIError
 from app.services.plugin_settings import (
-    PluginSettingError,
     change_plugin_settings,
     plugin_settings,
 )
 from app.services.plugin_state import (
     PLATFORM,
     PluginStateService,
-    PluginSwitchError,
     PluginView,
 )
 
@@ -166,12 +164,9 @@ def _plugins_out(views: list[PluginView]) -> list[PluginOut]:
 async def _switch(
     state: PluginStateService, key: str, body: PluginSwitchIn, tenant_id: str, actor: AdminUser
 ) -> None:
-    try:
-        await state.switch(
-            key, enabled=body.enabled, tenant_id=tenant_id, actor=actor, together=body.together
-        )
-    except PluginSwitchError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    await state.switch(
+        key, enabled=body.enabled, tenant_id=tenant_id, actor=actor, together=body.together
+    )
     # Saved before answering: the panel asks for its capabilities again right away.
     await state.session.commit()
 
@@ -239,10 +234,7 @@ async def api_change_plugin_settings(
 ) -> dict[str, str]:
     """Set some of a plugin's settings for the signed-in person's team. Answers all of them."""
     await _offered(state, key, current_admin.tenant_id)
-    try:
-        now = await change_plugin_settings(state.session, current_admin, key, changes)
-    except PluginSettingError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    now = await change_plugin_settings(state.session, current_admin, key, changes)
     await state.session.commit()
     return now
 

@@ -31,6 +31,7 @@ from app.modules.auth.service import AuthService
 from app.services import mail_texts
 from app.services.api_tokens import ApiTokenService
 from app.services.outbox import Outbox, console_link, one_address
+from app.services.refusals import Refused
 from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
@@ -40,13 +41,8 @@ LAST_OWNER = "An account must keep at least one owner."
 INVITES_MAILED_AN_HOUR = 20
 
 
-class TeamError(Exception):
+class TeamError(Refused):
     """User-facing team-management error (maps to 4xx in the route layer)."""
-
-    def __init__(self, message: str, *, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
 
 
 class InviteNotFound(TeamError, WrongSecret):

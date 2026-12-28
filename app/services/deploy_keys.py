@@ -26,6 +26,7 @@ from app.services.app_turns import one_at_a_time
 from app.services.builder import HOST_CHANGED, NO_ACCESS, NO_ANSWER, WHY_NOT, Read
 from app.services.git_host_keys import HOST_KEYS
 from app.services.git_ssh import GitAccess, fingerprint
+from app.services.refusals import Refused
 from app.services.repository import Repository, add_key_url, repository_of
 from app.times import aware, utc_now
 
@@ -44,10 +45,8 @@ MESSAGES = {
 NO_KEY = "The panel can't read this repository. Check the address. A private one needs a deploy key."
 
 
-class KeyProblem(Exception):
-    def __init__(self, message: str, code: int = 409) -> None:
-        super().__init__(message)
-        self.message, self.code = message, code
+class KeyProblem(Refused):
+    status_code = 409
 
 
 class Git(Protocol):

@@ -9,17 +9,13 @@ from app.models.api_token import KIND_MCP
 from app.services.api_tokens import ApiTokenService, CreatedToken, has_expired
 from app.services.audit import record
 from app.services.plugin_settings import plugin_settings
+from app.services.refusals import Refused
 
 LONGEST_NAME = 60
 
 
-class AiAppError(Exception):
+class AiAppError(Refused):
     """A refusal. ``message`` is ready to show."""
-
-    def __init__(self, message: str, status_code: int) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
 
 
 async def allowed(session: AsyncSession, scope: str, tenant_id: str) -> Literal["read", "full"]:

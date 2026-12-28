@@ -86,21 +86,17 @@ async def api_create_dns_record(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
-    try:
-        await service.create_record_for_tenant(
-            session,
-            current_admin.tenant_id,
-            zone_id,
-            record_type=payload.type,
-            name=payload.name,
-            content=payload.content,
-            ttl=payload.ttl,
-            proxied=payload.proxied,
-            priority=payload.priority,
-        )
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.create_record_for_tenant(
+        session,
+        current_admin.tenant_id,
+        zone_id,
+        record_type=payload.type,
+        name=payload.name,
+        content=payload.content,
+        ttl=payload.ttl,
+        proxied=payload.proxied,
+        priority=payload.priority,
+    )
     await service.note(session, current_admin, "dns.record_add", zone_id, f"{payload.type} {payload.name}")
     return ActionResponse(message="DNS record created.")
 
@@ -117,23 +113,19 @@ async def api_update_dns_record(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
-    try:
-        await service.update_record_for_tenant(
-            session,
-            current_admin.tenant_id,
-            zone_id,
-            record_id,
-            record_type=payload.type,
-            name=payload.name,
-            content=payload.content,
-            ttl=payload.ttl,
-            proxied=payload.proxied,
-            priority=payload.priority,
-            was=payload.was.model_dump() if payload.was else None,
-        )
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.update_record_for_tenant(
+        session,
+        current_admin.tenant_id,
+        zone_id,
+        record_id,
+        record_type=payload.type,
+        name=payload.name,
+        content=payload.content,
+        ttl=payload.ttl,
+        proxied=payload.proxied,
+        priority=payload.priority,
+        was=payload.was.model_dump() if payload.was else None,
+    )
     await service.note(session, current_admin, "dns.record_change", zone_id, f"{payload.type} {payload.name}")
     return ActionResponse(message="DNS record updated.")
 
@@ -149,12 +141,8 @@ async def api_delete_dns_record(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
-    try:
-        label = await service.label_of(session, current_admin.tenant_id, zone_id, record_id)
-        await service.delete_record_for_tenant(session, current_admin.tenant_id, zone_id, record_id)
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    label = await service.label_of(session, current_admin.tenant_id, zone_id, record_id)
+    await service.delete_record_for_tenant(session, current_admin.tenant_id, zone_id, record_id)
     await service.note(session, current_admin, "dns.record_delete", zone_id, label)
     return ActionResponse(message="DNS record deleted.")
 
@@ -167,11 +155,7 @@ async def api_zone_settings(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ZoneSettings:
     service = DnsService(request)
-    try:
-        settings = await service.get_zone_settings_for_tenant(session, current_admin.tenant_id, zone_id)
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    settings = await service.get_zone_settings_for_tenant(session, current_admin.tenant_id, zone_id)
     return ZoneSettings(
         ssl=str(settings.get("ssl", "")),
         always_use_https=str(settings.get("always_use_https", "")),
@@ -190,13 +174,9 @@ async def api_update_zone_setting(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
-    try:
-        await service.update_zone_setting_for_tenant(
-            session, current_admin.tenant_id, zone_id, payload.setting, payload.value
-        )
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.update_zone_setting_for_tenant(
+        session, current_admin.tenant_id, zone_id, payload.setting, payload.value
+    )
     await service.note(session, current_admin, "dns.setting", zone_id, f"{payload.setting}: {payload.value}")
     return ActionResponse(message=f"{payload.setting} updated.")
 
@@ -210,11 +190,7 @@ async def api_update_dnssec(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
-    try:
-        await service.update_dnssec_for_tenant(session, current_admin.tenant_id, zone_id, payload.status)
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.update_dnssec_for_tenant(session, current_admin.tenant_id, zone_id, payload.status)
     await service.note(session, current_admin, "dns.dnssec", zone_id, payload.status)
     return ActionResponse(message="DNSSEC updated.")
 
@@ -228,13 +204,9 @@ async def api_purge_cache(
     current_admin: AdminUser = Depends(require_team_manager),
 ) -> ActionResponse:
     service = DnsService(request)
-    try:
-        await service.purge_cache_for_tenant(
-            session, current_admin.tenant_id, zone_id, everything=payload.everything, files=payload.files
-        )
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    await service.purge_cache_for_tenant(
+        session, current_admin.tenant_id, zone_id, everything=payload.everything, files=payload.files
+    )
     purged = "everything" if payload.everything or not payload.files else f"{len(payload.files)} files"
     await service.note(session, current_admin, "dns.purge", zone_id, purged)
     return ActionResponse(message="Cache purge requested.")
@@ -252,13 +224,9 @@ async def api_zone_analytics(
         days = int(request.query_params.get("days", "7"))
     except ValueError:
         days = 7
-    try:
-        data = await service.get_zone_analytics_for_tenant(
-            session, current_admin.tenant_id, zone_id, days=days
-        )
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    data = await service.get_zone_analytics_for_tenant(
+        session, current_admin.tenant_id, zone_id, days=days
+    )
     return ZoneAnalytics(
         zone_id=zone_id,
         since=str(data.get("since", "")),
@@ -276,11 +244,7 @@ async def api_export_dns_records(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DnsExportResponse:
     service = DnsService(request)
-    try:
-        bind = await service.export_records_for_tenant(session, current_admin.tenant_id, zone_id)
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    bind = await service.export_records_for_tenant(session, current_admin.tenant_id, zone_id)
     return DnsExportResponse(zone_id=zone_id, bind=bind, record_count=count_bind_records(bind))
 
 
@@ -295,13 +259,9 @@ async def api_import_dns_records(
     service = DnsService(request)
     if not payload.bind.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No zone file provided.")
-    try:
-        result = await service.import_records_for_tenant(
-            session, current_admin.tenant_id, zone_id, payload.bind
-        )
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    result = await service.import_records_for_tenant(
+        session, current_admin.tenant_id, zone_id, payload.bind
+    )
     await service.note(
         session, current_admin, "dns.import", zone_id, f"{count_bind_records(payload.bind)} records"
     )

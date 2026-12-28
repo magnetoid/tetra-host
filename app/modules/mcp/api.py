@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_api_admin, require_plugin, require_sign_in
@@ -13,9 +13,8 @@ from app.db import DB_SESSION
 from app.models import AdminUser, ApiToken
 from app.modules.console.view import Out
 from app.modules.mcp.asking import Asking, May
-from app.modules.mcp.clients import NotVerified
 from app.modules.mcp.oauth import only_with_sign_in, resource, sign_in_works
-from app.modules.mcp.service import AiAppError, AiAppService
+from app.modules.mcp.service import AiAppService
 from app.services.api_tokens import has_expired
 from app.times import aware
 
@@ -93,10 +92,7 @@ class AiAppApprovedOut(Out):
 async def get_ai_apps(
     session: AsyncSession = DB_SESSION, admin: AdminUser = Depends(get_current_api_admin)
 ) -> AsyncIterator[AiAppService]:
-    try:
-        yield AiAppService(session, admin)
-    except AiAppError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    yield AiAppService(session, admin)
 
 
 AiApps = Depends(get_ai_apps, scope="function")
@@ -105,12 +101,7 @@ AiApps = Depends(get_ai_apps, scope="function")
 async def get_asking(
     request: Request, session: AsyncSession = DB_SESSION, person: AdminUser = Depends(require_sign_in)
 ) -> AsyncIterator[Asking]:
-    try:
-        yield Asking(session, person, request.app.state.rate_limiter)
-    except NotVerified as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message) from exc
-    except AiAppError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    yield Asking(session, person, request.app.state.rate_limiter)
 
 
 ToAsk = Depends(get_asking, scope="function")

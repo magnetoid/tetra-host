@@ -133,15 +133,9 @@ async def api_app_errors(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ProjectErrors:
     service = ErrorsService(request)
-    try:
-        data = await service.get_errors_for_project(
-            session, current_admin.tenant_id, project
-        )
-    except EngineAppNotFound as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    data = await service.get_errors_for_project(
+        session, current_admin.tenant_id, project
+    )
     return ProjectErrors(**data)
 
 
@@ -160,15 +154,9 @@ async def api_explain_error(
     Always runs the offline heuristic analyzer; enriches with the Anthropic API when
     ANTHROPIC_API_KEY is configured (best-effort, falls back to the heuristic)."""
     service = ErrorsService(request)
-    try:
-        result = await service.diagnose_error_for_project(
-            session, current_admin.tenant_id, project, issue_id
-        )
-    except EngineAppNotFound as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
-    except ProviderAPIError as exc:
-        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    result = await service.diagnose_error_for_project(
+        session, current_admin.tenant_id, project, issue_id
+    )
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

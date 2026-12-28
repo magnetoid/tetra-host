@@ -12,6 +12,7 @@ from app.modules.panel_mail.schemas import MailMessage, MailSetupIn, PanelMailSe
 from app.services import mail_texts, outbox
 from app.services.audit import record
 from app.services.outbox import THIS_MACHINE, BadHeader, Outbox, SendFailed
+from app.services.refusals import Refused
 from app.services.secrets import decrypt, encrypt
 from app.times import aware
 
@@ -21,8 +22,8 @@ UNREADABLE = "The password can't be read any more. Type it again."
 SHOWN = 50
 
 
-class SetupError(Exception):
-    """What was typed can't be right. ``str()`` is said to the admin."""
+class SetupError(Refused):
+    """What was typed can't be right."""
 
 
 def _is_address(value: str) -> bool:

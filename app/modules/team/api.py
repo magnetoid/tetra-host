@@ -20,7 +20,7 @@ from app.modules.team.schemas import (
     TeamMemberSummary,
     TeamResponse,
 )
-from app.modules.team.service import TeamError, TeamService
+from app.modules.team.service import TeamService
 from app.services.api_tokens import ApiTokenService
 from app.services.audit import record
 from app.services.sign_in_limits import SignInLimits
@@ -76,13 +76,10 @@ async def api_create_invite(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> InviteCreateResponse:
-    try:
-        team = TeamService(session)
-        invite, raw_token = await team.create_invite(
-            current_admin.tenant_id, current_admin, payload.email, payload.role
-        )
-    except TeamError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    team = TeamService(session)
+    invite, raw_token = await team.create_invite(
+        current_admin.tenant_id, current_admin, payload.email, payload.role
+    )
     record(session, current_admin, "team.invite", invite.email, invite.role)
     # Saved now: the session commits only after the answer has gone out, and the link may be used
     # at once.
@@ -102,10 +99,7 @@ async def api_revoke_invite(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> dict[str, bool]:
-    try:
-        invite = await TeamService(session).revoke_invite(current_admin.tenant_id, invite_id)
-    except TeamError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    invite = await TeamService(session).revoke_invite(current_admin.tenant_id, invite_id)
     record(session, current_admin, "team.invite_cancel", invite.email)
     return {"ok": True}
 
@@ -117,12 +111,9 @@ async def api_change_member_role(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> TeamMemberSummary:
-    try:
-        member = await TeamService(session).change_role(
-            current_admin.tenant_id, member_id, payload.role
-        )
-    except TeamError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    member = await TeamService(session).change_role(
+        current_admin.tenant_id, member_id, payload.role
+    )
     record(session, current_admin, "team.role", member.email, member.role)
     return _team_member_summary(member)
 
@@ -133,12 +124,9 @@ async def api_remove_member(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> TeamMemberSummary:
-    try:
-        member = await TeamService(session).remove_member(
-            current_admin.tenant_id, member_id, current_admin
-        )
-    except TeamError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    member = await TeamService(session).remove_member(
+        current_admin.tenant_id, member_id, current_admin
+    )
     record(session, current_admin, "team.remove", member.email)
     return _team_member_summary(member)
 
@@ -150,10 +138,7 @@ async def api_disconnect_member_ai_apps(
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> dict[str, int]:
     """Disconnect every AI app of one person. They stay in the team and can connect again."""
-    try:
-        member = await TeamService(session).member(current_admin.tenant_id, member_id)
-    except TeamError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    member = await TeamService(session).member(current_admin.tenant_id, member_id)
     disconnected = await ApiTokenService(session, KIND_MCP).revoke_all(member)
     if disconnected:
         record(session, current_admin, "team.ai_apps", member.email, str(disconnected))
@@ -186,12 +171,9 @@ async def api_accept_invite(
 ) -> AuthResponse:
     """Public — redeem an invite to create the teammate's login, then sign them in. Somebody
     who comes back and has a second step gets no token: they sign in with it."""
-    try:
-        async with SignInLimits.of(request).attempt():
-            admin = await TeamService(session).accept_invite(
-                payload.token, payload.full_name, payload.password
-            )
-    except TeamError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    async with SignInLimits.of(request).attempt():
+        admin = await TeamService(session).accept_invite(
+            payload.token, payload.full_name, payload.password
+        )
     token = "" if admin.totp_enabled else create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=admin_summary(admin))

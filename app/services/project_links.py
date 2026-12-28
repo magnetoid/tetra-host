@@ -8,10 +8,14 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ScheduledJob, TenantResource, UptimeMonitor, WorkspaceProject
+from app.services.refusals import Refused
 
 
-class ProjectNotFound(Exception):
+class ProjectNotFound(Refused):
     """No project of the team has that address."""
+
+    def __init__(self) -> None:
+        super().__init__("Project not found.", 404)
 
 
 async def project_id_of(session: AsyncSession, tenant_id: str, slug: str) -> str:
@@ -21,7 +25,7 @@ async def project_id_of(session: AsyncSession, tenant_id: str, slug: str) -> str
         )
     )
     if found is None:
-        raise ProjectNotFound(slug)
+        raise ProjectNotFound
     return str(found)
 
 
