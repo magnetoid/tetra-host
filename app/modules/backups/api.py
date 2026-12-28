@@ -21,13 +21,14 @@ from app.models.backup import MANUAL, Backup, BackupPlan, BackupStorage
 from app.modules.backups import service
 from app.modules.backups.nightly import start_work
 from app.modules.backups.restore import BackupNotFound, Restores, WrongName
-from app.modules.backups.runner import BackupRunner, aware
+from app.modules.backups.runner import BackupRunner
 from app.modules.backups.setup import confirm_recovery_key, connect_storage, new_recovery_key
 from app.modules.backups.stores import BackupsNotReady
 from app.services.audit import record
 from app.services.backblaze import Backblaze
 from app.services.docker_engine import DockerEngineError
 from app.services.http import ProviderAPIError
+from app.times import aware
 
 router = APIRouter(
     prefix="/api/v1/backups", tags=["api"], dependencies=[Depends(require_plugin("backups"))]

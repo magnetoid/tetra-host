@@ -94,3 +94,34 @@ class OwnerLink(BaseModel):
 class AccountMade(BaseModel):
     account: AccountRow
     link: OwnerLink
+
+
+class TenantCreateRequest(BaseModel):
+    name: str
+    slug: str
+
+
+class TenantAdminCreateRequest(BaseModel):
+    tenant_slug: str
+    email: str
+    full_name: str
+    password: str
+
+
+class TenantResourceSummary(BaseModel):
+    id: str
+    tenant_id: str
+    tenant_slug: str
+    tenant_name: str
+    provider: str
+    resource_type: str
+    external_id: str
+    display_name: str
+
+
+class TenantResourceCreateRequest(BaseModel):
+    tenant_slug: str
+    provider: str
+    resource_type: str
+    external_id: str
+    display_name: str

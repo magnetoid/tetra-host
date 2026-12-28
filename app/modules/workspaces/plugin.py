@@ -1,17 +1,14 @@
-from fastapi import FastAPI
+"""API-only: the console renders the hierarchy; no Jinja nav entry."""
 
-from app.modules.workspaces.routes import router
-from app.plugins import PluginMeta
+from app.modules.workspaces.api import router
+from app.plugins import Plugin, PluginMeta
 
-
-class WorkspacesPlugin:
-    # API-only: the console renders the hierarchy; no Jinja nav entry.
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "workspaces",
         "Workspaces",
         "Team → project → environment → app hierarchy",
         core=True,
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+    ),
+    router,
+)

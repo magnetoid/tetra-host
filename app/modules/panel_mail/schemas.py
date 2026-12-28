@@ -3,7 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 
-class MailSetup(BaseModel):
+class PanelMailSetup(BaseModel):
     host: str
     port: int
     security: str

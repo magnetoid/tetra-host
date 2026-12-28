@@ -31,7 +31,8 @@ be switched on and off at runtime.
   strings and `admin`/`member` behave the same.
 - The plugin boundary covers only the legacy Jinja routes. All of `/api/v1` lives in
   `app/api/routes.py` (4,494 lines, 167 endpoints). Console nav is hard-coded. *(Since ADR 0020 every
-  endpoint of a plugin is guarded and the new console's menu comes from the manifests.)*
+  endpoint of a plugin is guarded and the new console's menu comes from the manifests. Since 2026-12-28
+  that file is gone: each module has its endpoints in its own `api.py`.)*
 - No payment provider, invoices, white-label, or provider abstraction. Production runs on SQLite.
 
 ## Market inputs (researched 2026-11)

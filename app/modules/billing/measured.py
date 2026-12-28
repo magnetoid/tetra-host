@@ -4,7 +4,7 @@
 """
 
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import datetime
 from time import time
 
 from sqlalchemy import BigInteger, cast, extract, func, select
@@ -18,6 +18,7 @@ from app.modules.analytics.service import Span
 from app.modules.console.view import Out
 from app.modules.workspaces.service import WorkspaceService
 from app.services.plugin_state import PluginStateService
+from app.times import aware
 
 PERIODS = ("24h", "7d", "30d")
 _DAY = 86_400
@@ -99,8 +100,7 @@ class MeasuredUseOut(Out):
 
 
 def _moment(at: datetime) -> float:
-    # SQLite gives the time without its zone.
-    return (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp()
+    return aware(at).timestamp()
 
 
 def _sum(values) -> int | None:

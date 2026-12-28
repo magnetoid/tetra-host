@@ -7,8 +7,8 @@ import pytest
 
 from app.db import session_scope
 from app.models import Deployment, TenantResource
-from app.models.deployment import utc_now
 from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.times import utc_now
 from tests.deploy_fakes import FIRST, GIT, host  # noqa: F401
 from tests.plugin_people import team_id
 from tests.test_console_projects import API, never_live, shop, wait  # noqa: F401

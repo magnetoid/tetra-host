@@ -1,17 +1,14 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.times import utc_now
 
 ROLE_PLATFORM_ADMIN = "platform_admin"
 ROLE_OWNER = "owner"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class AdminUser(Base):

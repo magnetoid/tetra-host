@@ -1,14 +1,11 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
+from app.times import utc_now
 
 
 class TenantSSOConfig(Base):

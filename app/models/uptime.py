@@ -1,18 +1,15 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 UPTIME_UNKNOWN = "unknown"
 UPTIME_UP = "up"
 UPTIME_DOWN = "down"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class UptimeMonitor(Base):

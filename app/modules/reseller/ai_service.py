@@ -25,12 +25,12 @@ from app.models.tenant_resource import (
     TenantResource,
 )
 from app.modules.billing.credits import CreditService
-from app.modules.console.view import aware
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
 from app.services.plugin_settings import plugin_settings
 from app.services.tenant_resources import TenantResourceFilter
+from app.times import aware
 
 logger = logging.getLogger(__name__)
 

@@ -1,15 +1,11 @@
-from fastapi import FastAPI
+"""What ``apps/console`` reads about projects. Its screens are declared in ``modules/core``."""
 
-from app.modules.console.routes import router
-from app.modules.console.team_routes import router as team_router
-from app.plugins import PluginMeta
+from app.modules.console.api import router
+from app.modules.console.team_api import router as team_router
+from app.plugins import Plugin, PluginMeta
 
-
-class ConsolePlugin:
-    """What ``apps/console`` reads about projects. Its screens are declared in ``modules/core``."""
-
-    meta = PluginMeta("console", "Console", "Projects as the console shows them", core=True)
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
-        app.include_router(team_router)
+plugin = Plugin(
+    PluginMeta("console", "Console", "Projects as the console shows them", core=True),
+    router,
+    team_router,
+)

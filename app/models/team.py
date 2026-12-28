@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import DateTime, ForeignKey, String
@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
+from app.times import aware, utc_now
 
 # Assignable tenant roles for invited teammates. `owner` and `platform_admin`
 # are deliberately NOT invitable by a team: an owner is made from somebody who is in it, or by a
@@ -26,10 +27,6 @@ INVITE_REVOKED = "revoked"
 
 # How long a fresh invite link stays valid.
 INVITE_TTL_DAYS = 14
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def default_expiry() -> datetime:
@@ -64,8 +61,5 @@ class TenantInvite(Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def is_redeemable(self, *, now: datetime | None = None) -> bool:
-        moment = now or utc_now()
-        expires = self.expires_at
-        if expires is not None and expires.tzinfo is None:
-            expires = expires.replace(tzinfo=UTC)
-        return self.status == INVITE_PENDING and (expires is None or expires > moment)
+        ends = self.expires_at and aware(self.expires_at)
+        return self.status == INVITE_PENDING and (ends is None or ends > (now or utc_now()))

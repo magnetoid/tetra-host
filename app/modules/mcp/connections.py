@@ -26,17 +26,17 @@ from app.db import session_scope
 from app.models import AdminUser, AiAppCode, AiAppToken, ApiToken
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.ai_app import ACCESS, REFRESH
-from app.models.api_token import KIND_MCP, utc_now
+from app.models.api_token import KIND_MCP
 from app.modules.mcp.service import LONGEST_NAME, allowed
 from app.services.api_tokens import (
     USE_NOTED_EVERY,
     ApiTokenService,
-    as_utc,
     has_expired,
     hash_token,
 )
 from app.services.audit import record
 from app.services.plugin_state import PluginStateService
+from app.times import aware, utc_now
 
 LOOKS, CHANGES = "tetra:read", "tetra:write"
 ACCESS_TOKEN = "tetra_access_"
@@ -70,7 +70,7 @@ class Tokens:
 
 def end_after_use(row: ApiToken, now: datetime) -> datetime:
     """When a connection used at ``now`` ends: 90 days later, but no more than a year in all."""
-    return min(now + _UNUSED_LASTS, as_utc(row.created_at) + _LONGEST)
+    return min(now + _UNUSED_LASTS, aware(row.created_at) + _LONGEST)
 
 
 class Connections:
@@ -123,7 +123,7 @@ class Connections:
         if redirect_uri not in (None, row.redirect_uri) or not _proves(verifier, row.challenge):
             raise InvalidGrant
         now = utc_now()
-        if as_utc(row.expires_at) < now:
+        if aware(row.expires_at) < now:
             raise InvalidGrant
         scope = await self._scope(key)
         if not await self._use(AiAppCode, row.id, now):
@@ -151,7 +151,7 @@ class Connections:
         await self._session.refresh(row, with_for_update=True)
         if row.replaced:
             raise InvalidGrant
-        if row.used_at is None or now - as_utc(row.used_at) > _ANSWER_MAY_BE_LOST:
+        if row.used_at is None or now - aware(row.used_at) > _ANSWER_MAY_BE_LOST:
             raise await self._ended(row.connection_id)
         given = (AiAppToken.came_from == row.id, AiAppToken.replaced.is_(False))
         await self._session.execute(
@@ -164,7 +164,7 @@ class Connections:
     async def by_access(self, token: str) -> ApiToken | None:
         """The connection that an access token opens. Notes that it was used."""
         row, now = await self._token(token, ACCESS), utc_now()
-        if row is None or row.replaced or row.expires_at is None or as_utc(row.expires_at) < now:
+        if row is None or row.replaced or row.expires_at is None or aware(row.expires_at) < now:
             return None
         key = await self._keys.valid(row.connection_id)
         if key is None or await ai_app_person(self._session, key) is None:
@@ -176,7 +176,7 @@ class Connections:
                 await self._session.commit()
                 return None
         # Saved at once, and not at every use, as in ``ApiTokenService.authenticate``.
-        if first or key.last_used_at is None or now - as_utc(key.last_used_at) > USE_NOTED_EVERY:
+        if first or key.last_used_at is None or now - aware(key.last_used_at) > USE_NOTED_EVERY:
             key.last_used_at, key.expires_at = now, end_after_use(key, now)
             await self._session.commit()
         return key

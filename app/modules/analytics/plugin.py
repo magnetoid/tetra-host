@@ -1,13 +1,10 @@
-from fastapi import FastAPI
+"""What reads the router's log is in counting.py."""
 
 from app.modules.analytics.api import apps_router, router
-from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
+from app.plugins import Choice, Contributes, Item, Plugin, PluginMeta, Setting
 
-
-class AnalyticsPlugin:
-    # /api/v1/apps/{project}/analytics, for `tetra` and AI apps, is in api/routes.py; what the
-    # console reads is in api.py, and what reads the router's log is in counting.py.
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "analytics", "Analytics", "Requests, visitors and top pages, counted from the server's log",
         contributes=Contributes(
             menu=(Item("analytics.analytics", "Analytics", 25),),
@@ -25,11 +22,7 @@ class AnalyticsPlugin:
                 "but not as page views or visitors.",
             ),
         ),
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
-        app.include_router(apps_router)
-
-
-plugin = AnalyticsPlugin()
+    ),
+    router,
+    apps_router,
+)

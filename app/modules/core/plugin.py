@@ -1,14 +1,11 @@
-from fastapi import FastAPI
+"""The panel itself. It declares its screens the same way as any other plugin."""
 
 from app.models.admin import ROLE_PLATFORM_ADMIN
-from app.modules.core.routes import router
-from app.plugins import Contributes, Item, PluginMeta
+from app.modules.core.api import router
+from app.plugins import Contributes, Item, Plugin, PluginMeta
 
-
-class CorePlugin:
-    """The panel itself. It declares its screens the same way as any other plugin."""
-
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "core", "Core", "Projects, deployments, settings and plugins",
         core=True,
         contributes=Contributes(
@@ -58,7 +55,6 @@ class CorePlugin:
                 Item("core.project", "Project from Git", 10, "Connect a repository and deploy it", in_project="App from Git"),
             ),
         ),
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+    ),
+    router,
+)

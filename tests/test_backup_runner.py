@@ -26,10 +26,11 @@ from app.db import session_scope
 from app.models.backup import BackupPlan, BackupStorage
 from app.models.plugin_state import PluginSwitch
 from app.modules.backups import runner as runner_module
-from app.modules.backups.runner import GB, NO_ROOM_HERE, STILL, aware
+from app.modules.backups.runner import GB, NO_ROOM_HERE, STILL
 from app.services.app_turns import standing_still
 from app.services.docker_engine import DockerEngineError
 from app.services.restic import ResticError
+from app.times import aware
 
 DAY = timedelta(days=1)
 

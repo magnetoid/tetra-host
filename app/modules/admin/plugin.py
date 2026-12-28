@@ -1,14 +1,14 @@
-from fastapi import FastAPI
-
+from app.modules.admin.api import router as api_router
 from app.modules.admin.routes import router
-from app.plugins import PluginMeta
+from app.modules.infra.api import router as infra_router
+from app.plugins import Plugin, PluginMeta
 
-
-class AdminPlugin:
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "admin", "Admin", "Platform administration",
         audience="platform_admin", core=True, nav_label="Admin", nav_href="/admin",
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+    ),
+    api_router,
+    infra_router,
+    router,
+)

@@ -17,14 +17,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from strawberry.fastapi import GraphQLRouter
 
-from app.api import contracts
 from app.api.graphql import types
 from app.api.security import read_api_token
 from app.db.session import DB_SESSION
 from app.models import AdminUser
 from app.modules.apps.service import AppsService
 from app.modules.auth.service import AuthService
+from app.modules.dns.schemas import DNSRecordSummary, DNSZoneSummary
 from app.modules.dns.service import DnsService
+from app.modules.mail.schemas import MailboxSummary, MailDomainSummary
 from app.modules.mail.service import MailService
 from app.services.http import ProviderAPIError
 from app.services.password_mark import signed_in_since
@@ -129,8 +130,8 @@ class Query:
         zones, records, selected = await service.load_for_tenant(info.context["session"], admin.tenant_id)
         return types.Dns(
             selected_zone=selected or "",
-            zones=[types.DnsZone(**contracts.DNSZoneSummary(**z.model_dump()).model_dump()) for z in zones],
-            records=[types.DnsRecord(**contracts.DNSRecordSummary(**r.model_dump()).model_dump()) for r in records],
+            zones=[types.DnsZone(**DNSZoneSummary(**z.model_dump()).model_dump()) for z in zones],
+            records=[types.DnsRecord(**DNSRecordSummary(**r.model_dump()).model_dump()) for r in records],
         )
 
     @strawberry.field(description="Mail domains + mailboxes for the current tenant.")
@@ -139,8 +140,8 @@ class Query:
         service = MailService(info.context["request"])
         domains, mailboxes = await service.load_for_tenant(info.context["session"], admin.tenant_id)
         return types.Mail(
-            domains=[types.MailDomain(**contracts.MailDomainSummary(**d.model_dump()).model_dump()) for d in domains],
-            mailboxes=[types.Mailbox(**contracts.MailboxSummary(**m.model_dump()).model_dump()) for m in mailboxes],
+            domains=[types.MailDomain(**MailDomainSummary(**d.model_dump()).model_dump()) for d in domains],
+            mailboxes=[types.Mailbox(**MailboxSummary(**m.model_dump()).model_dump()) for m in mailboxes],
         )
 
 

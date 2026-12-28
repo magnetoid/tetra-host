@@ -1,10 +1,11 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import JSON, ColumnElement, DateTime, String, Text, or_
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 # Deployment status — the small, legible state model (Vercel-style).
 STATUS_QUEUED = "queued"
@@ -21,10 +22,6 @@ KIND_MADE_LIVE = "made_live"
 # ``builder`` of an app that did not come from Git.
 BUILDER_IMPORT = "import"
 BUILDER_TEMPLATE = "app"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class Deployment(Base):

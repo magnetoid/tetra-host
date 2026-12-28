@@ -5,13 +5,14 @@ progress (services, ports, volumes, probe results) shown to operators; ``secret_
 holds the encrypted source compose + .env, from which every step re-derives its stack.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import JSON, DateTime, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 IMPORT_PLANNED = "planned"
 IMPORT_STAGING = "staging"
@@ -26,10 +27,6 @@ IMPORT_FINALIZING = "finalizing"
 IMPORT_FINALIZED = "finalized"
 
 IMPORT_BUSY_STATES = {IMPORT_STAGING, IMPORT_CUTTING_OVER, IMPORT_ROLLING_BACK, IMPORT_FINALIZING}
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class ImportRun(Base):

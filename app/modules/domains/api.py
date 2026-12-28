@@ -1,18 +1,32 @@
-"""`/api/v1`: what the console's Domains screens need besides the endpoints in ``api/routes.py``."""
+"""`/api/v1/domains`: the apps' own domains, for `tetra`, AI apps and the console, and which of them get
+a certificate."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.contracts import DomainSummary, NewAddress, ProjectAddresses, RoutingStatus
+from app.api.answers import ActionResponse, ProviderSummary, engine_error, paginate
 from app.api.deps import get_current_api_admin, require_team_manager
 from app.config import get_settings
 from app.db import DB_SESSION
 from app.models import AdminUser, WorkspaceApp
 from app.models.admin import ROLE_PLATFORM_ADMIN
+from app.models.domain import DOMAIN_VERIFIED
 from app.models.team import TEAM_MANAGERS
 from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION
-from app.modules.console.routes import get_console
+from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
+from app.modules.domains.overview import DomainsOverviewService
+from app.modules.domains.schemas import (
+    DomainOverviewEntry,
+    DomainRequest,
+    DomainsOverviewResponse,
+    DomainSummary,
+    NewAddress,
+    ProjectAddresses,
+    RoutingStatus,
+)
 from app.modules.domains.service import IMPORTED, DomainsService
 from app.modules.domains.summaries import domain_summaries, domain_summary
 from app.services.app_origin import app_origin
@@ -100,3 +114,115 @@ async def api_console_add_domain(
     # Looking takes seconds, in which nobody else could write.
     await session.commit()
     return await domain_summary(request, domain)
+
+
+@router.get("/domains/overview", response_model=DomainsOverviewResponse)
+async def api_domains_overview(
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> DomainsOverviewResponse:
+    """Every domain the account owns, joined by apex: DNS zone, mail and the
+    hostnames routed to its services. A provider that is down degrades only its part."""
+    overview = await DomainsOverviewService(request, session).load(current_admin.tenant_id)
+    return DomainsOverviewResponse(
+        providers=[ProviderSummary(**asdict(p)) for p in overview.providers],
+        domains=[DomainOverviewEntry.model_validate(asdict(d)) for d in overview.domains],
+    )
+
+
+@router.post("/domains", response_model=DomainSummary)
+async def api_add_domain(
+    payload: DomainRequest,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_team_manager),
+) -> DomainSummary:
+    service = DomainsService()
+    try:
+        domain = await service.add_for_tenant(
+            session, current_admin.tenant_id, project=payload.project, hostname=payload.hostname
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    except DockerEngineError as exc:
+        raise engine_error(exc) from exc
+    record(session, current_admin, "domain.add", domain.hostname)
+    # Looking takes seconds, in which nobody else could write.
+    await session.commit()
+    return await domain_summary(request, domain)
+
+
+@router.get("/domains", response_model=list[DomainSummary])
+async def api_list_domains(
+    request: Request,
+    response: Response,
+    project: str | None = None,
+    under: str | None = None,
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> list[DomainSummary]:
+    """``under`` leaves only this domain and the names below it."""
+    service = DomainsService()
+    domains = await service.list_for_tenant(session, current_admin.tenant_id, project)
+    if under:
+        apex = under.strip(".").lower()
+        domains = [d for d in domains if f".{d.hostname}".endswith(f".{apex}")]
+    return await domain_summaries(request, paginate(response, domains, limit, offset))
+
+
+@router.post("/domains/{domain_id}/verify", response_model=DomainSummary)
+async def api_verify_domain(
+    domain_id: str,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_team_manager),
+) -> DomainSummary:
+    service = DomainsService.for_request(request)
+    before = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
+    proven = before is not None and before.status == DOMAIN_VERIFIED
+    try:
+        domain = await service.verify_for_tenant(session, current_admin.tenant_id, domain_id)
+    except DockerEngineError as exc:
+        raise engine_error(exc) from exc
+    if not proven:
+        record(session, current_admin, "domain.verify", domain.hostname)
+        await session.commit()
+    return await domain_summary(request, domain)
+
+
+@router.delete("/domains/{domain_id}", response_model=ActionResponse)
+async def api_delete_domain(
+    domain_id: str,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_team_manager),
+) -> ActionResponse:
+    service = DomainsService.for_request(request)
+    domain = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
+    if domain is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Domain not found.")
+    try:
+        await service.delete_for_tenant(session, current_admin.tenant_id, domain_id)
+    except DockerEngineError as exc:
+        raise engine_error(exc) from exc
+    record(session, current_admin, "domain.delete", domain.hostname)
+    await session.commit()
+    message = f"{domain.hostname} is deleted."
+    if await service.still_answers(domain):
+        message += " The app still opens there until its next deployment."
+    return ActionResponse(message=message)
+
+
+@router.get("/edge/ask")
+async def api_edge_ask(
+    domain: str = "",
+    session: AsyncSession = DB_SESSION,
+) -> dict[str, bool]:
+    """Caddy On-Demand TLS 'ask' endpoint — unauthenticated by design (Caddy is the
+    caller); answers 200 only for a verified tenant domain, else 404. No data leaks."""
+    if await DomainsService().is_hostname_verified(session, domain):
+        return {"ok": True}
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown domain.")

@@ -69,11 +69,11 @@ sudo ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='***' bash scripts/bootstrap-a
 
 ## Architecture in one paragraph
 
-Every feature is a plugin module (`app/modules/<name>/plugin.py` + `service.py`) mounted by a
+Every feature is a plugin module (`app/modules/<name>/plugin.py` + `api.py` + `service.py`) mounted by a
 registry; route handlers stay thin and all provider/domain logic lives in service classes that
 call out through one retrying HTTP helper (`app/services/http.py`). Three surfaces share those
 services: the server-rendered admin panel, the `/api/v1` JSON contract (typed with Pydantic in
-`app/api/contracts.py`), and — consuming that contract — the Next.js console, the `tetra` CLI,
+each module's `api.py` and `schemas.py`), and — consuming that contract — the Next.js console, the `tetra` CLI,
 and the MCP server. Dashboard ↔ CLI ↔ MCP parity is a charter rule; multi-tenant isolation is a
 hard requirement, not a feature flag.
 

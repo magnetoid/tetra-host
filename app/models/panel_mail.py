@@ -1,21 +1,18 @@
 """The panel's own email: how it is sent, what waits to be sent, and links for a new password."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 THE_ROW = "panel"
 MAIL_QUEUED = "queued"
 MAIL_SENT = "sent"
 MAIL_FAILED = "failed"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _id() -> str:

@@ -1,14 +1,12 @@
-from fastapi import FastAPI
+"""Plans, credits and what a team uses. Limits stay enforced when it is off, and nothing is measured
+for a team without it. Which plans there are is in ``modules/plans``."""
 
 from app.modules.billing.api import router
-from app.plugins import Contributes, Item, PluginMeta
+from app.modules.plans.api import router as plans_router
+from app.plugins import Contributes, Item, Plugin, PluginMeta
 
-
-class UsagePlugin:
-    """Plans, credits and what a team uses. Limits stay enforced when it is off, and nothing is
-    measured for a team without it. Plans and credits are in api/routes.py."""
-
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "usage", "Usage and billing", "Plans, limits and what you use",
         contributes=Contributes(
             menu=(Item("usage.usage", "Usage", 40),),
@@ -17,10 +15,7 @@ class UsagePlugin:
                 Item("usage.ai-credits", "AI credits", 50),
             ),
         ),
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
-
-
-plugin = UsagePlugin()
+    ),
+    router,
+    plans_router,
+)

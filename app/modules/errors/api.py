@@ -1,22 +1,27 @@
-"""`/api/v1/console/projects/{slug}/...`: an app's crashes, for the console's Errors card."""
+"""An app's crashes: `/api/v1/apps/{project}/errors` for `tetra` and AI apps, and the Errors card of the console."""
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_plugin
+from app.api.deps import get_current_api_admin, require_plugin
 from app.db import DB_SESSION
+from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION
-from app.modules.console.routes import get_console
+from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
+from app.modules.errors.schemas import ErrorDiagnosis, ProjectErrors
 from app.modules.errors.service import ErrorsService
 from app.services.engine_apps import EngineAppNotFound
 from app.services.http import ProviderAPIError
 
 router = APIRouter(
     prefix="/api/v1/console/projects", tags=["api"], dependencies=[Depends(require_plugin("errors"))]
+)
+apps_router = APIRouter(
+    prefix="/api/v1/apps", tags=["api"], dependencies=[Depends(require_plugin("errors"))]
 )
 
 NO_APP = "Add an app first. Crashes are collected per app."
@@ -117,4 +122,62 @@ async def api_console_explain_error(
     issue, diagnosis = result
     return ExplanationOut(
         title=str(issue.get("title") or ""), culprit=str(issue.get("culprit") or ""), **diagnosis.to_dict()
+    )
+
+
+@apps_router.get("/{project}/errors", response_model=ProjectErrors)
+async def api_app_errors(
+    project: str,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> ProjectErrors:
+    service = ErrorsService(request)
+    try:
+        data = await service.get_errors_for_project(
+            session, current_admin.tenant_id, project
+        )
+    except EngineAppNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
+    except ProviderAPIError as exc:
+        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    return ProjectErrors(**data)
+
+
+@apps_router.get(
+    "/{project}/errors/{issue_id}/explain", response_model=ErrorDiagnosis
+)
+async def api_explain_error(
+    project: str,
+    issue_id: str,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> ErrorDiagnosis:
+    """Diagnose a captured runtime error and suggest fixes (``tetra ai explain-error``).
+
+    Always runs the offline heuristic analyzer; enriches with the Anthropic API when
+    ANTHROPIC_API_KEY is configured (best-effort, falls back to the heuristic)."""
+    service = ErrorsService(request)
+    try:
+        result = await service.diagnose_error_for_project(
+            session, current_admin.tenant_id, project, issue_id
+        )
+    except EngineAppNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
+    except ProviderAPIError as exc:
+        status_code = exc.status_code or status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Error not found, or error tracking is not configured for this app.",
+        )
+    issue, diagnosis = result
+    return ErrorDiagnosis(
+        issue_id=issue_id,
+        title=str(issue.get("title") or ""),
+        culprit=str(issue.get("culprit") or ""),
+        **diagnosis.to_dict(),
     )

@@ -18,6 +18,7 @@ from app.modules.apps.service import AppsService
 from app.modules.databases.service import DatabasesService
 from app.services.app_turns import being_installed
 from app.services.docker_engine import DockerEngine
+from app.times import aware
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ async def take_back_unfinished(app: FastAPI, cut_off: Collection[str]) -> None:
                 record = resource and (resource.tenant_id, resource.external_id)
             if not record:  # Somebody removed it by hand.
                 await session.delete(row)
-            elif row.created_at.replace(tzinfo=UTC) < datetime.now(UTC) - LONG_AGO:
+            elif aware(row.created_at) < datetime.now(UTC) - LONG_AGO:
                 # A panel from before these marks may have run since, and let people use it.
                 logger.warning("'%s' was cut off while it was installed, but long ago; it is kept", record[1])
                 await session.delete(row)

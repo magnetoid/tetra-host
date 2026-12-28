@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from secrets import token_urlsafe
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AdminUser, ApiToken
-from app.models.api_token import KIND_API, utc_now
+from app.models.api_token import KIND_API
+from app.times import aware, utc_now
 
 TOKEN_PREFIX = "tetra_"
 SCOPES = ("read", "full")
@@ -44,13 +45,8 @@ class CreatedToken:
     secret: str  # full plaintext — shown once, never persisted
 
 
-def as_utc(time: datetime) -> datetime:
-    """Stored naive (SQLite) → assume UTC so comparisons are tz-aware."""
-    return time if time.tzinfo else time.replace(tzinfo=UTC)
-
-
 def has_expired(row: ApiToken) -> bool:
-    return row.expires_at is not None and as_utc(row.expires_at) < utc_now()
+    return row.expires_at is not None and aware(row.expires_at) < utc_now()
 
 
 class ApiTokenService:
@@ -153,7 +149,7 @@ class ApiTokenService:
             return None
         # Not at every use, and saved at once: SQLite lets one session write at a time, and this
         # one stays open for as long as the request takes.
-        if row.last_used_at is None or utc_now() - as_utc(row.last_used_at) > USE_NOTED_EVERY:
+        if row.last_used_at is None or utc_now() - aware(row.last_used_at) > USE_NOTED_EVERY:
             row.last_used_at = utc_now()
             await self._session.commit()
         return row

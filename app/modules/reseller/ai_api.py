@@ -1,280 +1,215 @@
-"""`/api/v1/console/projects/{slug}/ai-access`: a project's AI keys, OpenRouter runtime keys with a
-monthly spending limit.
+"""`/api/v1/ai`: models, a team's keys, and what it spends. What a project shows of them is in
+``ai_project_api.py``."""
 
-A new key is answered once and kept nowhere; only its hash is recorded. What a key has used and its
-limit are OpenRouter's, read on every listing.
-"""
-
-import asyncio
-
-from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_plugin
+from app.api.answers import paginate, project_of
+from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
 from app.db import DB_SESSION
-from app.models.tenant_resource import PROVIDER_OPENROUTER, RESOURCE_TYPE_AI_KEY, TenantResource
-from app.modules.console.routes import get_console
-from app.modules.console.service import ConsoleService
-from app.modules.console.view import Out
+from app.models import AdminUser
 from app.modules.reseller.ai_service import AiResellerService
-from app.modules.reseller.service import ResellerError
-from app.modules.workspaces.service import WorkspaceService
-from app.services.audit import record
-from app.services.http import ProviderAPIError
-from app.services.openrouter import MODE_KEYS, OPENROUTER_API
-
-router = APIRouter(
-    prefix="/api/v1/console/projects", tags=["api"], dependencies=[Depends(require_plugin("ai"))]
+from app.modules.reseller.schemas import (
+    AiChatRequest,
+    AiChatResponse,
+    AiChatUsage,
+    AiKeyCreated,
+    AiKeyProvisionRequest,
+    AiKeySummary,
+    AiKeyUpdateRequest,
+    AiModelSummary,
+    AiStatusResponse,
+    AiUsageEventSummary,
+    AiUsageReport,
 )
+from app.modules.reseller.service import ResellerError
+from app.services.http import ProviderAPIError
+from app.services.project_links import project_slugs
 
-NOT_SET_UP = "AI access isn't set up on this platform yet."
-NO_NAME = "Give the key a name."
-NO_LIMIT = "Set a monthly limit above $0."
+router = APIRouter(prefix="/api/v1", tags=["api"])
 
-
-class KeyOut(Out):
-    """``used`` is this month's spending in dollars. ``known`` is False when OpenRouter didn't
-    answer, and then the limit and use are unknown."""
-
-    hash: str
-    label: str
-    limit: float | None
-    used: float
-    disabled: bool
-    known: bool
+_ON = [Depends(require_plugin("ai"))]
+# Making, changing or buying: owners and admins only, as in the console.
+_WRITE = [*_ON, Depends(require_team_manager)]
 
 
-class AiAccessOut(Out):
-    """``unlinked`` are the team's keys of no project. ``configured``: new ones can be made."""
-
-    keys: list[KeyOut]
-    unlinked: list[KeyOut]
-    configured: bool
-
-
-class KeyMade(Out):
-    """The secret is shown this once. Apps send it to ``base_url``."""
-
-    key: KeyOut
-    secret: str
-    base_url: str
+def _ai_model_summary(model: dict) -> AiModelSummary:
+    pricing = model.get("pricing") if isinstance(model.get("pricing"), dict) else {}
+    return AiModelSummary(
+        id=str(model.get("id") or ""),
+        name=str(model.get("name") or ""),
+        context_length=int(model.get("context_length") or 0),
+        prompt_price=str((pricing or {}).get("prompt") or ""),
+        completion_price=str((pricing or {}).get("completion") or ""),
+    )
 
 
-class KeyIn(BaseModel):
-    label: str
-    limit: float
+def _ai_key_summary(data: dict, projects: dict[str, str] | None = None) -> AiKeySummary:
+    return AiKeySummary(
+        project=(projects or {}).get(data.get("project_id") or "", ""),
+        hash=str(data.get("hash") or ""),
+        label=str(data.get("label") or ""),
+        name=str(data.get("name") or ""),
+        limit=data.get("limit"),
+        usage=float(data.get("usage") or 0),
+        usage_monthly=(
+            float(data["usage_monthly"]) if data.get("usage_monthly") is not None else None
+        ),
+        unknown=bool(data.get("unknown")),
+        disabled=bool(data.get("disabled")),
+    )
 
 
-class KeyChange(BaseModel):
-    limit: float | None = None
-    disabled: bool | None = None
+@router.get("/ai/models", response_model=list[AiModelSummary], dependencies=_ON)
+async def api_ai_models(
+    request: Request,
+    response: Response,
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    _: AdminUser = Depends(get_current_api_admin),
+) -> list[AiModelSummary]:
+    """The resellable OpenRouter model catalog."""
+    try:
+        models = await AiResellerService(request).list_models()
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return paginate(response, [_ai_model_summary(m) for m in models], limit, offset)
 
 
-def _money(amount: float) -> str:
-    return f"${amount:.0f}" if amount == int(amount) else f"${amount:.2f}"
+@router.get("/ai/keys", response_model=list[AiKeySummary], dependencies=_ON)
+async def api_ai_keys(
+    request: Request,
+    response: Response,
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> list[AiKeySummary]:
+    keys = await AiResellerService(request).list_keys_for_tenant(session, current_admin.tenant_id)
+    projects = await project_slugs(session, current_admin.tenant_id or "")
+    return paginate(response, [_ai_key_summary(k, projects) for k in keys], limit, offset)
 
 
-def _used(data: dict) -> float:
-    """This month's spending: OpenRouter's ``usage_monthly``, or all of it when it has none."""
-    monthly = data.get("usage_monthly")
-    return float(monthly if monthly is not None else data.get("usage") or 0)
-
-
-class AiAccess:
-    def __init__(self, console: ConsoleService, session: AsyncSession) -> None:
-        self.console = console
-        self.session = session
-        self.team = console.team
-        self.service = AiResellerService(console.request)
-
-    @property
-    def configured(self) -> bool:
-        return self.service.mode() == MODE_KEYS and bool(self.service.settings.enable_provider_actions)
-
-    def _provider_error(self, exc: Exception) -> HTTPException:
-        if isinstance(exc, ResellerError):
-            return HTTPException(status_code=exc.status_code, detail=exc.message)
-        return HTTPException(status_code=getattr(exc, "status_code", None) or 502, detail=str(exc))
-
-    async def _view(self, row: TenantResource, data: dict | None = None) -> KeyOut:
-        if data is None:
-            try:
-                data = await self.service.client.get_key(row.external_id)
-            except ProviderAPIError:
-                data = None
-        if not data:
-            return KeyOut(hash=row.external_id, label=row.display_name, limit=None, used=0.0,
-                          disabled=False, known=False)
-        limit = data.get("limit")
-        return KeyOut(
-            hash=row.external_id, label=row.display_name or str(data.get("label") or ""),
-            limit=float(limit) if limit is not None else None, used=_used(data),
-            disabled=bool(data.get("disabled")), known=True,
+@router.post("/ai/keys", response_model=AiKeyCreated, dependencies=_WRITE)
+async def api_ai_provision_key(
+    payload: AiKeyProvisionRequest,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> AiKeyCreated:
+    """Provision a per-tenant OpenRouter runtime key (secret returned once)."""
+    service = AiResellerService(request)
+    project_id = await project_of(session, current_admin, payload.project)
+    try:
+        out = await service.provision_key_for_tenant(
+            session, current_admin.tenant_id,
+            label=payload.label, limit=payload.limit, limit_reset=payload.limit_reset,
+            project_id=project_id,
         )
+    except ResellerError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return AiKeyCreated(
+        key=str(out.get("key") or ""), hash=str(out.get("hash") or ""),
+        label=str(out.get("label") or ""), limit=out.get("limit"),
+    )
 
-    async def project_id(self, slug: str) -> str:
-        return (await self.console.find_project(slug)).id
 
-    async def _rows(self, project_id: str | None) -> list[TenantResource]:
-        """The project's keys, or with None the team's keys of no project."""
-        linked = (
-            TenantResource.project_id.is_(None) if project_id is None
-            else TenantResource.project_id == project_id
+@router.patch("/ai/keys/{key_hash}", response_model=AiKeySummary, dependencies=_WRITE)
+async def api_ai_update_key(
+    key_hash: str,
+    payload: AiKeyUpdateRequest,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> AiKeySummary:
+    service = AiResellerService(request)
+    try:
+        data = await service.update_key_for_tenant(
+            session, current_admin.tenant_id, key_hash,
+            limit=payload.limit, disabled=payload.disabled,
         )
-        return list(
-            await self.session.scalars(
-                select(TenantResource)
-                .where(
-                    TenantResource.tenant_id == self.team,
-                    TenantResource.provider == PROVIDER_OPENROUTER,
-                    TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
-                    linked,
-                )
-                .order_by(TenantResource.created_at)
-            )
-        )
-
-    async def _owned(self, key_hash: str) -> TenantResource:
-        row = await self.session.scalar(
-            select(TenantResource).where(
-                TenantResource.tenant_id == self.team,
-                TenantResource.provider == PROVIDER_OPENROUTER,
-                TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
-                TenantResource.external_id == key_hash,
-            )
-        )
-        if row is None:
-            raise HTTPException(status_code=404, detail="Key not found.")
-        return row
-
-    async def _in(self, slug: str, key_hash: str) -> TenantResource:
-        row = await self._owned(key_hash)
-        if row.project_id != await self.project_id(slug):
-            raise HTTPException(status_code=404, detail="Key not found.")
-        return row
-
-    def _record(self, action: str, slug: str, details: str) -> None:
-        record(self.session, self.console.admin, action, f"{self.team}/{slug}", details)
-
-    async def listing(self, slug: str) -> AiAccessOut:
-        project_id = await self.project_id(slug)
-        return AiAccessOut(
-            # OpenRouter is asked about every key at once, so a slow answer costs one wait.
-            keys=list(await asyncio.gather(*(self._view(r) for r in await self._rows(project_id)))),
-            unlinked=list(await asyncio.gather(*(self._view(r) for r in await self._rows(None)))),
-            configured=self.configured,
-        )
-
-    async def add(self, slug: str, payload: KeyIn) -> KeyMade:
-        project_id = await self.project_id(slug)
-        WorkspaceService.ensure_can_write(self.console.admin)
-        label = " ".join(payload.label.split())[:80]
-        if not label:
-            raise HTTPException(status_code=422, detail=NO_NAME)
-        if payload.limit <= 0:
-            raise HTTPException(status_code=422, detail=NO_LIMIT)
-        if not self.configured:
-            raise HTTPException(status_code=503, detail=NOT_SET_UP)
-        try:
-            out = await self.service.provision_key_for_tenant(
-                self.session, self.team, label=label, limit=payload.limit, limit_reset="monthly",
-                project_id=project_id,
-            )
-        except (ResellerError, ProviderAPIError) as exc:
-            raise self._provider_error(exc) from exc
-        if not out["hash"] or not out["key"]:
-            raise HTTPException(status_code=502, detail="OpenRouter made no key. Try again.")
-        row = await self._owned(out["hash"])
-        self._record("ai.create", slug, f"{label}, {_money(payload.limit)} a month")
-        key = KeyOut(hash=row.external_id, label=label, limit=payload.limit, used=0.0,
-                     disabled=False, known=True)
-        return KeyMade(key=key, secret=out["key"], base_url=OPENROUTER_API)
-
-    async def change(self, slug: str, key_hash: str, payload: KeyChange) -> KeyOut:
-        row = await self._in(slug, key_hash)
-        WorkspaceService.ensure_can_write(self.console.admin)
-        if payload.limit is not None:
-            if payload.limit <= 0:
-                raise HTTPException(status_code=422, detail=NO_LIMIT)
-            try:
-                used = _used(await self.service.client.get_key(key_hash))
-            except ProviderAPIError as exc:
-                raise self._provider_error(exc) from exc
-            if payload.limit < used:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"This key has used ${used:.2f} this month, so the limit can't be lower.",
-                )
-        try:
-            data = await self.service.update_key_for_tenant(
-                self.session, self.team, key_hash, limit=payload.limit, disabled=payload.disabled
-            )
-        except (ResellerError, ProviderAPIError) as exc:
-            raise self._provider_error(exc) from exc
-        if payload.limit is not None:
-            self._record("ai.limit", slug, f"{row.display_name}, {_money(payload.limit)} a month")
-        if payload.disabled is not None:
-            self._record("ai.pause" if payload.disabled else "ai.resume", slug, row.display_name)
-        return await self._view(row, data or None)
-
-    async def move(self, slug: str, key_hash: str) -> KeyOut:
-        row = await self._owned(key_hash)
-        project_id = await self.project_id(slug)
-        WorkspaceService.ensure_can_write(self.console.admin)
-        if row.project_id is not None and row.project_id != project_id:
-            raise HTTPException(status_code=409, detail="This key belongs to another project.")
-        row.project_id = project_id
-        await self.session.flush()
-        self._record("ai.move", slug, row.display_name)
-        return await self._view(row)
-
-    async def remove(self, slug: str, key_hash: str) -> None:
-        row = await self._in(slug, key_hash)
-        WorkspaceService.ensure_can_write(self.console.admin)
-        label = row.display_name
-        try:
-            await self.service.revoke_key_for_tenant(self.session, self.team, key_hash)
-        except (ResellerError, ProviderAPIError) as exc:
-            raise self._provider_error(exc) from exc
-        self._record("ai.revoke", slug, label)
+    except ResellerError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return _ai_key_summary(data)
 
 
-def get_ai_access(
-    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION
-) -> AiAccess:
-    return AiAccess(console, session)
+@router.delete("/ai/keys/{key_hash}", dependencies=_WRITE)
+async def api_ai_revoke_key(
+    key_hash: str,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> dict[str, bool]:
+    service = AiResellerService(request)
+    try:
+        await service.revoke_key_for_tenant(session, current_admin.tenant_id, key_hash)
+    except ResellerError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return {"ok": True}
 
 
-_Ai = Depends(get_ai_access)
+@router.get("/ai/status", response_model=AiStatusResponse, dependencies=_ON)
+async def api_ai_status(
+    request: Request,
+    _: AdminUser = Depends(get_current_api_admin),
+) -> AiStatusResponse:
+    """Which AI billing mode is live + the shared gateway key's remaining balance."""
+    service = AiResellerService(request)
+    credits = await service.platform_credits()
+    total = float(credits.get("total_credits", 0) or 0)
+    used = float(credits.get("total_usage", 0) or 0)
+    return AiStatusResponse(
+        mode=service.mode(),
+        configured=service.mode() != "disabled",
+        platform_credit_usd=max(0.0, total - used),
+        platform_used_usd=used,
+    )
 
 
-@router.get("/{slug}/ai-access", response_model=AiAccessOut)
-async def api_console_ai_access(slug: str, ai: AiAccess = _Ai) -> AiAccessOut:
-    return await ai.listing(slug)
+@router.post("/ai/chat", response_model=AiChatResponse)
+async def api_ai_chat(
+    payload: AiChatRequest,
+    request: Request,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> AiChatResponse:
+    """Gateway chat completion, metered into the tenant's prepaid credit wallet."""
+    service = AiResellerService(request)
+    body = payload.model_dump(exclude_none=True)
+    try:
+        out = await service.chat_for_tenant(session, current_admin.tenant_id, body=body)
+    except ResellerError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    except ProviderAPIError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    return AiChatResponse(
+        completion=out.get("completion", {}),
+        usage=AiChatUsage(**out.get("usage", {})),
+        balance_usd=float(out.get("balance_usd", 0.0)),
+    )
 
 
-@router.post("/{slug}/ai-access", response_model=KeyMade, status_code=201)
-async def api_console_add_ai_key(slug: str, payload: KeyIn, ai: AiAccess = _Ai) -> KeyMade:
-    return await ai.add(slug, payload)
-
-
-@router.patch("/{slug}/ai-access/{key_hash}", response_model=KeyOut)
-async def api_console_change_ai_key(
-    slug: str, key_hash: str, payload: KeyChange, ai: AiAccess = _Ai
-) -> KeyOut:
-    return await ai.change(slug, key_hash, payload)
-
-
-@router.post("/{slug}/ai-access/{key_hash}/move", response_model=KeyOut)
-async def api_console_move_ai_key(slug: str, key_hash: str, ai: AiAccess = _Ai) -> KeyOut:
-    """A key of no project comes into this one."""
-    return await ai.move(slug, key_hash)
-
-
-@router.delete("/{slug}/ai-access/{key_hash}", status_code=204, response_class=Response)
-async def api_console_revoke_ai_key(slug: str, key_hash: str, ai: AiAccess = _Ai) -> Response:
-    """Apps using the key stop getting answers."""
-    await ai.remove(slug, key_hash)
-    return Response(status_code=204)
+@router.get("/ai/usage", response_model=AiUsageReport, dependencies=_ON)
+async def api_ai_usage(
+    request: Request,
+    days: int = 30,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> AiUsageReport:
+    """Per-tenant AI spend: totals, per-model breakdown, and recent metered calls."""
+    data = await AiResellerService(request).usage_for_tenant(
+        session, current_admin.tenant_id, days=max(1, min(days, 365))
+    )
+    return AiUsageReport(
+        total_billed_usd=data["total_billed_usd"],
+        total_cost_usd=data["total_cost_usd"],
+        total_requests=data["total_requests"],
+        by_model=data["by_model"],
+        events=[AiUsageEventSummary(**e) for e in data["events"]],
+    )

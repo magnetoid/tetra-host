@@ -1,14 +1,14 @@
-from fastapi import FastAPI
-
+from app.modules.auth.api import router as api_router
 from app.modules.auth.routes import router
-from app.plugins import PluginMeta
+from app.modules.sso.api import router as sso_router
+from app.plugins import Plugin, PluginMeta
 
-
-class AuthPlugin:
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "auth", "Auth", "Login and sessions",
         core=True, nav_label="Login", nav_href="/auth/login",
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+    ),
+    api_router,
+    sso_router,
+    router,
+)

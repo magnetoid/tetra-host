@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.contracts import AppMount
 from app.api.deps import get_current_api_admin, require_team_manager
 from app.db import DB_SESSION
 from app.models import AdminUser
+from app.modules.deploys.schemas import AppMount
 from app.modules.deploys.volumes import SeenVolume, VolumesOfApp, may_change
 from app.services.app_volumes import Volume, VolumeProblem
 from app.services.audit import record

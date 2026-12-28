@@ -16,7 +16,7 @@ from app.db import DB_SESSION
 from app.models import Domain, Environment, TenantResource, WorkspaceApp
 from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_MAILCOW, RESOURCE_TYPE_MAIL_DOMAIN
-from app.modules.console.routes import get_console
+from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
 from app.modules.domains.overview import registrable_guess

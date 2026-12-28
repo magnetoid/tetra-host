@@ -61,12 +61,12 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 ## Backend architecture (`app/`)
 
 **Plugin-based modules.** Each feature is a module under `app/modules/<name>/` with a `plugin.py`, registered
-in order in [app/modules/\_\_init\_\_.py](app/modules/__init__.py) `load_plugins()` and mounted through the global
-`registry` ([app/plugins.py](app/plugins.py)). Its `PluginMeta` is the **manifest** (ADR 0020): key, label, what it
+in order in [app/modules/installed.py](app/modules/installed.py) `INSTALLED` and mounted through the global
+`registry` ([app/plugins.py](app/plugins.py)). A `plugin.py` is `plugin = Plugin(PluginMeta(...), router, ...)`; only one that has more to do at the start (`backups`) is a class of its own. Its `PluginMeta` is the **manifest** (ADR 0020): key, label, what it
 `requires`, what it `pauses` when off, and what it adds to the panel (`contributes`: menu, project tabs, overview
 cards and services (what a project has besides apps and databases), settings, the tabs, settings and cards of an
 app's own page (`app_tabs`, `app_settings`, `app_cards`, ADR 0024), a domain's tabs, "+ New"), and its own `settings`, which a platform admin sets for their team on
-the plugin's page (`/settings/plugins/<key>`) and code reads with `plugin_settings()` from `app/services/plugin_settings.py`. **To add a feature, create a new module + plugin and add it to `load_plugins()`** —
+the plugin's page (`/settings/plugins/<key>`) and code reads with `plugin_settings()` from `app/services/plugin_settings.py`. **To add a feature, create a new module + plugin and add it to `INSTALLED`** —
 don't bolt routes onto existing modules. `auth`, `public`, `dashboard`, `account`, `admin`, `oidc`, `workspaces`, `domains`
 (with DNS) and `mail` belong to the core, which can't be switched off.
 
@@ -76,15 +76,18 @@ don't bolt routes onto existing modules. `auth`, `public`, `dashboard`, `account
 (`level="platform"` for platform admins' work), and answers 404
 `plugin_disabled` when off. **Sort every new `/api/v1` route in `tests/test_plugin_guards.py`** (it fails until you
 do), and after changing a manifest run `UPDATE_SNAPSHOTS=1 pytest tests/test_plugin_manifests.py`, which writes the
-manifests for `apps/console`. Most of `/api/v1` still lives in `app/api/routes.py` (roadmap phase 1 splits it per
-plugin, guarded by `tests/test_openapi_snapshot.py` — regenerate with `UPDATE_SNAPSHOTS=1` only for intended changes).
+manifests for `apps/console`. The whole of `/api/v1` is guarded by `tests/test_openapi_snapshot.py` — regenerate
+with `UPDATE_SNAPSHOTS=1` only for intended changes. An endpoint's function name is part of that contract.
 
-A module typically has: `routes.py` (thin handlers), `service.py` (business/provider logic), `plugin.py`,
-and sometimes `schemas.py`. Plugins without pages of their own only declare a manifest (`DeclaredPlugin`:
-`uptime`, `errors`, `jobs` as `cron`, `apps` as `templates`, and `reseller` as
-`storage`, `ai` and `addons`); their endpoints are in `app/api/routes.py`. An app's own domains are routes beside it: `app/modules/domains/state.py` says whether one
+A module typically has: `api.py` (its `/api/v1` endpoints, thin handlers), `service.py` (business/provider logic),
+`plugin.py`, and often `schemas.py` (what the endpoints take and answer). `project_api.py` is what a project's page in
+the console shows of it, and `<what>_api.py` a part big enough for a file (`deploys/volumes_api.py`). `routes.py` is only
+for the old server-rendered pages (and `oidc`). What several modules' answers share is `app/api/answers.py`; the current
+time and times with a zone are `app/times.py`. The keys of some plugins aren't their folder's name: `jobs` is `cron`,
+`apps` is `templates`, `billing` is `usage`, and `reseller` holds `storage`, `ai` and `addons`. `dns`, `infra`, `plans`,
+`sso` and `team` have no plugin of their own; another module's mounts their endpoints. An app's own domains are routes beside it: `app/modules/domains/state.py` says whether one
 really opens its app (see "The router and own domains" in `docs/OPERATIONS.md`). `platform_accounts` (every account, for platform admins, ADR 0026), `panel_mail` (the panel's own email, ADR 0030: nothing sends directly, code queues with `Outbox(session).tell` from `app/services/outbox.py` and a text from `app/services/mail_texts.py`; links need `CONSOLE_URL`), `console` (the new console's
-project endpoints), `deploys`, `sso` and `team` are part of the core, the last two service-only. Backups of apps and of the panel are `app/modules/backups/` (restic in a container, see "Backups" in `docs/OPERATIONS.md`); one runs at a time (`ones_turn`), `mail.py` is what a mail server is made of and `mailboxes.py` brings one mailbox back (ADR 0027), and a plugin that keeps something about apps hears of their removal through `app/services/removals.py`. Requests and visitors are counted in `app/modules/analytics/counting.py` from the router's log (`LOG_LABELS` in `app/services/edge.py` make it write one), which the scheduler reads once a minute; no address of a visitor is stored. What apps really use is measured in `app/modules/billing/measuring.py`, beside the scheduler (`usage_hours`, `usage_days`), and read by `measured.py`; `None` there is unknown, never 0. Analytics and errors resolve an engine app through
+project endpoints), `deploys`, `sso` and `team` are part of the core. Backups of apps and of the panel are `app/modules/backups/` (restic in a container, see "Backups" in `docs/OPERATIONS.md`); one runs at a time (`ones_turn`), `mail.py` is what a mail server is made of and `mailboxes.py` brings one mailbox back (ADR 0027), and a plugin that keeps something about apps hears of their removal through `app/services/removals.py`. Requests and visitors are counted in `app/modules/analytics/counting.py` from the router's log (`LOG_LABELS` in `app/services/edge.py` make it write one), which the scheduler reads once a minute; no address of a visitor is stored. What apps really use is measured in `app/modules/billing/measuring.py`, beside the scheduler (`usage_hours`, `usage_days`), and read by `measured.py`; `None` there is unknown, never 0. Analytics and errors resolve an engine app through
 `app/services/engine_apps.py` (`resolve_engine_app`).
 
 **Keep the core clean and simple** (rule `tetra-clean-simple-core`, ADR 0007): `app/main.py` is wiring only,
@@ -104,7 +107,7 @@ go through the shared retrying HTTP helper
 
 **Three entry surfaces share the same services:**
 - Server-rendered HTML/HTMX routes (the `app/modules/*` routers) — session-cookie auth, `require_admin`.
-- A JSON contract API at `/api/v1` ([app/api/routes.py](app/api/routes.py), Pydantic models in `app/api/contracts.py`, token auth in `app/api/security.py`) — this is what the console, the `tetra` CLI, and the MCP server all consume.
+- A JSON contract API at `/api/v1` (each module's `api.py`, with its Pydantic models in `schemas.py`; who is asking in `app/api/deps.py`, tokens in `app/api/security.py`) — this is what the console, the `tetra` CLI, and the MCP server all consume.
 - The MCP server (`tetra mcp serve`, and `/mcp` for people's own AI apps) — a thin AI-agent surface over the same `/api/v1` contract (see Tetra CLI above). Dashboard ↔ CLI ↔ MCP parity is a charter rule.
 
 **App wiring** is in [app/main.py](app/main.py) `create_app()`: middleware (signed `SessionMiddleware`,

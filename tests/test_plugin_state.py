@@ -9,7 +9,7 @@ from sqlalchemy import inspect, select, text
 from app.config import Settings
 from app.db import close_db, init_db, session_scope
 from app.models import AdminUser, AuditEvent, PluginSwitch, Tenant
-from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta, registry
+from app.plugins import Contributes, Item, Plugin, PluginMeta, registry
 from app.services import plugin_state
 from app.services.plugin_state import (
     PLATFORM,
@@ -58,7 +58,7 @@ async def refusal(switching) -> tuple[int, str]:
 def pair(monkeypatch):
     """Two plugins of which one needs the other. None of the panel's own does today."""
     stock, shop = PluginMeta("stock", "Stock", ""), PluginMeta("shop", "Shop", "", requires=("stock",))
-    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(stock), DeclaredPlugin(shop)])
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), Plugin(stock), Plugin(shop)])
 
 
 def state(views) -> dict[str, bool]:
@@ -275,7 +275,7 @@ def test_items_are_sorted_and_only_for_who_may_see_them(monkeypatch):
             new_items=(Item("shop.first", "First", 1), Item("shop.owners", "Owners", 2, roles=("owner",)))
         ),
     )
-    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(shop)])
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), Plugin(shop)])
 
     async def scenario(service, actor):
         owner, member = await service.items(ACME, "owner"), await service.items(ACME, "member")
@@ -295,7 +295,7 @@ def test_admin_items_follow_the_platform_not_the_team(monkeypatch):
     shop = PluginMeta(
         "shop", "Shop", "", contributes=Contributes(admin_sections=(Item("shop.plans", "Plans", 1),))
     )
-    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(shop)])
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), Plugin(shop)])
 
     async def scenario(service, actor):
         async def sections(role):

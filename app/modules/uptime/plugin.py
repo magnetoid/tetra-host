@@ -1,13 +1,11 @@
-from fastapi import FastAPI
+"""The checks themselves are in app/services/uptime.py."""
 
 from app.modules.uptime.api import router
-from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
+from app.modules.uptime.project_api import router as project_router
+from app.plugins import Choice, Contributes, Item, Plugin, PluginMeta, Setting
 
-
-class UptimePlugin:
-    # The checks themselves are in app/services/uptime.py, the endpoints of `tetra`
-    # (/api/v1/account/monitors) in api/routes.py, and what the console reads in api.py.
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "uptime", "Uptime", "Checks your sites and alerts you when one is down",
         pauses="Checks and alerts stop until you switch it on again.",
         contributes=Contributes(
@@ -26,10 +24,7 @@ class UptimePlugin:
                 ),
             ),
         ),
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
-
-
-plugin = UptimePlugin()
+    ),
+    router,
+    project_router,
+)
