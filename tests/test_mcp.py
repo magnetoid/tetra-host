@@ -7,7 +7,8 @@ import httpx
 import pytest
 
 from tetra_cli.client import TetraClient
-from tetra_cli.mcp import _TOOLS, PROTOCOL_VERSION, MCPServer, serve_stdio
+from tetra_cli.mcp import PROTOCOL_VERSION, MCPServer, serve_stdio
+from tetra_cli.tools import TOOLS
 
 
 def make_client(handler) -> TetraClient:
@@ -582,7 +583,7 @@ def _addresses(tool: dict, arguments: dict) -> list[tuple[str, str]]:
     return asked
 
 
-@pytest.mark.parametrize("tool", _TOOLS, ids=lambda tool: tool["name"])
+@pytest.mark.parametrize("tool", TOOLS, ids=lambda tool: tool["name"])
 def test_no_argument_leads_a_tool_to_another_address(tool):
     """`GET /databases/{id}/backups` with the id `x/connection?y=` would read the password."""
     texts = [
@@ -631,7 +632,7 @@ def test_tools_say_whether_they_only_look():
     server = MCPServer(_noop_client(), allow_writes=True)
     listed = server.handle_message(_rpc("tools/list"))["result"]["tools"]
     hints = {tool["name"]: tool["annotations"]["readOnlyHint"] for tool in listed}
-    assert hints == {tool["name"]: not tool["write"] for tool in _TOOLS}
+    assert hints == {tool["name"]: not tool["write"] for tool in TOOLS}
 
 
 def test_setting_a_variable_does_not_show_the_others():
@@ -762,7 +763,7 @@ def _key_calls(allow_writes: bool):
 
 
 def test_ai_apps_check_a_repository_and_make_a_key_but_dont_remove_or_accept():
-    names = {tool["name"] for tool in _TOOLS}
+    names = {tool["name"] for tool in TOOLS}
     assert {"check_repository", "make_deploy_key"} <= names
     assert not {name for name in names if "host" in name or ("key" in name and ("remove" in name or "delete" in name))}
     address = "git@github.com:acme/shop.git"

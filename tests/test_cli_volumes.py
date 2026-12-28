@@ -8,7 +8,8 @@ import pytest
 from tests.test_cli import make_client
 from tetra_cli import panel
 from tetra_cli.cli import main
-from tetra_cli.mcp import _TOOLS, MCPServer
+from tetra_cli.mcp import MCPServer
+from tetra_cli.tools import TOOLS
 
 SEEN = {
     "project": "blog", "can_change": True,
@@ -91,7 +92,7 @@ def _ask(sent, **arguments):
 
 
 def test_an_ai_app_may_add_a_volume_and_nothing_else(sent):
-    named = [tool["name"] for tool in _TOOLS if "volume" in tool["name"]]
+    named = [tool["name"] for tool in TOOLS if "volume" in tool["name"]]
     assert named == ["app_volumes", "add_app_volume"]
     wanted = {"project": "blog", "name": "uploads", "path": "/app/uploads"}
     assert _ask(sent, **wanted).get("isError") and sent == []
