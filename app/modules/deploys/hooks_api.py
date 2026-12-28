@@ -1,6 +1,5 @@
 """`/api/v1/deploy-hooks`, `/webhooks/github` and `/previews`: what a push to GitHub starts."""
 
-import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -9,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.answers import paginate
 from app.api.deps import get_current_api_admin
 from app.db import DB_SESSION
-from app.models import AdminUser, Tenant
+from app.models import AdminUser
+from app.modules.deploys.pushes import heard
 from app.modules.deploys.schemas import (
     DeployHookCreated,
     DeployHookRequest,
@@ -17,7 +17,7 @@ from app.modules.deploys.schemas import (
     PreviewSummary,
 )
 from app.modules.deploys.service import DeploysService
-from app.services.github_webhook import branch_from_ref, hook_url, push_ref, verify_signature
+from app.services.github_webhook import hook_url, verify_signature
 from app.services.secrets import decrypt
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -96,63 +96,8 @@ async def api_github_webhook(
     if not verify_signature(secret, body, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid signature.")
 
-    event = request.headers.get("X-GitHub-Event", "")
-    if event == "ping":
-        return JSONResponse(status_code=200, content={"ok": True, "pong": True})
-    if event not in {"push", "delete"}:
-        return JSONResponse(status_code=200, content={"ok": True, "ignored": True, "event": event})
-
-    try:
-        payload = json.loads(body)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON.") from exc
-
-    # Branch deleted → tear down its preview (GitHub sends both a `delete` event and a
-    # `push` with deleted=true; teardown is idempotent so handling both is safe).
-    if event == "delete":
-        if payload.get("ref_type") != "branch" or not hook.previews:
-            return JSONResponse(status_code=200, content={"ok": True, "ignored": True})
-        removed = await service.teardown_preview_for_branch(
-            hook.tenant_id, hook.project, str(payload.get("ref") or "")
-        )
-        return JSONResponse(status_code=200, content={"ok": True, "preview_removed": removed})
-
-    branch = branch_from_ref(push_ref(payload))
-    if not branch:  # tag pushes and malformed refs
-        return JSONResponse(status_code=200, content={"ok": True, "ignored": True})
-    # Only an active team can put something on the server. What it takes off is handled as before.
-    team = await session.get(Tenant, hook.tenant_id) if hook.tenant_id else None
-    if hook.tenant_id and not payload.get("deleted") and not (team and team.is_active):
-        return JSONResponse(
-            status_code=200, content={"ok": True, "ignored": True, "reason": "The team isn't active."}
-        )
-
-    if branch == hook.ref:
-        if payload.get("deleted"):
-            return JSONResponse(status_code=200, content={"ok": True, "ignored": True})
-        deployment_id = await service.redeploy_for_tenant(
-            hook.tenant_id, git_url=hook.git_url, ref=hook.ref,
-            project=hook.project, port=hook.port,
-        )
-        return JSONResponse(status_code=202, content={"ok": True, "deployment_id": deployment_id})
-
-    # Non-production branch → preview environment (when enabled on the hook).
-    if not hook.previews:
-        return JSONResponse(
-            status_code=200,
-            content={"ok": True, "ignored": True, "reason": f"branch '{branch}' != '{hook.ref}'"},
-        )
-    if payload.get("deleted"):
-        removed = await service.teardown_preview_for_branch(hook.tenant_id, hook.project, branch)
-        return JSONResponse(status_code=200, content={"ok": True, "preview_removed": removed})
-    deployment_id, domain = await service.deploy_preview_for_tenant(
-        hook.tenant_id, git_url=hook.git_url, branch=branch,
-        project=hook.project, port=hook.port,
-    )
-    return JSONResponse(
-        status_code=202,
-        content={"ok": True, "preview": True, "deployment_id": deployment_id, "domain": domain},
-    )
+    status_code, answer = await heard(service, session, hook, request.headers.get("X-GitHub-Event", ""), body)
+    return JSONResponse(status_code=status_code, content=answer)
 
 
 @router.get("/previews", response_model=list[PreviewSummary])

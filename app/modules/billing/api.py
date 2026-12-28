@@ -1,19 +1,18 @@
 """What a team uses, its credit for AI models, and prices: for itself and for platform admins."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import paginate, when
 from app.api.deps import get_current_api_admin, require_platform_admin, require_plugin
 from app.db import DB_SESSION
-from app.models import AdminUser, Tenant, TenantResource
+from app.models import AdminUser, Tenant
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.billing import MICRO_USD_PER_USD
-from app.models.plan import Plan
-from app.models.tenant_resource import RESOURCE_TYPE_DNS_ZONE
 from app.modules.billing.credits import CreditService
 from app.modules.billing.measured import MeasuredUseOut, measured_use
+from app.modules.billing.plan_use import plan_use
 from app.modules.billing.schemas import (
     CreditBalanceResponse,
     CreditTopupRequest,
@@ -28,10 +27,7 @@ from app.modules.billing.schemas import (
 from app.modules.billing.service import BillingService, compute_resale_cents
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
-from app.modules.mail.service import MailService
 from app.services.audit import record
-from app.services.http import ProviderAPIError
-from app.services.quota import QuotaService
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -208,87 +204,11 @@ async def api_billing_charges(
     return paginate(response, [_charge_summary(c) for c in charges], limit, offset)
 
 
-async def _resolve_plan_for_tenant(session: AsyncSession, tenant_id: str) -> Plan | None:
-    """Return the Plan for the tenant, falling back to the free plan, then None."""
-    tenant = await session.get(Tenant, tenant_id)
-    plan: Plan | None = None
-    if tenant and tenant.plan_id:
-        plan = await session.get(Plan, tenant.plan_id)
-    if plan is None:
-        plan = await session.scalar(select(Plan).where(Plan.key == "free"))
-    return plan
-
-
 @router.get("/usage", response_model=UsageResponse, dependencies=_USAGE)
 async def api_usage(
     request: Request,
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> UsageResponse:
-    """Return the calling tenant's quota usage versus their plan limits.
-
-    Accessible by any authenticated admin for their own tenant — not gated to
-    platform-admin.  Only ``apps`` is enforced; cpu/mem/disk/domains are advisory.
-    """
-    tenant_id = current_admin.tenant_id
-
-    # --- usage from QuotaService ---
-    quota_svc = QuotaService(session, tenant_id)
-    used = await quota_svc.usage()
-
-    # --- plan limits ---
-    plan = await _resolve_plan_for_tenant(session, tenant_id)
-    if plan is not None:
-        plan_key = plan.key
-        apps_limit = plan.max_apps
-        cpu_limit = plan.cpu_millicores
-        mem_limit = plan.mem_mb
-        disk_limit = plan.disk_mb
-        domains_limit = plan.max_domains
-    else:
-        # Absolute fallback — no plan row at all.
-        from app.services.quota import DEFAULT_FREE_MAX_APPS
-        plan_key = ""
-        apps_limit = DEFAULT_FREE_MAX_APPS
-        cpu_limit = 0
-        mem_limit = 0
-        disk_limit = 0
-        domains_limit = 0
-
-    # --- domains used: count DNS-zone TenantResource rows ---
-    domains_used: int = (
-        await session.scalar(
-            select(func.count()).select_from(TenantResource).where(
-                TenantResource.tenant_id == tenant_id,
-                TenantResource.resource_type == RESOURCE_TYPE_DNS_ZONE,
-            )
-        )
-    ) or 0
-
-    # --- mail: counted in Mailcow, when Mailcow answers ---
-    mailboxes_used = mail_storage_used = None
-    try:
-        mail = await MailService(request).usage_for_tenant(session, tenant_id)
-        mailboxes_used, mail_storage_used = mail.mailboxes_used, mail.storage_mb_used
-    except ProviderAPIError:
-        pass  # Unknown, which isn't 0.
-
-    return UsageResponse(
-        plan_key=plan_key,
-        plan_name=plan.name if plan is not None else "",
-        mailboxes_used=mailboxes_used,
-        mailboxes_limit=plan.max_mailboxes if plan is not None else 0,
-        mail_storage_mb_used=mail_storage_used,
-        mail_storage_mb_limit=plan.mail_storage_mb if plan is not None else 0,
-        apps_used=used["apps"],
-        apps_limit=apps_limit,
-        cpu_millicores_used=used["cpu_millicores"],
-        cpu_millicores_limit=cpu_limit,
-        mem_mb_used=used["mem_mb"],
-        mem_mb_limit=mem_limit,
-        disk_mb_used=used["disk_mb"],
-        disk_mb_limit=disk_limit,
-        domains_used=domains_used,
-        domains_limit=domains_limit,
-        enforced=["apps"],
-    )
+    """What the signed-in person's team has taken of its plan."""
+    return await plan_use(request, session, current_admin.tenant_id)
