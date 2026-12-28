@@ -16,6 +16,7 @@ import asyncio
 import sqlite3
 import threading
 
+import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
@@ -43,6 +44,7 @@ def test_alembic_ini_and_env_present() -> None:
     assert (_REPO_ROOT / "alembic" / "versions" / "0001_baseline.py").exists()
 
 
+@pytest.mark.empty_database
 def test_init_db_stamps_current_head() -> None:
     """A fresh database is created by ``create_all`` and stamped at the script head."""
 
@@ -69,6 +71,7 @@ def test_init_db_stamps_current_head() -> None:
     assert "tenants" in tables and "tenant_resources" in tables
 
 
+@pytest.mark.empty_database
 def test_init_db_is_idempotent() -> None:
     """Re-running init_db must not double-stamp or raise (every boot calls it)."""
 

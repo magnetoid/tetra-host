@@ -1,5 +1,7 @@
+import asyncio
 import os
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -29,23 +31,39 @@ def extract_csrf_token(html: str) -> str:
     return match.group(1)
 
 
-@pytest.fixture(autouse=True)
-def _isolate_test_db():
-    """Give every test (not only those using ``client``) a fresh DB file AND a fresh async
-    engine. Resetting the cached engine per test prevents the module-level engine from binding
-    to one test's (now-closed) event loop and erroring in a later test's ``asyncio.run``."""
+def _forget_database() -> None:
+    """No file, and no engine that is bound to the event loop of a test that has ended."""
     import app.db.session as _dbsession
 
+    TEST_DB_PATH.unlink(missing_ok=True)
+    _dbsession._engine = None
+    _dbsession._session_factory = None
+
+
+@pytest.fixture(scope="session")
+def _new_database(tmp_path_factory) -> Path:
+    """What ``init_db`` makes of nothing. Every test gets a copy, because making one takes seconds."""
+    from app.db.session import close_db, init_db
+
+    async def make() -> None:
+        await init_db()
+        await close_db()
+
     Path("data").mkdir(exist_ok=True)
-    if TEST_DB_PATH.exists():
-        TEST_DB_PATH.unlink()
-    _dbsession._engine = None
-    _dbsession._session_factory = None
+    _forget_database()
+    asyncio.run(make())
+    return Path(shutil.move(TEST_DB_PATH, tmp_path_factory.mktemp("database") / "new.db"))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_test_db(request, _new_database):
+    """Give every test (not only those using ``client``) a database and an engine of its own.
+    One marked ``empty_database`` starts with nothing, as a server does the first time."""
+    _forget_database()
+    if request.node.get_closest_marker("empty_database") is None:
+        shutil.copyfile(_new_database, TEST_DB_PATH)
     yield
-    _dbsession._engine = None
-    _dbsession._session_factory = None
-    if TEST_DB_PATH.exists():
-        TEST_DB_PATH.unlink()
+    _forget_database()
 
 
 @pytest.fixture(autouse=True)
