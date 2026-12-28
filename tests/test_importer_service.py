@@ -50,6 +50,10 @@ class FakeHost:
         self.fail_start = False
         self.helpers: set[str] = set()
 
+    source = SOURCE.replace("supabase/postgres:15.1.0.147", "example/data:1").replace(
+        "/var/lib/postgresql/data", "/var/lib/example/data",
+    )
+
     async def __call__(self, argv, stdin, env):
         args = argv[1:]
         self.calls.append(args)
@@ -57,7 +61,7 @@ class FakeHost:
             if "cat" in args:
                 target = args[-1]
                 if target.endswith("docker-compose.yaml"):
-                    return 0, SOURCE, ""
+                    return 0, self.source, ""
                 if target.endswith(".env"):
                     return 0, ENV, ""
                 return 1, "", "no such file"
