@@ -13,7 +13,7 @@ Nothing a person, the console, `tetra` or an AI app sees may change. What guards
 - `tests/test_plugin_guards.py`: who may use each endpoint, and that a plugin that is off answers 404.
 - The whole suite.
 
-Names of five answer types in the OpenAPI document changed, because two modules used the same name. Nothing reads them.
+Names of six answer types in the OpenAPI document changed, because two modules used the same name. Nothing reads them.
 
 ## Steps
 
