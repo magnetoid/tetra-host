@@ -5,18 +5,18 @@ import type { Store } from "./store"
 
 /** Twelve, in four categories. */
 export const CATALOG: AppTemplate[] = [
-  { slug: "directus", name: "Directus", description: "Turns a database into an editing app and an API.", category: "Publishing", tags: [], logo: "", port: "8055" },
+  { slug: "directus", name: "Directus", description: "Turns a database into an editing app and an API.", category: "Publishing", tags: [], logo: "directus.svg", port: "8055" },
   { slug: "gatus", name: "Gatus", description: "A status page fed by health checks.", category: "Monitoring", tags: [], logo: "", port: "8080" },
-  { slug: "ghost", name: "Ghost", description: "A publishing platform for a blog or a newsletter.", category: "Publishing", tags: [], logo: "", port: "2368" },
-  { slug: "grafana", name: "Grafana", description: "Charts and dashboards for your metrics.", category: "Monitoring", tags: [], logo: "", port: "3000" },
-  { slug: "n8n", name: "n8n", description: "Connects your apps and automates the work between them.", category: "Automation", tags: [], logo: "", port: "5678" },
+  { slug: "ghost", name: "Ghost", description: "A publishing platform for a blog or a newsletter.", category: "Publishing", tags: [], logo: "ghost.svg", port: "2368" },
+  { slug: "grafana", name: "Grafana", description: "Charts and dashboards for your metrics.", category: "Monitoring", tags: [], logo: "grafana.svg", port: "3000" },
+  { slug: "n8n", name: "n8n", description: "Connects your apps and automates the work between them.", category: "Automation", tags: [], logo: "n8n.png", port: "5678" },
   { slug: "node-red", name: "Node-RED", description: "Wires devices and services together in the browser.", category: "Automation", tags: [], logo: "", port: "1880" },
   { slug: "plausible", name: "Plausible", description: "Simple visitor counts for your sites.", category: "Analytics", tags: [], logo: "", port: "8000" },
-  { slug: "strapi", name: "Strapi", description: "A headless content system for your own front end.", category: "Publishing", tags: [], logo: "", port: "1337" },
-  { slug: "umami", name: "Umami", description: "Visitor counts and events without cookies.", category: "Analytics", tags: [], logo: "", port: "3000" },
-  { slug: "uptime-kuma", name: "Uptime Kuma", description: "Checks that your sites answer and tells you when they don't.", category: "Monitoring", tags: [], logo: "", port: "3001" },
+  { slug: "strapi", name: "Strapi", description: "A headless content system for your own front end.", category: "Publishing", tags: [], logo: "strapi.svg", port: "1337" },
+  { slug: "umami", name: "Umami", description: "Visitor counts and events without cookies.", category: "Analytics", tags: [], logo: "umami.svg", port: "3000" },
+  { slug: "uptime-kuma", name: "Uptime Kuma", description: "Checks that your sites answer and tells you when they don't.", category: "Monitoring", tags: [], logo: "uptime-kuma.svg", port: "3001" },
   { slug: "windmill", name: "Windmill", description: "Runs scripts and flows on a schedule or by hand.", category: "Automation", tags: [], logo: "", port: "8000" },
-  { slug: "wordpress", name: "WordPress", description: "The most used way to make a website or a blog.", category: "Publishing", tags: [], logo: "", port: "80" },
+  { slug: "wordpress", name: "WordPress", description: "The most used way to make a website or a blog.", category: "Publishing", tags: [], logo: "wordpress.svg", port: "80" },
 ]
 
 /** A name another team has. The sample says it is taken without saying by whom, as the backend does. */

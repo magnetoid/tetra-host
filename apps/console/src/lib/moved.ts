@@ -31,6 +31,9 @@ const BEFORE: Record<string, string> = {
   "/plans/:path*": "/admin/plans",
   "/credits/:path*": "/admin/ai-credits",
   "/audit/:path*": "/admin/audit-log",
+  // Its address at the end. The links in its invitations work for 14 days.
+  "/classic/auth/accept-invite": "/auth/accept-invite",
+  "/classic/:path*": "/projects",
 }
 
 /** People have bookmarks, and mails hold links. */

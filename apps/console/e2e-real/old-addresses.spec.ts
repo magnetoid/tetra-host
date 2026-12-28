@@ -10,7 +10,7 @@ test("old addresses still lead somewhere", async ({ page, team }) => {
     "/storage": "/settings/storage", "/team": "/settings/members", "/account": "/account/profile",
     "/databases": "/projects", "/dashboard": "/projects", "/deploys": "/projects", "/logs": "/projects",
     "/tenants": "/admin/accounts", "/apps": "/new/template", "/mail": "/domains", "/mail/mailboxes": "/domains",
-    "/dns/records": "/domains",
+    "/dns/records": "/domains", "/classic": "/projects", "/classic/mail": "/projects",
     // Nobody knows these, so their pages can't be found.
     "/databases/not-a-database": "/projects", "/apps/not-an-app/metrics": "/projects",
     // A domain's mail is its Mail tab here now.
