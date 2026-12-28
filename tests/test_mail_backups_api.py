@@ -331,13 +331,13 @@ ADMIN = "/api/v1/admin/backups"
 
 @pytest.fixture
 def world(tmp_path, monkeypatch, mailcow):  # noqa: F811
-    from app.modules.backups import routes
+    from app.modules.backups import api
 
     settings = get_settings()
     monkeypatch.setattr(settings, "backup_dir", str(tmp_path / "store"))
     made = MailWorld()
-    monkeypatch.setattr(routes, "BackupRunner", lambda: made.runner)
-    monkeypatch.setattr(routes, "start_work", lambda: None)
+    monkeypatch.setattr(api, "BackupRunner", lambda: made.runner)
+    monkeypatch.setattr(api, "start_work", lambda: None)
     return made
 
 
