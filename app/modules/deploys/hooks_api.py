@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.answers import paginate
 from app.api.deps import get_current_api_admin
 from app.db import DB_SESSION
-from app.models import AdminUser
+from app.models import AdminUser, DeployHook
+from app.modules.deploys.hooks import DeployHooks
 from app.modules.deploys.pushes import heard
 from app.modules.deploys.schemas import (
     DeployHookCreated,
@@ -32,10 +33,9 @@ async def api_create_deploy_hook(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeployHookCreated:
-    service = DeploysService(request)
-    hook, secret = await service.create_hook_for_tenant(
-        session, current_admin.tenant_id, payload.project,
-        git_url=payload.git_url, ref=payload.ref, port=payload.port, previews=payload.previews,
+    hook, secret = await DeployHooks(session, current_admin.tenant_id).create(
+        payload.project, git_url=payload.git_url, ref=payload.ref, port=payload.port,
+        previews=payload.previews,
     )
     return DeployHookCreated(
         id=hook.id, project=hook.project, ref=hook.ref, secret=secret,
@@ -52,8 +52,7 @@ async def api_list_deploy_hooks(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[DeployHookSummary]:
-    service = DeploysService(request)
-    hooks = await service.list_hooks_for_tenant(session, current_admin.tenant_id)
+    hooks = await DeployHooks(session, current_admin.tenant_id).all()
     items = [
         DeployHookSummary(
             id=h.id, project=h.project, git_url=h.git_url, ref=h.ref, port=h.port,
@@ -71,8 +70,7 @@ async def api_delete_deploy_hook(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
-    service = DeploysService(request)
-    removed = await service.delete_hook_for_tenant(session, current_admin.tenant_id, hook_id)
+    removed = await DeployHooks(session, current_admin.tenant_id).delete(hook_id)
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Webhook not found.")
     return {"ok": True}
@@ -86,8 +84,7 @@ async def api_github_webhook(
 ) -> JSONResponse:
     """Unauthenticated GitHub webhook receiver — authenticity is proven by the HMAC
     signature, not a session. A push to the hook's branch redeploys its app."""
-    service = DeploysService(request)
-    hook = await service.get_hook(session, hook_id)
+    hook = await session.get(DeployHook, hook_id)
     if hook is None or not hook.enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Webhook not found.")
 
@@ -96,7 +93,7 @@ async def api_github_webhook(
     if not verify_signature(secret, body, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid signature.")
 
-    status_code, answer = await heard(service, session, hook, request.headers.get("X-GitHub-Event", ""), body)
+    status_code, answer = await heard(DeploysService(request), session, hook, request.headers.get("X-GitHub-Event", ""), body)
     return JSONResponse(status_code=status_code, content=answer)
 
 

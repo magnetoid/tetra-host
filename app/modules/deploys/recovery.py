@@ -7,9 +7,9 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import Deployment
 from app.models.deployment import STATUS_BUILDING, STATUS_ERROR, STATUS_QUEUED
+from app.modules.deploys.running import accept_deployments
 from app.modules.deploys.service import (
     DeploysService,
-    accept_deployments,
     give_place_back,
     health_copy_name,
 )

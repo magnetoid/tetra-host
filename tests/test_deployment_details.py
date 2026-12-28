@@ -10,11 +10,14 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import AppEnvVar, Deployment, TenantResource
 from app.modules.apps.service import AppsService
-from app.modules.deploys import service as deploys
+from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppSettingsService
+from app.modules.deploys.hooks import DeployHooks
 from app.modules.deploys.recovery import close_interrupted_deployments
-from app.modules.deploys.service import DeploysService, health_copy_name, leave_deployments
+from app.modules.deploys.running import leave_deployments
+from app.modules.deploys.service import DeploysService, health_copy_name
 from app.modules.deploys.steps import StepLog
+from app.modules.deploys.variables import AppVariables
 from app.services.builder import Builder
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.secrets import encrypt
@@ -171,7 +174,7 @@ def test_the_build_gets_only_what_is_marked_for_it(client, host):  # noqa: F811
                 ("NPM_TOKEN", "a-secret-value", {"is_build_time": True, "is_secret": True}),
                 ("NIXPACKS_CONFIG_FILE", "/opt/tetra-host/.env", {"is_build_time": True}),
             ):
-                await service.set_env_for_tenant(session, team, "blog", key=key, value=value, **more)
+                await AppVariables(session, team, "blog").set(key, value, **more)
         row = await deployment(await first_deploy(team))
         await service.deploy_preview_for_tenant(team, git_url=GIT, branch="menu", project="blog", port=3000)
         await settled()
@@ -190,7 +193,9 @@ def test_the_build_gets_only_what_is_marked_for_it(client, host):  # noqa: F811
                 )
             )
         filled_in = {"DATABASE_URL": "postgres://shop:a-password@shop-db/shop"}
-        assert await service.build_variables(team, "shop", filled_in) == ({}, ["DATABASE_URL"])
+        async with session_scope() as session:
+            for_build = await AppVariables(session, team, "shop").for_build(filled_in)
+        assert for_build == ({}, ["DATABASE_URL"])
 
     run(client, scenario)
 
@@ -331,7 +336,7 @@ def test_a_deployment_cancelled_before_its_first_step_gives_the_place_back(clien
         deployment_id = await service.start_deploy_for_tenant(
             team, git_url=GIT, ref="main", name="blog", port=3000
         )
-        deploys._deploy_tasks[deployment_id].cancel()
+        running._deploy_tasks[deployment_id].cancel()
         assert await service.cancel_for_tenant(team, deployment_id) == "cancelled"
         assert host.built == [] and await apps_on_record() == []
 
@@ -416,22 +421,22 @@ def test_a_new_app_takes_nothing_from_a_removed_one(client, host):  # noqa: F811
         await first_deploy(team)
         service = DeploysService(None)
         async with session_scope() as session:
-            await service.set_env_for_tenant(session, team, "blog", key="TOKEN", value="old", is_secret=True)
-            await service.create_hook_for_tenant(session, team, "blog", git_url=GIT, ref="old")
+            await AppVariables(session, team, "blog").set("TOKEN", "old", is_secret=True)
+            await DeployHooks(session, team).create("blog", git_url=GIT, ref="old")
         async with session_scope() as session:
             await AppsService(_request()).remove_for_tenant(session, team, "blog")
         async with session_scope() as session:
-            assert await service.list_hooks_for_tenant(session, team) == []
+            assert await DeployHooks(session, team).all() == []
         # One from before removing took hooks along, and one that was made ahead for the new app.
         async with session_scope() as session:
-            await service.create_hook_for_tenant(session, team, "blog", git_url=GIT, ref="old")
+            await DeployHooks(session, team).create("blog", git_url=GIT, ref="old")
             new = "https://github.com/example/new"
-            await service.create_hook_for_tenant(session, team, "blog", git_url=f"{new}.git", ref="main")
+            await DeployHooks(session, team).create("blog", git_url=f"{new}.git", ref="main")
         await service.start_deploy_for_tenant(team, git_url=new, ref="main", name="blog", port=3000)
         await settled()
-        assert await service.env_map_for_deploy(team, "blog") == {}
         async with session_scope() as session:
-            assert [h.git_url for h in await service.list_hooks_for_tenant(session, team)] == [f"{new}.git"]
+            assert await AppVariables(session, team, "blog").all() == []
+            assert [h.git_url for h in await DeployHooks(session, team).all()] == [f"{new}.git"]
         await service.deploy_again(team, "blog")
         await settled()
         assert "example/new" in host.built[-1].url
@@ -495,7 +500,7 @@ def test_an_app_removed_during_a_deployment_stays_removed(client, host, monkeypa
                 await AppsService(_request()).remove_for_tenant(session, team, "blog")
 
         removing = asyncio.create_task(remove())
-        while row not in deploys._removed and not removing.done():
+        while row not in running._removed and not removing.done():
             await asyncio.sleep(0)  # until it waits for the deployment
         go.set()
         await removing
@@ -568,7 +573,7 @@ def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
         left = await DeploysService(None).deploy_again(team, "blog")
         await began
         await leave_deployments()
-        assert not deploys._background_tasks
+        assert not running._background_tasks
         assert (await deployment(left)).status == "building"
         await close_interrupted_deployments()
         assert (await deployment(left)).error == "The panel restarted during this deployment."

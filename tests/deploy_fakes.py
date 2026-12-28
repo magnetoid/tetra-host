@@ -9,6 +9,7 @@ import yaml
 from app.config import get_settings
 from app.db import session_scope
 from app.models import Deployment
+from app.modules.deploys import running
 from app.modules.deploys import service as deploys
 from app.modules.deploys.service import DeploysService
 from app.services.builder import BuildError, BuildResult, Source
@@ -124,7 +125,7 @@ def host(monkeypatch):
 
 async def settled() -> None:
     """Wait until every deployment that was started has ended."""
-    while tasks := list(deploys._background_tasks):
+    while tasks := list(running._background_tasks):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 

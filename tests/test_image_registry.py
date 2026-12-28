@@ -17,6 +17,7 @@ from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_ERROR, STATUS_READY, Deployment
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
+from app.modules.deploys.old_images import drop_old_images
 from app.modules.deploys.service import DeploysService
 from app.services.builder import BuildResult
 from app.services.registry import ImageRegistry, is_registry_qualified
@@ -329,7 +330,7 @@ def test_prune_keeps_newest_n_and_protects_referenced_images(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.registry, service.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     removed = {a[2] for a in rec if a[:2] == ["docker", "rmi"]}
@@ -368,7 +369,7 @@ def test_prune_aborts_while_any_deployment_is_in_flight(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.registry, service.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     assert not any(a[:2] == ["docker", "rmi"] for a in rec)
@@ -403,7 +404,7 @@ def test_prune_protects_cross_tenant_images(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.registry, service.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     removed = {a[2] for a in rec if a[:2] == ["docker", "rmi"]}
@@ -439,7 +440,7 @@ def test_prune_window_counts_distinct_images_not_rows(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.registry, service.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     removed = {a[2] for a in rec if a[:2] == ["docker", "rmi"]}
@@ -473,7 +474,7 @@ def test_prune_cleans_failed_deployments_pushed_images(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.registry, service.keep_images, tenant_id, "blog")
         async with session_scope() as session:
             rows = list(
                 await session.scalars(
@@ -504,7 +505,7 @@ def test_prune_disabled_registry_removes_nothing(client):
                     )
                 )
         service = _service(ImageRegistry(url="", runner=make_runner(rec)), keep=3)
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.registry, service.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     # Without a registry, local images are the ONLY rollback copies — never prune them.

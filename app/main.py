@@ -19,7 +19,7 @@ from app.csrf import CSRFMiddleware
 from app.db import close_db, init_db, session_scope
 from app.modules.auth.service import AuthService
 from app.modules.deploys.recovery import close_interrupted_deployments
-from app.modules.deploys.service import leave_deployments
+from app.modules.deploys.running import leave_deployments
 from app.modules.installed import load_plugins
 from app.observability import (
     RequestContextMiddleware,

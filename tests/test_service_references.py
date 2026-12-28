@@ -5,7 +5,8 @@ import asyncio
 
 import pytest
 
-from app.modules.deploys.service import DeploysService
+from app.db import session_scope
+from app.modules.deploys.variables import AppVariables
 from app.modules.workspaces.references import Reference, find_references, substitute
 from app.services.docker_engine import DockerEngineError
 from tests.test_databases import _headers, _seed, engine_fakes  # noqa: F401  (fixture)
@@ -25,6 +26,11 @@ def test_substitute_fills_every_reference():
     out = substitute("tcp://${{db.host}}:${{ db.port }}/x", lambda r: values[(r.service, r.field)])
     assert out == "tcp://db:5432/x"
     assert str(Reference("db", "url")) == "db.url"
+
+
+async def _filled_in(tenant_id, project):
+    async with session_scope() as session:
+        return await AppVariables(session, tenant_id, project).filled_in()
 
 
 # ── API + deploy ──────────────────────────────────────────────────
@@ -88,7 +94,7 @@ def test_deploy_fills_in_current_values(client, engine_fakes):  # noqa: F811
         ).status_code == 200
 
     conn = client.get(f"/api/v1/databases/{db['id']}/connection", headers=h).json()
-    env = asyncio.run(DeploysService(None).env_map_for_deploy(tenant_id, "blog"))
+    env = asyncio.run(_filled_in(tenant_id, "blog"))
     assert env == {"DATABASE_URL": conn["url"], "DB_ADDR": "blog-db:5432", "PLAIN": "unchanged"}
 
 
@@ -98,7 +104,7 @@ def test_a_reference_broken_later_fails_the_deploy(client, engine_fakes):  # noq
     assert client.delete(f"/api/v1/databases/{db['id']}", headers=h).status_code in (200, 204)
 
     with pytest.raises(DockerEngineError) as err:
-        asyncio.run(DeploysService(None).env_map_for_deploy(tenant_id, "blog"))
+        asyncio.run(_filled_in(tenant_id, "blog"))
     assert err.value.code == 422
     assert "no service named 'blog-db'" in err.value.message
 

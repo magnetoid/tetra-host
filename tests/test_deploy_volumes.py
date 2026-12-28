@@ -10,10 +10,13 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import Deployment, KeptData, PreviewEnv, TenantResource
 from app.modules.apps.service import AppsService
+from app.modules.deploys import running
 from app.modules.deploys import service as deploys
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import STAYS_UP, WENT_BACK, DeploysService, health_copy_name
 from app.modules.deploys.steps import StepLog
+from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.version import compose_for_image
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
 from app.services.docker_engine import (
@@ -276,7 +279,7 @@ def test_a_version_that_dies_after_the_swap_is_replaced_by_the_last_one(client, 
         was = (await deployment(first)).live_at
         await keep(team)
         async with session_scope() as session:
-            await DeploysService(None).set_env_for_tenant(session, team, "blog", key="MODE", value="today")
+            await AppVariables(session, team, "blog").set("MODE", "today")
         host.dies = {SECOND}
         row = await deploy(team, SECOND, host)
         assert (row.status, row.error, row.live_at) == ("error", WENT_BACK, None)
@@ -383,7 +386,7 @@ async def kept() -> list[tuple[str, list[str]]]:
 async def removal_waits():
     """Until a removal has told the deployment to end."""
     async with asyncio.timeout(30):
-        while not deploys._removed:
+        while not running._removed:
             await asyncio.sleep(0)
 
 
@@ -484,7 +487,7 @@ def test_a_deployment_that_doesnt_end_stops_the_removal(client, host, disks, see
         await first_deploy(team)
         await keep(team)
         held = Held(monkeypatch, "deploy_stack", lambda project, *_: project == "blog")
-        monkeypatch.setattr(deploys, "END_SECONDS", 0.2)
+        monkeypatch.setattr(running, "END_SECONDS", 0.2)
         host.next = SECOND
         row = await DeploysService(None).deploy_again(team, "blog")
         await held.reached.wait()
@@ -536,7 +539,7 @@ def test_a_preview_removed_while_it_starts_leaves_nothing(client, host, disks, m
 
 def test_docker_fills_only_the_volumes_that_the_panel_doesnt():
     """In a folder that the image declares, a volume without a name is as the image has it."""
-    doc = yaml.safe_load(deploys.compose_for_image(
+    doc = yaml.safe_load(compose_for_image(
         "blog:1", 3000, volumes=[Volume("uploads", "/app/uploads")], fresh={"/data": "e" * 64}
     ))
     assert [m.get("volume", {}).get("nocopy", False) for m in doc["services"]["app"]["volumes"]] == [True, False]

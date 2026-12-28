@@ -9,18 +9,13 @@ ENABLE_PROVIDER_ACTIONS.
 
 import asyncio
 import hashlib
-import json
 import logging
-import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime
-from secrets import token_hex
-from typing import TYPE_CHECKING
 
-import yaml
 from fastapi import Request
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +23,7 @@ from sqlalchemy.orm import defer
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AppEnvVar, DeployHook, PreviewEnv, Tenant, TenantResource, WorkspaceApp
+from app.models import PreviewEnv, Tenant, TenantResource, WorkspaceApp
 from app.models.deployment import (
     KIND_DEPLOYMENT,
     KIND_MADE_LIVE,
@@ -44,64 +39,38 @@ from app.models.deployment import (
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
-from app.modules.deploys.app_settings import AppConfig, AppSettingsService, without_password
+from app.modules.deploys import running
+from app.modules.deploys.app_settings import (
+    AppConfig,
+    AppSettingsService,
+    require_git_address,
+    without_password,
+)
+from app.modules.deploys.old_images import drop_old_images
 from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
+from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.version import Version
 from app.modules.workspaces.service import WorkspaceService
 from app.services import kept_data
 from app.services.app_origin import refuse_other_origins
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
-from app.services.builder import Builder, BuildError, Source, is_git_address
+from app.services.builder import Builder, BuildError, Source
 from app.services.deploy_keys import DeployKeys, KeyProblem
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
-from app.services.edge import app_hostname, apply_edge, edge_enabled
+from app.services.edge import app_hostname, edge_enabled
 from app.services.edge_status import edge_status
 from app.services.health import HealthCheck, HealthCheckFailed, HealthCheckStopped
-from app.services.limits import apply_resource_limits
 from app.services.notifications import DEPLOY_FAILED, DEPLOY_SUCCEEDED, NotificationService
 from app.services.placement import ensure_stack_name_free, placement_environment
 from app.services.quota import QuotaService
 from app.services.registry import ImageRegistry, is_registry_qualified
-from app.services.secrets import decrypt, encrypt
 from app.services.stack_names import LONGEST_NAME
-from app.services.tenant_network import apply_tenant_network, tenant_network_name
+from app.services.tenant_network import tenant_network_name
 from app.services.volume_filling import VolumeFilling, room_for_volumes
 
-if TYPE_CHECKING:
-    from app.services.build_diagnostics import BuildDiagnoser
-
-
 logger = logging.getLogger(__name__)
-
-_VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# Nixpacks runs on the server, would read the file this names and show it in its errors.
-_NOT_FOR_BUILDS = {"NIXPACKS_CONFIG_FILE"}
-
-_TERMINAL_STATES = {STATUS_READY, STATUS_ERROR, STATUS_CANCELLED}
-
-# Fire-and-forget background builds must outlive the (per-request) service that
-# spawned them. asyncio keeps only a *weak* reference to a task, so without a
-# strong ref here a queued deploy/rollback can be garbage-collected mid-build.
-# Hold the ref until the task finishes, then drop it.
-_background_tasks: set[asyncio.Task] = set()
-
-# Running deploy/rollback tasks by deployment id, and the ids that may still be cancelled.
-# A deploy is cancellable while it clones and builds; once the image is built it leaves
-# ``_cancellable`` so cancelling can never leave a half-started stack behind. Both maps are
-# per-process, which matches the single uvicorn worker the panel runs with.
-_deploy_tasks: dict[str, asyncio.Task] = {}
-_cancellable: set[str] = set()
-
-# How long a removal waits for a deployment to end.
-END_SECONDS = 45.0
-
-# Deployments whose app is being removed. They end without starting anything.
-_removed: set[str] = set()
-
-# The panel is stopping. What was running stays as it is in the database, so that the next start
-# finds it (``recovery.py``), instead of being recorded as cancelled or failed.
-_leaving = False
 
 
 WENT_BACK = (
@@ -114,10 +83,6 @@ STAYS_UP = (
 )
 
 
-class AppRemoved(Exception):
-    """The app was removed while it was being deployed."""
-
-
 class StaysUp(DockerEngineError):
     """The deployment failed, but its version is what runs now."""
 
@@ -128,95 +93,11 @@ def _failed(exc: Exception) -> dict[str, object]:
     return {"status": STATUS_ERROR, "error": str(exc)[:500], **live}
 
 
-async def leave_deployments() -> None:
-    """Call while the panel stops, before the database closes."""
-    global _leaving
-    _leaving = True
-    tasks = set(_background_tasks)
-    for task in tasks:
-        task.cancel()
-    if tasks:
-        await asyncio.wait(tasks, timeout=10)
-
-
-def accept_deployments() -> None:
-    global _leaving
-    _leaving = False
-
-
-async def stop_deployments(tenant_id: str | None, project: str) -> None:
-    """The app or preview is being removed. Returns once none of its deployments runs any more, so
-    that the removal has the last word on what stays. Call with nothing written in a session:
-    a deployment that ends writes too. One that builds is cancelled, one that starts a version is
-    waited for, and when that takes too long nothing may be removed."""
-    loop = asyncio.get_running_loop()
-    until = loop.time() + END_SECONDS
-    marked: set[str] = set()
-    while running := await _running(tenant_id, project):
-        tasks = {i: _deploy_tasks[i] for i in running if i in _deploy_tasks}
-        _removed.update(tasks)
-        marked.update(tasks)
-        for i, task in tasks.items():
-            if i in _cancellable:
-                _cancellable.discard(i)
-                task.cancel()
-        if tasks:
-            _, late = await asyncio.wait(tasks.values(), timeout=max(0.0, until - loop.time()))
-            if late:
-                _removed.difference_update(marked)
-                raise DockerEngineError(
-                    message=f"{project} is still being deployed. Try again in a minute.", code=409
-                )
-        async with session_scope() as session:
-            for i in running:
-                row = await session.get(Deployment, i)
-                # Without a task, or cancelled before its first step: nobody else ends it.
-                if row and row.status not in _TERMINAL_STATES:
-                    _mark_cancelled(row, "the app was removed")
-
-
-async def _running(tenant_id: str | None, project: str) -> list[str]:
-    async with session_scope() as session:
-        return list(
-            await session.scalars(
-                select(Deployment.id).where(
-                    Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
-                    Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)),
-                )
-            )
-        )
-
-
 def health_copy_name(project: str, deployment_id: str) -> str:
     """The stack that a new version is tried in. Known by the deployment, so that one left behind
     by a restart of the panel can be found."""
     return f"{project}_next-{deployment_id[:8]}"
 
-
-def _ends_with_app(deployment_id: str) -> Callable[[], None]:
-    """Raises once the app of this deployment is being removed."""
-    def check() -> None:
-        if deployment_id in _removed:
-            raise AppRemoved
-
-    return check
-
-
-def _spawn_background(coro, *, deployment_id: str | None = None, cancellable: bool = False) -> None:
-    task = asyncio.create_task(coro)
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
-    if deployment_id is not None:
-        _deploy_tasks[deployment_id] = task
-        if cancellable:
-            _cancellable.add(deployment_id)
-
-        def _forget(_task: asyncio.Task) -> None:
-            _deploy_tasks.pop(deployment_id, None)
-            _cancellable.discard(deployment_id)
-            _removed.discard(deployment_id)
-
-        task.add_done_callback(_forget)
 
 async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
     return await session.scalar(
@@ -255,78 +136,6 @@ async def give_place_back(session: AsyncSession, tenant_id: str | None, project:
         await quota.release(project)
 
 
-def _mark_cancelled(deployment: Deployment, reason: str) -> None:
-    deployment.status = STATUS_CANCELLED
-    deployment.error = "Cancelled by user."
-    line = f"✗ cancelled — {reason}"
-    deployment.log = f"{deployment.log}\n{line}" if deployment.log else line
-
-
-# Sentinel so explain_deployment can distinguish "use the default AI diagnoser" from an
-# explicit diagnoser=None (heuristic-only).
-_UNSET = object()
-
-# fetch() -> (status, log_text) for the deployment, or None if it is gone/inaccessible.
-DeploymentFetch = Callable[[], Awaitable[tuple[str, str] | None]]
-
-
-def _sse_event(event: str, data: object) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
-
-
-async def stream_deploy_log_events(
-    fetch: DeploymentFetch,
-    request: Request,
-    *,
-    poll_interval: float = 1.0,
-    max_seconds: float = 900.0,
-    ping_every: float = 15.0,
-) -> AsyncIterator[str]:
-    """Poll a native deployment via ``fetch`` and emit incremental SSE events.
-
-    The Deployment row carries a growing newline-joined log, so each poll diffs by line
-    count and emits new lines + status transitions, terminating on a terminal status,
-    client disconnect, or the safety timeout. ``fetch`` returns ``(status, log)`` or
-    ``None`` when the deployment is missing/not owned by the caller. After ``ping_every``
-    seconds without news it sends a comment, which readers skip, so that nobody on the way
-    takes the connection for a dead one.
-    """
-    sent_lines = 0
-    last_status: str | None = None
-    elapsed = 0.0
-    quiet = 0.0
-    while True:
-        if await request.is_disconnected():
-            return
-        current = await fetch()
-        if current is None:
-            yield _sse_event("error", {"message": "Deployment not found."})
-            return
-        status_value, log_text = current
-        if status_value != last_status:
-            last_status = status_value
-            quiet = 0.0
-            yield _sse_event("status", {"status": status_value})
-        lines = log_text.split("\n") if log_text else []
-        if len(lines) > sent_lines:
-            for line in lines[sent_lines:]:
-                yield _sse_event("log", line)
-            sent_lines = len(lines)
-            quiet = 0.0
-        if status_value in _TERMINAL_STATES:
-            yield _sse_event("done", {"status": status_value})
-            return
-        if quiet >= ping_every:
-            quiet = 0.0
-            yield ": ping\n\n"
-        await asyncio.sleep(poll_interval)
-        elapsed += poll_interval
-        quiet += poll_interval
-        if elapsed >= max_seconds:
-            yield _sse_event("done", {"status": status_value, "timeout": True})
-            return
-
-
 def preview_project_name(project: str, branch: str) -> str:
     """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``.
     One too long for an address is cut, and a hash keeps two such branches apart."""
@@ -337,69 +146,17 @@ def preview_project_name(project: str, branch: str) -> str:
     return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}"
 
 
-def compose_for_image(
-    image: str, port: int, env: dict[str, str] | None = None, volumes: Sequence[Volume] = (),
-    fresh: dict[str, str] | None = None,
-) -> str:
-    """Minimal one-service compose wrapping a built image; edge labels applied separately.
-
-    PORT is injected so Nixpacks-built apps (which listen on $PORT) bind the routed port.
-    ``env`` (already-decrypted tenant vars) is layered on top; a user-supplied PORT is
-    ignored so it can't override the router-assigned port. ``fresh`` has volumes without a name,
-    by folder.
-    """
-    environment = [f"PORT={port}"]
-    for key, value in (env or {}).items():
-        if key == "PORT":
-            continue
-        # Compose would read $NAME as one of its own variables.
-        environment.append(f"{key}={value}".replace("$", "$$"))
-    app: dict[str, object] = {
-        "image": image,
-        "restart": "unless-stopped",
-        "environment": environment,
-        "expose": [str(port)],
-    }
-    compose: dict[str, object] = {"services": {"app": app}}
-    mounts = [(v.name, v.path, {}) for v in volumes if v.attached]
-    mounts += [
-        (f"unnamed_{n}", folder, {"external": True, "name": name})
-        for n, (folder, name) in enumerate((fresh or {}).items())
-    ]
-    if mounts:
-        # The panel puts the image's files into the app's own. Docker would also give the folder
-        # back to root, each time a container is made. The others are Docker's to fill.
-        app["volumes"] = [
-            {"type": "volume", "source": key, "target": folder}
-            | ({} if about else {"volume": {"nocopy": True}})
-            for key, folder, about in mounts
-        ]
-        compose["volumes"] = {key: about for key, _, about in mounts}
-    return yaml.safe_dump(compose, sort_keys=False)
-
-
-@dataclass(frozen=True, slots=True)
-class Version:
-    """An image, and everything it is started with."""
-
-    project: str
-    image: str
-    port: int
-    env: dict[str, str]
-    volumes: list[Volume]
-    # Those of a preview start empty.
-    preview: bool
-    own_hosts: list[str]
-    network: str
-    cpu: int
-    mem: int
-
-    def compose(self, *, public: bool, fresh: dict[str, str] | None = None) -> str:
-        text = compose_for_image(self.image, self.port, self.env, self.volumes, fresh)
-        if public:
-            text = apply_edge(text, project=self.project, port=str(self.port))
-        text = apply_resource_limits(text, cpu_millicores=self.cpu, mem_mb=self.mem)
-        return apply_tenant_network(text, self.network)
+async def deployment_of(
+    session: AsyncSession, tenant_id: str | None, deployment_id: str
+) -> Deployment | None:
+    deployment = await session.get(Deployment, deployment_id)
+    if (
+        deployment is not None
+        and deployment.tenant_id == (tenant_id or "")
+        and deployment.removed_at is None
+    ):
+        return deployment
+    return None
 
 
 class DeploysService:
@@ -424,14 +181,6 @@ class DeploysService:
                 message="Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).", code=403
             )
 
-    @staticmethod
-    def _require_git_address(git_url: str) -> None:
-        if not is_git_address(git_url) or len(git_url) > 500:
-            raise DockerEngineError(
-                message="Enter the address of the repository, such as https://github.com/acme/shop.",
-                code=422,
-            )
-
     async def start_deploy_for_tenant(
         self,
         tenant_id: str | None,
@@ -450,7 +199,7 @@ class DeploysService:
         With ``environment_id`` the new service is recorded in that environment (ADR 0019).
         """
         self._require_actions()
-        self._require_git_address(git_url)
+        require_git_address(git_url)
         project = sanitize_project_name(name)
         async with session_scope() as session:
             placement = await placement_environment(session, tenant_id, environment_id)
@@ -480,7 +229,7 @@ class DeploysService:
         logger.info(
             "deployment %s queued for project '%s' (tenant %s)", deployment_id, project, tenant_id
         )
-        _spawn_background(
+        running.start(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port
             ),
@@ -489,7 +238,7 @@ class DeploysService:
         return deployment_id
 
     async def _set(self, deployment_id: str, log: list[str], *, status: str | None = None, **fields) -> None:
-        if _leaving:
+        if running.panel_stops():
             return
         async with session_scope() as session:
             deployment = await session.get(Deployment, deployment_id)
@@ -541,8 +290,10 @@ class DeploysService:
                 await save(status=STATUS_BUILDING)
                 # Resolve variables (and their service references) first, so a broken
                 # reference fails the deploy before a build is spent on it.
-                env = await self.env_map_for_deploy(tenant_id, env_project or project)
                 async with session_scope() as session:
+                    own = AppVariables(session, tenant_id, env_project or project)
+                    env = await own.filled_in()
+                    variables, left_out = await own.for_build(env)
                     settings = AppSettingsService(session)
                     config = await settings.get(tenant_id, env_project or project)
                     # A push only knows the port its hook was made with, so the app's own is first.
@@ -555,7 +306,6 @@ class DeploysService:
                     volumes = await AppVolumes(session).all(tenant_id, env_project or project)
                 if volumes and env_project is None:
                     await VolumeFilling(self.engine, free=lambda: 0).refuse_strangers(project, volumes)
-                variables, left_out = await self.build_variables(tenant_id, env_project or project, env)
                 if variables:
                     log.append(f"→ the build gets {', '.join(variables)} (can be read in the image)")
                 if left_out:
@@ -594,7 +344,7 @@ class DeploysService:
                 )
                 # Point of no return: from here the new version is pushed and started, so a
                 # cancel now could leave a half-started stack. Stop accepting cancels.
-                _cancellable.discard(deployment_id)
+                running.too_late_to_cancel(deployment_id)
                 effective_port = build.port or port
                 log.append(f"✓ built {build.image} via {build.builder}")
 
@@ -632,7 +382,7 @@ class DeploysService:
                     tenant_id, project, deployment_id, DEPLOY_SUCCEEDED,
                     {"status": STATUS_READY, "domain": domain, "commit": build.commit},
                 )
-                await self._prune_old_images(tenant_id, project)
+                await drop_old_images(self.registry, self.keep_images, tenant_id, project)
         except asyncio.CancelledError:
             logger.info("deployment %s cancelled (project '%s')", deployment_id, project)
             steps.fail()
@@ -640,7 +390,7 @@ class DeploysService:
             await save(status=STATUS_CANCELLED, error="Cancelled by user.")
             await self._release_reservation(tenant_id, project)
             raise
-        except AppRemoved:
+        except running.AppRemoved:
             steps.fail()
             log.append("✗ the app was removed")
             await save(status=STATUS_CANCELLED, error="The app was removed.")
@@ -678,8 +428,8 @@ class DeploysService:
         version = await self._version(tenant_id, project, image, port, env, settings_of)
         if version.network:
             await say("→ joining the private network shared with this team's databases")
-        if deployment_id in _removed:
-            raise AppRemoved
+        if running.is_removed(deployment_id):
+            raise running.AppRemoved
         steps.start("health")
         await self._try_beside(deployment_id, version, config, say)
         steps.start("live")
@@ -702,7 +452,7 @@ class DeploysService:
             try:
                 filling = await self._filling()
                 await filling.new_ones(
-                    copy, version.image, version.volumes, say=say, check=_ends_with_app(deployment_id)
+                    copy, version.image, version.volumes, say=say, check=running.ends_with_app(deployment_id)
                 )
             except BaseException:
                 await self.health.remove(copy)
@@ -711,10 +461,10 @@ class DeploysService:
             await self.health.run(
                 copy, version.compose(public=False), port=version.port, path=config.health_path,
                 seconds=config.health_seconds, host=self._asked_as(version), say=say,
-                given_up=lambda: deployment_id in _removed,
+                given_up=lambda: running.is_removed(deployment_id),
             )
         except HealthCheckStopped:
-            raise AppRemoved from None
+            raise running.AppRemoved from None
 
     def _asked_as(self, version: Version) -> str:
         """Many apps only answer to their own name."""
@@ -752,7 +502,7 @@ class DeploysService:
     ) -> str:
         """Put this version in the place of the one that runs. An app that keeps files is checked
         again then: the copy that was tried didn't have them."""
-        check = _ends_with_app(deployment_id)
+        check = running.ends_with_app(deployment_id)
         if not version.volumes:
             await self._start(deployment_id, version)
         elif version.preview:
@@ -768,10 +518,10 @@ class DeploysService:
                         await self.health.answers(
                             version.project, port=version.port, path=config.health_path,
                             seconds=config.health_seconds, host=self._asked_as(version), say=say,
-                            given_up=lambda: deployment_id in _removed,
+                            given_up=lambda: running.is_removed(deployment_id),
                         )
             except HealthCheckStopped:
-                raise AppRemoved from None
+                raise running.AppRemoved from None
             except HealthCheckFailed as exc:
                 await say(f"✗ {exc}")
                 await self._go_back(deployment_id, tenant_id, version, say, check)
@@ -780,7 +530,7 @@ class DeploysService:
     async def _start(
         self, deployment_id: str, version: Version, fresh: dict[str, str] | None = None
     ) -> None:
-        check = _ends_with_app(deployment_id)
+        check = running.ends_with_app(deployment_id)
         check()
         await self.engine.deploy_public_stack(version.project, version.compose(public=True, fresh=fresh), {})
         check()
@@ -868,7 +618,7 @@ class DeploysService:
 
     def go_on(self, deployment_id: str) -> None:
         """Finish a deployment that the panel stopped in while it replaced the old version."""
-        _spawn_background(self._go_on(deployment_id), deployment_id=deployment_id)
+        running.start(self._go_on(deployment_id), deployment_id=deployment_id)
 
     async def _go_on(self, deployment_id: str) -> None:
         async with session_scope() as session:
@@ -886,7 +636,8 @@ class DeploysService:
 
         try:
             async with one_at_a_time(project), self._awake_after_all(tenant_id, project):
-                env = await self.env_map_for_deploy(tenant_id, env_project)
+                async with session_scope() as session:
+                    env = await AppVariables(session, tenant_id, env_project).filled_in()
                 version = await self._version(tenant_id, project, image, port, env, env_project)
                 if warning := await self._prepare_edge():
                     log.append(warning)
@@ -902,7 +653,7 @@ class DeploysService:
         except Exception as exc:  # never leave a deployment stuck in "building"
             logger.warning("deployment %s could not go on after a restart: %s", deployment_id, exc)
             steps.fail()
-            removed = isinstance(exc, AppRemoved)
+            removed = isinstance(exc, running.AppRemoved)
             error = "The app was removed." if removed else str(exc)[:500]
             log.append(f"✗ {error}")
             ended = {"status": STATUS_CANCELLED, "error": error} if removed else _failed(exc)
@@ -915,7 +666,7 @@ class DeploysService:
         deployment fails now, the app must run all the same."""
         try:
             yield
-        except AppRemoved:
+        except running.AppRemoved:
             raise
         except Exception:
             async with session_scope() as session:
@@ -929,7 +680,7 @@ class DeploysService:
             raise
 
     async def _release_reservation(self, tenant_id: str | None, project: str) -> None:
-        if _leaving:
+        if running.panel_stops():
             return
         left = await self._volumes_left(tenant_id, project)
         # _run_deploy runs after the request session is closed, so open a fresh scope.
@@ -985,19 +736,19 @@ class DeploysService:
             deployment = await session.get(Deployment, deployment_id)
             if deployment is None or deployment.tenant_id != (tenant_id or ""):
                 raise DockerEngineError(message="Deployment not found.", code=404)
-            if deployment.status in _TERMINAL_STATES:
+            if deployment.status in running.TERMINAL_STATES:
                 raise DockerEngineError(
                     message=f"Deployment already finished ({deployment.status}).", code=409
                 )
-            task = _deploy_tasks.get(deployment_id)
+            task = running.task_of(deployment_id)
             if task is None:
                 logger.info("marking orphaned deployment %s cancelled", deployment_id)
-                _mark_cancelled(
+                running.mark_cancelled(
                     deployment, "no build was running (the panel restarted mid-deploy)"
                 )
                 await give_place_back(session, tenant_id, deployment.project)
                 return STATUS_CANCELLED
-        if deployment_id not in _cancellable:
+        if not running.may_be_cancelled(deployment_id):
             raise DockerEngineError(
                 message="The build has finished and the new version is starting; "
                 "it can no longer be cancelled.",
@@ -1010,202 +761,11 @@ class DeploysService:
             deployment = await session.get(Deployment, deployment_id)
             if deployment is None:
                 return STATUS_CANCELLED
-            if task.done() and deployment.status not in _TERMINAL_STATES:
+            if task.done() and deployment.status not in running.TERMINAL_STATES:
                 # Cancelled before its first step ran, so _run_deploy never saw it.
-                _mark_cancelled(deployment, "before the build started")
+                running.mark_cancelled(deployment, "before the build started")
                 await give_place_back(session, tenant_id, deployment.project)
             return deployment.status
-
-    async def _prune_old_images(self, tenant_id: str | None, project: str) -> None:
-        """Retention: keep the newest ``keep_images`` DISTINCT images of ``project``'s
-        ready deployments (that's the rollback window — distinct, because rollbacks
-        create duplicate rows re-pointing at old images and must not shrink the
-        window); delete older ones locally and in the registry. Failed deployments'
-        pushed images are cleaned up too. Best-effort and self-contained — it must
-        NEVER fail a live deploy, so every failure path is swallowed. Only runs when a
-        registry is configured: without one, local images are the only rollback copies
-        and are left alone. Registry blob space is reclaimed by the offline
-        ``garbage-collect --delete-untagged`` job (scripts/install-registry.sh).
-        """
-        keep = self.keep_images
-        if keep <= 0 or not self.registry.enabled:
-            return
-        try:
-            async with session_scope() as session:
-                # If ANY deployment of this project is in flight (a rollback mid-pull,
-                # a rebuild that hasn't recorded its ref yet), skip this cycle rather
-                # than race it — prune re-runs after the next successful deploy.
-                in_flight = await session.scalar(
-                    select(Deployment.id)
-                    .where(
-                        Deployment.tenant_id == (tenant_id or ""),
-                        Deployment.project == project,
-                        Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)),
-                    )
-                    .limit(1)
-                )
-                if in_flight is not None:
-                    return
-                images = list(
-                    await session.scalars(
-                        select(Deployment.image)
-                        .where(
-                            Deployment.tenant_id == (tenant_id or ""),
-                            Deployment.project == project,
-                            Deployment.status == STATUS_READY,
-                            Deployment.image != "",
-                        )
-                        .order_by(Deployment.created_at.desc())
-                    )
-                )
-                # Window over DISTINCT images by most-recent reference: a rollback
-                # legitimately re-enters its target into the window without crowding
-                # the count below N.
-                ordered = list(dict.fromkeys(images))
-                keep_set = set(ordered[:keep])
-                # Images pushed for deployments that later FAILED are dead weight
-                # unless a ready row still references them.
-                error_images = list(
-                    await session.scalars(
-                        select(Deployment.image).where(
-                            Deployment.tenant_id == (tenant_id or ""),
-                            Deployment.project == project,
-                            Deployment.status == STATUS_ERROR,
-                            Deployment.image != "",
-                        )
-                    )
-                )
-                stale = [
-                    img
-                    for img in dict.fromkeys(ordered[keep:] + error_images)
-                    if img not in keep_set
-                ]
-                # Cross-tenant safety: image names are only per-tenant unique
-                # (tetra-<project>:<sha>) — never delete one another tenant references.
-                shared = set()
-                if stale:
-                    shared = set(
-                        await session.scalars(
-                            select(Deployment.image).where(
-                                Deployment.image.in_(stale),
-                                Deployment.tenant_id != (tenant_id or ""),
-                            )
-                        )
-                    )
-            deleted: list[str] = []
-            for image in stale:
-                if image in shared:
-                    continue
-                await self.registry.remove_local(image)
-                if not await self.registry.delete_remote(image):
-                    logger.warning("registry tag delete failed for %s (retention)", image)
-                deleted.append(image)
-            if deleted:
-                # Clear pruned refs off ERROR rows so later cycles don't re-delete them.
-                async with session_scope() as session:
-                    error_rows = await session.scalars(
-                        select(Deployment).where(
-                            Deployment.tenant_id == (tenant_id or ""),
-                            Deployment.project == project,
-                            Deployment.status == STATUS_ERROR,
-                            Deployment.image.in_(deleted),
-                        )
-                    )
-                    for row in error_rows:
-                        row.image = ""
-        except Exception:  # noqa: BLE001 — retention is best-effort by contract
-            logger.exception("image retention pass failed for project '%s'", project)
-            return
-
-    def stream_logs(
-        self,
-        tenant_id: str | None,
-        deployment_id: str,
-        request: Request,
-        *,
-        poll_interval: float = 1.0,
-        max_seconds: float = 900.0,
-    ) -> AsyncIterator[str]:
-        """SSE build-log stream for a native deployment, scoped to ``tenant_id``.
-
-        Each poll opens a fresh session (the request session is not safe to hold
-        across the long-lived generator); returns None → the stream emits ``error``.
-        """
-
-        async def fetch() -> tuple[str, str] | None:
-            async with session_scope() as session:
-                deployment = await self.get_deployment_for_tenant(session, tenant_id, deployment_id)
-                if deployment is None:
-                    return None
-                return deployment.status, deployment.log
-
-        return stream_deploy_log_events(
-            fetch, request, poll_interval=poll_interval, max_seconds=max_seconds
-        )
-
-    # ── Environment variables (tenant-scoped, encrypted at rest) ───────────
-    async def set_env_for_tenant(
-        self,
-        session: AsyncSession,
-        tenant_id: str | None,
-        project: str,
-        *,
-        key: str,
-        value: str,
-        is_secret: bool = False,
-        is_build_time: bool = False,
-    ) -> None:
-        """Upsert an env var for (tenant, project, key); the value is encrypted at rest."""
-        existing = await session.scalar(
-            select(AppEnvVar).where(
-                AppEnvVar.tenant_id == (tenant_id or ""),
-                AppEnvVar.project == project,
-                AppEnvVar.key == key,
-            )
-        )
-        from app.modules.workspaces.references import ServiceReferenceError, ServiceReferences
-
-        try:
-            await ServiceReferences(session).check(tenant_id, project, value)
-        except ServiceReferenceError as exc:
-            raise DockerEngineError(message=exc.message, code=422) from exc
-        ciphertext = encrypt(value)
-        if existing is not None:
-            existing.value = ciphertext
-            existing.is_secret = is_secret
-            existing.is_build_time = is_build_time
-        else:
-            session.add(
-                AppEnvVar(
-                    tenant_id=tenant_id or "", project=project, key=key,
-                    value=ciphertext, is_secret=is_secret, is_build_time=is_build_time,
-                )
-            )
-
-    async def list_env_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, project: str
-    ) -> list[AppEnvVar]:
-        rows = await session.scalars(
-            select(AppEnvVar)
-            .where(AppEnvVar.tenant_id == (tenant_id or ""), AppEnvVar.project == project)
-            .order_by(AppEnvVar.key)
-        )
-        return list(rows.all())
-
-    async def delete_env_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, project: str, key: str
-    ) -> bool:
-        existing = await session.scalar(
-            select(AppEnvVar).where(
-                AppEnvVar.tenant_id == (tenant_id or ""),
-                AppEnvVar.project == project,
-                AppEnvVar.key == key,
-            )
-        )
-        if existing is None:
-            return False
-        await session.delete(existing)
-        return True
 
     async def _limits_for(self, tenant_id: str | None, project: str) -> tuple[int, int]:
         """(cpu_millicores, mem_mb) hard caps from the app's reservation row, falling back
@@ -1246,43 +806,6 @@ class DeploysService:
         async with session_scope() as session:
             return await verified_hostnames(session, tenant_id, project)
 
-    async def env_map_for_deploy(self, tenant_id: str | None, project: str) -> dict[str, str]:
-        """Decrypted {key: value} for injection at deploy time, with service references
-        (``${{shop-db.url}}``) filled in from the referenced service's current details (own
-        session — runs post-request). A reference that doesn't resolve fails the deploy."""
-        from app.modules.workspaces.references import ServiceReferenceError, ServiceReferences
-
-        async with session_scope() as session:
-            rows = await session.scalars(
-                select(AppEnvVar).where(
-                    AppEnvVar.tenant_id == (tenant_id or ""), AppEnvVar.project == project
-                )
-            )
-            env = {row.key: decrypt(row.value) for row in rows.all()}
-            try:
-                return await ServiceReferences(session).resolve(tenant_id, project, env)
-            except ServiceReferenceError as exc:
-                raise DockerEngineError(message=exc.message, code=422) from exc
-
-    async def build_variables(
-        self, tenant_id: str | None, project: str, env: dict[str, str]
-    ) -> tuple[dict[str, str], list[str]]:
-        """Those of ``env`` that are marked for the build, and the names of the marked ones that it
-        doesn't get: what a build is given can be read in the image afterwards."""
-        from app.modules.workspaces.references import find_references
-
-        async with session_scope() as session:
-            marked = [
-                row for row in await self.list_env_for_tenant(session, tenant_id, project)
-                if row.is_build_time and row.key in env
-            ]
-        left_out = [
-            row.key for row in marked
-            if row.is_secret or find_references(decrypt(row.value))
-            or row.key in _NOT_FOR_BUILDS or not _VARIABLE_NAME.fullmatch(row.key)
-        ]
-        return {row.key: env[row.key] for row in marked if row.key not in left_out}, left_out
-
     async def redeploy_for_tenant(
         self, tenant_id: str | None, *, git_url: str, ref: str, project: str, port: int,
         commit: str = "", kind: str = KIND_DEPLOYMENT, started_by: str = "",
@@ -1317,7 +840,7 @@ class DeploysService:
             session.add(deployment)
             await session.flush()
             deployment_id = deployment.id
-        _spawn_background(
+        running.start(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
                 commit=commit,
@@ -1412,7 +935,7 @@ class DeploysService:
             session.add(deployment)
             await session.flush()
             deployment_id = deployment.id
-        _spawn_background(
+        running.start(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=ref, project=project, port=port,
                 commit=commit,
@@ -1446,7 +969,7 @@ class DeploysService:
 
     @staticmethod
     def _refuse_while_running(rows: list[Deployment]) -> None:
-        if any(d.status not in _TERMINAL_STATES for d in rows):
+        if any(d.status not in running.TERMINAL_STATES for d in rows):
             raise DockerEngineError(message="A deployment is already running.", code=409)
 
     async def rollback_for_tenant(
@@ -1461,7 +984,7 @@ class DeploysService:
         """
         self._require_actions()
         async with session_scope() as session:
-            target = await self.get_deployment_for_tenant(session, tenant_id, deployment_id)
+            target = await deployment_of(session, tenant_id, deployment_id)
             if target is None:
                 raise DockerEngineError(message="Deployment not found.", code=404)
             await refuse_other_origins(session, tenant_id, target.project)
@@ -1494,7 +1017,7 @@ class DeploysService:
             new_id = new_deployment.id
             project, image, port = target.project, target.image, target.port
         logger.info("rollback %s queued for project '%s' -> image %s", new_id, project, image)
-        _spawn_background(
+        running.start(
             self._run_rollback(new_id, tenant_id, project=project, image=image, port=port),
             deployment_id=new_id, cancellable=True,
         )
@@ -1516,12 +1039,12 @@ class DeploysService:
         try:
             async with one_at_a_time(project):
                 # Only while it waits: there is no build to cancel.
-                _cancellable.discard(deployment_id)
+                running.too_late_to_cancel(deployment_id)
                 await self._roll_back(
                     deployment_id, tenant_id, project=project, image=image, port=port,
                     log=log, steps=steps, save=save, say=say,
                 )
-        except AppRemoved:
+        except running.AppRemoved:
             steps.fail()
             log.append("✗ the app was removed")
             await save(status=STATUS_CANCELLED, error="The app was removed.")
@@ -1539,7 +1062,7 @@ class DeploysService:
         log: list[str], steps: StepLog, save: Callable[..., Awaitable[None]],
         say: Callable[[str], Awaitable[None]],
     ) -> None:
-        _ends_with_app(deployment_id)()
+        running.ends_with_app(deployment_id)()
         log.append(f"→ rolling back to {image}")
         steps.start("health")
         await save(status=STATUS_BUILDING)
@@ -1566,7 +1089,8 @@ class DeploysService:
                     f"{reason} — redeploy from git instead.",
                     code=409,
                 )
-        env = await self.env_map_for_deploy(tenant_id, project)
+        async with session_scope() as session:
+            env = await AppVariables(session, tenant_id, project).filled_in()
         async with session_scope() as session:
             config = await AppSettingsService(session).get(tenant_id, project)
         domain = await self._go_live(
@@ -1636,7 +1160,7 @@ class DeploysService:
             await session.flush()
             preview.last_deployment_id = deployment.id
             deployment_id = deployment.id
-        _spawn_background(
+        running.start(
             self._run_deploy(
                 deployment_id, tenant_id, git_url=git_url, ref=branch, project=stack,
                 port=port, env_project=project, commit=commit,
@@ -1662,7 +1186,7 @@ class DeploysService:
         # Before anything is written in this session: a deployment that is stopped writes too, and
         # SQLite lets only one do so.
         for preview in previews:
-            await stop_deployments(preview.tenant_id, preview.preview_project)
+            await running.stop_deployments(preview.tenant_id, preview.preview_project)
             await self._remove_preview(preview.preview_project)
         for preview in previews:
             await forget_app(session, preview.tenant_id, preview.preview_project)
@@ -1701,7 +1225,7 @@ class DeploysService:
             if preview is None or preview.tenant_id != (tenant_id or ""):
                 return False
             stack = preview.preview_project
-        await stop_deployments(tenant_id, stack)
+        await running.stop_deployments(tenant_id, stack)
         async with session_scope() as session:
             preview = await session.get(PreviewEnv, preview_id)
             if preview is not None:
@@ -1718,106 +1242,6 @@ class DeploysService:
             query = query.where(PreviewEnv.project == project)
         rows = await session.scalars(query.order_by(PreviewEnv.created_at.desc()))
         return list(rows.all())
-
-    # ── GitHub push-to-deploy hooks (secret encrypted at rest) ─────────────
-    async def create_hook_for_tenant(
-        self,
-        session: AsyncSession,
-        tenant_id: str | None,
-        project: str,
-        *,
-        git_url: str,
-        ref: str = "main",
-        port: int = 3000,
-        previews: bool = True,
-    ) -> tuple[DeployHook, str]:
-        """Create a webhook for a project; returns (hook, raw_secret). The raw secret is
-        shown to the owner once (to paste into GitHub) and stored only as ciphertext."""
-        self._require_git_address(git_url)
-        await refuse_other_origins(session, tenant_id, project)
-        raw_secret = token_hex(20)
-        hook = DeployHook(
-            tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref, port=port,
-            secret=encrypt(raw_secret), enabled=True, previews=previews,
-        )
-        session.add(hook)
-        await session.flush()
-        return hook, raw_secret
-
-    async def list_hooks_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None
-    ) -> list[DeployHook]:
-        rows = await session.scalars(
-            select(DeployHook)
-            .where(DeployHook.tenant_id == (tenant_id or ""))
-            .order_by(DeployHook.created_at.desc())
-        )
-        return list(rows.all())
-
-    async def get_hook(self, session: AsyncSession, hook_id: str) -> DeployHook | None:
-        """Load a hook by id — NOT tenant-scoped (the webhook receiver is unauthenticated
-        and authenticates via HMAC, not a session)."""
-        return await session.get(DeployHook, hook_id)
-
-    async def delete_hook_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, hook_id: str
-    ) -> bool:
-        hook = await session.get(DeployHook, hook_id)
-        if hook is None or hook.tenant_id != (tenant_id or ""):
-            return False
-        await session.delete(hook)
-        return True
-
-    async def get_deployment_for_tenant(
-        self, session: AsyncSession, tenant_id: str | None, deployment_id: str
-    ) -> Deployment | None:
-        deployment = await session.get(Deployment, deployment_id)
-        if (
-            deployment is not None
-            and deployment.tenant_id == (tenant_id or "")
-            and deployment.removed_at is None
-        ):
-            return deployment
-        return None
-
-    async def diagnose_deployment(
-        self, deployment: Deployment, *, diagnoser: "BuildDiagnoser | None | object" = _UNSET
-    ):
-        """Diagnose an already-loaded deployment row (heuristic + optional AI enrichment).
-
-        The offline heuristic always runs. AI enrichment is attempted only for *failed*
-        deployments (a success has nothing to diagnose) and is best-effort — any error
-        falls back to the heuristic, so this never raises on the AI path. Pass
-        ``diagnoser=None`` to force heuristic-only.
-        """
-        from app.services.build_diagnostics import analyze_build_log, anthropic_diagnoser
-
-        heuristic = analyze_build_log(
-            deployment.log, status=deployment.status, error=deployment.error
-        )
-        fn = anthropic_diagnoser if diagnoser is _UNSET else diagnoser
-        # AI only makes sense for real failures; the heuristic already answers non-failures.
-        if fn is None or deployment.status != STATUS_ERROR:
-            return heuristic
-        try:
-            ai = await fn(deployment.log, deployment.status, deployment.error)
-        except Exception:  # AI enrichment is best-effort — never fail the endpoint
-            return heuristic
-        return ai or heuristic
-
-    async def explain_deployment(
-        self,
-        session: AsyncSession,
-        tenant_id: str | None,
-        deployment_id: str,
-        *,
-        diagnoser: "BuildDiagnoser | None | object" = _UNSET,
-    ):
-        """Tenant-scoped diagnosis: load the deployment, then diagnose it (or None if absent)."""
-        deployment = await self.get_deployment_for_tenant(session, tenant_id, deployment_id)
-        if deployment is None:
-            return None
-        return await self.diagnose_deployment(deployment, diagnoser=diagnoser)
 
     async def page_of_deployments(
         self, session: AsyncSession, tenant_id: str | None, *, project: str | None = None,

@@ -101,7 +101,7 @@ def engine_fakes(monkeypatch):
 
     monkeypatch.setattr("app.services.builder.Builder.build_from_git", fake_build)
     monkeypatch.setattr("app.services.docker_engine.DockerEngine.deploy_stack", fake_deploy)
-    monkeypatch.setattr(DeploysService, "_prune_old_images", noop)
+    monkeypatch.setattr("app.modules.deploys.service.drop_old_images", noop)
     monkeypatch.setattr("app.services.health.HealthCheck.run", noop)
     return state
 

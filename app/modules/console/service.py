@@ -43,7 +43,9 @@ from app.modules.deploys.app_settings import (
     clean_setting,
     shown,
 )
+from app.modules.deploys.hooks import DeployHooks
 from app.modules.deploys.service import DeploysService
+from app.modules.deploys.variables import AppVariables
 from app.modules.deploys.volumes import VolumesOfApp, may_change
 from app.modules.workspaces.references import Reference, ServiceReferences, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
@@ -934,8 +936,8 @@ class ConsoleService:
         config = await settings.keep_source(self.team, stack)
         for hook in await self._hooks(stack):
             await self.session.delete(hook)
-        hook, secret = await self.deploys.create_hook_for_tenant(
-            self.session, self.team, stack, git_url=config.repository, ref=config.branch,
+        hook, secret = await DeployHooks(self.session, self.team).create(
+            stack, git_url=config.repository, ref=config.branch,
             port=await settings.port(self.team, stack), previews=previews,
         )
         self._audit("app.pushes.on", stack, "previews" if previews else "branch only")
@@ -994,7 +996,7 @@ class ConsoleService:
         app = await self._app(slug, env, name)
         preview = await self._is_preview(app.external_id)
         stack = preview.project if preview else app.external_id
-        rows = await self.deploys.list_env_for_tenant(self.session, self.team, stack)
+        rows = await AppVariables(self.session, self.team, stack).all()
         references = [] if preview else await ServiceReferences(self.session).available(self.team, stack)
         return view.VariablesOut(
             variables=[
@@ -1035,9 +1037,8 @@ class ConsoleService:
             )
         }
         for v in variables:
-            await self.deploys.set_env_for_tenant(
-                self.session, self.team, stack, key=v.key, value=v.value, is_secret=v.secret,
-                is_build_time=build_time.get(v.key, False),
+            await AppVariables(self.session, self.team, stack).set(
+                v.key, v.value, is_secret=v.secret, is_build_time=build_time.get(v.key, False)
             )
         if variables:
             self._audit("app.variables.set", stack, ", ".join(v.key for v in variables))
@@ -1048,7 +1049,7 @@ class ConsoleService:
         self, slug: str, env: str, name: str | None, key: str
     ) -> view.VariablesOut:
         stack = await self._own_variables(slug, env, name)
-        if not await self.deploys.delete_env_for_tenant(self.session, self.team, stack, key):
+        if not await AppVariables(self.session, self.team, stack).delete(key):
             raise WorkspaceError("Variable not found.", 404)
         self._audit("app.variables.remove", stack, key)
         await self.session.flush()

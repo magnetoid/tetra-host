@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AppSettings, DeployHook, Deployment
 from app.models.deployment import KIND_DEPLOYMENT, went_live
-from app.services.builder import BuildOptions
+from app.services.builder import BuildOptions, is_git_address
 from app.services.docker_engine import DockerEngineError
 from app.services.health import DEFAULT_SECONDS
 
@@ -39,6 +39,14 @@ class AppConfig:
 
 def _refuse(message: str) -> DockerEngineError:
     return DockerEngineError(message=message, code=422)
+
+
+def require_git_address(git_url: str) -> None:
+    if not is_git_address(git_url) or len(git_url) > 500:
+        raise DockerEngineError(
+            message="Enter the address of the repository, such as https://github.com/acme/shop.",
+            code=422,
+        )
 
 
 def clean_repository(value: str) -> str:

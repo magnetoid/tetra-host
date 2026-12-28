@@ -16,6 +16,7 @@ from app.api.deps import get_current_api_admin
 from app.db import DB_SESSION
 from app.models import AdminUser, PreviewEnv
 from app.modules.deploys.app_settings import AppSettingsService, shown, without_password
+from app.modules.deploys.log_stream import stream_log
 from app.modules.deploys.schemas import (
     AppEnvVarRequest,
     AppEnvVarSummary,
@@ -25,9 +26,11 @@ from app.modules.deploys.schemas import (
     GitDeployRequest,
     ServiceReferenceTarget,
 )
-from app.modules.deploys.service import DeploysService
+from app.modules.deploys.service import DeploysService, deployment_of
+from app.modules.deploys.variables import AppVariables
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.services.app_origin import app_origin, refuse_other_origins
+from app.services.build_diagnostics import diagnose
 from app.services.docker_engine import DockerEngineError
 from app.services.secrets import decrypt
 
@@ -170,8 +173,7 @@ async def api_deploy_status(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> DeploymentStatus:
-    service = DeploysService(request)
-    deployment = await service.get_deployment_for_tenant(session, current_admin.tenant_id, deployment_id)
+    deployment = await deployment_of(session, current_admin.tenant_id, deployment_id)
     if deployment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deployment not found.")
     return _deployment_status(deployment)
@@ -188,13 +190,10 @@ async def api_explain_deploy(
 
     Always runs the offline heuristic analyzer; enriches with the Anthropic API when
     ANTHROPIC_API_KEY is configured (best-effort, falls back to the heuristic)."""
-    service = DeploysService(request)
-    deployment = await service.get_deployment_for_tenant(
-        session, current_admin.tenant_id, deployment_id
-    )
+    deployment = await deployment_of(session, current_admin.tenant_id, deployment_id)
     if deployment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deployment not found.")
-    diagnosis = await service.diagnose_deployment(deployment)
+    diagnosis = await diagnose(deployment.log, deployment.status, deployment.error)
     return BuildDiagnosis(
         deployment_id=deployment_id,
         status=deployment.status,
@@ -214,12 +213,11 @@ async def api_stream_deploy_logs(
     Validates tenant access up front (the request DB session is not safely usable
     inside the long-lived generator), then streams status/log/done events.
     """
-    service = DeploysService(request)
-    deployment = await service.get_deployment_for_tenant(session, current_admin.tenant_id, deployment_id)
+    deployment = await deployment_of(session, current_admin.tenant_id, deployment_id)
     if deployment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deployment not found.")
     return StreamingResponse(
-        service.stream_logs(current_admin.tenant_id, deployment_id, request),
+        stream_log(current_admin.tenant_id, deployment_id, request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -279,8 +277,7 @@ async def api_list_deploy_env(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[AppEnvVarSummary]:
-    service = DeploysService(request)
-    rows = await service.list_env_for_tenant(session, current_admin.tenant_id, project)
+    rows = await AppVariables(session, current_admin.tenant_id, project).all()
     return paginate(response, [_env_summary(row) for row in rows], limit, offset)
 
 
@@ -295,14 +292,11 @@ async def api_set_deploy_env(
     key = payload.key.strip()
     if not key:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Env var key is required.")
-    service = DeploysService(request)
-    await service.set_env_for_tenant(
-        session, current_admin.tenant_id, project,
-        key=key, value=payload.value, is_secret=payload.is_secret,
-        is_build_time=payload.is_build_time,
+    variables = AppVariables(session, current_admin.tenant_id, project)
+    await variables.set(
+        key, payload.value, is_secret=payload.is_secret, is_build_time=payload.is_build_time
     )
-    rows = await service.list_env_for_tenant(session, current_admin.tenant_id, project)
-    return [_env_summary(row) for row in rows]
+    return [_env_summary(row) for row in await variables.all()]
 
 
 @router.get("/deploys/{project}/references", response_model=list[ServiceReferenceTarget])
@@ -330,8 +324,7 @@ async def api_delete_deploy_env(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
-    service = DeploysService(request)
-    removed = await service.delete_env_for_tenant(session, current_admin.tenant_id, project, key)
+    removed = await AppVariables(session, current_admin.tenant_id, project).delete(key)
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Env var not found.")
     return {"ok": True}

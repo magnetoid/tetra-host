@@ -318,7 +318,8 @@ class AppsService:
         refuse_while_restored(sanitize_project_name(project))
         refuse_while_installed(sanitize_project_name(project))
         logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        from app.modules.deploys.service import DeploysService, stop_deployments
+        from app.modules.deploys.running import stop_deployments
+        from app.modules.deploys.service import DeploysService
 
         clean_project = sanitize_project_name(project)
         await stop_deployments(tenant_id, clean_project)
