@@ -24,6 +24,8 @@ from tests.test_importer_service import actions_on as _actions_on
 actions_on = _actions_on
 
 IMAGE = 'sha256:' + 'a' * 64
+TRIAL_PROJECT = 'mtio-staging'
+TRIAL_NETWORK = f'{TRIAL_PROJECT}_import_trial'
 
 
 class SafeHost(FakeHost):
@@ -35,18 +37,64 @@ class SafeHost(FakeHost):
     image_id = IMAGE
     kong_count = 1
     options = None
+    conflict = False
+    bad_network = False
+    old_engine = False
+    failed_probe = False
+
+    def __init__(self):
+        super().__init__()
+        self.images.add('supabase/postgres:15.1.0.147')
 
     async def __call__(self, argv, stdin, env):
         args = argv[1:]
+        if args[0] == 'version':
+            self.calls.append(args)
+            return 0, '27.0.0' if self.old_engine else '28.5.0', ''
+        if args[:2] == ['network', 'ls']:
+            self.calls.append(args)
+            exists = self.conflict or TRIAL_PROJECT in self.stacks
+            return 0, f'{TRIAL_NETWORK}\n' if exists else '', ''
+        if args[:3] == ['network', 'inspect', TRIAL_NETWORK]:
+            self.calls.append(args)
+            if TRIAL_PROJECT not in self.stacks:
+                return 1, '', 'no such network'
+            network = yaml.safe_load(self.stacks[TRIAL_PROJECT])['networks']['import_trial']
+            return 0, json.dumps([{
+                'Name': TRIAL_NETWORK, 'Driver': network['driver'], 'Scope': 'local',
+                'Internal': network['internal'] and not self.bad_network,
+                'EnableIPv6': network['enable_ipv6'],
+                'Containers': {'running': {}} if TRIAL_PROJECT in self.running else {},
+                'Labels': {'com.docker.compose.project': TRIAL_PROJECT},
+                'Options': network['driver_opts'],
+            }]), ''
+        if args[:7] == ['compose', '-p', TRIAL_PROJECT, '-f', '-', '--env-file', '/dev/null']:
+            self.calls.append(args)
+            if args[7:] == ['up', '--no-start', '--no-build', '--pull', 'never']:
+                self.stacks[TRIAL_PROJECT] = stdin
+                return 0, '', ''
+            if args[7:] == ['start'] and TRIAL_PROJECT in self.stacks:
+                self.running.add(TRIAL_PROJECT)
+                return 0, '', ''
+            return 1, '', 'unexpected trial compose call'
+        if args[:2] == ['run', '--rm'] and TRIAL_NETWORK in args:
+            self.calls.append(args)
+            if self.failed_probe or TRIAL_PROJECT not in self.running:
+                return 1, '', 'closed'
+            return 0, 'tcp\n' if args[-1] == 'tcp' else 'http:200\n', ''
         if args[0] == 'ps' and any('com.docker.compose.service=' in a for a in args):
             return 0, '\n'.join(['b' * 64] * self.kong_count), ''
         if args[:2] == ['container', 'inspect']:
             return 0, json.dumps([True, IMAGE]), ''
         if args[:2] == ['image', 'inspect'] and args[-1] == IMAGE:
             return 0, self.image_id, ''
-        if args[:2] == ['volume', 'inspect'] and args[-1] == self.restore:
-            return 0, json.dumps([{'Name': self.restore, 'Driver': 'local', 'Scope': 'local',
-                                   'Options': self.options, 'Labels': self.labels}]), ''
+        if args[:2] == ['volume', 'inspect'] and args[-1] in self.volumes:
+            self.calls.append(args)
+            name = args[-1]
+            restore = name == self.restore
+            return 0, json.dumps([{'Name': name, 'Driver': 'local', 'Scope': 'local',
+                                   'Options': self.options if restore else None,
+                                   'Labels': self.labels if restore else {}}]), ''
         if args[0] == 'ps' and f'volume={self.restore}' in args:
             return 0, 'attached' if self.attached else '', ''
         if args[:2] == ['run', '--rm'] and any(f'src={self.restore},dst=/pg,' in a for a in args):
@@ -90,7 +138,8 @@ def test_safe_stage_and_cutover(actions_on, condition):
             await _act(importer, tenant, run_id, 'stage')
             assert not any(f"{vol['source']}:/from:ro" in a for a in fake.calls)
             if condition == 'valid':
-                assert (await _run(run_id)).state == 'staged'
+                staged = await _run(run_id)
+                assert staged.state == 'staged', staged.error
                 assert any(f'{fake.restore}:/from:ro' in a for a in fake.calls)
                 kong = yaml.safe_load(fake.stacks['mtio-staging'])['services']['mtio-kong']
                 assert kong['image'] == IMAGE and kong['pull_policy'] == 'never'

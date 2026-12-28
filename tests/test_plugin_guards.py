@@ -17,6 +17,7 @@ API = "/api/v1"
 # (the operations, the plugin, at which level it is asked for). "platform" is for the work of
 # platform admins, which doesn't depend on what their own team switched off.
 PLUGIN_ROUTES = [
+    (r"POST /console/imports/", "importers", "platform"),
     (r"GET /console/projects/\{slug\}/(analytics(/cloudflare)?|cards/visitors)$", "analytics", "team"),
     (r"GET /console/analytics$", "analytics", "team"),
     (r"GET /console/projects/\{slug\}/(cards/errors|errors/\{issue_id\}/explain)$", "errors", "team"),
@@ -51,6 +52,7 @@ PLUGIN_ROUTES = [
 ]
 
 CORE_ROUTES = [
+    r"GET /console/imports(/|$)",
     r"\w+ /(auth|account/(2fa|tokens|notifications|password|photo))(/|$)",
     r"PATCH /account$",
     r"GET /(dashboard|status|meta/capabilities)$",

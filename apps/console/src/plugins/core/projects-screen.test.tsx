@@ -7,10 +7,17 @@ import { handle } from "@/sample/backend"
 import { createStore } from "@/sample/store"
 import { now } from "@/test/deployments"
 import { router } from "@/test/navigation"
+import { renderServer } from "@/test/render-server"
 
 import { ProjectList } from "./project-list"
+import { ProjectsScreen } from "./projects-screen"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => name === "tetra_host_console_session" ? { value: "a-token" } : undefined }),
+  headers: async () => new Headers(),
+}))
 
 let projects: ProjectSummary[]
 beforeEach(() => {
@@ -19,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 const open = (list = projects) => render(<ProjectList projects={list} newItems={[]} now={now.toISOString()} />)
 const row = (name: string) => screen.getByRole("link", { name }).closest("li")!
@@ -102,4 +110,39 @@ it("finds projects by name and address", async () => {
 it("helps with the first project", () => {
   open([])
   expect(screen.getByRole("link", { name: "Add your first project" })).toHaveAttribute("href", "/new/project")
+})
+
+it("shows and searches imported projects alongside native projects", async () => {
+  render(<ProjectList projects={projects} imports={[{ id: "trial-1", project: "Trial Shop", state: "staged", services: [], volumes: [], actions: [] }]} newItems={[]} now={now.toISOString()} />)
+  const imported = screen.getByRole("button", { name: /^Trial Shop/ })
+  expect(imported).toHaveTextContent("staged")
+  expect(row("Harbor Cafe")).toBeInTheDocument()
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a project" }), "trial")
+  expect(imported).toBeInTheDocument()
+  expect(screen.queryByRole("link", { name: "Harbor Cafe" })).not.toBeInTheDocument()
+})
+
+
+it("reads import runs through the authenticated server helper and distinguishes plans with the same name", async () => {
+  vi.stubEnv("TETRA_SAMPLE_DATA", "")
+  vi.stubEnv("BACKEND_API_BASE_URL", "http://backend.test/api/v1")
+  const planned = { id: "plan-1", project: "Trial Shop", state: "planned", services: [], volumes: [], actions: [] }
+  const fetch = vi.fn(async (url: URL) => {
+    switch (url.pathname) {
+      case "/api/v1/console/projects": return Response.json(projects)
+      case "/api/v1/console/imports": return Response.json([planned, { ...planned, id: "plan-2" }])
+      case "/api/v1/meta/capabilities": return Response.json({ items: {} })
+      default: throw new Error(`Unexpected URL: ${url}`)
+    }
+  })
+  vi.stubGlobal("fetch", fetch)
+  await renderServer(<ProjectsScreen />)
+  expect(fetch).toHaveBeenCalledWith(new URL("http://backend.test/api/v1/console/imports"), expect.objectContaining({
+    method: "GET", cache: "no-store", headers: expect.objectContaining({ Authorization: "Bearer a-token" }),
+  }))
+  for (const id of ["plan-1", "plan-2"]) {
+    const plan = screen.getByRole("button", { name: new RegExp(`Trial Shop.*${id}.*planned`) })
+    expect(plan).not.toHaveTextContent(/imported/i)
+  }
+  expect(row("Harbor Cafe")).toBeInTheDocument()
 })

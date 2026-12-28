@@ -32,11 +32,29 @@ and define how to handle writes after switching or rolling back.
    against expected results on the isolated system. Stop PostgreSQL cleanly, remove
    its temporary container, and leave the restore detached and unchanged. The
    mount must be PGDATA itself, with no external tablespaces/WAL or symlinks.
-3. Before running the trial, audit the frozen Compose, environments, config binds,
-   services and network policy: use only isolated endpoints, keep outbound side
-   effects disabled, and make sure ports are not exposed to untrusted clients.
-   The importer does not rewrite arbitrary DSNs or sandbox user services. Do not
-   stage on a host where the trial could reach production services or data.
+3. Run only on an approved Linux Docker Engine 28+ host with normal Docker bridge
+   isolation and firewalling enabled. Load all trial and importer helper images
+   locally. The trial uses a fresh, project-scoped internal bridge in isolated
+   gateway mode, with IPv6 disabled, no bridge address for host access, no attached
+   router, and no published ports (including loopback). It discards source network
+   attachments and labels, blocks alternate namespaces, host aliases, devices,
+   privileged settings, lifecycle hooks, custom volume drivers and other unsupported
+   Compose features. Only project-local scratch volumes and copies of regular,
+   unlinked, read-only app config files are mounted. A pre-existing trial network
+   or stack blocks staging. Compose creates containers without starting them; the
+   importer verifies the bridge before starting them. Trial and probe images are
+   not pulled. Use trusted local images, a trusted daemon, and a trusted operator;
+   this does not defend against privileged host users, altered firewall rules or a
+   compromised Docker daemon.
+
+   Review the selected services and their configuration. Exclude unused background
+   services and disable jobs, mail, integrations and webhooks in rehearsals. The
+   runtime cannot reach public or production endpoints through the trial network,
+   but services can still change **copied trial data**, and the importer cannot
+   interpret application commands, DSNs, HTML or client-side JavaScript. Do not
+   point an external browser at trial content that may contact real endpoints.
+   Keep the source and restore artifacts private; do not share Compose, .env or
+   container logs (which can contain application credentials).
 4. Stage copies the verified restore read-only into a fresh trial destination. It
    rejects wrong/missing binding, non-local or aliased restore drivers, any attached
    container, missing PGDATA files, a postmaster PID file, symlinks, and existing
@@ -44,6 +62,18 @@ and define how to handle writes after switching or rolling back.
    the Docker operator is trusted and checks are not a lock against concurrent
    Docker administrators. On retry, explicitly remove only the old trial stack and
    its verified trial destinations, not the live or input restore volumes.
+
+## Probe and teardown
+
+A short-lived helper joins only the trial bridge and probes targets by service DNS
+and container port. It checks TCP for direct mappings (and PostgreSQL on 5432 if
+unpublished) and HTTP status for Coolify-routed services with the original Host
+header. It does not follow redirects, return bodies, probe the source, or open a
+host port. A response proves reachability only, not readiness or successful data
+validation. A failed stage may leave stopped containers, an isolated trial stack,
+and copied artifacts. Before retrying, have a trusted operator remove only the
+verified trial containers, trial bridge, trial volume destinations and copied
+config directory. Never delete or attach the input restore or live volumes.
 
 ## Limits and tests
 
@@ -55,7 +85,8 @@ also blocks ordinary copy helpers from copying a discovered cluster, but cannot
 classify arbitrary custom images, remote databases, external mounts or custom
 storage layouts. This is not a general migration or backup verifier.
 
-Regression suite: `tests/test_importer_safe_supabase.py`,
+Regression suite: `tests/test_importer_trial_isolation.py`,
+`tests/test_importer_safe_supabase.py`,
 `tests/test_importer_compose.py`, `tests/test_importer_routed.py`, and
 `tests/test_importer_service.py`. Use an isolated worktree with no `.env`, a scrubbed
 environment, and the default test SQLite fixture. Tests fake the Docker runner to

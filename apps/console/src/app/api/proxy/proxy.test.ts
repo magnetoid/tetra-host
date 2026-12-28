@@ -34,6 +34,21 @@ it("answers 204 without a body", async () => {
 describe("with a real backend", () => {
   beforeEach(() => vi.stubEnv("TETRA_SAMPLE_DATA", ""))
 
+  it.each([
+    [GET, "GET", "console/imports"],
+    [GET, "GET", "console/imports/r1"],
+    [POST, "POST", "console/imports/r1/services/web/restart"],
+  ] as const)("forwards the authenticated importer request (%s %s %s)", async (handler, method, path) => {
+    vi.stubEnv("BACKEND_API_BASE_URL", "http://backend.test/api/v1")
+    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }))
+    vi.stubGlobal("fetch", fetch)
+    expect((await send(handler, method, path)).status).toBe(200)
+    expect(fetch).toHaveBeenCalledWith(new URL(`http://backend.test/api/v1/${path}`), expect.objectContaining({
+      method,
+      headers: expect.objectContaining({ Authorization: "Bearer a-token" }),
+    }))
+  })
+
   it("answers 503 when the server is away", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
     const answer = await send(GET, "GET", "plugins")

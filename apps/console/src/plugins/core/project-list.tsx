@@ -12,24 +12,29 @@ import { PageHeader } from "@/components/shell/page-header"
 import { Button } from "@/components/ui/button"
 import { Empty } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import type { ImportSummary } from "@/contract/imports"
 import type { Item } from "@/contract/plugins"
 import type { ProjectSummary } from "@/contract/projects"
 import { bandStart } from "@/lib/band"
 import { formatDay, isRunning, versionName } from "@/lib/format"
 
+import { ImportedProject } from "./imported-project"
+
 const COLUMNS =
   "wide:grid-cols-[minmax(170px,1.1fr)_minmax(160px,1.5fr)_minmax(150px,1.2fr)] wide:gap-7"
 
-export function ProjectList({ projects, newItems, now }: { projects: ProjectSummary[]; newItems: Item[]; now: string }) {
+export function ProjectList({ projects, imports = [], importsUnavailable = false, newItems, now }: { projects: ProjectSummary[]; imports?: ImportSummary[]; importsUnavailable?: boolean; newItems: Item[]; now: string }) {
   const [query, setQuery] = useState("")
   useStaysCurrent(projects.some((p) => p.deployments.some(isRunning)))
   const wanted = query.trim().toLowerCase()
   const shown = projects.filter((p) => `${p.name}\n${p.address ?? ""}`.toLowerCase().includes(wanted))
+  const shownImports = imports.filter((run) => `${run.project}\n${run.id}`.toLowerCase().includes(wanted))
+  const hasProjects = projects.length > 0 || imports.length > 0
   const today = new Date(now)
   return (
     <>
       <PageHeader title="Projects">
-        {projects.length > 0 && (
+        {hasProjects && (
           <Input
             type="search"
             aria-label="Find a project"
@@ -41,14 +46,15 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
         )}
         <NewMenu items={newItems} />
       </PageHeader>
-      {projects.length === 0 ? (
+      {importsUnavailable && <p role="status" className="px-2 pb-4 text-muted-foreground">Import runs could not be loaded.</p>}
+      {!hasProjects ? (!importsUnavailable && (
         <Empty
           icon={FolderKanban} title="No projects yet"
           action={<Button asChild><Link href="/new/project">Add your first project</Link></Button>}
         >
           A project holds one site or app and everything it needs.
         </Empty>
-      ) : (
+      )) : (
         <>
           <div className={`hidden px-2 pb-2 text-[13px] text-muted-foreground wide:grid ${COLUMNS}`} aria-hidden="true">
             <div>Project</div>
@@ -59,10 +65,11 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
             {shown.map((project) => (
               <Row key={project.slug} project={project} now={today} />
             ))}
+            {shownImports.map((run) => <ImportedProject key={run.id} run={run} columns={COLUMNS} />)}
           </ul>
-          {shown.length === 0 ? (
+          {shown.length === 0 && shownImports.length === 0 ? (
             <p className="px-2 py-6 text-muted-foreground">No project matches that name.</p>
-          ) : (
+          ) : shown.length > 0 && (
             <p className="px-2 py-3.5 text-[13px] text-muted-foreground">
               Each band is one version and how long it was live. Blue is live now, red is a deployment that failed.
             </p>

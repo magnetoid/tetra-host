@@ -66,6 +66,30 @@ def _check_dir(path: str) -> str:
     return p.as_posix()
 
 
+# Run inside the trial network; no published port or host-side HTTP client.
+_TRIAL_PROBE = r'''if [ "$3" = tcp ]; then
+    nc -z -w 2 "$1" "$2" && printf 'tcp\n'
+else
+    printf 'GET / HTTP/1.1\r\nHost: %s\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n' "$3" |
+        nc -w 2 "$1" "$2" | awk 'NR == 1 && $1 ~ /^HTTP\/1\.[01]$/ && $2 ~ /^[234][0-9][0-9]$/ {print "http:" $2; exit}'
+fi'''
+
+_TRIAL_COPY = r'''set -eu
+for f in "$@"; do
+    p="/src/$f"
+    test -f "$p"
+    test "$(readlink -f "$p")" = "$p"
+    test "$(stat -c %h "$p")" = 1
+    test "${f##*/}" != PG_VERSION
+done
+test ! -e "/dst/$trial" && test ! -L "/dst/$trial"
+mkdir -m 700 "/dst/$trial"
+for f in "$@"; do
+    mkdir -p "/dst/$trial/files/$(dirname "$f")"
+    cp -p "/src/$f" "/dst/$trial/files/$f"
+done'''
+
+
 class HostOps:
     def __init__(self, engine: DockerEngine, *, helper_image: str) -> None:
         self.engine = engine
@@ -76,6 +100,69 @@ class HostOps:
         return await self.engine._docker(
             "run", "--rm", "--name", name, "--network", "none", *mounts_and_cmd
         )
+
+    async def ensure_trial_network_free(self, network: str, project: str) -> None:
+        # Docker 28 implements isolated bridge gateway mode. Do not fall back
+        # to an internal bridge with a host-facing gateway on older daemons.
+        raw = await self.engine._docker("version", "--format", "{{.Server.Version}}")
+        version = re.match(r"^(\d+)\.", raw.strip())
+        if not version or int(version[1]) < 28:
+            raise DockerEngineError(message="PostgreSQL trial requires Docker Engine 28 or newer.", code=409)
+        networks = await self.engine._docker("network", "ls", "--format", "{{.Name}}")
+        containers = await self.engine._docker(
+            "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={project}"
+        )
+        if network in networks.splitlines() or containers.strip():
+            raise DockerEngineError(message="Remove the existing trial stack and network before staging.", code=409)
+
+    async def verify_trial_network(self, network: str, project: str) -> None:
+        try:
+            (info,) = json.loads(await self.engine._docker("network", "inspect", _check_name(network)))
+            if not (
+                info["Name"] == network and info["Driver"] == "bridge" and info["Scope"] == "local"
+                and info["Internal"] is True and info["EnableIPv6"] is False
+                and info["Options"]["com.docker.network.bridge.gateway_mode_ipv4"] == "isolated"
+                and info["Labels"]["com.docker.compose.project"] == project and not info["Containers"]
+            ):
+                raise ValueError
+        except (DockerEngineError, TypeError, ValueError, KeyError) as exc:
+            raise DockerEngineError(message="Could not verify the isolated PostgreSQL trial network.", code=409) from exc
+
+    async def verify_plain_volume(self, name: str) -> None:
+        try:
+            (info,) = json.loads(await self.engine._docker("volume", "inspect", _check_name(name)))
+            if not (info["Name"] == name and info["Driver"] == "local" and info["Scope"] == "local"
+                    and info["Options"] in (None, {})):
+                raise ValueError
+        except (DockerEngineError, TypeError, ValueError, KeyError) as exc:
+            raise DockerEngineError(message="PostgreSQL trial requires plain local volumes.", code=409) from exc
+
+    async def copy_trial_files(self, source: str, rels: list[str], stacks: str, project: str) -> None:
+        if rels:
+            try:
+                await self._run(
+                    "--pull=never", "-v", f"{_check_dir(source)}:/src:ro", "-v", f"{_check_dir(stacks)}:/dst",
+                    "-e", f"trial={_check_name(project)}", self.helper_image, "sh", "-c", _TRIAL_COPY,
+                    "sh", *(_check_rel(r) for r in rels),
+                )
+            except DockerEngineError as exc:
+                raise DockerEngineError(message="Trial config must be regular, unlinked files and the destination fresh.", code=409) from exc
+
+    async def probe_trial(self, network: str, service: str, port: int, vhost: str | None) -> str:
+        if not 1 <= port <= 65535 or (vhost and not re.fullmatch(r"[A-Za-z0-9.-]+", vhost)):
+            raise DockerEngineError(message="Invalid PostgreSQL trial probe target.", code=409)
+        name = f"{HELPER}{uuid.uuid4().hex[:12]}"
+        try:
+            result = await asyncio.wait_for(self.engine._docker(
+                "run", "--rm", "--name", name, "--pull=never", "--network", _check_name(network),
+                "--dns", "127.0.0.1", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                "--read-only", "--log-driver", "none", self.helper_image,
+                "timeout", "4", "sh", "-c", _TRIAL_PROBE, "sh", _check_name(service), str(port), vhost or "tcp",
+            ), 6)
+        except (TimeoutError, DockerEngineError):
+            return "closed"
+        status = result.strip()
+        return status if re.fullmatch(r"tcp|http:[234]\d\d", status) else "closed"
 
     async def stop_helpers(self) -> None:
         """One goes on copying when the panel that started it is gone."""
