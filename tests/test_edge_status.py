@@ -138,7 +138,7 @@ def test_going_on_after_a_restart_does_the_same(client, host, networks, monkeypa
     async def go():
         async with session_scope() as session:
             (await session.get(type(row), row.id)).status = "building"
-        DeploysService(None).go_on(row.id)
+        DeploysService().work.go_on(row.id)
         await settled()
         return await deployment(row.id)
 
