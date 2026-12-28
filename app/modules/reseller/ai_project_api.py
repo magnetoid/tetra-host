@@ -19,7 +19,6 @@ from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
 from app.modules.reseller.ai_service import AiResellerService
-from app.modules.reseller.service import ResellerError
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
 from app.services.http import ProviderAPIError
@@ -92,11 +91,6 @@ class AiAccess:
     @property
     def configured(self) -> bool:
         return self.service.mode() == MODE_KEYS and bool(self.service.settings.enable_provider_actions)
-
-    def _provider_error(self, exc: Exception) -> HTTPException:
-        if isinstance(exc, ResellerError):
-            return HTTPException(status_code=exc.status_code, detail=exc.message)
-        return HTTPException(status_code=getattr(exc, "status_code", None) or 502, detail=str(exc))
 
     async def _view(self, row: TenantResource, data: dict | None = None) -> KeyOut:
         if data is None:
@@ -177,13 +171,10 @@ class AiAccess:
             raise HTTPException(status_code=422, detail=NO_LIMIT)
         if not self.configured:
             raise HTTPException(status_code=503, detail=NOT_SET_UP)
-        try:
-            out = await self.service.provision_key_for_tenant(
-                self.session, self.team, label=label, limit=payload.limit, limit_reset="monthly",
-                project_id=project_id,
-            )
-        except (ResellerError, ProviderAPIError) as exc:
-            raise self._provider_error(exc) from exc
+        out = await self.service.provision_key_for_tenant(
+            self.session, self.team, label=label, limit=payload.limit, limit_reset="monthly",
+            project_id=project_id,
+        )
         if not out["hash"] or not out["key"]:
             raise HTTPException(status_code=502, detail="OpenRouter made no key. Try again.")
         row = await self._owned(out["hash"])
@@ -198,21 +189,15 @@ class AiAccess:
         if payload.limit is not None:
             if payload.limit <= 0:
                 raise HTTPException(status_code=422, detail=NO_LIMIT)
-            try:
-                used = _used(await self.service.client.get_key(key_hash))
-            except ProviderAPIError as exc:
-                raise self._provider_error(exc) from exc
+            used = _used(await self.service.client.get_key(key_hash))
             if payload.limit < used:
                 raise HTTPException(
                     status_code=422,
                     detail=f"This key has used ${used:.2f} this month, so the limit can't be lower.",
                 )
-        try:
-            data = await self.service.update_key_for_tenant(
-                self.session, self.team, key_hash, limit=payload.limit, disabled=payload.disabled
-            )
-        except (ResellerError, ProviderAPIError) as exc:
-            raise self._provider_error(exc) from exc
+        data = await self.service.update_key_for_tenant(
+            self.session, self.team, key_hash, limit=payload.limit, disabled=payload.disabled
+        )
         if payload.limit is not None:
             self._record("ai.limit", slug, f"{row.display_name}, {_money(payload.limit)} a month")
         if payload.disabled is not None:
@@ -234,10 +219,7 @@ class AiAccess:
         row = await self._in(slug, key_hash)
         WorkspaceService.ensure_can_write(self.console.admin)
         label = row.display_name
-        try:
-            await self.service.revoke_key_for_tenant(self.session, self.team, key_hash)
-        except (ResellerError, ProviderAPIError) as exc:
-            raise self._provider_error(exc) from exc
+        await self.service.revoke_key_for_tenant(self.session, self.team, key_hash)
         self._record("ai.revoke", slug, label)
 
 

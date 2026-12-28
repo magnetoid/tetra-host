@@ -8,6 +8,8 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models import TenantResource
 from app.models.audit import AuditEvent
+from app.services.http import ProviderAPIError
+from app.services.openrouter import OpenRouterClient
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
 from tests.reseller_fakes import providers  # noqa: F401
@@ -114,10 +116,19 @@ def test_a_refusal_from_openrouter_records_nothing_and_a_silent_one_shows_the_ke
                      "known": False}]
 
 
+def test_an_answer_of_openrouter_that_cant_be_read_is_a_failure(shop, providers, monkeypatch):  # noqa: F811
+    shop.call("POST", "/ai-access", CHAT)
+
+    async def unreadable(self, key_hash):
+        raise ProviderAPIError(service="OpenRouter", message="OpenRouter returned invalid JSON.", status_code=200)
+
+    monkeypatch.setattr(OpenRouterClient, "get_key", unreadable)
+
+    assert shop.call("PATCH", "/ai-access/h1", {"limit": 9}).status_code == 502
+
+
 def test_openrouter_is_asked_about_every_key_at_once(shop, providers, monkeypatch):  # noqa: F811
     import asyncio as aio
-
-    from app.services.openrouter import OpenRouterClient
 
     for n in range(3):
         shop.call("POST", "/ai-access", {"label": f"Key {n}", "limit": 5})

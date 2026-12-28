@@ -30,7 +30,7 @@ Names of six answer types in the OpenAPI document changed, because two modules u
 3. **The CLI per area, then the MCP tools per area (done).** `tetra_cli/cli.py` went from 4,525 lines to 67:
    `tetra_cli/commands/` has a file for each area, `panel.py` how the panel is reached and `output.py` how answers are
    printed. `tetra_cli/tools/` has the tools for AI apps. Every command, option, tool and argument was compared with
-   those from before and is the same; only the order in `tetra --help` changed.
+   those from before and is the same; only the order in `tetra --help` and in the list of tools changed.
 4. **Work that was still in handlers is in services, and services that did several things are split (done).**
    - `deploys/service.py` (1,849 lines) is what can be asked for. `work.py` is what a deployment does in the
      background, `taking_over.py` how a new version replaces the one that runs, `running.py` which ones run now,
