@@ -18,36 +18,32 @@ The core should stay boring and stable. Product capabilities live in modules and
 
 ## Plugin/module contract
 
-Each plugin exposes metadata and mounts its own routes:
+A plugin is its manifest and the routers with its endpoints:
 
 ```python
-class ProjectsPlugin:
-    meta = PluginMeta(
-        name="projects",
-        label="Projects",
-        description="Applications, deploys, logs, and domains",
-        nav_label="Projects",
-        nav_href="/projects",
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+plugin = Plugin(
+    PluginMeta("uptime", "Uptime", "Checks your sites and alerts you when one is down"),
+    router,
+    project_router,
+)
 ```
+
+It is added to `INSTALLED` in `app/modules/installed.py`.
 
 Module layout:
 
 ```text
-app/modules/<plugin>/
+app/modules/<module>/
 ├── __init__.py
-├── plugin.py      # metadata + register(app)
-├── routes.py      # FastAPI router / HTML handlers
-├── schemas.py     # optional Pydantic schemas
-├── service.py     # optional domain service
-└── templates/     # optional module-local templates
+├── plugin.py       # the manifest and the routers
+├── api.py          # its /api/v1 endpoints
+├── project_api.py  # what a project's page in the console shows of it (some)
+├── schemas.py      # what the endpoints take and answer (some)
+├── service.py      # what it does
+└── routes.py       # pages of the old server-rendered panel (some)
 ```
 
-Some domains are service-only rather than plugin-backed. Those modules expose reusable logic that is consumed
-through existing plugins and the `/api/v1` contract.
+`dns`, `infra`, `plans`, `sso` and `team` have no plugin of their own. Another module's plugin mounts their endpoints.
 
 ## Runtime surfaces
 
@@ -56,26 +52,6 @@ through existing plugins and the `/api/v1` contract.
 - GraphQL: a smaller query layer for flexible reads
 - Next.js console: the control panel people use, in `apps/console/`
 - CLI / MCP: automation and AI-agent operability over the same backend contract
-
-## Current plugins and service domains
-
-Registered plugins:
-
-- `public`
-- `auth`
-- `dashboard`
-- `projects`
-- `databases`
-- `servers`
-- `mail`
-- `dns`
-- `domains`
-- `maintenance`
-- `plans`
-- `account`
-- `admin`
-
-Service-only domains in active use include `apps`, `deploys`, `analytics`, `errors`, `reseller`, and `billing`.
 
 ## Template/skin system
 

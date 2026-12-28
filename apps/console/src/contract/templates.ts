@@ -5,7 +5,7 @@ export type AppTemplate = {
   description: string
   category: string
   tags: string[]
-  /** An image address, or empty. */
+  /** A file in `public/catalog/logos`, or empty. */
   logo: string
   port: string
 }

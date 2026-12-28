@@ -88,9 +88,9 @@ export function TemplatePicker({
 function Logo({ template }: { template: AppTemplate }) {
   const box = "grid size-9 shrink-0 place-items-center rounded-lg bg-muted font-semibold"
   if (!template.logo) return <span aria-hidden className={box}>{template.name.slice(0, 1).toUpperCase()}</span>
-  // A template's logo comes from its catalog; it's decoration, so it has no text of its own.
+  // It's decoration, so it has no text of its own.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={template.logo} alt="" className={cn(box, "object-contain p-1")} />
+  return <img src={`/catalog/logos/${encodeURIComponent(template.logo)}`} alt="" loading="lazy" className={cn(box, "object-contain p-1")} />
 }
 
 function InstallForm({

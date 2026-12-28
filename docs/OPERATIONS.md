@@ -101,7 +101,7 @@ sudo /opt/tetra-host/scripts/deploy.sh --rollback-console # back to the previous
   - The dashboard from before it (`tetra-classic`, `apps/web`, at `/classic`) is gone (ADR 0033).
     The first console deploy without it, once the new build answers, removes its service, its
     settings and what it had built. Run that deploy in two steps, because the script that is on the
-    server still tries to build it: `deploy.sh --backend-only`, then `deploy.sh --console-only`.
+    server still tries to build it: `deploy.sh --backend-only`, then at once `deploy.sh --console-only`.
 - **Node:** the console needs Node 22. If the system `node` is older, put a Node 22
   install (with `pnpm`) in `/opt/tetra-host/.node`. Both the script and
   `tetra-console.service` look there first.
