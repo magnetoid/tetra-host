@@ -29,6 +29,8 @@ it("keeps old addresses working, also those of the dashboard before this one", (
     "/plans/:path*": "/admin/plans",
     "/credits/:path*": "/admin/ai-credits",
     "/audit/:path*": "/admin/audit-log",
+    "/classic/auth/accept-invite": "/auth/accept-invite",
+    "/classic/:path*": "/projects",
   })
   expect(movedRedirects().every((r) => !r.permanent)).toBe(true)
 })
