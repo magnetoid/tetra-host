@@ -8,7 +8,7 @@ import pytest
 from backup_helpers import a_team, all_backups, ready, run
 
 from app.db import session_scope
-from app.models.backup import Backup, BackupStorage, utc_now
+from app.models.backup import Backup, BackupStorage
 from app.modules.backups.setup import (
     check_storage,
     confirm_recovery_key,
@@ -18,6 +18,7 @@ from app.modules.backups.setup import (
 from app.modules.backups.stores import BackupsNotReady, ones_turn, stores_of
 from app.services.backblaze import Backblaze
 from app.services.http import ProviderAPIError
+from app.times import utc_now
 
 GOOD = ["listBuckets", "listFiles", "readFiles", "writeFiles"]
 KEPT = [{"fileNamePrefix": "", "daysFromHidingToDeleting": 30, "daysFromUploadingToHiding": None}]

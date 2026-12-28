@@ -1,8 +1,7 @@
 """`/api/v1/teams/...` and `/api/v1/platform/apps` — the team → project → environment → app
 hierarchy.
 
-Own router (roadmap phase 1: new capabilities do not grow ``app/api/routes.py``). Every
-team route resolves the team through ``WorkspaceService.resolve_team``: a platform admin
+Every team route resolves the team through ``WorkspaceService.resolve_team``: a platform admin
 may address any team, everyone else only their own (others answer 404).
 """
 
@@ -17,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes import get_current_api_admin, require_platform_admin
+from app.api.deps import get_current_api_admin, require_platform_admin
 from app.db.session import DB_SESSION
 from app.models import AdminUser, Environment, Tenant, WorkspaceProject
 from app.modules.workspaces.service import AppRow, WorkspaceError, WorkspaceService
@@ -73,7 +72,7 @@ class EnvironmentRef(BaseModel):
     kind: str
 
 
-class EnvironmentOut(EnvironmentRef):
+class WorkspaceEnvironmentOut(EnvironmentRef):
     project: ProjectRef
     apps: int
 
@@ -325,13 +324,13 @@ async def api_delete_team_project(
 # ── Environments ──────────────────────────────────────────────────
 
 
-@router.get("/teams/{team}/projects/{project}/environments", response_model=list[EnvironmentOut])
+@router.get("/teams/{team}/projects/{project}/environments", response_model=list[WorkspaceEnvironmentOut])
 async def api_list_project_environments(
     team: str,
     project: str,
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
-) -> list[EnvironmentOut]:
+) -> list[WorkspaceEnvironmentOut]:
     service = await _synced(session)
     tenant = await _team(team, current_admin, service)
     try:
@@ -339,14 +338,14 @@ async def api_list_project_environments(
     except WorkspaceError as exc:
         raise _http(exc) from exc
     return [
-        EnvironmentOut(**_env_ref(row.environment).model_dump(), project=_project_ref(found), apps=row.apps)
+        WorkspaceEnvironmentOut(**_env_ref(row.environment).model_dump(), project=_project_ref(found), apps=row.apps)
         for row in await service.list_environments(found)
     ]
 
 
 @router.post(
     "/teams/{team}/projects/{project}/environments",
-    response_model=EnvironmentOut,
+    response_model=WorkspaceEnvironmentOut,
     status_code=201,
 )
 async def api_create_project_environment(
@@ -355,7 +354,7 @@ async def api_create_project_environment(
     payload: WorkspaceEnvironmentCreate,
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
-) -> EnvironmentOut:
+) -> WorkspaceEnvironmentOut:
     service = WorkspaceService(session)
     tenant = await _team(team, current_admin, service)
     try:
@@ -367,7 +366,7 @@ async def api_create_project_environment(
     except WorkspaceError as exc:
         raise _http(exc) from exc
     await session.commit()
-    return EnvironmentOut(**_env_ref(env).model_dump(), project=_project_ref(found), apps=0)
+    return WorkspaceEnvironmentOut(**_env_ref(env).model_dump(), project=_project_ref(found), apps=0)
 
 
 @router.delete("/teams/{team}/projects/{project}/environments/{environment}", status_code=204)

@@ -21,11 +21,11 @@ pnpm console:check  # console lint + typecheck + vitest
 - **Thin handlers, fat services.** Route handlers stay thin; provider and domain logic lives in
   `app/modules/*/service.py` / `app/services/*`. Provider HTTP goes through
   `app/services/http.py` (`request_json`) and surfaces `ProviderAPIError`.
-- **Features are plugins.** New capability = new module under `app/modules/<name>/` registered
-  in `load_plugins()` — don't grow `app/main.py` or bolt routes onto unrelated modules.
+- **Features are plugins.** New capability = new module under `app/modules/<name>/` added to
+  `INSTALLED` in `app/modules/installed.py` — don't grow `app/main.py` or bolt routes onto unrelated modules.
 - **Parity is a charter rule.** A dashboard feature ships with the matching `tetra` CLI command
   (and, where safe, MCP exposure). The console, CLI, and MCP all consume the same `/api/v1`
-  contract typed in `app/api/contracts.py`.
+  contract, typed in each module's `api.py` and `schemas.py`.
 - **Multi-tenancy is mandatory.** Data access, API responses, and admin behavior isolate by
   tenant; platform-global shortcuts are debt.
 - **Console conventions.** Screens belong to plugins (`src/plugins/<plugin>/`) and call `api()`

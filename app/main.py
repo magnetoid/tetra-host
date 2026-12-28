@@ -13,15 +13,14 @@ from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.graphql import build_graphql_router
-from app.api.routes import router as api_router
 from app.cache import TTLCache
 from app.config import get_settings
 from app.csrf import CSRFMiddleware
 from app.db import close_db, init_db, session_scope
-from app.modules import load_plugins
 from app.modules.auth.service import AuthService
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import leave_deployments
+from app.modules.installed import load_plugins
 from app.observability import (
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
@@ -156,7 +155,6 @@ def create_app() -> FastAPI:
     load_plugins()
     warn_about_ignored_keys(settings)
     registry.register_all(app)
-    app.include_router(api_router)
     # GraphQL surface over the same services (contract-first parity with /api/v1).
     app.include_router(build_graphql_router(), prefix="/graphql")
 

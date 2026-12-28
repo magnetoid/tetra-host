@@ -4,10 +4,10 @@ import asyncio
 
 from fastapi import Request
 
-from app.api.contracts import DomainSummary
 from app.config import get_settings
 from app.models import Domain
 from app.modules.domains import dns_lookup
+from app.modules.domains.schemas import DomainSummary
 from app.modules.domains.service import DomainsService
 from app.modules.domains.state import look_at_server, state_of
 from app.services.cloudflare import CloudflareClient

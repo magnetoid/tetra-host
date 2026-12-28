@@ -1,26 +1,14 @@
-from fastapi import APIRouter, FastAPI
-
 from app.models.team import TEAM_MANAGERS
+from app.modules.reseller.addons_api import router as addons_router
 from app.modules.reseller.ai_api import router as ai_router
+from app.modules.reseller.ai_project_api import router as ai_project_router
 from app.modules.reseller.storage_api import router as storage_router
-from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta, Setting
+from app.modules.reseller.storage_project_api import router as storage_project_router
+from app.plugins import Contributes, Item, Plugin, PluginMeta, Setting
 
 MANAGERS = tuple(sorted(TEAM_MANAGERS))
 
-
-class Mounted:
-    """A plugin whose team endpoints live in ``app/api/routes.py`` and whose project endpoints,
-    for the new console, in a router of its own."""
-
-    def __init__(self, meta: PluginMeta, router: APIRouter) -> None:
-        self.meta = meta
-        self.router = router
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(self.router)
-
-
-storage = Mounted(
+storage = Plugin(
     PluginMeta(
         "storage", "File storage", "Space for uploads and large files",
         contributes=Contributes(
@@ -32,9 +20,10 @@ storage = Mounted(
         ),
     ),
     storage_router,
+    storage_project_router,
 )
 
-ai = Mounted(
+ai = Plugin(
     PluginMeta(
         "ai", "AI models", "Model access and spending limits for your apps",
         pauses="Existing keys keep working and costing money.",
@@ -54,11 +43,13 @@ ai = Mounted(
         ),
     ),
     ai_router,
+    ai_project_router,
 )
 
-addons = DeclaredPlugin(
+addons = Plugin(
     PluginMeta(
         "addons", "Add-ons", "Cloudflare plans and other paid extras",
         contributes=Contributes(team_settings=(Item("addons.add-ons", "Add-ons", 40),)),
-    )
+    ),
+    addons_router,
 )

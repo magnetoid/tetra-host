@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from typing import Literal, Protocol
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.team import ROLE_ADMIN, ROLE_MEMBER
@@ -125,14 +125,16 @@ class TetraPlugin(Protocol):
         ...
 
 
-class DeclaredPlugin:
-    """A plugin whose routes still live in ``app/api/routes.py``, guarded by ``require_plugin``."""
+class Plugin:
+    """What most plugins are: a manifest, and the routers with their endpoints."""
 
-    def __init__(self, meta: PluginMeta) -> None:
+    def __init__(self, meta: PluginMeta, *routers: APIRouter) -> None:
         self.meta = meta
+        self.routers = routers
 
     def register(self, app: FastAPI) -> None:
-        return None
+        for router in self.routers:
+            app.include_router(router)
 
 
 def problems(metas: Sequence[PluginMeta]) -> list[str]:

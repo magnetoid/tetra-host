@@ -21,7 +21,6 @@ from app.models.tenant_resource import (
 )
 from app.modules.auth.service import AuthService
 from app.modules.console.service import ConsoleService
-from app.modules.console.view import aware
 from app.modules.mail.service import MailService
 from app.modules.plans.service import PlanService
 from app.modules.platform_accounts.schemas import (
@@ -40,6 +39,7 @@ from app.services.audit import record
 from app.services.http import ProviderAPIError
 from app.services.quota import QuotaService
 from app.services.tenant_resources import TenantResourceFilter
+from app.times import aware
 
 LONGEST_NAME = 120
 # How long the page of an account waits for the mail server.

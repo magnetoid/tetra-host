@@ -1,10 +1,11 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.times import utc_now
 
 RESOURCE_TYPE_MAIL_DOMAIN = "mail_domain"
 RESOURCE_TYPE_MAILBOX = "mailbox"
@@ -21,10 +22,6 @@ PROVIDER_CLOUDFLARE = "cloudflare"
 PROVIDER_DOCKER = "docker"
 PROVIDER_HETZNER = "hetzner"
 PROVIDER_OPENROUTER = "openrouter"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class TenantResource(Base):

@@ -28,6 +28,7 @@ from app.models.panel_mail import (
     PanelMail,
 )
 from app.services.secrets import decrypt, encrypt
+from app.times import aware
 
 logger = logging.getLogger(__name__)
 
@@ -223,10 +224,6 @@ class Outbox:
         return row
 
 
-def _aware(when: datetime) -> datetime:
-    return when if when.tzinfo else when.replace(tzinfo=UTC)
-
-
 def _give_up(row: OutgoingMail, why: str = "") -> None:
     row.status, row.body_enc = MAIL_FAILED, ""
     if why:
@@ -257,9 +254,9 @@ async def _round(now: datetime) -> int:
         # Saved before any message is handed over: nothing else waits for the database meanwhile.
         await session.commit()
         for row in waiting:
-            if _aware(row.give_up_at) <= now:
+            if aware(row.give_up_at) <= now:
                 _give_up(row)
-            elif on and _aware(row.next_try_at) <= now:
+            elif on and aware(row.next_try_at) <= now:
                 sent += await _try(settings, password, row, now)
             await session.commit()
     return sent

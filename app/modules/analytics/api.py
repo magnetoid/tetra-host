@@ -1,7 +1,7 @@
-"""What the console shows of analytics: a project's tab and card, the page of all apps, and what
-Cloudflare counted for an app's domains."""
+"""What the console shows of analytics: a project's tab and card, and the page of all apps; and the
+numbers of one app, with what Cloudflare counted for its domains."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_api_admin, require_plugin
@@ -9,8 +9,9 @@ from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION, KIND_APP
 from app.modules.analytics.at_cloudflare import AtCloudflare, at_cloudflare
+from app.modules.analytics.schemas import ProjectAnalytics
 from app.modules.analytics.service import USUAL_PERIOD, AnalyticsService, Numbers, Span
-from app.modules.console.routes import get_console
+from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
 from app.services.engine_apps import EngineAppNotFound
@@ -211,3 +212,19 @@ async def api_app_at_cloudflare(
         return await at_cloudflare(request, session, admin.tenant_id, project, period)
     except EngineAppNotFound as exc:
         raise HTTPException(status_code=404, detail="App not found.") from exc
+
+
+@apps_router.get("/{project}/analytics", response_model=ProjectAnalytics)
+async def api_app_analytics(
+    project: str,
+    period: str = "7d",
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> ProjectAnalytics:
+    try:
+        data = await AnalyticsService(session).get_analytics_for_project(
+            current_admin.tenant_id, project, period=period
+        )
+    except EngineAppNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found.") from exc
+    return ProjectAnalytics(**data)

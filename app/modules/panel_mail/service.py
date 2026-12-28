@@ -1,7 +1,6 @@
 """Setting up the panel's email, and looking at what it sent. For platform admins."""
 
 import asyncio
-from datetime import UTC
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,11 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models import AdminUser, OutgoingMail, PanelMail
 from app.models.panel_mail import THE_ROW
-from app.modules.panel_mail.schemas import MailMessage, MailSetup, MailSetupIn, TestResult
+from app.modules.panel_mail.schemas import MailMessage, MailSetupIn, PanelMailSetup, TestResult
 from app.services import mail_texts, outbox
 from app.services.audit import record
 from app.services.outbox import THIS_MACHINE, BadHeader, Outbox, SendFailed
 from app.services.secrets import decrypt, encrypt
+from app.times import aware
 
 SECURITIES = ("starttls", "tls", "none")
 NOT_FILLED_IN = "Fill in the server and the From address first."
@@ -58,12 +58,12 @@ class PanelMailService:
         self.admin = admin
         self.outbox = Outbox(session)
 
-    async def show(self) -> MailSetup:
+    async def show(self) -> PanelMailSetup:
         row = await self.outbox.settings() or PanelMail(
             id=THE_ROW, host="", port=587, security="starttls", username="", password_enc="",
             from_address="", from_name="", reply_to="", enabled=False,
         )
-        return MailSetup(
+        return PanelMailSetup(
             host=row.host, port=row.port, security=row.security, username=row.username,
             has_password=bool(row.password_enc),
             password_readable=not row.password_enc or decrypt(row.password_enc) != "",
@@ -71,7 +71,7 @@ class PanelMailService:
             console_url=get_settings().console_url, ready=await self.outbox.is_on(),
         )
 
-    async def save(self, given: MailSetupIn) -> MailSetup:
+    async def save(self, given: MailSetupIn) -> PanelMailSetup:
         clean = _checked(given)
         row = await self.outbox.settings()
         if row is None:
@@ -110,7 +110,7 @@ class PanelMailService:
         return [
             MailMessage(
                 id=row.id,
-                created_at=row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC),
+                created_at=aware(row.created_at),
                 to_address=row.to_address, kind=row.kind, status=row.status, tries=row.tries,
                 last_error=row.last_error,
             )

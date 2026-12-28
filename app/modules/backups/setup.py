@@ -2,16 +2,17 @@
 
 import re
 import secrets
-from datetime import UTC, timedelta
+from datetime import timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.backup import ERROR, OK, Backup, BackupStorage, BackupStore, utc_now
+from app.models.backup import ERROR, OK, Backup, BackupStorage, BackupStore
 from app.modules.backups.stores import BackupsNotReady, turn_now
 from app.services.backblaze import Backblaze
 from app.services.http import ProviderAPIError
 from app.services.secrets import decrypt, encrypt
+from app.times import aware, utc_now
 
 # Without 0, O, 1 and I, which look alike on paper.
 _LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -130,8 +131,7 @@ async def check_storage(session: AsyncSession, provider: Backblaze) -> BackupSto
         elif exc.status_code in (403, 404):
             _judge(storage, str(exc))
         else:  # Not answering says nothing about the bucket, for a while.
-            seen = storage.checked_at
-            if seen and utc_now() - (seen if seen.tzinfo else seen.replace(tzinfo=UTC)) > _SILENCE:
+            if storage.checked_at and utc_now() - aware(storage.checked_at) > _SILENCE:
                 storage.protected = False
             storage.problem = "Backblaze didn't answer when the storage was last checked."
         return storage

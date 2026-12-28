@@ -5,20 +5,17 @@ a JobRun. Safe by construction: it only makes an outbound HTTP request (no shell
 exec). Powers user "ping my /cron endpoint" needs plus internal maintenance jobs later.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 JOB_STATUS_OK = "ok"
 JOB_STATUS_ERROR = "error"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class ScheduledJob(Base):

@@ -17,8 +17,8 @@ from app.models import (
     PageView,
     RemovedTraffic,
 )
-from app.models.deployment import utc_now
 from app.services.deploy_keys import drop_keys_without_an_app, repositories_of
+from app.times import utc_now
 
 
 async def forget_app(session: AsyncSession, tenant_id: str | None, project: str) -> None:

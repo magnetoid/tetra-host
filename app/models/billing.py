@@ -6,18 +6,14 @@ event lands in the `ResellerCharge` ledger — the source of truth for invoicing
 Slice 1 moves no real money; it computes prices and records charges.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import BigInteger, DateTime, Float, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
-
+from app.times import utc_now
 
 COST_SHAPE_RECURRING = "recurring"
 COST_SHAPE_METERED = "metered"

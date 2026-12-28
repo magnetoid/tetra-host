@@ -6,13 +6,14 @@ Each place has its own id for it and its own date until which it is kept.
 
 import json
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 WAITING = "waiting"
 RUNNING = "running"
@@ -34,10 +35,6 @@ DEFAULT_TIME = "03:00"
 DAYS_HERE = 3
 DAYS_AWAY = 30
 MAIL_EVERY_HOURS = 6
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class BackupPlan(Base):

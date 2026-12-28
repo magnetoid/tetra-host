@@ -13,9 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import KeptData
-from app.models.deployment import utc_now
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.removals import data_is_gone
+from app.times import utc_now
 
 logger = logging.getLogger(__name__)
 

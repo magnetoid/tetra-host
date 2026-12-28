@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -13,6 +13,7 @@ from app.models.deployment import STATUS_ERROR, STATUS_READY
 from app.services.app_logs import Level
 from app.services.app_origin import Origin
 from app.services.build_diagnostics import analyze_build_log
+from app.times import aware
 
 
 class Out(BaseModel):
@@ -179,11 +180,6 @@ class VariablesOut(Out):
     # A preview uses the variables of its app.
     read_only: bool
     references: list[ReferenceOut]
-
-
-def aware(when: datetime) -> datetime:
-    """SQLite gives times back without their zone, which is always UTC."""
-    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 def live_since(d: Deployment) -> datetime | None:

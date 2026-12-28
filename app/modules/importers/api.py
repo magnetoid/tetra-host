@@ -1,8 +1,4 @@
-"""`/api/v1/importers` — platform-admin migration of existing apps onto the Tetra Engine.
-
-This module owns its own API router (roadmap phase 1: new capabilities do not grow
-``app/api/routes.py``). It reuses that module's auth dependencies.
-"""
+"""`/api/v1/importers` — platform-admin migration of existing apps onto the Tetra Engine."""
 
 from __future__ import annotations
 
@@ -12,15 +8,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes import require_platform_admin
+from app.api.deps import require_platform_admin, require_plugin
 from app.db.session import DB_SESSION
 from app.models.admin import AdminUser
 from app.models.import_run import ImportRun
-from app.modules.console.view import aware
 from app.modules.importers.coolify_source import CoolifyClient
 from app.modules.importers.service import CoolifyImporter, ImporterError, spawn_background
+from app.times import aware
 
-router = APIRouter(prefix="/api/v1/importers", tags=["api"])
+router = APIRouter(
+    prefix="/api/v1/importers", tags=["api"],
+    dependencies=[Depends(require_plugin("importers", level="platform"))],
+)
 
 
 class CoolifyImportRequest(BaseModel):

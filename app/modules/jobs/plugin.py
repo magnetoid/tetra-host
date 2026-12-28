@@ -1,13 +1,11 @@
-from fastapi import FastAPI
+"""The scheduler is in app/modules/jobs/service.py."""
 
 from app.modules.jobs.api import router
-from app.plugins import Choice, Contributes, Item, PluginMeta, Setting
+from app.modules.jobs.project_api import router as project_router
+from app.plugins import Choice, Contributes, Item, Plugin, PluginMeta, Setting
 
-
-class CronPlugin:
-    # The scheduler is in app/modules/jobs/service.py, the endpoints of `tetra` in api/routes.py,
-    # and what the console reads in api.py.
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "cron", "Cron jobs", "Runs tasks on a schedule",
         pauses="Scheduled jobs stop running until you switch it on again.",
         contributes=Contributes(
@@ -22,10 +20,7 @@ class CronPlugin:
                 choices=(Choice("10", "10 seconds"), Choice("30", "30 seconds"), Choice("60", "60 seconds")),
             ),
         ),
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
-
-
-plugin = CronPlugin()
+    ),
+    router,
+    project_router,
+)

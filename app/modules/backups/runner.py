@@ -10,7 +10,7 @@ import shutil
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import delete, select, update
@@ -58,6 +58,7 @@ from app.services.docker_engine import DockerEngine, DockerEngineError, Mount
 from app.services.notifications import BACKUP_COPY_LATE, BACKUP_FAILED, NotificationService
 from app.services.plugin_state import PluginStateService
 from app.services.restic import CONTAINER_PREFIX, SOURCE, Repo, Restic, ResticError, Snapshot
+from app.times import aware
 
 logger = logging.getLogger("tetra.backups")
 
@@ -93,11 +94,6 @@ _nothing_there: dict[str, datetime] = {}
 
 class NotEnoughSpace(OSError):
     pass
-
-
-def aware(when: datetime) -> datetime:
-    """SQLite gives times back without their zone. They are all UTC."""
-    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 def words(problem: Exception) -> str:

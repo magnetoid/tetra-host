@@ -1,20 +1,14 @@
-from fastapi import Depends, FastAPI
+"""Used from the command line (`tetra import ...`); the console has no page for it yet."""
 
-from app.api.deps import require_plugin
-from app.modules.importers.routes import router
-from app.plugins import PluginMeta
+from app.modules.importers.api import router
+from app.plugins import Plugin, PluginMeta
 
-
-class ImportersPlugin:
-    # API-only for now (CLI: `tetra import ...`); no panel nav entry.
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "importers",
         "Importers",
         "Move existing Coolify apps onto the Tetra Engine",
         audience="platform_admin",
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(
-            router, dependencies=[Depends(require_plugin("importers", level="platform"))]
-        )
+    ),
+    router,
+)

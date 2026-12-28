@@ -512,7 +512,7 @@
       "header:authorization"
     ],
     "request": null,
-    "response": "app__modules__panel_mail__schemas__MailSetup"
+    "response": "PanelMailSetup"
   },
   "GET /api/v1/admin/mail/messages": {
     "operationId": "last_messages_api_v1_admin_mail_messages_get",
@@ -1485,7 +1485,7 @@
       "path:domain!"
     ],
     "request": null,
-    "response": "app__modules__mail__api__MailSetup"
+    "response": "MailSetup"
   },
   "GET /api/v1/mail/mailboxes/{address}/backups": {
     "operationId": "mailbox_backups_api_v1_mail_mailboxes__address__backups_get",
@@ -1693,7 +1693,7 @@
       "path:team!"
     ],
     "request": null,
-    "response": "list[app__modules__workspaces__routes__EnvironmentOut]"
+    "response": "list[WorkspaceEnvironmentOut]"
   },
   "GET /api/v1/tenants": {
     "operationId": "api_list_tenants_api_v1_tenants_get",
@@ -1865,7 +1865,7 @@
       "path:slug!"
     ],
     "request": "CheckChange",
-    "response": "app__modules__uptime__api__CheckOut"
+    "response": "UptimeCheckOut"
   },
   "PATCH /api/v1/console/team": {
     "operationId": "api_console_rename_team_api_v1_console_team_patch",
@@ -2430,7 +2430,7 @@
       "path:slug!"
     ],
     "request": "EnvironmentIn",
-    "response": "app__modules__console__view__EnvironmentOut"
+    "response": "EnvironmentOut"
   },
   "POST /api/v1/console/projects/{slug}/mail/{domain}/move": {
     "operationId": "api_console_move_mail_api_v1_console_projects__slug__mail__domain__move_post",
@@ -2499,7 +2499,7 @@
       "path:slug!"
     ],
     "request": "CheckIn",
-    "response": "app__modules__uptime__api__CheckOut"
+    "response": "UptimeCheckOut"
   },
   "POST /api/v1/console/projects/{slug}/uptime/{check_id}/move": {
     "operationId": "api_console_move_check_api_v1_console_projects__slug__uptime__check_id__move_post",
@@ -2509,7 +2509,7 @@
       "path:slug!"
     ],
     "request": null,
-    "response": "app__modules__uptime__api__CheckOut"
+    "response": "UptimeCheckOut"
   },
   "POST /api/v1/databases": {
     "operationId": "api_databases_create_api_v1_databases_post",
@@ -2855,7 +2855,7 @@
       "path:team!"
     ],
     "request": "WorkspaceEnvironmentCreate",
-    "response": "app__modules__workspaces__routes__EnvironmentOut"
+    "response": "WorkspaceEnvironmentOut"
   },
   "POST /api/v1/tenant-admins": {
     "operationId": "api_create_tenant_admin_api_v1_tenant_admins_post",
@@ -3019,7 +3019,7 @@
       "header:authorization"
     ],
     "request": "MailSetupIn",
-    "response": "app__modules__panel_mail__schemas__MailSetup"
+    "response": "PanelMailSetup"
   },
   "PUT /api/v1/admin/plugins/{key}": {
     "operationId": "api_switch_platform_plugin_api_v1_admin_plugins__key__put",

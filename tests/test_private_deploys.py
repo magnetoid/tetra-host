@@ -9,11 +9,11 @@ from sqlalchemy import select, update
 from app.db import session_scope
 from app.models import DeployKey, Deployment, Tenant
 from app.models.deploy_key import IN_USE
-from app.models.deployment import utc_now
 from app.modules.deploys.service import DeploysService
 from app.services import deploy_keys, secrets
 from app.services.deploy_keys import DeployKeys, drop_unused
 from app.services.deployment_history import remove_app_data
+from app.times import utc_now
 from tests.deploy_fakes import GIT, deployment, first_deploy, host, settled  # noqa: F401 (a fixture)
 from tests.plugin_people import seed_people, team_id
 

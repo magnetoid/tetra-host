@@ -11,12 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_api_admin, require_plugin, require_sign_in
 from app.db import DB_SESSION
 from app.models import AdminUser, ApiToken
-from app.modules.console.view import Out, aware
+from app.modules.console.view import Out
 from app.modules.mcp.asking import Asking, May
 from app.modules.mcp.clients import NotVerified
 from app.modules.mcp.oauth import only_with_sign_in, resource, sign_in_works
 from app.modules.mcp.service import AiAppError, AiAppService
 from app.services.api_tokens import has_expired
+from app.times import aware
 
 router = APIRouter(
     prefix="/api/v1/console/ai-apps", tags=["api"], dependencies=[Depends(require_plugin("mcp"))]

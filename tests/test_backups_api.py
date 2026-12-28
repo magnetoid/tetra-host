@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models import AuditEvent, Environment, WorkspaceApp, WorkspaceProject
 from app.models.backup import Backup
-from app.modules.backups import nightly, routes, service
+from app.modules.backups import api, nightly, service
 from tests.plugin_people import seed_people, team_id
 
 API = "/api/v1/backups"
@@ -27,10 +27,10 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     made = World()
     WEB["State"] = {"Running": True}
-    monkeypatch.setattr(routes, "BackupRunner", lambda: made.runner)
-    monkeypatch.setattr(routes, "Backblaze", lambda client: backblaze())
+    monkeypatch.setattr(api, "BackupRunner", lambda: made.runner)
+    monkeypatch.setattr(api, "Backblaze", lambda client: backblaze())
     # The tests do the work themselves, when they want it done.
-    monkeypatch.setattr(routes, "start_work", lambda: None)
+    monkeypatch.setattr(api, "start_work", lambda: None)
     monkeypatch.setattr(service, "start_work", lambda: None)
     monkeypatch.setattr(nightly, "recover", lambda: None)
     return made
@@ -196,7 +196,7 @@ def test_a_restore_is_started_and_refusals_are_written_down(client, people, env,
     async def run(self, backup_id):
         ran.append(backup_id)
 
-    monkeypatch.setattr(routes.Restores, "run", run)
+    monkeypatch.setattr(api.Restores, "run", run)
     url = f"{API}/{backup['id']}/restore"
     wrong = client.post(url, headers=people.owner, json={"confirm": "shp"})
     assert (wrong.status_code, wrong.json()["detail"]) == (422, "Type shop to restore it.")
@@ -303,7 +303,7 @@ def test_nothing_starts_where_the_panel_may_not_change_anything(client, people, 
 
 
 def test_a_refused_storage_key_is_said_in_words(client, people, monkeypatch):
-    monkeypatch.setattr(routes, "Backblaze", lambda client: backblaze(status=401))
+    monkeypatch.setattr(api, "Backblaze", lambda client: backblaze(status=401))
     answer = client.put(f"{ADMIN}/storage", headers=people.platform, json=STORAGE)
     assert answer.status_code in {409, 422} and "very-secret" not in answer.text
     assert httpx.codes(answer.status_code) and answer.json()["detail"]

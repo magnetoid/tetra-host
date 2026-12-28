@@ -1,17 +1,14 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import DateTime, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 DOMAIN_PENDING = "pending"
 DOMAIN_VERIFIED = "verified"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class Domain(Base):

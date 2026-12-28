@@ -8,18 +8,14 @@ the caller exactly once at creation. A short non-secret ``prefix`` is kept for
 display so a user can tell their tokens apart in the list.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
-
+from app.times import utc_now
 
 # Where a key works: the API and the command line, or only the address of AI apps.
 KIND_API = "api"

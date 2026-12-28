@@ -1,14 +1,12 @@
-from fastapi import FastAPI
-
+from app.modules.dashboard.api import router as api_router
 from app.modules.dashboard.routes import router
-from app.plugins import PluginMeta
+from app.plugins import Plugin, PluginMeta
 
-
-class DashboardPlugin:
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "dashboard", "Dashboard", "Overview and stats",
         core=True, nav_label="Dashboard", nav_href="/dashboard",
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router)
+    ),
+    api_router,
+    router,
+)

@@ -1,7 +1,8 @@
-from app.plugins import Contributes, DeclaredPlugin, Item, PluginMeta
+from app.modules.apps.api import router
+from app.plugins import Contributes, Item, Plugin, PluginMeta
 
 # Installing from the catalogue. Running apps are the core's, however they were added.
-plugin = DeclaredPlugin(
+plugin = Plugin(
     PluginMeta(
         "templates", "Templates", "Ready-made apps such as WordPress and Ghost",
         contributes=Contributes(
@@ -12,5 +13,6 @@ plugin = DeclaredPlugin(
                 ),
             ),
         ),
-    )
+    ),
+    router,
 )

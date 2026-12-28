@@ -1,20 +1,18 @@
 """`/api/v1/databases/...` — managed databases and their backups.
 
-Own router (roadmap phase 1: new capabilities do not grow ``app/api/routes.py``). Every route
-is tenant-scoped through ``DatabasesService``; another tenant's database answers 404.
+Every route is tenant-scoped through ``DatabasesService``; another tenant's database answers 404.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_team_manager
-from app.api.routes import get_current_api_admin
+from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
 from app.db.session import DB_SESSION
 from app.models import AdminUser
 from app.models.database import DatabaseBackup
@@ -22,8 +20,9 @@ from app.modules.databases.service import DatabasesService, DatabaseView
 from app.services.audit import record
 from app.services.db_engines import ENGINES
 from app.services.docker_engine import DockerEngineError
+from app.times import aware
 
-router = APIRouter(prefix="/api/v1", tags=["api"])
+router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("databases"))])
 
 
 async def _name(session: AsyncSession, admin: AdminUser, database_id: str) -> str:
@@ -122,13 +121,6 @@ class DatabaseActionOut(BaseModel):
     message: str
 
 
-def _utc(value: datetime | None) -> datetime | None:
-    """SQLite hands back naive datetimes; they are UTC, so say so on the wire."""
-    if value is not None and value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
-
-
 def _http(exc: DockerEngineError) -> HTTPException:
     return HTTPException(status_code=int(exc.code or status.HTTP_502_BAD_GATEWAY), detail=str(exc))
 
@@ -138,7 +130,7 @@ def _out(view: DatabaseView) -> DatabaseOut:
     return DatabaseOut(
         id=db.id, name=db.name, engine=db.engine, engine_label=spec.label, version=db.version,
         status=view.status, host=db.name, port=spec.port, supports_backup=spec.supports_backup,
-        backup_cron=db.backup_cron, backup_keep=db.backup_keep, created_at=_utc(db.created_at),
+        backup_cron=db.backup_cron, backup_keep=db.backup_keep, created_at=aware(db.created_at),
     )
 
 
@@ -146,8 +138,8 @@ def _backup_out(b: DatabaseBackup) -> DatabaseBackupOut:
     return DatabaseBackupOut(
         id=b.id, status=b.status, trigger=b.trigger, size_bytes=b.size_bytes, error=b.error,
         restore_status=b.restore_status, restore_error=b.restore_error,
-        restored_at=_utc(b.restored_at), created_at=_utc(b.created_at),
-        finished_at=_utc(b.finished_at),
+        restored_at=b.restored_at and aware(b.restored_at), created_at=aware(b.created_at),
+        finished_at=b.finished_at and aware(b.finished_at),
     )
 
 

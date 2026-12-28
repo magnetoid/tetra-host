@@ -12,7 +12,7 @@ it("answers for keys as the backend does", () => {
   const call = (method: string, path: string, body?: unknown) => handle(store, method, path, body, now)
   const made = call("POST", "/repositories/key", { repository: "https://github.com/Acme/Private.git" })
   expect(made.status).toBe(201)
-  // The fields of RepositoryKeyOut in app/modules/deploys/repositories.py.
+  // The fields of RepositoryKeyOut in app/modules/deploys/repositories_api.py.
   expect(Object.keys(made.body as RepositoryKey).sort()).toEqual([
     "add_url", "address", "host_fingerprint", "in_use", "offered_host_fingerprint", "repository", "waiting",
   ])

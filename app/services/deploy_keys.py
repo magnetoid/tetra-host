@@ -7,7 +7,7 @@ call of git that needs it (``GitAccess``), and only for deploys of the team that
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -21,13 +21,13 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.deploy_key import IN_USE, WAITING, DeployKey
-from app.models.deployment import utc_now
 from app.services import secrets
 from app.services.app_turns import one_at_a_time
 from app.services.builder import HOST_CHANGED, NO_ACCESS, NO_ANSWER, WHY_NOT, Read
 from app.services.git_host_keys import HOST_KEYS
 from app.services.git_ssh import GitAccess, fingerprint
 from app.services.repository import Repository, add_key_url, repository_of
+from app.times import aware, utc_now
 
 READABLE = "The panel can read it."
 UNREADABLE_KEY = "The key can't be read any more. Make a new one."
@@ -90,11 +90,6 @@ class Check:
     key: KeyView
 
 
-def _utc(moment: datetime | None) -> datetime | None:
-    """SQLite gives times back without their zone."""
-    return moment.replace(tzinfo=UTC) if moment and moment.tzinfo is None else moment
-
-
 def _prints(host_key: str) -> str:
     return ", ".join(fingerprint(line) for line in host_key.splitlines())
 
@@ -103,8 +98,8 @@ def _half(row: DeployKey | None) -> Half | None:
     if row is None:
         return None
     return Half(
-        f"{row.public_key} tetra {row.repository}", fingerprint(row.public_key), _utc(row.made_at),
-        _utc(row.checked_at),
+        f"{row.public_key} tetra {row.repository}", fingerprint(row.public_key), aware(row.made_at),
+        row.checked_at and aware(row.checked_at),
     )
 
 
@@ -360,7 +355,7 @@ async def drop_unused(now: datetime) -> int:
         rows = list(await session.scalars(select(DeployKey).where(DeployKey.made_at < old)))
         used: dict[str, set[str]] = {}
         for row in rows:
-            if row.checked_at and _utc(row.checked_at) >= old:
+            if row.checked_at and aware(row.checked_at) >= old:
                 continue
             if row.tenant_id not in used:
                 used[row.tenant_id] = await repositories_of(session, row.tenant_id)

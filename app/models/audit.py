@@ -1,19 +1,16 @@
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import DateTime, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 # The AI app that a change is being made through. Every event takes it from here, so nobody who
 # writes one has to think of it. Work started meanwhile keeps it, such as a deployment.
 through: ContextVar[str] = ContextVar("through", default="")
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class AuditEvent(Base):

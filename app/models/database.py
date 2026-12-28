@@ -5,13 +5,14 @@ from the tenant's private Docker network under its ``name``. Credentials are one
 ciphertext (``app.services.secrets``) holding a JSON object; the plaintext is never stored.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import BigInteger, DateTime, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 BACKUP_RUNNING = "running"
 BACKUP_OK = "ok"
@@ -20,10 +21,6 @@ BACKUP_ERROR = "error"
 TRIGGER_MANUAL = "manual"
 TRIGGER_SCHEDULED = "scheduled"
 TRIGGER_BEFORE_RESTORE = "before_restore"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class ManagedDatabase(Base):

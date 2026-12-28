@@ -5,7 +5,7 @@ from sqlalchemy import JSON, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.models.deployment import utc_now
+from app.times import utc_now
 
 
 class KeptData(Base):

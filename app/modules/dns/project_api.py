@@ -15,7 +15,7 @@ from app.api.deps import require_team_manager
 from app.db import DB_SESSION
 from app.models import TenantResource
 from app.models.tenant_resource import PROVIDER_CLOUDFLARE, RESOURCE_TYPE_DNS_ZONE
-from app.modules.console.routes import get_console
+from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
 from app.modules.dns.service import DnsService

@@ -57,6 +57,7 @@ from app.services.github_webhook import hook_url
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
 from app.services.stack_names import name_holder
+from app.times import aware
 
 logger = logging.getLogger(__name__)
 
@@ -452,7 +453,7 @@ class ConsoleService:
             main_app=main.external_id if main else None,
             live=live,
             kept_data=[
-                view.KeptDataOut(id=row.id, name=row.stack, removed_at=view.aware(row.removed_at))
+                view.KeptDataOut(id=row.id, name=row.stack, removed_at=aware(row.removed_at))
                 for row in await kept_data.in_environments(self.session, [env.id])
             ],
         )
@@ -500,7 +501,7 @@ class ConsoleService:
             if status in (STATUS_QUEUED, STATUS_BUILDING):
                 deploying.add(stack)
             else:
-                live[stack] = max(view.aware(when), live.get(stack, view.aware(when)))
+                live[stack] = max(aware(when), live.get(stack, aware(when)))
         return deploying, live
 
     @staticmethod

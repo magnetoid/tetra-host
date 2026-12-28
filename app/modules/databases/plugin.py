@@ -1,13 +1,10 @@
-from fastapi import Depends, FastAPI
+"""The console renders databases; the old panel has no page for them."""
 
-from app.api.deps import require_plugin
-from app.modules.databases.routes import router
-from app.plugins import Contributes, Item, PluginMeta, Setting
+from app.modules.databases.api import router
+from app.plugins import Contributes, Item, Plugin, PluginMeta, Setting
 
-
-class DatabasesPlugin:
-    # API-only: the console renders databases; no Jinja nav entry.
-    meta = PluginMeta(
+plugin = Plugin(
+    PluginMeta(
         "databases",
         "Databases",
         "Postgres, MySQL, MariaDB and Redis with backups",
@@ -28,7 +25,6 @@ class DatabasesPlugin:
                 help="One is made each day, and the oldest are deleted.",
             ),
         ),
-    )
-
-    def register(self, app: FastAPI) -> None:
-        app.include_router(router, dependencies=[Depends(require_plugin("databases"))])
+    ),
+    router,
+)

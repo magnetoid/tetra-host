@@ -1,6 +1,6 @@
 """Strawberry types for the GraphQL surface.
 
-Field-for-field mirrors of the Pydantic contracts in `app.api.contracts`, so the GraphQL
+Field-for-field mirrors of the Pydantic contracts in the modules' `schemas.py`, so the GraphQL
 and REST surfaces stay in lockstep. Resolvers build these from the same service models
 the REST handlers return (via `_from`, which splats a contract model's `model_dump()`).
 """

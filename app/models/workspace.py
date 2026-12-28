@@ -9,13 +9,14 @@ keep going through the existing services. ``driver`` is ``engine`` for every app
 leaves room for other runtimes without a schema change.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.times import utc_now
 
 ENV_PRODUCTION = "production"
 ENV_STAGING = "staging"
@@ -29,10 +30,6 @@ APP_DRIVERS = (DRIVER_ENGINE,)
 KIND_APP = "app"
 KIND_DATABASE = "database"
 SERVICE_KINDS = (KIND_APP, KIND_DATABASE)
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class WorkspaceProject(Base):

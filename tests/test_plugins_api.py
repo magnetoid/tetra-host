@@ -4,7 +4,7 @@ from dataclasses import fields
 
 import pytest
 
-from app.plugins import Contributes, DeclaredPlugin, PluginMeta, registry
+from app.plugins import Contributes, Plugin, PluginMeta, registry
 from tests.plugin_people import seed_people
 
 API = "/api/v1"
@@ -99,7 +99,7 @@ def test_a_platform_admin_switches_a_plugin_for_their_own_team_only(client, peop
 
 def test_a_refusal_gives_the_reason(client, people, monkeypatch):
     stock, shop = PluginMeta("stock", "Stock", ""), PluginMeta("shop", "Shop", "", requires=("stock",))
-    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), DeclaredPlugin(stock), DeclaredPlugin(shop)])
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), Plugin(stock), Plugin(shop)])
     refused = client.put(f"{API}/plugins/stock", headers=people.platform, json={"enabled": False})
     assert (refused.status_code, refused.json()["detail"]) == (409, "Shop needs Stock.")
     assert switches(client, people.platform)["stock"] is True

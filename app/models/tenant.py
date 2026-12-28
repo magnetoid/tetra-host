@@ -1,19 +1,16 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.times import utc_now
 
 TENANT_PENDING = "pending"
 TENANT_ACTIVE = "active"
 TENANT_SUSPENDED = "suspended"
 TENANT_REJECTED = "rejected"
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 class Tenant(Base):
