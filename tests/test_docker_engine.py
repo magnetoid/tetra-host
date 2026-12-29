@@ -696,6 +696,23 @@ def test_one_that_never_started_is_none():
     assert asyncio.run(docker.engine().newest_container("shop")) is None
 
 
+def test_what_an_app_was_started_with_leaves_out_what_its_image_has():
+    old, new = _container("a", "exited", "2026-12-27T10:00:00Z"), _container("b", "running", "2026-12-27T11:00:00Z")
+    old |= {"Config": {"Image": "shop:1", "Env": ["MODE=old"]}, "Image": "sha256:1"}
+    new |= {
+        "Config": {"Image": "shop:2", "Env": ["PATH=/bin", "NODE_ENV=test", "MODE=a=b", "EMPTY=", "ODD"]},
+        "Image": "sha256:2",
+    }
+    docker = Docker(
+        compose=json.dumps([{"ID": "a"}, {"ID": "b"}]), inspect=json.dumps([old, new]),
+        image_inspect=json.dumps({"Env": ["PATH=/bin", "NODE_ENV=production"]}),
+    )
+    found = asyncio.run(docker.engine().started_with("shop"))
+    assert found == ("shop:2", {"NODE_ENV": "test", "MODE": "a=b", "EMPTY": ""})
+    assert docker.lines("image inspect")[0].endswith("sha256:2"), "the name may mean another image by now"
+    assert asyncio.run(Docker(compose="[]").engine().started_with("shop")) is None
+
+
 def test_removing_a_stack_with_its_volumes_ends_a_copy_into_them():
     docker = Docker(ps="tetra-fill-shop_uploads\ntetra-fill-shop_uploads-image\n")
     asyncio.run(docker.engine().remove_stack("shop", volumes=True))

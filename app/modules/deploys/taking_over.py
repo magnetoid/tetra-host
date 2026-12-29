@@ -17,6 +17,7 @@ from app.modules.deploys.app_settings import AppConfig
 from app.modules.deploys.records import history
 from app.modules.deploys.steps import StepLog
 from app.modules.deploys.tools import Tools
+from app.modules.deploys.variables_seen import started_with
 from app.modules.deploys.version import Version
 from app.services.app_turns import no_button_works
 from app.services.app_volumes import AppVolumes
@@ -34,6 +35,7 @@ WENT_BACK = (
     "The new version didn't answer after it took over, so the last working version is back. "
     "The files stay as the new version left them."
 )
+LOST = "! the variables that version had aren't known any more, so it gets the ones that are saved"
 STAYS_UP = (
     "The new version didn't answer after it took over. There is no earlier version to go back to, "
     "so it stays up."
@@ -145,8 +147,10 @@ class TakingOver:
             await filling.new_ones(version.project, version.image, version.volumes, say=say, check=check)
             await self._start(deployment_id, version)
         else:
+            ran = None
             try:
                 async with self._with_files(tenant_id, version, say, check) as fresh:
+                    ran = await self._what_runs(version.project)
                     await self._start(deployment_id, version, fresh)
                     if any(v.attached for v in version.volumes):
                         await say("→ checking the new version with the app's files")
@@ -159,7 +163,7 @@ class TakingOver:
                 raise running.AppRemoved from None
             except HealthCheckFailed as exc:
                 await say(f"✗ {exc}")
-                await self._go_back(deployment_id, tenant_id, version, say, check)
+                await self._go_back(deployment_id, tenant_id, version, ran, say, check)
         return f"{version.project}.{self.tools.base_domain}" if self.tools.base_domain else ""
 
     async def _start(
@@ -192,11 +196,22 @@ class TakingOver:
         ) as fresh:
             yield fresh
 
+    async def _what_runs(self, project: str) -> tuple[str, dict[str, str]] | None:
+        """The image and the variables of the version that is about to be replaced, in case it has to
+        come back. Once its container is gone, nobody knows them."""
+        try:
+            return await self.tools.engine.started_with(project)
+        except DockerEngineError as exc:
+            logger.warning("what '%s' was started with couldn't be read: %s", project, exc)
+            return None
+
     async def _go_back(
         self, deployment_id: str, tenant_id: str | None, version: Version,
-        say: Callable[[str], Awaitable[None]], check: Callable[[], None],
+        ran: tuple[str, dict[str, str]] | None, say: Callable[[str], Awaitable[None]],
+        check: Callable[[], None],
     ) -> None:
-        """Always raises: this deployment has failed, whatever runs in the end."""
+        """Always raises: this deployment has failed, whatever runs in the end. The last version gets
+        the variables that it ``ran`` with: the new ones may be what broke this one."""
         last = await self._last_working(tenant_id, version.project, but=deployment_id)
         check()
         if last is None:
@@ -204,6 +219,12 @@ class TakingOver:
             raise StaysUp(message=STAYS_UP, code=502)
         await say(f"→ putting the last working version back ({last.commit[:7] or last.image})")
         older = replace(version, image=last.image, port=last.port)
+        # After a restart of the panel the container may have been that of the new version already.
+        its_own = ran is not None and ran[0] == last.image
+        if ran is not None and its_own:
+            older = replace(older, env=ran[1])
+        else:
+            await say(LOST)
         try:
             async with self._with_files(tenant_id, older, say, check) as fresh:
                 await self._start(deployment_id, older, fresh)
@@ -215,6 +236,8 @@ class TakingOver:
         async with session_scope() as session:
             if (row := await session.get(Deployment, last.id)) is not None:
                 row.live_at = utc_now()
+            if not its_own:
+                await started_with(session, last.id, older.env)
         await self.connect_domains(tenant_id, version.project)
         raise DockerEngineError(message=WENT_BACK, code=502)
 

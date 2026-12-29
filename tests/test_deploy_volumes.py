@@ -16,6 +16,7 @@ from app.modules.deploys.service import DeploysService
 from app.modules.deploys.steps import StepLog
 from app.modules.deploys.taking_over import STAYS_UP, WENT_BACK, health_copy_name
 from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.version import compose_for_image
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
@@ -31,7 +32,7 @@ from tests.plugin_people import seed_people, team_id
 from tests.volume_fakes import Server
 
 BY_SERVER = (
-    "newest_container", "_all_volumes", "owners_of", "make_volume", "unnamed_volume", "is_empty", "clear",
+    "newest_container", "started_with", "_all_volumes", "owners_of", "make_volume", "unnamed_volume", "is_empty", "clear",
     "give_to", "image_user", "declared_folders", "has_folder", "size_to_bring", "bring_files",
     "bring_from_image", "stop_stack", "start_stack", "remove_volumes",
 )
@@ -60,6 +61,8 @@ def disks(host, monkeypatch):  # noqa: F811
             assert named in server.volumes, "the panel makes a volume before Compose does"
             mounts[mount["target"]] = named
         server.containers[project] = StackContainer(app["image"], "running", mounts)
+        given = [one.replace("$$", "$").split("=", 1) for one in app["environment"]]
+        server.started[project] = (app["image"], dict(given))
 
     async def stop(self, project, *, volumes=False):
         await down(self, project, volumes=volumes)
@@ -278,15 +281,74 @@ def test_a_version_that_dies_after_the_swap_is_replaced_by_the_last_one(client, 
         first = await first_deploy(team)
         was = (await deployment(first)).live_at
         await keep(team)
-        async with session_scope() as session:
-            await AppVariables(session, team, "blog").set("MODE", "today")
         host.dies = {SECOND}
         row = await deploy(team, SECOND, host)
         assert (row.status, row.error, row.live_at) == ("error", WENT_BACK, None)
         assert [s["state"] for s in row.steps] == ["done", "done", "done", "failed"]
-        assert FIRST[:12] in host.images["blog"] and "MODE=today" in host.images["blog"]
+        assert FIRST[:12] in host.images["blog"]
         assert mounted(host) == {"uploads": "/app/uploads"} and disks.volumes == {"blog_uploads": {"a.png"}}
         assert (await deployment(first)).live_at > was
+
+    run(client, scenario)
+
+
+async def with_mode(team, mode):
+    async with session_scope() as session:
+        await AppVariables(session, team, "blog").set("MODE", mode)
+
+
+async def changes_wait(team) -> bool | None:
+    async with session_scope() as session:
+        return (await waiting(session, team, "blog")).changes
+
+
+def mode(host) -> list[str]:  # noqa: F811
+    return [e for e in yaml.safe_load(host.images["blog"])["services"]["app"]["environment"] if e.startswith("MODE")]
+
+
+def test_the_version_that_is_put_back_has_the_variables_it_had(client, host, disks):  # noqa: F811
+    """The new ones may be what broke the new version."""
+    async def scenario(team):
+        await with_mode(team, "ab$HOME c")
+        first = await first_deploy(team)
+        had = (await deployment(first)).variables_seen
+        await keep(team)
+        await with_mode(team, "broken")
+        host.dies = {SECOND}
+        row = await deploy(team, SECOND, host)
+        assert row.error == WENT_BACK and FIRST[:12] in host.images["blog"]
+        assert mode(host) == ["MODE=ab$$HOME c"]
+        assert "HOME c" not in row.log and "broken" not in row.log and "aren't known" not in row.log
+        assert (await deployment(first)).variables_seen == had and await changes_wait(team) is True
+
+    run(client, scenario)
+
+
+@pytest.mark.parametrize("found", ["new", "none", "silent"])
+def test_when_its_own_variables_are_lost_it_gets_the_saved_ones_and_the_log_says_so(
+    client, host, disks, monkeypatch, found  # noqa: F811
+):
+    """The panel stopped after the new version had taken the old one's place."""
+    async def scenario(team):
+        await with_mode(team, "old")
+        await first_deploy(team)
+        await keep(team)
+        await with_mode(team, "new")
+        row = await interrupted(team)
+        disks.started["blog"] = (f"tetra-blog:{SECOND[:12]}", {"MODE": "new"}) if found == "new" else None
+        if found == "silent":
+            async def silent(self, stack):
+                raise DockerEngineError("docker not available", 503)
+
+            monkeypatch.setattr(DockerEngine, "started_with", silent)
+        host.dies = {SECOND}
+        DeploysService(None).work.go_on(row)
+        await settled()
+        ended = await deployment(row)
+        assert ended.error == WENT_BACK and FIRST[:12] in host.images["blog"]
+        assert mode(host) == ["MODE=new"]
+        assert "! the variables that version had aren't known any more, so it gets the ones that are saved" in ended.log
+        assert await changes_wait(team) is False
 
     run(client, scenario)
 

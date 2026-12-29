@@ -719,16 +719,10 @@ class DockerEngine:
     # ── Filling a volume before a version starts ─────────────────────────
 
     async def newest_container(self, stack: str) -> StackContainer | None:
-        """The app's container, whatever it is doing. Of several the one that was started last; one
-        that never started holds nothing of the app."""
-        never = "0001-01-01"
-        found = [
-            c for c in await self.inspect_stack(stack)
-            if not str((c.get("State") or {}).get("StartedAt") or never).startswith(never)
-        ]
-        if not found:
+        """The app's container, whatever it is doing."""
+        newest = await self._newest(stack)
+        if newest is None:
             return None
-        newest = max(found, key=lambda c: str(c["State"]["StartedAt"]))
         return StackContainer(
             id=str(newest.get("Id") or ""), state=str(newest["State"].get("Status") or ""),
             mounts={
@@ -736,6 +730,29 @@ class DockerEngine:
                 for m in newest.get("Mounts") or [] if m.get("Type") == "volume" and m.get("Name")
             },
         )
+
+    async def started_with(self, stack: str) -> tuple[str, dict[str, str]] | None:
+        """The image of the app's container, and the variables it was given, without those that the
+        image has itself. They hold passwords: never log them."""
+        newest = await self._newest(stack)
+        if newest is None:
+            return None
+        config = newest.get("Config") or {}
+        image = str(config.get("Image") or "")
+        # By its own id: the name may mean another image by now.
+        of_the_image = (await self._config_of(str(newest.get("Image") or image))).get("Env") or []
+        given = [one for one in config.get("Env") or [] if "=" in one and one not in of_the_image]
+        return image, dict(one.split("=", 1) for one in given)
+
+    async def _newest(self, stack: str) -> dict[str, Any] | None:
+        """Of several containers the one that was started last. One that never started holds nothing
+        of the app."""
+        never = "0001-01-01"
+        found = [
+            c for c in await self.inspect_stack(stack)
+            if not str((c.get("State") or {}).get("StartedAt") or never).startswith(never)
+        ]
+        return max(found, key=lambda c: str(c["State"]["StartedAt"]), default=None)
 
     async def make_volume(self, stack: str, name: str) -> str:
         """As Compose would make it, or the one that is there already. Two stacks can come to the
