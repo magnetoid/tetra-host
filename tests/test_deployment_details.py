@@ -60,6 +60,27 @@ def test_the_step_log_counts_time():
     ]
 
 
+def test_a_step_says_why_it_failed_when_its_name_does_not():
+    steps = StepLog()
+    steps.start("code")
+    steps.fail("variables")
+    assert steps.view()[0]["why"] == "variables"
+    assert all("why" not in step for step in steps.view()[1:])
+
+
+def test_a_variable_that_cannot_be_filled_in_is_told_apart(client, host):  # noqa: F811
+    async def scenario(team):
+        async with session_scope() as session:
+            session.add(AppEnvVar(
+                tenant_id=team, project="blog", key="DATABASE_URL", value=encrypt("${{gone.url}}"),
+            ))
+        row = await deployment(await first_deploy(team))
+        assert row.status == "error"
+        assert [(s["name"], s["why"]) for s in row.steps if s["state"] == "failed"] == [("code", "variables")]
+
+    run(client, scenario)
+
+
 def test_a_deployment_remembers_its_commit_and_steps(client, host):  # noqa: F811
     async def scenario(team):
         row = await deployment(await first_deploy(team, started_by="Olive Owner"))
@@ -390,6 +411,7 @@ def test_a_restart_of_the_panel_closes_what_was_running(client, host):  # noqa: 
         row = await deployment(left_id)
         assert (row.status, row.error) == ("error", "The panel restarted during this deployment.")
         assert ("health", "failed") in steps_of(row)
+        assert [s["why"] for s in row.steps if s["state"] == "failed"] == ["restart"]
         assert host.did == [("down", health_copy_name("blog", left_id))]
         assert (await deployment(ready)).status == "ready"
         await DeploysService(None).deploy_again(team, "blog")  # nothing stands in the way

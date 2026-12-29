@@ -45,7 +45,7 @@ async def close_interrupted_deployments() -> None:
             deployment.error = INTERRUPTED
             deployment.log = f"{deployment.log}\n✗ {INTERRUPTED}".lstrip("\n")
             deployment.steps = [
-                {**step, "state": "failed"} if step["state"] == "running" else step
+                {**step, "state": "failed", "why": "restart"} if step["state"] == "running" else step
                 for step in deployment.steps or []
             ]
         await session.flush()

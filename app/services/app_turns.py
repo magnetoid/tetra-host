@@ -124,6 +124,10 @@ def is_being_installed(stack: str) -> bool:
     return stack in _installed
 
 
+def is_being_restored(stack: str) -> bool:
+    return stack in _restored
+
+
 def refuse_while_restored(stack: str) -> None:
     """For what somebody presses and expects to happen at once."""
     if stack in _restored:

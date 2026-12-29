@@ -703,3 +703,25 @@ def test_removing_a_stack_with_its_volumes_ends_a_copy_into_them():
     assert removed
     down = next(i for i, argv in enumerate(docker.asked) if "down" in argv)
     assert docker.asked.index(removed[0].split()) < down
+
+
+def test_parts_of_every_stack_with_one_question():
+    asked: list[list[str]] = []
+
+    async def runner(argv, stdin, env):
+        asked.append(argv)
+        lines = [
+            {"stack": "shop", "name": "app", "state": "running", "said": "Up 3 days", "once": "False"},
+            {"stack": "shop", "name": "migrate", "state": "exited", "said": "Exited (0) 3 days ago", "once": "False"},
+            {"stack": "shop", "name": "mailer", "state": "exited", "said": "Exited (137) 2 hours ago", "once": "False"},
+            {"stack": "shop", "name": "app", "state": "exited", "said": "Exited (1) 1 hour ago", "once": "True"},
+            {"stack": "blog", "name": "app", "state": "restarting", "said": "Restarting (1) 4 seconds ago", "once": ""},
+        ]
+        return 0, "\n".join(json.dumps(line) for line in lines), ""
+
+    found = asyncio.run(_engine(runner).parts_of_stacks())
+    assert len(asked) == 1 and "--all" in asked[0]
+    assert [(p.name, p.state, p.exit_code) for p in found["shop"]] == [
+        ("app", "running", None), ("migrate", "exited", 0), ("mailer", "exited", 137),
+    ]
+    assert [(p.name, p.state, p.exit_code) for p in found["blog"]] == [("app", "restarting", 1)]

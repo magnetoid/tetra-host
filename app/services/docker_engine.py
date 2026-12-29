@@ -49,6 +49,12 @@ _EDGE_LINE = (
     '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
     '"proxy":{{json (.Label "tetra.reverse_proxy")}},"log":{{json (.Label "tetra.log.format")}}}'
 )
+# What `docker compose run` starts beside a stack isn't a part of it.
+_PART_LINE = (
+    '{"stack":{{json (.Label "com.docker.compose.project")}},"name":{{json (.Label "com.docker.compose.service")}},'
+    '"state":{{json .State}},"said":{{json .Status}},"once":{{json (.Label "com.docker.compose.oneoff")}}}'
+)
+_ENDED_WITH = re.compile(r"\((\d+)\)")
 _LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}},"log":{{json .HostConfig.LogConfig}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
@@ -75,6 +81,17 @@ class StackContainer:
     id: str
     state: str  # Docker's word, as in ContainerState
     mounts: dict[str, str]  # folder -> the volume that is there
+
+
+@dataclass(frozen=True, slots=True)
+class StackPart:
+    """One container of a stack, by the name of its service."""
+
+    stack: str
+    name: str
+    state: str  # Docker's word, as in ContainerState
+    # What it last ended with. None while it runs, and when Docker doesn't say.
+    exit_code: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,15 +435,18 @@ class DockerEngine:
             return False
         return True
 
-    async def list_stacks(self) -> list[dict[str, Any]]:
+    async def _docker_in_time(self, *args: str) -> str:
+        """For a page that waits for the answer."""
         try:
-            out = await asyncio.wait_for(
-                self._docker("compose", "ls", "--all", "--format", "json"), LIST_STACKS_SECONDS
-            )
+            return await asyncio.wait_for(self._docker(*args), LIST_STACKS_SECONDS)
         except TimeoutError as exc:
-            logger.warning("docker compose ls didn't answer within %ss", LIST_STACKS_SECONDS)
+            logger.warning("docker %s didn't answer within %ss", args[0], LIST_STACKS_SECONDS)
             raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
-        return _parse_json_objects(out)
+
+    async def list_stacks(self) -> list[dict[str, Any]]:
+        return _parse_json_objects(
+            await self._docker_in_time("compose", "ls", "--all", "--format", "json")
+        )
 
     async def stack_ps(self, project: str) -> list[dict[str, Any]]:
         project = sanitize_project_name(project)
@@ -464,6 +484,24 @@ class DockerEngine:
         ones too: they count again as soon as somebody starts them."""
         out = await self._docker("ps", "--all", "--filter", "label=tetra", "--format", _EDGE_LINE)
         return [EdgeContainer.read(line) for line in _parse_json_objects(out)]
+
+    async def parts_of_stacks(self) -> dict[str, list[StackPart]]:
+        """The containers of every stack on the server, with one question."""
+        out = await self._docker_in_time(
+            "ps", "--all", "--filter", "label=com.docker.compose.project", "--format", _PART_LINE
+        )
+        found: dict[str, list[StackPart]] = {}
+        for line in _parse_json_objects(out):
+            if str(line.get("once")).lower() == "true":
+                continue
+            state = str(line.get("state") or "")
+            ended = None if state == "running" else _ENDED_WITH.search(str(line.get("said") or ""))
+            part = StackPart(
+                str(line.get("stack") or ""), str(line.get("name") or ""), state,
+                int(ended.group(1)) if ended else None,
+            )
+            found.setdefault(part.stack, []).append(part)
+        return found
 
     async def public_container(self, project: str) -> tuple[str, str] | None:
         """Name and port of the app's container that answers visitors."""

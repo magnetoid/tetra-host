@@ -5,6 +5,8 @@ from collections.abc import Callable, Sequence
 from typing import Literal
 
 StepName = Literal["code", "build", "health", "live"]
+# Why a step failed, when it wasn't what the step is about.
+Why = Literal["", "variables", "restart"]
 
 ALL_STEPS: tuple[StepName, ...] = ("code", "build", "health", "live")
 # A rollback starts an image that is already there.
@@ -41,13 +43,13 @@ class StepLog:
     def finish(self) -> None:
         self._end("done")
 
-    def fail(self) -> None:
-        self._end("failed")
+    def fail(self, why: Why = "") -> None:
+        self._end("failed", **({"why": why} if why else {}))
 
-    def _end(self, state: str) -> None:
+    def _end(self, state: str, **more: str) -> None:
         for step in self._steps:
             if step["state"] == "running":
-                step.update(state=state, seconds=round(self._clock() - self._began, 1))
+                step.update(state=state, seconds=round(self._clock() - self._began, 1), **more)
 
     def view(self) -> list[dict]:
         return [dict(step) for step in self._steps]

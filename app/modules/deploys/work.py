@@ -23,10 +23,10 @@ from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppSettingsService, without_password
 from app.modules.deploys.old_images import drop_old_images
 from app.modules.deploys.records import give_place_back, place_stays, preview_of
-from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
+from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog, Why
 from app.modules.deploys.taking_over import StaysUp, TakingOver
 from app.modules.deploys.tools import Tools
-from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables import AppVariables, VariablesProblem
 from app.services import kept_data
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
@@ -38,6 +38,10 @@ from app.services.registry import is_registry_qualified
 from app.services.volume_filling import VolumeFilling
 
 logger = logging.getLogger(__name__)
+
+
+def _why(exc: Exception) -> Why:
+    return "variables" if isinstance(exc, VariablesProblem) else ""
 
 
 def _failed(exc: Exception) -> dict[str, object]:
@@ -179,7 +183,7 @@ class DeploymentWork:
             await save(status=STATUS_CANCELLED, error="The app was removed.")
         except (BuildError, DockerEngineError, KeyProblem) as exc:
             logger.warning("deployment %s failed for project '%s': %s", deployment_id, project, exc)
-            steps.fail()
+            steps.fail(_why(exc))
             log.append(f"✗ {exc}")
             await save(**_failed(exc))
             await self._release_reservation(tenant_id, project)
@@ -228,7 +232,7 @@ class DeploymentWork:
             log.append("✗ the app was removed")
             await save(status=STATUS_CANCELLED, error="The app was removed.")
         except (BuildError, DockerEngineError) as exc:
-            steps.fail()
+            steps.fail(_why(exc))
             log.append(f"✗ {exc}")
             await save(**_failed(exc))
         except Exception as exc:  # never leave a deployment stuck in "building"
@@ -315,7 +319,7 @@ class DeploymentWork:
                 )
         except Exception as exc:  # never leave a deployment stuck in "building"
             logger.warning("deployment %s could not go on after a restart: %s", deployment_id, exc)
-            steps.fail()
+            steps.fail(_why(exc))
             removed = isinstance(exc, running.AppRemoved)
             error = "The app was removed." if removed else str(exc)[:500]
             log.append(f"✗ {error}")

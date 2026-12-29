@@ -19,6 +19,10 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _NOT_FOR_BUILDS = {"NIXPACKS_CONFIG_FILE"}
 
 
+class VariablesProblem(DockerEngineError):
+    """A version can't start, because one of its variables has no value."""
+
+
 class AppVariables:
     def __init__(self, session: AsyncSession, tenant_id: str | None, project: str) -> None:
         self.session, self.tenant_id, self.project = session, tenant_id, project
@@ -61,7 +65,7 @@ class AppVariables:
         try:
             return await ServiceReferences(self.session).resolve(self.tenant_id, self.project, env)
         except ServiceReferenceError as exc:
-            raise DockerEngineError(message=exc.message, code=422) from exc
+            raise VariablesProblem(message=exc.message, code=422) from exc
 
     async def for_build(self, env: dict[str, str]) -> tuple[dict[str, str], list[str]]:
         """Those of ``env`` that are marked for the build, and the names of the marked ones that it
