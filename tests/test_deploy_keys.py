@@ -444,10 +444,10 @@ def test_the_migration_goes_up_down_and_up_again(tmp_path):
 
     DeployKey.__table__.create(engine)
     run(command.stamp, "0028_ai_app_sign_in")
-    run(command.upgrade, "head")
+    run(command.upgrade, "0031_deploy_keys")
     wanted = {column.name for column in DeployKey.__table__.columns}
     assert columns() == wanted
     run(command.downgrade, "0028_ai_app_sign_in")
     assert columns() is None
-    run(command.upgrade, "head")
+    run(command.upgrade, "0031_deploy_keys")
     assert columns() == wanted
