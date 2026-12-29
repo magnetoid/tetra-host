@@ -105,6 +105,17 @@ test("the keyboard goes from card to card, moves one and opens one", async ({ pa
   await expect(panel(page, "web")).toBeVisible()
 })
 
+test("a question from a card's menu gives the keyboard back to the card", async ({ page }) => {
+  await page.goto(MAP)
+  const web = card(page, "web")
+  await map(page).getByRole("button", { name: "Actions for web" }).press("Enter")
+  await page.getByRole("menuitem", { name: "Stop", exact: true }).press("Enter")
+  await expect(page.getByRole("alertdialog", { name: "Stop web?" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  await expect(web).toBeFocused()
+})
+
 test("the list comes first, the map is remembered, and on a phone the panel covers it", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL, viewport: { width: 375, height: 800 }, reducedMotion: "reduce",

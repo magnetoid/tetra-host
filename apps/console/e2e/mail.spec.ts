@@ -1,16 +1,7 @@
-import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 
+import { expectGood } from "./good"
 import { expect, test } from "./start"
-
-/** It fits, and people who can't see it can use it. */
-async function expectGood(page: Page) {
-  const [content, window_] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
-  expect(content).toBe(window_)
-  const { violations } = await new AxeBuilder({ page }).analyze()
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical")
-  expect(serious.map((v) => [v.id, v.nodes.map((n) => n.target.join(" "))])).toEqual([])
-}
 
 const mailboxes = (page: Page) => page.getByRole("list", { name: "Mailboxes" })
 const records = (page: Page) => page.getByRole("list", { name: "DNS for mail" })
