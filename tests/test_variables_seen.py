@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AppEnvVar, Deployment, ManagedDatabase, WorkspaceApp
+from app.modules.databases.service import DatabasesService
 from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.deploys.service import DeploysService
 from app.modules.deploys.variables import AppVariables
@@ -118,20 +119,27 @@ def test_a_mark_for_the_build_alone_waits_too(client, host):  # noqa: F811
     run(client, scenario)
 
 
+async def _main_db(team, *, secret):
+    """A database beside the app "blog"."""
+    async with session_scope() as session:
+        await WorkspaceService(session).sync()
+        app = await session.scalar(sa.select(WorkspaceApp).where(WorkspaceApp.external_id == "blog"))
+        session.add_all([
+            ManagedDatabase(
+                tenant_id=team, name="main-db", engine="postgres", version="17", project="tdb-main",
+                environment_id=app.environment_id, secret=secret,
+            ),
+            WorkspaceApp(
+                tenant_id=team, environment_id=app.environment_id, name="main-db", external_id="tdb-main", kind="database",
+                driver="engine",
+            ),
+        ])
+
+
 def test_a_new_password_of_a_database_waits(client, host, monkeypatch):  # noqa: F811
     async def scenario(team):
         await first_deploy(team)
-        async with session_scope() as session:
-            await WorkspaceService(session).sync()
-            app = await session.scalar(sa.select(WorkspaceApp).where(WorkspaceApp.external_id == "blog"))
-            db = ManagedDatabase(
-                tenant_id=team, name="main-db", engine="postgres", version="17", project="tdb-main",
-                environment_id=app.environment_id, secret=login("one"),
-            )
-            session.add_all([db, WorkspaceApp(
-                tenant_id=team, environment_id=app.environment_id, name="main-db", external_id="tdb-main", kind="database",
-                driver="engine",
-            )])
+        await _main_db(team, secret=login("one"))
         await save(team, DB_PASSWORD="${{main-db.password}}")
         await DeploysService(None).deploy_again(team, "blog", commit=FIRST)
         await settled()
@@ -143,6 +151,31 @@ def test_a_new_password_of_a_database_waits(client, host, monkeypatch):  # noqa:
         async with session_scope() as session:
             await session.execute(sa.delete(ManagedDatabase))
         assert await ask(team) == Waiting(None, "", ["DB_PASSWORD"]), "it can't be filled in"
+
+    run(client, scenario)
+
+
+def test_entering_a_reference_again_says_when_that_doesnt_help(client, host):  # noqa: F811
+    """After the panel's secret changed, the password that a database was made with can't be read."""
+    async def scenario(team):
+        await first_deploy(team)
+        await _main_db(team, secret=login("one"))
+        await save(team, DB_PASSWORD="${{main-db.password}}")
+        async with session_scope() as session:
+            (await session.scalar(sa.select(ManagedDatabase))).secret = "made with another secret"
+        assert (await ask(team)).unreadable == ["DB_PASSWORD"]
+        with pytest.raises(DockerEngineError) as refused:
+            await save(team, DB_PASSWORD="${{main-db.password}}")
+        assert (refused.value.code, refused.value.message) == (
+            422, "The panel can't read the password of main-db any more. "
+            "Enter the value itself instead of ${{main-db.password}}.",
+        )
+        async with session_scope() as session:
+            db = await session.scalar(sa.select(ManagedDatabase.id))
+            with pytest.raises(DockerEngineError, match="can't read the password of main-db"):
+                await DatabasesService().link_for_tenant(session, team, db, project="blog")
+        await save(team, DB_PASSWORD="hunter2")
+        assert (await ask(team)).unreadable == []
 
     run(client, scenario)
 

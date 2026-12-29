@@ -10,6 +10,8 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import AppEnvVar, Deployment, TenantResource
 from app.modules.apps.service import AppsService
+from app.modules.console.state import words_for
+from app.modules.console.view import FailureOut, failure_of
 from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.deploys.hooks import DeployHooks
@@ -418,6 +420,36 @@ def test_a_restart_of_the_panel_closes_what_was_running(client, host):  # noqa: 
         await settled()
 
     run(client, scenario)
+
+
+def test_a_restart_of_the_panel_is_told_of_what_still_waited(client, host):  # noqa: F811
+    """It had no steps yet: those are written down when it has its turn."""
+    async def scenario(team):
+        await first_deploy(team)
+        kinds = {"deployment": ("code", "build", "health", "live"), "rollback": ("health", "live")}
+        async with session_scope() as session:
+            rows = [Deployment(tenant_id=team, project="blog", git_url=GIT, status="queued", kind=kind) for kind in kinds]
+            session.add_all(rows)
+            await session.flush()
+            left = {row.kind: row.id for row in rows}
+        await close_interrupted_deployments()
+        for kind, names in kinds.items():
+            row = await deployment(left[kind])
+            assert steps_of(row) == [(names[0], "failed"), *((name, "waiting") for name in names[1:])]
+            assert words_for(row.steps, row.kind, took_over=False) == "Interrupted by a restart of the panel"
+
+    run(client, scenario)
+
+
+@pytest.mark.parametrize("at", ["code", "build", "health", "live"])
+def test_what_to_do_after_a_restart_of_the_panel(at):
+    """The app isn't to blame, so there is no word about how it is built or its port."""
+    steps = StepLog()
+    steps.start(at)
+    steps.fail("restart")
+    error = "The panel restarted during this deployment."
+    cut_off = Deployment(status="error", error=error, log=f"npm err! gone\n✗ {error}", steps=steps.view())
+    assert failure_of(cut_off) == FailureOut(title=error, advice="Try again, or look at the log.")
 
 
 def test_a_new_app_doesnt_inherit_the_history_of_a_removed_one(client, host):  # noqa: F811

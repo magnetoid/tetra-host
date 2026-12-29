@@ -34,7 +34,10 @@ def how_it_is(service: dict[str, Any]) -> str:
     elif service.get("crashing"):  # a panel from before
         return "keeps crashing"
     app = service["kind"] == "app"
-    if app and state != "running" and not service.get("everRan", True):
+    # A preview counts as an app that ran from its first build on. A panel from before doesn't say
+    # since when something is live.
+    never_live = service.get("origin") == "git" and service.get("liveSince", True) is None
+    if app and state != "running" and (never_live or not service.get("everRan", True)):
         return "not live yet"
     if state == "unknown":
         return "can't be checked now"

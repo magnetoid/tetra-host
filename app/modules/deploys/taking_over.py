@@ -205,6 +205,15 @@ class TakingOver:
             logger.warning("what '%s' was started with couldn't be read: %s", project, exc)
             return None
 
+    async def _stays(self, version: Version) -> bool:
+        """Whether the new version is what is there after the last one couldn't be started. When Docker
+        is silent it was the last that was seen to run."""
+        try:
+            now = await self.tools.engine.started_with(version.project)
+        except DockerEngineError:
+            return True
+        return now is not None and now[0] == version.image
+
     async def _go_back(
         self, deployment_id: str, tenant_id: str | None, version: Version,
         ran: tuple[str, dict[str, str]] | None, say: Callable[[str], Awaitable[None]],
@@ -229,7 +238,8 @@ class TakingOver:
             async with self._with_files(tenant_id, older, say, check) as fresh:
                 await self._start(deployment_id, older, fresh)
         except DockerEngineError as exc:
-            raise DockerEngineError(
+            failed = StaysUp if await self._stays(version) else DockerEngineError
+            raise failed(
                 message="The new version didn't answer after it took over, and the last working "
                 f"version couldn't be started: {exc}", code=502,
             ) from exc

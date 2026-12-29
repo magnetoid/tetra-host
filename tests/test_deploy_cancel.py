@@ -17,8 +17,12 @@ from app.models.deployment import (
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
+from app.modules.console.state import read_histories, words_for
+from app.modules.console.view import failure_of
+from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import DeploysService
-from app.services.builder import BuildError, BuildResult
+from app.modules.deploys.steps import StepLog
+from app.services.builder import BuildError, BuildResult, Source
 from app.services.docker_engine import DockerEngineError
 
 GIT = "https://github.com/example/blog.git"
@@ -83,8 +87,10 @@ def engine_fakes(monkeypatch):
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     state = {"build_gate": None, "deploy_gate": None, "building": False, "deployed": []}
 
-    async def fake_build(self, git_url, ref, *, project, on_line=None, **_):
+    async def fake_build(self, git_url, ref, *, project, on_line=None, on_source=None, **_):
         state["building"] = True
+        if on_source is not None:
+            await on_source(Source("abc", "Ada Lind", "Change 1"))
         if on_line is not None:
             await on_line("step 1/3 : FROM node")
         await state["build_gate"].wait()
@@ -186,6 +192,93 @@ def test_cancel_is_refused_once_the_new_version_is_starting(client, engine_fakes
     asyncio.run(go())
 
 
+def test_nobody_offers_to_cancel_while_the_image_is_pushed(client, engine_fakes, monkeypatch):
+    """The app's menu and the deployment's page read it from the steps."""
+    monkeypatch.setattr(get_settings(), "registry_url", "127.0.0.1:5000")
+
+    async def go():
+        engine_fakes["build_gate"] = asyncio.Event()
+        engine_fakes["build_gate"].set()
+        pushing, pushed = asyncio.Event(), asyncio.Event()
+
+        async def push(self, image):
+            pushing.set()
+            await pushed.wait()
+
+        monkeypatch.setattr("app.services.registry.ImageRegistry.push", push)
+        tenant_id = await _seed(with_app=True)
+        service = DeploysService(None)
+        dep_id = await service.redeploy_for_tenant(
+            tenant_id, git_url=GIT, ref="main", project="blog", port=3000
+        )
+        async with asyncio.timeout(5):
+            await pushing.wait()
+        assert _steps(await _deployment(dep_id)) == ["code", "build"]
+        async with session_scope() as session:
+            coming = (await read_histories(session, tenant_id, ["blog"]))["blog"].coming
+        assert (coming.deployment, coming.can_cancel) == (dep_id, False)
+        with pytest.raises(DockerEngineError, match="can no longer be cancelled"):
+            await service.cancel_for_tenant(tenant_id, dep_id)
+
+        pushed.set()
+        await _wait_for(lambda: _is(dep_id, STATUS_READY))
+        deployment = await _deployment(dep_id)
+        assert _steps(deployment) == ["code", "build", "health", "live"]
+        # A push that fails is said where the build is, and the app goes live all the same.
+        lines, check = deployment.log.split("\n"), next(s for s in deployment.steps if s["name"] == "health")
+        assert any("registry push failed" in line for line in lines[: check["line"]])
+
+    asyncio.run(go())
+
+
+def test_a_restart_of_the_panel_while_the_image_is_pushed_is_told_as_one(client):
+    """No step runs then."""
+    async def go():
+        steps = StepLog()
+        for name in ("code", "build"):
+            steps.start(name)
+        steps.finish()
+        async with session_scope() as session:
+            left = Deployment(
+                tenant_id="t", project="blog", git_url=GIT, status=STATUS_BUILDING, steps=steps.view(),
+            )
+            session.add(left)
+            await session.flush()
+            dep_id = left.id
+        await close_interrupted_deployments()
+        return await _deployment(dep_id)
+
+    deployment = asyncio.run(go())
+    assert _steps(deployment) == ["code", "build"]
+    told = words_for(deployment.steps, deployment.kind, took_over=False)
+    assert told == "Interrupted by a restart of the panel"
+
+
+def test_what_fails_after_the_build_and_before_the_check_is_blamed_on_neither(client, engine_fakes, monkeypatch):
+    async def silent(self, tenant_id):
+        raise DockerEngineError("Docker didn't answer", 503)
+
+    monkeypatch.setattr("app.modules.deploys.taking_over.TakingOver._tenant_network", silent)
+
+    async def go():
+        engine_fakes["build_gate"] = asyncio.Event()
+        engine_fakes["build_gate"].set()
+        tenant_id = await _seed(with_app=True)
+        dep_id = await DeploysService(None).redeploy_for_tenant(
+            tenant_id, git_url=GIT, ref="main", project="blog", port=3000
+        )
+        await _wait_for(lambda: _is(dep_id, STATUS_ERROR))
+        return await _deployment(dep_id)
+
+    deployment = asyncio.run(go())
+    assert words_for(deployment.steps, deployment.kind, took_over=False) == "Deployment failed"
+    assert deployment.error == "Docker didn't answer"
+    # The log of an app with a Dockerfile names it also when it was built.
+    deployment.log = f"✓ built blog:1 via dockerfile\n{deployment.log}"
+    assert failure_of(deployment).title == "Docker didn't answer"
+    assert failure_of(deployment).advice == "Try again, or look at the log."
+
+
 def test_cancel_marks_an_orphaned_deploy_cancelled(client, engine_fakes):
     """A deploy left 'building' by a panel restart has no task; cancel just closes it."""
 
@@ -257,6 +350,11 @@ def test_cancel_route_returns_status_and_404(client, engine_fakes):
     assert again.status_code == 409
     missing = client.post("/api/v1/deploys/nope/cancel", headers=headers)
     assert missing.status_code == 404
+
+
+def _steps(deployment: Deployment) -> list[str]:
+    """Those that are done."""
+    return [step["name"] for step in deployment.steps if step["state"] == "done"]
 
 
 async def _is(deployment_id: str, status: str) -> bool:

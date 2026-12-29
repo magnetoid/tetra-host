@@ -69,10 +69,11 @@ async def _data(
     except DockerEngineError as exc:
         logger.info("console: data for the map not read: %s", exc)
         return [], "The server couldn't be asked about data just now."
+    ours = await console.own_stacks()
     return [
         view.ServiceDataOut(service=s.id, names=[_name(v, s.external_id) for v in found])
         for s in services
-        if (found := volumes.get(s.external_id))
+        if s.external_id in ours and (found := volumes.get(s.external_id))
     ], ""
 
 

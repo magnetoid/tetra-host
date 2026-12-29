@@ -135,6 +135,10 @@ class DeploymentWork:
                 running.too_late_to_cancel(deployment_id)
                 effective_port = build.port or port
                 log.append(f"✓ built {build.image} via {build.builder}")
+                # Cancel is offered while the build runs, and a push can take minutes. No step runs
+                # until the check begins, so what fails in between isn't blamed on build or app.
+                steps.finish()
+                await save()
 
                 # Push non-preview builds to the registry so rollback survives local
                 # eviction; record the registry-qualified ref so compose can re-pull it.

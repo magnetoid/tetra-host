@@ -275,21 +275,29 @@ def view_parts(containers: Sequence[dict], *, runs: bool, pausing: bool = False)
     ]
 
 
+_TRY_AGAIN = "Try again, or look at the log."
+
+
 def failure_of(d: Deployment) -> FailureOut | None:
     if d.status != STATUS_ERROR:
         return None
-    failed = next((s["name"] for s in d.steps or [] if s["state"] == "failed"), None)
+    step = next((s for s in d.steps or [] if s["state"] == "failed"), {})
+    if step.get("why") == "restart":
+        # It has nothing to do with what the step is about.
+        return FailureOut(title=d.error, advice=_TRY_AGAIN)
+    failed = step.get("name")
     if failed == "health":
         return FailureOut(
             title=d.error, advice="Check that the app starts, and that it listens on the port it is given."
         )
     known = analyze_build_log(d.log, status=d.status, error=d.error)
-    if failed in ("build", None) or (failed == "code" and known.category == "source"):
+    # Deployments from before there were steps have none. Of the others the log is read when the build failed.
+    if failed == "build" or not d.steps or (failed == "code" and known.category == "source"):
         if known.category != "unknown":
             return FailureOut(title=known.likely_causes[0], advice=known.suggested_fixes[0])
         if failed == "build":
             return FailureOut(title="The build stopped with an error.", advice="The end of the log says why.")
-    return FailureOut(title=d.error or "The deployment stopped.", advice="Try again, or look at the log.")
+    return FailureOut(title=d.error or "The deployment stopped.", advice=_TRY_AGAIN)
 
 
 def view_deployment(d: Deployment, *, can_roll_back: bool, whole: bool = False) -> DeploymentOut:

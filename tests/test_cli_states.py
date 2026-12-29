@@ -17,6 +17,7 @@ APP = {
     "liveSince": "2026-12-20T09:00:00Z",
 }
 DATABASE = {**APP, "id": "s2", "ref": "s2", "kind": "database", "name": "main-db", "detail": "Postgres 17", "liveSince": None}
+PREVIEW = {**APP, "origin": "git", "state": "stopped", "liveSince": None}
 
 
 @pytest.mark.parametrize(("service", "word", "lines"), [
@@ -28,6 +29,13 @@ DATABASE = {**APP, "id": "s2", "ref": "s2", "kind": "database", "name": "main-db
     ({**APP, "state": "stopped", "everRan": False, "liveSince": None}, "not live yet", []),
     # One from a template, from before the panel kept when it went live.
     ({**APP, "state": "stopped", "liveSince": None}, "stopped", []),
+    # A preview counts as an app that ran, also when none of its builds went well.
+    ({**PREVIEW, "problems": [{**FAILED, "still": None}]}, "not live yet", ["Build failed 29 Dec, 14:05"]),
+    (PREVIEW, "not live yet", []),
+    ({**PREVIEW, "state": "unknown"}, "not live yet", []),
+    ({**PREVIEW, "state": "running"}, "live", []),
+    ({**PREVIEW, "busy": "deploying"}, "deploying now", []),
+    ({**PREVIEW, "liveSince": APP["liveSince"]}, "stopped", []),
     ({**APP, "busy": "deploying"}, "deploying now", []),
     ({**APP, "busy": "restoring"}, "being restored", []),
     ({**DATABASE, "busy": "starting", "state": "unknown"}, "starting", []),
@@ -56,6 +64,11 @@ def test_a_panel_from_before(old, word):
     """One that is older than this computer's ``tetra`` doesn't send the newer fields."""
     service = {k: v for k, v in APP.items() if k not in ("busy", "problems")} | old
     assert (how_it_is(service), problem_lines(service)) == (word, [])
+
+
+def test_a_panel_that_doesnt_say_since_when_it_is_live():
+    service = {k: v for k, v in PREVIEW.items() if k != "liveSince"}
+    assert how_it_is(service) == "stopped"
 
 
 @pytest.fixture

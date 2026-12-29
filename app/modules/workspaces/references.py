@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ManagedDatabase, WorkspaceApp
 from app.models.workspace import DRIVER_ENGINE, KIND_DATABASE
+from app.services.docker_engine import DockerEngineError
 
 # ${{ service.field }} — service names follow the database naming rules.
 _REF = re.compile(r"\$\{\{\s*([a-z][a-z0-9-]*)\.([a-z_]+)\s*\}\}")
@@ -127,13 +128,24 @@ class ServiceReferences:
         ]
 
     async def check(self, tenant_id: str | None, stack: str, value: str) -> list[Reference]:
-        """Raise ServiceReferenceError unless every reference in ``value`` resolves for ``stack``."""
+        """Raise ServiceReferenceError unless every reference in ``value`` resolves for ``stack``.
+        One to a database whose password can't be read any more is a DockerEngineError: the app may
+        use it, but nothing can fill it in."""
         refs = find_references(value)
         if not refs:
             return refs
+        from app.modules.databases.service import DatabasesService
+
         dbs = await self._databases(tenant_id or "", stack)
         for ref in refs:
-            self._target(dbs, ref)
+            db = self._target(dbs, ref)
+            try:
+                DatabasesService().connection(db)
+            except DockerEngineError as exc:
+                raise DockerEngineError(
+                    message=f"The panel can't read the password of {ref.service} any more. "
+                    f"Enter the value itself instead of ${{{{{ref}}}}}.", code=422,
+                ) from exc
         return refs
 
     def _target(self, dbs: dict[str, ManagedDatabase], ref: Reference) -> ManagedDatabase:

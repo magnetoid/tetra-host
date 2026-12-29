@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -75,7 +75,8 @@ _APP_DETAIL = {
 
 @dataclass(frozen=True, slots=True)
 class _Docker:
-    """Its words for each stack, ``None`` when it didn't answer. The parts only when they matter."""
+    """Its words for each stack of the team, ``None`` when it didn't answer. The parts only when they
+    matter."""
 
     stacks: dict[str, str] | None
     parts: dict[str, list[StackPart]] | None
@@ -177,7 +178,7 @@ class ConsoleService:
         if name is not None:
             return [await self.app_of(slug, env_slug, name)]
         env = await self._environment(await self._project(slug), env_slug)
-        return await self._services([env.id])
+        return await self.visible_services(env)
 
     async def visible_services(self, env: Environment) -> list[WorkspaceApp]:
         """Without databases when their plugin is off."""
@@ -249,17 +250,32 @@ class ConsoleService:
             return None
         return {str(s.get("Name") or ""): str(s.get("Status") or "") for s in stacks}
 
-    async def _ask_docker(self, mine: list[str]) -> _Docker:
-        """Which backups run is looked at before and after: one that ends in between left the word
-        "paused" behind."""
+    async def _ask_docker(self, mine: set[str]) -> _Docker:
+        """It answers for the whole server. Only what it says about ``mine`` is kept. Which backups
+        run is looked at before and after: one that ends in between left the word "paused" behind."""
         pausing = all_standing_still()
         stacks, parts = await self._stacks(), None
-        if any(mixed((stacks or {}).get(stack)) for stack in mine):
+        if stacks is not None:
+            stacks = {stack: said for stack, said in stacks.items() if stack in mine}
+        if any(mixed(said) for said in (stacks or {}).values()):
             try:
-                parts = await self.deploys.tools.engine.parts_of_stacks()
+                found = await self.deploys.tools.engine.parts_of_stacks()
+                parts = {stack: of for stack, of in found.items() if stack in mine}
             except DockerEngineError as exc:
                 logger.info("console: parts of apps not read: %s", exc)
         return _Docker(stacks, parts, pausing | all_standing_still())
+
+    async def own_stacks(self) -> set[str]:
+        """The names on the server that are the team's. An app whose first deployment failed gave its
+        name back: nothing of it is there, and what Docker has under the name may be another team's."""
+        records = select(TenantResource.external_id).where(
+            TenantResource.tenant_id == self.team,
+            TenantResource.provider == PROVIDER_DOCKER,
+            TenantResource.resource_type == RESOURCE_TYPE_APP,
+        )
+        previews = select(PreviewEnv.preview_project).where(PreviewEnv.tenant_id == self.team)
+        databases = select(ManagedDatabase.project).where(ManagedDatabase.tenant_id == self.team)
+        return set(await self.session.scalars(union_all(records, previews, databases)))
 
     async def _databases(self) -> dict[str, ManagedDatabase]:
         """By stack. None of them when their plugin is off."""
@@ -285,13 +301,14 @@ class ConsoleService:
                 )
             )
         ) if databases else set()
-        docker = await self._ask_docker([s.external_id for s in services])
+        ours = await self.own_stacks() & {s.external_id for s in services}
+        docker = await self._ask_docker(ours)
         found = []
         for s in services:
             stack, db = s.external_id, databases.get(s.external_id) if s.kind == KIND_DATABASE else None
-            history, new = histories.get(stack, History()), is_being_installed(stack)
+            history, new = histories.get(stack, History()), stack in ours and is_being_installed(stack)
             busy: Busy | None = None
-            if is_being_restored(stack) or (db and db.id in restored):
+            if (stack in ours and is_being_restored(stack)) or (db and db.id in restored):
                 busy = "restoring"
             elif new and db:
                 busy = "starting"
@@ -566,7 +583,7 @@ class ConsoleService:
         app = await self.app_of(slug, env, name)
         [service] = await self._view_services([app])
         parts, note = [], ""
-        if service.ever_ran:
+        if app.external_id in await self.own_stacks():
             try:
                 if service.state == "unknown":  # Docker has just kept silent.
                     raise TimeoutError
@@ -593,10 +610,14 @@ class ConsoleService:
             origin = None if db else await app_origin(self.session, self.team, s.external_id)
             detail = f"{_ENGINES.get(db.engine, db.engine)} {db.version}".strip() if db else _APP_DETAIL[origin]
             ever_ran = not await self.never_ran(s)
+            # Of a preview that never went live too, nothing answers at its address.
+            nowhere = not ever_ran or (
+                origin == "git" and judged.state != "running" and seen.history.live_since is None and seen.history.coming is None
+            )
             out.append(
                 view.ServiceOut(
                     id=s.id, kind=s.kind, name=seen.name, ref=seen.ref, detail=detail, state=judged.state,
-                    origin=origin, address=(addresses.get(s.external_id) or None) if ever_ran else None,
+                    origin=origin, address=None if nowhere else addresses.get(s.external_id) or None,
                     ever_ran=ever_ran, deploying=s.kind == KIND_APP and judged.busy == "deploying",
                     coming=seen.history.coming, crashing=judged.crashing, live_since=seen.history.live_since, busy=judged.busy,
                     problems=[view.ServiceProblemOut.model_validate(p) for p in judged.problems],

@@ -1,11 +1,12 @@
 """How a project and its services are: the same in Projects, its details, its map and an app's page."""
 
 import asyncio
+import base64
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db import session_scope
 from app.models import (
@@ -13,16 +14,19 @@ from app.models import (
     Deployment,
     ManagedDatabase,
     PluginSwitch,
+    PreviewEnv,
     TenantResource,
     WorkspaceApp,
 )
+from app.modules.apps.service import AppsService
 from app.modules.workspaces.service import WorkspaceService
 from app.services import app_turns
+from app.services.app_catalog import AppTemplate
 from app.services.docker_engine import DockerEngine, DockerEngineError, StackPart
-from tests.deploy_fakes import host  # noqa: F401
+from tests.deploy_fakes import GIT, host  # noqa: F401
 from tests.plugin_people import team_id
 from tests.test_console_map import _database, _deployed
-from tests.test_console_projects import API, shop  # noqa: F401
+from tests.test_console_projects import API, never_live, shop  # noqa: F401
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 
@@ -160,6 +164,129 @@ def test_what_was_never_live(shop, docker):  # noqa: F811
     worker = next(s for s in shop.call("GET").json()["services"] if s["name"] == "worker")
     assert (worker["liveSince"], worker["state"], _whats(worker["problems"])) == (None, "stopped", ["Build failed"])
     assert worker["problems"][0]["still"] is None
+
+
+def _add(*rows) -> None:
+    async def add() -> None:
+        async with session_scope() as session:
+            session.add_all(rows)
+
+    asyncio.run(add())
+
+
+def _record(name: str, team: str) -> TenantResource:
+    """What says that the team has an app of this name on the server."""
+    return TenantResource(
+        tenant_id=asyncio.run(team_id(team)), provider="docker", resource_type="app", external_id=name, display_name=name,
+    )
+
+
+@pytest.mark.parametrize(("ended", "whats"), [("error", ["Build failed"]), ("cancelled", [])])
+def test_another_team_has_the_name_by_now(client, shop, docker, monkeypatch, ended, whats):  # noqa: F811
+    """The first deployment failed and gave the name back, so what Docker says is about their app."""
+    name = never_live(client, shop)
+
+    async def end() -> None:
+        async with session_scope() as session:
+            await session.execute(update(Deployment).where(Deployment.project == name).values(status=ended))
+
+    asyncio.run(end())
+    _add(_record(name, "other"))
+    docker.stacks[name] = "exited(1), running(2)"
+    docker.parts = {name: {"payroll": ("exited", 1), "web": ("running", None)}}
+    monkeypatch.setattr(app_turns, "_installed", {name})
+    monkeypatch.setattr(app_turns, "_restored", {name})
+
+    async def volumes(self):
+        return {name: ["payroll-files"]}
+
+    async def theirs(self, project, **_):
+        raise AssertionError("nobody should ask")
+
+    monkeypatch.setattr(DockerEngine, "mounted_volumes", volumes)
+    monkeypatch.setattr(DockerEngine, "stack_ps", theirs)
+    monkeypatch.setattr(DockerEngine, "logs", theirs)
+
+    def read(path: str = "", **params) -> dict:
+        return client.get(f"{API}/{name}{path}", headers=shop.people.owner, params=params).json()
+
+    [service] = read()["services"]
+    assert (service["state"], service["busy"], service["everRan"], _whats(service["problems"])) == (
+        "stopped", None, False, whats,
+    )
+    project = next(p for p in shop.call_api("GET", "/console/projects").json() if p["slug"] == name)
+    assert (project["state"], project["busy"], _whats(project["problems"])) == ("stopped", None, whats)
+    assert docker.asked == 0
+    assert read(f"/apps/{name}")["parts"] == []
+    assert read("/map")["data"] == []
+    assert read("/logs", app=name) == {"lines": [], "more": False}
+
+
+def test_a_preview_that_never_went_live_has_no_address(client, shop, docker):  # noqa: F811
+    """While its first version is on its way it has, so people can wait there."""
+    async def add() -> None:
+        async with session_scope() as session:
+            team = await team_id("acme")
+            session.add(PreviewEnv(
+                tenant_id=team, project="shop", branch="feat", preview_project="shop-git-feat", domain="shop-git-feat.apps.example",
+            ))
+            session.add(Deployment(tenant_id=team, project="shop-git-feat", status="queued", git_url=GIT, ref="feat"))
+
+    asyncio.run(add())
+
+    def address() -> str | None:
+        [preview] = shop.call("GET", env="preview-feat").json()["services"]
+        return preview["address"]
+
+    assert address() == "shop-git-feat.apps.example"
+
+    async def fail() -> None:
+        async with session_scope() as session:
+            await session.execute(update(Deployment).where(Deployment.ref == "feat").values(status="error"))
+
+    asyncio.run(fail())
+    assert address() is None
+
+
+def test_a_template_that_is_installed_for_the_first_time(client, shop, docker, monkeypatch):  # noqa: F811
+    """The team that installs it sees that. One whose own app of this name failed doesn't: from the
+    time when such a name was free for others."""
+    async def free(*_, **_more):
+        return None
+
+    monkeypatch.setattr("app.modules.apps.service.ensure_stack_name_free", free)
+    async def get_template(self, slug):
+        return AppTemplate(slug=slug, name="Wiki", compose_b64=base64.b64encode(b"services: {web: {image: nginx}}").decode())
+
+    monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", get_template)
+    _add(Deployment(
+        tenant_id=asyncio.run(team_id("other")), project="wiki", status="error", builder="dockerfile", git_url=GIT,
+        steps=[{"name": "build", "state": "failed", "seconds": 1, "line": 0}],
+    ))
+    production = shop.call("GET").json()["environment"]["id"]
+    seen: dict[str, dict] = {}
+
+    def look() -> None:
+        docker.stacks["wiki"] = "running(1)"
+        for who, project in ((shop.people.owner, "shop"), (shop.people.other, "wiki")):
+            client.get(API, headers=who)
+            services = client.get(f"{API}/{project}", headers=who).json()["services"]
+            seen[project] = next(s for s in services if s["name"] == "wiki")
+
+    async def up(self, project, compose, env=None):
+        await asyncio.to_thread(look)
+
+    monkeypatch.setattr(DockerEngine, "deploy_stack", up)
+
+    async def install() -> None:
+        async with session_scope() as session:
+            await AppsService(SimpleNamespace(app=client.app)).install_for_tenant(
+                session, await team_id("acme"), slug="wiki", environment_id=production
+            )
+
+    asyncio.run(install())
+    assert (seen["shop"]["busy"], seen["shop"]["everRan"]) == ("deploying", True)
+    assert (seen["wiki"]["busy"], seen["wiki"]["state"], _whats(seen["wiki"]["problems"])) == (None, "stopped", ["Build failed"])
 
 
 def test_while_a_backup_reads_its_files(shop, docker):  # noqa: F811

@@ -169,6 +169,8 @@ class AppPage:
         )
 
     async def _read_logs(self, app: WorkspaceApp, period: str | None, lines: int) -> view.LogsOut:
+        if app.external_id not in await self.console.own_stacks():
+            return view.LogsOut(lines=[], more=False)  # Another team's app may have the name by now.
         found = app_logs.read(
             await self.console.deploys.tools.engine.logs(app.external_id, tail=lines, since=period or "", timestamps=True)
         )
