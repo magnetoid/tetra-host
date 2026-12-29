@@ -1,6 +1,7 @@
 """Putting the history of an app that is gone out of sight."""
 
 import re
+from uuid import uuid4
 
 from sqlalchemy import delete, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,8 @@ from app.models import (
     Domain,
     PageView,
     RemovedTraffic,
+    UsageDay,
+    UsageHour,
 )
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.services.deploy_keys import drop_keys_without_an_app, repositories_of
@@ -72,6 +75,13 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
     await session.execute(delete(PageView).where(PageView.site_id.in_(sites)))
     await session.execute(delete(AppRequests).where(AppRequests.site_id.in_(sites)))
     await _delete_all(session, AnalyticsSite, tenant_id, project)
+    # What was measured stays the team's too, under a name that no app can have. Another one each
+    # time: the next app of this name may be removed today as well.
+    gone = f"{project} {uuid4().hex[:8]}"
+    for used in (UsageHour, UsageDay):
+        await session.execute(
+            update(used).where(used.tenant_id == (tenant_id or ""), used.stack == project).values(stack=gone)
+        )
     # Last, when nothing of this app counts as using them any more.
     await drop_keys_without_an_app(session, tenant_id or "", read_from)
 

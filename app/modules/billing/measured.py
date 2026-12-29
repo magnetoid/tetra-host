@@ -163,13 +163,28 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
     cpu: dict[str, int] = defaultdict(int)
     memory: dict[str, int] = defaultdict(int)
     most: dict[str, int] = defaultdict(int)
+    own: dict[tuple[str, int], int] = {}
+    first_seen: dict[str, int] = {}
     for row in rows:
         cpu[row.stack] += row.cpu
         memory[row.stack] += row.memory
         most[row.stack] = max(most[row.stack], row.memory_most)
+        if row.samples:
+            own[row.stack, row.at] = row.samples
+            first_seen[row.stack] = min(first_seen.get(row.stack, row.at), row.at)
+    earliest = select(UsageDay.stack, func.min(UsageDay.at)).where(UsageDay.tenant_id == team, UsageDay.samples > 0)
+    first_days = {stack: day for stack, day in await session.execute(earliest.group_by(UsageDay.stack))}
 
-    def average(sums: dict[str, int], stack: str) -> int | None:
-        return round(sums.get(stack, 0) / samples) if samples else None
+    def average(sums: dict[str, int], stack: str, of: int = samples) -> int | None:
+        return round(sums.get(stack, 0) / (of or 1)) if samples else None
+
+    def rounds_since(stack: str) -> int:
+        """The team's rounds since the service first ran. Before that it didn't stand still: it wasn't
+        there. In its first hour or day only its own count, because the others can be from before it."""
+        began = first_seen.get(stack)
+        if began is None or (stack in first_days and first_days[stack] < span.start // _DAY):
+            return samples
+        return own[stack, began] + sum(row.samples for at, row in rounds.items() if at > began)
 
     # Traffic, which the router's log says.
     rows_of_sites = select(AnalyticsSite.id, AnalyticsSite.project).where(AnalyticsSite.tenant_id == team)
@@ -228,12 +243,13 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         stack = row.app.external_id
         # One that was added since the last round isn't known yet, unlike one that stands still.
         known = stack in memory or _moment(row.app.created_at) < time() - _NEW
+        since = rounds_since(stack)
         project = projects.setdefault(row.project.id, ProjectUseOut(slug=row.project.slug, name=row.project.name))
         project.services.append(ServiceUseOut(
             name=row.app.name, ref=stack, kind=row.app.kind, environment=row.environment.name,
-            memory=average(memory, stack) if known else None,
+            memory=average(memory, stack, since) if known else None,
             memory_most=most.get(stack, 0) if samples and known else None,
-            cpu=average(cpu, stack) if known else None, disk=disk[stack][-1] if stack in disk else None,
+            cpu=average(cpu, stack, since) if known else None, disk=disk[stack][-1] if stack in disk else None,
             traffic=traffic.get(stack) if row.app.kind == KIND_APP else None,
         ))
     for project in projects.values():

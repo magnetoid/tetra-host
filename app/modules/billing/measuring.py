@@ -66,6 +66,9 @@ async def measure(engine: DockerEngine, at: datetime) -> int:
     found = {(owners[stack], stack): use for stack, use in running.items()}
     found |= {(team, ALL): use for team, use in teams.items()}
     async with session_scope() as session:
+        # Docker took a while. An app that was removed meanwhile left its name to the next one.
+        now = await stack_owners(session)
+        found = {(team, stack): use for (team, stack), use in found.items() if stack == ALL or now.get(stack) == team}
         for table, when in ((UsageHour, _hour(at)), (UsageDay, _day(at))):
             there = await session.scalars(select(table).where(table.at == when))
             rows = {(row.tenant_id, row.stack): row for row in there}
