@@ -329,7 +329,7 @@ class AppsService:
         self, session: AsyncSession, tenant_id: str | None, project: str, *, volumes: bool = False
     ) -> dict:
         self._require_actions()
-        from app.modules.deploys.records import preview_of, previews_of
+        from app.modules.deploys.records import preview_of
         from app.modules.deploys.running import nothing_deploys
         from app.modules.deploys.service import DeploysService
 
@@ -353,19 +353,54 @@ class AppsService:
                 result = await self._remove(session, tenant_id, clean_project, volumes=volumes)
             elif await stack_owner(session, clean_project) is None:
                 # Its first deployment failed meanwhile and gave its place back.
-                previews = await previews_of(session, tenant_id, clean_project)
-                await DeploysService().remove_previews(session, previews)
-                await DomainsService.for_request(self.request).remove_app(session, tenant_id, clean_project)
-                # It may have been deployed again while Docker worked. That one waits for this, and ends.
-                quota = QuotaService(session, tenant_id or "")
-                await quota.wait_turn()
-                await quota.release(clean_project)
-                await remove_app_data(session, tenant_id, clean_project)
+                await self._forget(session, tenant_id, clean_project)
                 result = {"ok": True, "project": clean_project}
             else:  # Somebody has removed it, and the name is another team's by now.
                 raise DockerEngineError(message=NOT_FOUND, code=404)
             await session.commit()
         return result
+
+    async def forget_never_ran(
+        self, session: AsyncSession, tenant_id: str | None, project: str
+    ) -> None:
+        """An app without a place in the plan: its first deployment failed, and nothing of it is on the
+        server. Call with nothing written in ``session``, as a deployment that is stopped writes too.
+        It saves."""
+        from app.modules.deploys.running import nothing_deploys
+
+        # Before anything is stopped, and again with its turn.
+        await self._refuse_on_record(session, tenant_id, project)
+        async with nothing_deploys(tenant_id, project):
+            await self._refuse_on_record(session, tenant_id, project)
+            await self._forget(session, tenant_id, project)
+            await session.commit()
+
+    async def _refuse_on_record(self, session: AsyncSession, tenant_id: str | None, project: str) -> None:
+        if await self._is_on_record(session, tenant_id, project):
+            raise DockerEngineError(
+                message=f"{project} was deployed again meanwhile. Reload the page and look first.", code=409
+            )
+
+    async def _forget(self, session: AsyncSession, tenant_id: str | None, project: str) -> None:
+        """With the turn of the app. The addresses it got meanwhile have a route, which would lead to the
+        next app of this name."""
+        from app.modules.deploys.records import previews_of
+        from app.modules.deploys.service import DeploysService
+
+        await DeploysService().remove_previews(session, await previews_of(session, tenant_id, project))
+        await DomainsService.for_request(self.request).remove_app(session, tenant_id, project)
+        quota = QuotaService(session, tenant_id or "")
+        await quota.wait_turn()
+        while late := await previews_of(session, tenant_id, project):
+            await session.commit()
+            await DeploysService().remove_previews(session, late)
+            await quota.wait_turn()
+        # What was deployed while Docker worked waits for this, and ends. A template or an import that
+        # took the name doesn't.
+        if not await is_being_deployed(session, tenant_id, project):
+            await self._refuse_on_record(session, tenant_id, project)
+        await quota.release(project)
+        await remove_app_data(session, tenant_id, project)
 
     @staticmethod
     async def _is_on_record(session: AsyncSession, tenant_id: str | None, project: str) -> bool:

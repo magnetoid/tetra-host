@@ -292,6 +292,8 @@ class DeploysService:
         async with session_scope() as session:
             quota = QuotaService(session, tenant_id or "")
             await quota.check_and_reserve(project, await quota.plan_allocation(), project)
+            if not await history(session, tenant_id, project):  # Removed while Docker was asked.
+                raise DockerEngineError(message="App not found.", code=404)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref, commit=commit,
                 status=STATUS_QUEUED, port=port, started_by=started_by,

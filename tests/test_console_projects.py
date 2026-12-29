@@ -1,6 +1,7 @@
 """`/api/v1/console/projects`: what the new console shows about projects, and who may change it."""
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -9,9 +10,23 @@ from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Deployment, Domain, ManagedDatabase, Plan, Tenant, TenantResource
+from app.models import (
+    AuditEvent,
+    Deployment,
+    Domain,
+    ManagedDatabase,
+    Plan,
+    PreviewEnv,
+    Tenant,
+    TenantResource,
+)
+from app.modules.apps.service import AppsService
+from app.modules.console.service import ConsoleService
+from app.modules.deploys import running
 from app.modules.deploys.service import DeploysService
-from app.services.docker_engine import DockerEngine
+from app.modules.domains.service import DomainsService
+from app.services.deployment_history import remove_app_data
+from app.services.docker_engine import DockerEngine, DockerEngineError
 from tests.deploy_fakes import FIRST, GIT, SECOND, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 from tests.test_plugin_guards import switch_off
@@ -324,6 +339,192 @@ def test_a_project_whose_first_deployment_failed(client, shop):
     # Nothing of it ever ran, so nothing stands in the way of deleting it.
     assert client.delete(f"{API}/new", headers=shop.people.owner).status_code == 204
     assert [p["slug"] for p in client.get(API, headers=shop.people.owner).json()] == ["shop"]
+
+
+def _removal_of_what_never_ran(client, shop, what: str):
+    """Looks for it now, and removes it when called."""
+    page = f"{API}/new"
+    if what == "the service":
+        (service,) = client.get(page, headers=shop.people.owner).json()["services"]
+        page += f"/services/{service['id']}"
+    asked = {"env": "production", "confirm": "new"}
+    return lambda: client.delete(page, headers=shop.people.owner, params=asked)
+
+
+async def _on_record() -> tuple[list[str], set[str]]:
+    """The team's apps that have a place, and how the deployments of "new" ended."""
+    async with session_scope() as session:
+        places = await session.scalars(select(TenantResource.external_id).order_by(TenantResource.external_id))
+        ended = await session.scalars(select(Deployment.status).where(Deployment.project == "new"))
+        return list(places), set(ended)
+
+
+@pytest.mark.parametrize("what", ["the service", "the project"])
+def test_a_deployment_that_comes_during_the_removal_goes_with_the_app(client, shop, monkeypatch, what):
+    """Taking its addresses off the server can take a while."""
+    never_live(client, shop)
+    remove = _removal_of_what_never_ran(client, shop, what)
+    shop.host.unbuildable, off = set(), DomainsService.remove_app
+
+    async def slowly(self, session, tenant_id, project):
+        await DeploysService(None).deploy_again(tenant_id, project)
+        await asyncio.sleep(0.3)
+        await off(self, session, tenant_id, project)
+
+    monkeypatch.setattr(DomainsService, "remove_app", slowly)
+    answer = remove()
+    assert answer.status_code == 204, answer.text
+    for _ in range(100):
+        places, ended = asyncio.run(_on_record())
+        if ended == {"error", "cancelled"}:
+            break
+        time.sleep(0.05)
+    assert (places, ended) == (["shop"], {"error", "cancelled"})
+    assert "new" not in shop.host.images
+
+
+@pytest.mark.parametrize("what", ["the service", "the project"])
+def test_an_app_that_never_ran_goes_also_when_another_team_has_an_app_of_its_name(client, shop, what):
+    """Names were given like that once. The other team's app has nothing to do with it."""
+    never_live(client, shop)
+
+    async def another_teams() -> None:
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id=await team_id("other"), provider="docker", resource_type="app",
+                external_id="new", display_name="new",
+            ))
+
+    asyncio.run(another_teams())
+    answer = _removal_of_what_never_ran(client, shop, what)()
+    assert answer.status_code == 204, answer.text
+    assert ("down", "new") not in shop.host.did
+    assert asyncio.run(_on_record()) == (["new", "shop"], {"error"})
+
+
+AGAIN = (409, "new was deployed again meanwhile. Reload the page and look first.")
+
+
+@pytest.mark.parametrize("builds", [True, False])
+@pytest.mark.parametrize("what", ["the service", "the project"])
+def test_an_app_deployed_again_meanwhile_isnt_taken_for_one_that_never_ran(client, shop, monkeypatch, what, builds):
+    """The page is from before that. Whether it is live by now or still builds, nothing ends it."""
+    never_live(client, shop)
+    remove = _removal_of_what_never_ran(client, shop, what)
+    shop.host.unbuildable, look, pressed = set(), ConsoleService.never_ran, []
+
+    async def never_ran(self, service):
+        found = await look(self, service)
+        if found and not pressed:
+            shop.host.gate = asyncio.Event() if builds else None
+            pressed.append(await DeploysService(None).deploy_again(self.team, service.external_id))
+            pressed.append(asyncio.get_running_loop())
+            while running.task_of(pressed[0]) is not None and not builds:
+                await asyncio.sleep(0.01)
+        return found
+
+    monkeypatch.setattr(ConsoleService, "never_ran", never_ran)
+    answer = remove()
+    assert (answer.status_code, answer.json()["detail"]) == AGAIN
+    if builds:
+        pressed[1].call_soon_threadsafe(shop.host.gate.set)
+    assert wait(client, shop.people.owner, "new", pressed[0])["status"] == "ready"
+    assert asyncio.run(_on_record()) == (["new", "shop"], {"error", "ready"})
+    assert "new" in shop.host.images
+
+
+@pytest.mark.parametrize("what", ["the service", "the project"])
+def test_what_takes_the_name_during_the_removal_keeps_it(client, shop, monkeypatch, what):
+    """The team installs a template under it, which has a place before it has a deployment."""
+    never_live(client, shop)
+    remove, off = _removal_of_what_never_ran(client, shop, what), DomainsService.remove_app
+
+    async def slowly(self, session, tenant_id, project):
+        async with session_scope() as other:
+            other.add(TenantResource(
+                tenant_id=tenant_id, provider="docker", resource_type="app", external_id=project,
+                display_name=project,
+            ))
+        await off(self, session, tenant_id, project)
+
+    monkeypatch.setattr(DomainsService, "remove_app", slowly)
+    answer = remove()
+    assert (answer.status_code, answer.json()["detail"]) == AGAIN
+    assert asyncio.run(_on_record())[0] == ["new", "shop"]
+
+
+@pytest.mark.parametrize("what", ["the service", "the project"])
+def test_a_preview_that_comes_during_the_removal_goes_too(client, shop, monkeypatch, what):
+    never_live(client, shop)
+    remove, off = _removal_of_what_never_ran(client, shop, what), DomainsService.remove_app
+
+    async def slowly(self, session, tenant_id, project):
+        async with session_scope() as other:
+            other.add(PreviewEnv(
+                tenant_id=tenant_id, project=project, branch="next", preview_project="new-git-next",
+            ))
+        await off(self, session, tenant_id, project)
+
+    monkeypatch.setattr(DomainsService, "remove_app", slowly)
+    assert remove().status_code == 204
+
+    async def previews() -> list[str]:
+        async with session_scope() as session:
+            return list(await session.scalars(select(PreviewEnv.preview_project)))
+
+    assert asyncio.run(previews()) == []
+
+
+def test_an_app_isnt_deployed_again_once_it_was_removed(client, shop, monkeypatch):
+    """Its removal ended while Docker was asked about the name."""
+    never_live(client, shop)
+    remove = _removal_of_what_never_ran(client, shop, "the project")
+    shop.host.unbuildable = set()
+
+    async def removed_meanwhile(engine, tenant_id, project):
+        async with session_scope() as session:
+            await remove_app_data(session, tenant_id, project)
+
+    monkeypatch.setattr("app.modules.deploys.service.ensure_nothing_there", removed_meanwhile)
+    answer = shop.call_api("POST", "/deploys/new/redeploy", {})
+    assert (answer.status_code, answer.json()["detail"]) == (404, "App not found.")
+    assert asyncio.run(_on_record()) == (["shop"], {"error"})
+    assert remove().status_code == 204
+
+
+@pytest.mark.parametrize("second", ["goes too", "was deployed again"])
+def test_each_app_of_a_deleted_project_is_removed_for_itself(client, shop, monkeypatch, second):
+    never_live(client, shop)
+    page = f"{API}/new"
+    made = client.post(f"{page}/apps", headers=shop.people.owner, json={
+        "name": "API", "repository": GIT, "branch": "main",
+    }).json()
+    wait(client, shop.people.owner, "new", made["deploymentId"])
+    forget = AppsService.forget_never_ran
+
+    async def forgets(self, session, tenant_id, project):
+        assert not session.new and not session.dirty and not session.deleted
+        if project == made["app"] and second != "goes too":
+            raise DockerEngineError(message="deployed again", code=409)
+        await forget(self, session, tenant_id, project)
+
+    monkeypatch.setattr(AppsService, "forget_never_ran", forgets)
+    answer = client.delete(page, headers=shop.people.owner)
+
+    async def told() -> list[str]:
+        async with session_scope() as session:
+            return list(await session.scalars(
+                select(AuditEvent.target).where(AuditEvent.action == "app.remove").order_by(AuditEvent.created_at)
+            ))
+
+    if second == "goes too":
+        assert answer.status_code == 204, answer.text
+        assert asyncio.run(told()) == ["new", made["app"]]
+    else:
+        assert answer.status_code == 409
+        assert asyncio.run(told()) == ["new"]
+        left = client.get(page, headers=shop.people.owner).json()["services"]
+        assert [s["name"] for s in left] == [made["app"]]
 
 
 def test_a_project_that_cannot_start_leaves_nothing_behind(client, shop, monkeypatch):

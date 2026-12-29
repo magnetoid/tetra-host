@@ -40,11 +40,9 @@ from app.modules.deploys.app_settings import (
     DEFAULT_PORT,
     clean_setting,
 )
-from app.modules.deploys.records import previews_of
 from app.modules.deploys.service import DeploysService
 from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.volumes import VolumesOfApp, may_change
-from app.modules.domains.service import DomainsService
 from app.modules.workspaces.references import Reference, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import kept_data
@@ -56,7 +54,6 @@ from app.services.app_turns import (
     one_at_a_time,
 )
 from app.services.audit import record
-from app.services.deployment_history import remove_app_data
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError, StackPart
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
@@ -806,11 +803,7 @@ class ConsoleService:
             await DatabasesService().delete_for_tenant(self.session, self.team, db.id)
             record(self.session, self.admin, "database.delete", name)
         elif service.kind == KIND_APP and await self.never_ran(service):
-            # Its first deployment failed and took its reservation along: only previews can be on
-            # the server.
-            previews = await previews_of(self.session, self.team, service.external_id)
-            await self.deploys.remove_previews(self.session, previews)
-            await self._forget_never_ran(service)
+            await AppsService(self.request).forget_never_ran(self.session, self.team, service.external_id)
             record(self.session, self.admin, "app.remove", name)
         elif service.kind == KIND_APP:
             await AppsService(self.request).remove_for_tenant(
@@ -876,6 +869,8 @@ class ConsoleService:
         await self.session.commit()
 
     async def delete(self, slug: str) -> None:
+        from app.modules.apps.service import AppsService
+
         await self.refresh_index()
         project = await self._project(slug)
         WorkspaceService.ensure_can_write(self.admin)
@@ -896,18 +891,11 @@ class ConsoleService:
         if left:
             raise ProjectNotEmpty(left)
         for service in never_ran:
-            await self._forget_never_ran(service)
+            await AppsService(self.request).forget_never_ran(self.session, self.team, service.external_id)
+            record(self.session, self.admin, "app.remove", service.external_id)
             await self.session.delete(service)
-        await self.session.flush()
+            await self.session.commit()  # The next one may still refuse, and Docker works in between.
         await self.workspaces.delete_project(project, actor=self.admin.email)
-
-    async def _forget_never_ran(self, service: WorkspaceApp) -> None:
-        """The addresses it got during its first deployment have a route, which would lead to the next
-        app of this name."""
-        await DomainsService.for_request(self.request).remove_app(
-            self.session, self.team, service.external_id
-        )
-        await remove_app_data(self.session, self.team, service.external_id)
 
     async def never_ran(self, service: WorkspaceApp) -> bool:
         """An app whose first deployment failed: there is nothing on the server to lose."""
