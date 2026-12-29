@@ -44,6 +44,7 @@ from app.modules.deploys.records import previews_of
 from app.modules.deploys.service import DeploysService
 from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.volumes import VolumesOfApp, may_change
+from app.modules.domains.service import DomainsService
 from app.modules.workspaces.references import Reference, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import kept_data
@@ -804,7 +805,7 @@ class ConsoleService:
             # the server.
             previews = await previews_of(self.session, self.team, service.external_id)
             await self.deploys.remove_previews(self.session, previews)
-            await remove_app_data(self.session, self.team, service.external_id)
+            await self._forget_never_ran(service)
             record(self.session, self.admin, "app.remove", name)
         elif service.kind == KIND_APP:
             await AppsService(self.request).remove_for_tenant(
@@ -890,10 +891,18 @@ class ConsoleService:
         if left:
             raise ProjectNotEmpty(left)
         for service in never_ran:
-            await remove_app_data(self.session, self.team, service.external_id)
+            await self._forget_never_ran(service)
             await self.session.delete(service)
         await self.session.flush()
         await self.workspaces.delete_project(project, actor=self.admin.email)
+
+    async def _forget_never_ran(self, service: WorkspaceApp) -> None:
+        """The addresses it got during its first deployment have a route, which would lead to the next
+        app of this name."""
+        await DomainsService.for_request(self.request).remove_app(
+            self.session, self.team, service.external_id
+        )
+        await remove_app_data(self.session, self.team, service.external_id)
 
     async def never_ran(self, service: WorkspaceApp) -> bool:
         """An app whose first deployment failed: there is nothing on the server to lose."""

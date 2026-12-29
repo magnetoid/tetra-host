@@ -4,10 +4,14 @@ import asyncio
 
 import pytest
 
+from app.config import get_settings
 from app.db import session_scope
+from app.models import Domain
 from app.models.deployment import BUILDER_IMPORT
+from app.models.domain import DOMAIN_VERIFIED
 from tests.deploy_fakes import host  # noqa: F401
-from tests.test_console_projects import shop  # noqa: F401
+from tests.plugin_people import team_id
+from tests.test_console_projects import never_live, shop  # noqa: F401
 
 
 def test_the_addresses_of_the_main_app(client, shop):  # noqa: F811
@@ -96,6 +100,30 @@ def test_an_imported_app_says_why_not(shop):  # noqa: F811
     assert (seen["canAdd"], seen["note"]) == (
         False, "This app was imported. Its addresses are still set up on the server.",
     )
+
+
+@pytest.mark.parametrize("what", ["the service", "the project"])
+def test_the_route_of_an_app_that_never_ran_goes_with_it(client, shop, monkeypatch, what):  # noqa: F811
+    """Its address was connected while it was deployed for the first time. Left there, it would lead to
+    the next app of this name."""
+    name = never_live(client, shop)
+
+    async def connected() -> None:
+        team = await team_id("acme")
+        async with session_scope() as session:
+            session.add(Domain(tenant_id=team, project=name, hostname="new.acme.example", status=DOMAIN_VERIFIED))
+
+    asyncio.run(connected())
+    monkeypatch.setattr(get_settings(), "edge_network", "tetra-edge")
+    shop.host.did = []
+    page = f"/api/v1/console/projects/{name}"
+    if what == "the service":
+        (service,) = client.get(page, headers=shop.people.owner).json()["services"]
+        page += f"/services/{service['id']}"
+    answer = client.delete(page, headers=shop.people.owner, params={"env": "production", "confirm": name})
+    assert answer.status_code == 204, answer.text
+    assert ("down", f"{name}_domains") in shop.host.did
+    assert client.get("/api/v1/domains", headers=shop.people.owner).json() == []
 
 
 def test_a_project_without_an_app(client, shop):  # noqa: F811
