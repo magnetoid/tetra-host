@@ -87,7 +87,7 @@ def test_the_parts_of_an_app(client, shop, containers):  # noqa: F811
     seen = client.get(f"{API}/wiki/apps/wiki", headers=shop.people.owner)
     assert seen.status_code == 200, seen.text
     assert seen.json()["parts"] == [
-        {"name": "cache", "image": "redis@sha256:0123", "state": "stopped"},
+        {"name": "cache", "image": "redis@sha256:0123", "state": "crashing"},
         {"name": "db", "image": "postgres:17", "state": "stopped"},
         {"name": "odd", "image": "", "state": "unknown"},
         {"name": "web", "image": "registry.example/wiki:2", "state": "running"},

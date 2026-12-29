@@ -155,8 +155,8 @@ def test_what_failed(shop, failed, words):  # noqa: F811
     ]
 
 
-@pytest.mark.parametrize("newer", ["ready", "cancelled", "building"])
-def test_only_the_newest_deployment_counts(shop, newer):  # noqa: F811
+@pytest.mark.parametrize("newer", ["ready", "building"])
+def test_a_failure_ends_with_the_next_deployment(shop, newer):  # noqa: F811
     _deployed("error", ("build", "failed"))
     _deployed(newer)
     assert shop.call("GET", "/map").json()["problems"] == []

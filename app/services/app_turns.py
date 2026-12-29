@@ -58,6 +58,10 @@ def stands_still(stack: str) -> bool:
     return lock is not None and lock.locked()
 
 
+def all_standing_still() -> set[str]:
+    return {stack for stack, lock in list(_still.items()) if lock.locked()}
+
+
 @contextmanager
 def being_filled(stack: str) -> Iterator[None]:
     """Its files are copied into a volume, and what starts it now would write past the copy."""

@@ -133,9 +133,9 @@ def _of_parts(parts: Sequence[StackPart], pausing: bool) -> list[Problem]:
     return found
 
 
-HowPart = Literal["running", "crashing", "paused", "failed", "finished", "stopped"]
+HowPart = Literal["running", "crashing", "paused", "failed", "finished", "stopped", "unknown"]
 # A part with several containers is as the first of these that one of them is.
-_BEST: tuple[HowPart, ...] = ("running", "crashing", "paused", "failed", "finished", "stopped")
+_BEST: tuple[HowPart, ...] = ("running", "crashing", "paused", "failed", "finished", "stopped", "unknown")
 
 
 def how_parts_are(parts: Sequence[StackPart]) -> dict[str, HowPart]:
@@ -146,6 +146,8 @@ def how_parts_are(parts: Sequence[StackPart]) -> dict[str, HowPart]:
 
 
 def _how(part: StackPart) -> HowPart:
+    if not part.state:
+        return "unknown"
     if part.state in ("running", "paused"):
         return part.state
     if part.state == "restarting":

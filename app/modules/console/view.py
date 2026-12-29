@@ -10,9 +10,11 @@ from pydantic.alias_generators import to_camel
 
 from app.models import Deployment
 from app.models.deployment import STATUS_ERROR, STATUS_READY
+from app.modules.console.state import how_parts_are
 from app.services.app_logs import Level
 from app.services.app_origin import Origin
 from app.services.build_diagnostics import analyze_build_log
+from app.services.docker_engine import StackPart
 from app.times import aware
 
 
@@ -60,6 +62,30 @@ class EnvironmentOut(Out):
     kind: Literal["production", "staging", "preview"]
 
 
+Busy = Literal["restoring", "starting", "deploying"]
+
+
+class ServiceProblemOut(Out):
+    """What is wrong with a service. ``at`` and ``deployment`` say which deployment failed, and
+    ``still`` when the version was deployed that runs all the same."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    what: str
+    at: datetime | None = None
+    deployment: str = ""
+    still: datetime | None = None
+
+
+class ProjectProblemOut(ServiceProblemOut):
+    """``ref`` finds the service's own page. ``main``: it is the app that visitors see."""
+
+    service: str
+    kind: Literal["app", "database"]
+    ref: str
+    main: bool
+
+
 class ServiceOut(Out):
     id: str
     kind: Literal["app", "database"]
@@ -75,9 +101,12 @@ class ServiceOut(Out):
     ever_ran: bool
     # A new version of the app is on its way, and since when the one before it is live.
     deploying: bool = False
-    # Docker starts it again and again, because it keeps stopping.
+    # Nothing of it runs: Docker starts it again and again, because it keeps stopping.
     crashing: bool = False
     live_since: datetime | None = None
+    busy: Busy | None = None
+    # The first is how it is now, a failed deployment comes after that.
+    problems: list[ServiceProblemOut] = []
 
 
 class ProjectSummaryOut(Out):
@@ -87,6 +116,10 @@ class ProjectSummaryOut(Out):
     # Unknown when the server can't be asked.
     state: Literal["live", "stopped", "unknown", "empty"]
     deployments: list[DeploymentOut]
+    main_app: str | None = None
+    # What the main app is busy with, and the problems of all services in production.
+    busy: Busy | None = None
+    problems: list[ProjectProblemOut] = []
 
 
 class KeptDataOut(Out):
@@ -115,7 +148,8 @@ class PartOut(Out):
 
     name: str
     image: str
-    state: Literal["running", "stopped", "unknown"]
+    # Failed: it stopped with an error while the rest goes on. Paused: a backup reads its files.
+    state: Literal["running", "crashing", "paused", "failed", "finished", "stopped", "unknown"]
 
 
 class AppDetailOut(Out):
@@ -201,17 +235,23 @@ def kept_images(rows: Sequence[Deployment], keep: int | None) -> set[str]:
     return set(list(dict.fromkeys(d.image for d in reversed(ready)))[:keep])
 
 
-def view_parts(containers: Sequence[dict]) -> list[PartOut]:
-    """By name. A part that has several containers runs when one of them does."""
-    parts: dict[str, PartOut] = {}
+def view_parts(containers: Sequence[dict], *, runs: bool) -> list[PartOut]:
+    """By name. When nothing of the app runs, how each part took being stopped says nothing."""
+    parts: list[StackPart] = []
+    images: dict[str, str] = {}
     for container in containers:
-        name, said = str(container.get("Service") or ""), str(container.get("State") or "")
-        state = "running" if said == "running" else "stopped" if said else "unknown"
-        # A name and password may be in front of the registry. Nobody needs to see those.
-        image = re.sub(r"^[^/]*@(?=[^/]+/)", "", str(container.get("Image") or ""))
-        if name and (name not in parts or state == "running"):
-            parts[name] = PartOut(name=name, image=image, state=state)
-    return sorted(parts.values(), key=lambda part: part.name)
+        name, code = str(container.get("Service") or ""), container.get("ExitCode")
+        if not name:
+            continue
+        said = str(container.get("State") or "")
+        parts.append(StackPart("", name, said, code if isinstance(code, int) else None))
+        if name not in images or said == "running":
+            # A name and password may be in front of the registry. Nobody needs to see those.
+            images[name] = re.sub(r"^[^/]*@(?=[^/]+/)", "", str(container.get("Image") or ""))
+    return [
+        PartOut(name=name, image=images[name], state="stopped" if how == "failed" and not runs else how)
+        for name, how in how_parts_are(parts).items()
+    ]
 
 
 def failure_of(d: Deployment) -> FailureOut | None:
