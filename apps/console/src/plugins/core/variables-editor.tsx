@@ -124,10 +124,10 @@ export function VariablesEditor({ project, env, app, base, query, initial }: {
                     )}
                   </div>
                   {!readOnly && (
-                    <>
+                    <div className="flex gap-3">
                       <Button aria-label={`Edit ${v.key}`} onClick={() => setOpen({ what: "edit", variable: v })}>Edit</Button>
                       <Button variant="danger" aria-label={`Delete ${v.key}`} onClick={() => setRemoving(v.key)}>Delete</Button>
-                    </>
+                    </div>
                   )}
                 </div>
               )}

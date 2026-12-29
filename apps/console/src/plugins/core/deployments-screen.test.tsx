@@ -62,6 +62,16 @@ describe("list", () => {
     expect(list().getByRole("link", { current: true })).toHaveTextContent("Christmas opening hours")
   })
 
+  it("has a green dot at the version that is live, and a blue one at what is under way", async () => {
+    const dots = () => list().getAllByRole("link").map((l) => l.querySelector("[aria-hidden]")!.className.match(/bg-[a-z-]+/)![0])
+    await open("harbor-cafe")
+    expect(dots().slice(0, 4)).toEqual(["bg-status-ok", "bg-muted-foreground", "bg-muted-foreground", "bg-status-err"])
+    cleanup()
+    await start("harbor-cafe")
+    await open("harbor-cafe")
+    expect(dots().slice(0, 2)).toEqual(["bg-primary", "bg-status-ok"])
+  })
+
   it("names rollbacks and versions that came from a preview", async () => {
     const path = "/console/projects/harbor-cafe"
     const all = await backend<Deployment[]>(`${path}/deployments?env=production&app=web`)
