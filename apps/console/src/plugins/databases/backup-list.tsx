@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
@@ -20,8 +21,16 @@ function stateOf(backup: DatabaseBackup): string {
 
 /** Newest first. Restoring asks for the name, since it replaces what is there now. */
 export function BackupList({
-  id, name, engine, supported, backups,
-}: { id: string; name: string; engine: string; supported: boolean; backups: DatabaseBackup[] }) {
+  id, name, engine, supported, backups, settings,
+}: {
+  id: string
+  name: string
+  engine: string
+  supported: boolean
+  backups: DatabaseBackup[]
+  /** Where the time of its backups is set. */
+  settings: string
+}) {
   const router = useRouter()
   const sending = useRef(false)
   const [restoring, setRestoring] = useState<DatabaseBackup | null>(null)
@@ -57,7 +66,9 @@ export function BackupList({
       {!supported ? (
         <p className="text-muted-foreground">{engine} can't be backed up yet.</p>
       ) : backups.length === 0 ? (
-        <p className="text-muted-foreground">No backups yet. The first one is made at the time set in the project's settings, or now with Back up now.</p>
+        <p className="text-muted-foreground">
+          No backups yet. The first one is made at the time set in the <Link href={settings} className="text-link underline">project's settings</Link>, or now with Back up now.
+        </p>
       ) : (
         <ul className="border-t border-border">
           {backups.map((backup) => (

@@ -64,7 +64,7 @@ it("lists mail, DNS and storage beside apps and databases, each leading to its o
   // A group is replaced once its services are read, so it is looked up again each time.
   const row = (group: string) => waitFor(() => within(within(screen.getByRole("region", { name: group })).getByRole("list")))
   const mail = await row("Mail")
-  expect(mail.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/domains\/[^/]+\/mail$/))
+  expect(mail.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/projects\/[^/]+\/mail\?mail=[^&]+$/))
   expect(mail.getAllByRole("listitem")[0]).toHaveTextContent(/\d+ mailbox(es)?, \d+ forwards?On$/)
   const dns = await row("DNS")
   expect(dns.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/projects\/harbor-cafe\/dns\?domain=/))
@@ -322,4 +322,16 @@ it("stays current", async () => {
   expect(router.refresh).not.toHaveBeenCalled()
   await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(router.refresh).toHaveBeenCalledTimes(1)
+})
+
+it("leads from what a card says to where it is settled", async () => {
+  await open("harbor-cafe")
+  expect(screen.getByRole("link", { name: "See analytics" })).toHaveAttribute("href", "/projects/harbor-cafe/analytics")
+  cleanup()
+  for (const check of await backend<{ checks: { id: string }[] }>("/console/projects/harbor-cafe/uptime").then((u) => u.checks)) {
+    await backend(`/console/projects/harbor-cafe/uptime/${check.id}`, { method: "DELETE" })
+  }
+  await open("harbor-cafe")
+  expect(within(screen.getByText(/^No checks yet/)).getByRole("link", { name: "project's settings" }))
+    .toHaveAttribute("href", "/projects/harbor-cafe/settings/alerts")
 })

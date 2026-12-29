@@ -24,6 +24,22 @@ it("leads to the sign-in when the session has ended", async () => {
   await expect(show()).rejects.toThrow("Redirected to /auth/login")
 })
 
+it("names the main app only when there are more", async () => {
+  api.mockResolvedValue({})
+  const about = (...names: string[]) => renderServer(
+    <Card
+      title="Visitors" segment="visitors" ofMainApp
+      project={{ slug: "shop", mainApp: "web", services: names.map((name) => ({ kind: name === "db" ? "database" : "app", name })) } as ProjectDetail}
+    >{() => <p>data</p>}</Card>,
+  )
+  const { unmount } = await about("web", "db")
+  expect(screen.queryByText("web")).not.toBeInTheDocument()
+  unmount()
+  await about("web", "api")
+  expect(screen.getByText("web")).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Visitors" })).toBeInTheDocument()
+})
+
 it("says so for any other failure", async () => {
   api.mockRejectedValue(new ApiError(500, null))
   await show()

@@ -140,6 +140,9 @@ it("shows each record's state, and adds missing ones only where the DNS is kept 
   const { unmount } = await open(entry({ zone: { id: "z1", status: "active", paused: false } }))
   const records = screen.getByRole("list", { name: "DNS for mail" })
   expect(within(records).getAllByRole("listitem").map((li) => li.getAttribute("data-state"))).toEqual(["ok", "different", "missing", "unknown"])
+  // It may well be there, so it isn't said the way a missing one is.
+  expect(within(records).getByText("Couldn't be checked")).toHaveClass("text-status-warn")
+  expect(within(records).getByText("Missing")).toHaveClass("text-status-err")
   await userEvent.click(screen.getByRole("button", { name: "Add missing records" }))
   await waitFor(() => expect(changes()).toEqual([["POST", "/mail/domains/acme.example/records", undefined]]))
   unmount()

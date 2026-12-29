@@ -1,7 +1,10 @@
+import Link from "next/link"
+
 import { Card } from "@/components/project/card"
 import { StatusDot } from "@/components/project/status-dot"
 import type { UptimeCard as Uptime } from "@/contract/projects"
 import { formatDay } from "@/lib/format"
+import { projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
 
@@ -9,7 +12,12 @@ export async function UptimeCard({ project }: ProjectScreenProps) {
   return (
     <Card<Uptime> title="Uptime" project={project} segment="uptime">
       {({ checks, outages, since }) => {
-        if (checks.length === 0) return <p className="text-muted-foreground">No checks yet. Add one in the project's settings.</p>
+        if (checks.length === 0) return (
+          <p className="text-muted-foreground">
+            No checks yet. Add one in the{" "}
+            <Link href={projectLink(project.slug, "settings/alerts", { env: project.environment.slug })} className="text-link underline">project's settings</Link>.
+          </p>
+        )
         const [state, tone] = stateOf(checks)
         const counted = since
           ? `${outages === 0 ? "No outages" : outages === 1 ? "1 outage" : `${outages} outages`} in the last 30 days, counting since ${formatDay(since)}`

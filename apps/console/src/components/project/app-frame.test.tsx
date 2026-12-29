@@ -45,6 +45,20 @@ describe("the header", () => {
     await waitFor(() => expect(document.title).toBe("api, Deployments | Atlas Docs | Tetra"))
   })
 
+  it("leads to the project's other services", async () => {
+    await open("atlas-docs", "api", "variables")
+    await userEvent.click(screen.getByRole("button", { name: "Other services" }))
+    const others = screen.getAllByRole("menuitem").map((l) => [l.textContent, l.getAttribute("href")])
+    expect(others).toContainEqual(["web", "/projects/atlas-docs/apps/web/overview"])
+    expect(others).toContainEqual(["cache", expect.stringMatching(/^\/projects\/atlas-docs\/databases\//)])
+    expect(others.map(([name]) => name)).not.toContain("api")
+  })
+
+  it("has no such menu for the only service", async () => {
+    await open("field-notes", "web", "overview")
+    expect(screen.queryByRole("button", { name: "Other services" })).not.toBeInTheDocument()
+  })
+
   it("deploys this app", async () => {
     await open("atlas-docs", "api", "variables")
     await userEvent.click(screen.getByRole("button", { name: "Deploy" }))

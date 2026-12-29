@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { Tabs } from "@/components/shell/tabs"
 import { Button } from "@/components/ui/button"
+import { JumpMenu } from "@/components/ui/jump-menu"
 import { LinkMenu } from "@/components/ui/link-menu"
 import { segmentOf, type Item } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
@@ -11,18 +12,25 @@ import { environmentOptions } from "./environment-options"
 import { StateLine } from "./service-group"
 import type { Rights } from "./service-actions"
 import { ServiceActions } from "./service-menu"
+import { pageOf } from "./service-page"
 import { stateOf } from "./service-state"
 
 /** Whose app it is, how it is and what can be done with it, with its tabs below. The same on every tab. */
-export function AppHeader({ project, service, tabs, tab, rights }: {
+export function AppHeader({ project, service, tabs, tab, rights, pages }: {
   project: ProjectDetail
   service: Service
   tabs: Item[]
   tab: string
   rights: Rights
+  /** The kinds of services that have a page of their own. */
+  pages: Item[]
 }) {
   const { slug, name, environment } = project
   const env = environment.slug
+  const others = project.services.filter((s) => s.id !== service.id).flatMap((s) => {
+    const href = pageOf(project, s, pages)
+    return href ? [{ label: s.name, href }] : []
+  })
   return (
     <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-2">
       <title>{`${service.name}, ${tabs.find((t) => segmentOf(t) === tab)?.label ?? "Not available"} | ${name} | Tetra`}</title>
@@ -31,7 +39,10 @@ export function AppHeader({ project, service, tabs, tab, rights }: {
           {name}
         </Link>
         <div className="mb-2 flex flex-wrap items-center gap-3">
-          <h1 className="max-w-full truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{service.name}</h1>
+          <div className="flex max-w-full min-w-0 items-center gap-1">
+            <h1 className="truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{service.name}</h1>
+            {others.length > 0 && <JumpMenu label="Other services" options={others} />}
+          </div>
           {/* The app may have another name elsewhere, or not be there, so this leads to the project. */}
           <LinkMenu label="Environment" options={environmentOptions(project, (e) => projectLink(slug, "overview", { env: e }))} />
           <div className="flex max-w-full min-w-0 gap-3 wide:ml-auto">

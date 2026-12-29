@@ -151,6 +151,14 @@ it("only starts one that is stopped, and nothing while it is restored", async ()
   expect(screen.getByRole("button", { name: "Restart" })).toBeDisabled()
 })
 
+it("leads to where the time of its backups is set", async () => {
+  await backend("/databases", { method: "POST", body: { name: "fresh", engine: "postgres", version: "17", environment_id: "harbor-cafe:production" } })
+  const made = (await backend<{ id: string; name: string }[]>("/databases")).find((d) => d.name === "fresh")!
+  await open("harbor-cafe", made.id)
+  expect(within(screen.getByText(/^No backups yet/)).getByRole("link", { name: "project's settings" }))
+    .toHaveAttribute("href", "/projects/harbor-cafe/settings/schedule")
+})
+
 it("connects an app of the environment", async () => {
   await open("harbor-cafe", "db-harbor")
   await userEvent.click(screen.getByRole("button", { name: "Connect" }))

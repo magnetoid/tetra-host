@@ -51,7 +51,8 @@ export async function DatabasePage({ project, id }: ServicePageProps) {
       </header>
       <ConnectionDetails id={db.id} />
       {apps.length > 0 && <UseInApp id={db.id} apps={apps} />}
-      <BackupList id={db.id} name={db.name} engine={db.engine_label} supported={db.supports_backup} backups={backups} />
+      <BackupList id={db.id} name={db.name} engine={db.engine_label} supported={db.supports_backup} backups={backups}
+        settings={projectLink(slug, "settings/schedule", { env: environment.slug })} />
       <RemoveDatabase project={slug} env={environment.slug} serviceId={service.id} name={db.name} />
     </div>
   )
