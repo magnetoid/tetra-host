@@ -24,6 +24,21 @@ async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -
     ) is not None
 
 
+async def live_version(session: AsyncSession, tenant_id: str | None, project: str) -> Deployment | None:
+    """The one that visitors got last. It may be an old one that was put back."""
+    return await session.scalar(
+        select(Deployment)
+        .options(defer(Deployment.log))
+        .where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project, went_live(),
+            Deployment.removed_at.is_(None),
+        )
+        # Those from before this was kept went live when they ended.
+        .order_by(func.coalesce(Deployment.live_at, Deployment.updated_at).desc())
+        .limit(1)
+    )
+
+
 async def place_stays(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
     return await is_being_deployed(session, tenant_id, project) or await was_live(session, tenant_id, project)
 

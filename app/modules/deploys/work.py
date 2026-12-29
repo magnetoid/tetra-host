@@ -27,6 +27,7 @@ from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog, Why
 from app.modules.deploys.taking_over import StaysUp, TakingOver
 from app.modules.deploys.tools import Tools
 from app.modules.deploys.variables import AppVariables, VariablesProblem
+from app.modules.deploys.variables_seen import seen, started_with
 from app.services import kept_data
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
@@ -149,7 +150,8 @@ class DeploymentWork:
                 # Persist the ref NOW (row still BUILDING): retention's in-flight guard and
                 # failed-deploy cleanup both need to see which image this build owns.
                 await save(
-                    image=image_ref, builder=build.builder, commit=build.commit, port=effective_port
+                    image=image_ref, builder=build.builder, commit=build.commit, port=effective_port,
+                    variables_seen=seen(env, variables),
                 )
                 if env:
                     await say(f"→ injecting {len(env)} environment variable(s)")
@@ -274,6 +276,7 @@ class DeploymentWork:
                 )
         async with session_scope() as session:
             env = await AppVariables(session, tenant_id, project).filled_in()
+            await started_with(session, deployment_id, env)
         async with session_scope() as session:
             config = await AppSettingsService(session).get(tenant_id, project)
         domain = await self.taking_over.go_live(
@@ -305,6 +308,7 @@ class DeploymentWork:
             async with one_at_a_time(project), self._awake_after_all(tenant_id, project):
                 async with session_scope() as session:
                     env = await AppVariables(session, tenant_id, env_project).filled_in()
+                    await started_with(session, deployment_id, env)
                 version = await self.taking_over.version(tenant_id, project, image, port, env, env_project)
                 if warning := await self.taking_over.prepare_edge():
                     log.append(warning)

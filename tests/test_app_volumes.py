@@ -169,10 +169,10 @@ def test_the_migration_goes_up_down_and_up_again(tmp_path):
 
     AppVolume.__table__.create(engine)
     run(command.stamp, "0031_deploy_keys")
-    run(command.upgrade, "head")
+    run(command.upgrade, "0032_app_volumes")
     wanted = {column.name for column in AppVolume.__table__.columns}
     assert columns() == wanted
     run(command.downgrade, "0031_deploy_keys")
     assert columns() is None
-    run(command.upgrade, "head")
+    run(command.upgrade, "0032_app_volumes")
     assert columns() == wanted

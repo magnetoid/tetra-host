@@ -61,6 +61,12 @@ def repository_of(address: str) -> Repository | None:
     return None
 
 
+def same_repository(one: str, other: str) -> bool:
+    """Whether two addresses mean the same one, however they are written."""
+    a, b = repository_of(one), repository_of(other)
+    return one == other or (a is not None and b is not None and a.key == b.key)
+
+
 def _made(host: str, port: int, user: str, path: str, *, from_home: bool = False) -> Repository | None:
     host, path = host.lower(), path.strip("/")
     if not (_HOST.fullmatch(host) and _USER.fullmatch(user) and _PATH.fullmatch(path) and port):

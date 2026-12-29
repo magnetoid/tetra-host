@@ -353,6 +353,7 @@ class DeploysService:
                 image=target.image, commit=target.commit, builder=target.builder,
                 kind=KIND_ROLLBACK, commit_message=target.commit_message,
                 commit_author=target.commit_author, started_by=started_by,
+                variables_seen=target.variables_seen,
             )
             session.add(new_deployment)
             await session.flush()

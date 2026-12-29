@@ -52,6 +52,8 @@ class Deployment(Base):
     # See app/modules/deploys/steps.py. Empty for deployments from before steps were kept.
     steps: Mapped[list] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
     live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # See app/modules/deploys/variables_seen.py. None for deployments from before this was kept.
+    variables_seen: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     # Set when the app is removed: kept, but no longer anybody's history.
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
