@@ -416,6 +416,67 @@ def detect_background(services: dict[str, Any]) -> list[str]:
 # ── main entry point ─────────────────────────────────────────────────────────
 
 
+TRIAL_NETWORK = "import_trial"
+
+# Allow named storage and copied config only. New Compose features are not
+# implicitly trusted: many can grant host access or trigger daemon-side I/O.
+_TRIAL_FIELDS = set("""
+image build container_name restart ports expose env_file environment depends_on
+networks labels volumes command entrypoint healthcheck user working_dir init
+read_only stop_grace_period stop_signal shm_size mem_limit cpus pids_limit
+platform hostname pull_policy
+""".split())
+
+
+def _isolate_trial(doc, plan, original, source_dir):
+    if doc.keys() - {"services", "volumes", "networks", "version", "name"}:
+        raise ComposeImportError("Unsupported top-level Compose features in PostgreSQL trial.")
+    for name, svc in doc["services"].items():
+        raw = original[name]
+        if raw.keys() - _TRIAL_FIELDS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+            raise ComposeImportError(f"{name}: unsupported service features in PostgreSQL trial.")
+        if name in plan.background and name not in plan.postgres_services and not any(r.service == name for r in plan.routes):
+            raise ComposeImportError(f"{name}: exclude unreferenced background services from PostgreSQL trial.")
+        for mount in raw.get("volumes") or []:
+            error = ComposeImportError(f"{name}: trial requires plain named volumes or read-only app files.")
+            if isinstance(mount, dict):
+                if mount.keys() - {"type", "source", "target", "read_only"}:
+                    raise error
+                kind, src, dst, ro = (mount.get(k) for k in ("type", "source", "target", "read_only"))
+            elif isinstance(mount, str):
+                parts = mount.split(":")
+                if len(parts) not in (2, 3) or (len(parts) == 3 and parts[2] not in ("ro", "rw")):
+                    raise error
+                src, dst = parts[:2]
+                kind, ro = ("volume" if _is_named_volume(src) else "bind"), len(parts) == 3 and parts[2] == "ro"
+            else:
+                raise error
+            if not isinstance(src, str) or not isinstance(dst, str):
+                raise error
+            path = PurePosixPath(dst)
+            if not path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or any(
+                path.is_relative_to(p) for p in ("/proc", "/sys", "/dev", "/run", "/var/run", "/etc")
+            ):
+                raise error
+            if kind == "volume" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", src):
+                continue
+            host = f"{source_dir.rstrip('/')}/{src[2:]}" if src.startswith("./") else src
+            if kind != "bind" or ro is not True or not _rel_within(host, source_dir):
+                raise error
+        # Bind file paths and volume keys are importer-managed, not DNS references.
+        for key in ("ports", "labels", "hostname"):
+            svc.pop(key, None)
+        svc.update(networks=[TRIAL_NETWORK], pull_policy="never", dns=["127.0.0.1"],
+                   security_opt=["no-new-privileges:true"], cap_drop=["NET_RAW"],
+                   logging={"driver": "local"})
+    doc.pop("name", None)
+    doc["networks"] = {TRIAL_NETWORK: {
+        "driver": "bridge", "internal": True, "enable_ipv6": False,
+        "driver_opts": {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"},
+    }}
+    plan.routes = [r for r in plan.routes if r.service in doc["services"]]
+
+
 def build_stack(
     source_yaml: str,
     env_text: str,
@@ -425,6 +486,7 @@ def build_stack(
     project: str,
     files_dir: str,
     port_offset: int = 0,
+    trial: bool = False,
     exclude: tuple[str, ...] | list[str] = (),
     image_overrides: dict[str, str] | None = None,
     image_ports: dict[str, int] | None = None,
@@ -443,6 +505,8 @@ def build_stack(
     if not isinstance(doc, dict) or not isinstance(doc.get("services"), dict):
         raise ComposeImportError("Source compose has no services.")
 
+    if "include" in doc or any(isinstance(s, dict) and "extends" in s for s in doc["services"].values()):
+        raise ComposeImportError("Compose include and extends cannot be safely classified for import.")
     env = parse_env_file(env_text)
     missing: set[str] = set()
     dollar_keys = sorted(k for k, v in env.items() if "$" in v)
@@ -459,6 +523,7 @@ def build_stack(
         )
 
     services: dict[str, Any] = doc["services"]
+    original_services = {k: dict(v) for k, v in services.items() if isinstance(v, dict)}
     top_networks: dict[str, Any] = doc.get("networks") or {}
     top_volumes: dict[str, Any] = doc.get("volumes") or {}
     external_networks = {
@@ -667,11 +732,16 @@ def build_stack(
     if plan.postgres_services and set(excluded) & plan.postgres_services:
         raise ComposeImportError("PostgreSQL cannot be excluded from the trial stack.")
 
+    # Keep importer-owned mount paths/keys intact during DNS reference rewriting.
+    trial_mounts = {n: svc.get("volumes") for n, svc in services.items()} if trial and plan.postgres_services else {}
     # Old uuid-suffixed container names become service names (service DNS still works).
     if container_names:
         pattern = re.compile("|".join(re.escape(n) for n in sorted(container_names, key=len, reverse=True)))
         doc["services"] = _map_strings(services, lambda s: pattern.sub(lambda m: container_names[m.group(0)], s))
         services = doc["services"]
+        for name, mounts in trial_mounts.items():
+            if mounts is not None:
+                services[name]["volumes"] = mounts
         for name in local_only_images:
             if name in services:
                 services[name]["image"] = overrides[name]
@@ -719,6 +789,12 @@ def build_stack(
     else:
         doc.pop("networks", None)
 
+    if trial and plan.postgres_services:
+        _isolate_trial(doc, plan, original_services, source_dir)
+        for src in used_volume_keys:
+            spec = top_volumes.get(src) or top_volumes.get(_clean_volume_key(src, source_project)) or {}
+            if set(spec) - {"name", "external", "labels"}:
+                raise ComposeImportError("PostgreSQL trial does not support custom volume drivers or options.")
     plan.services = sorted(services)
     doc = _map_strings(doc, lambda s: s.replace("$", "$$"))
     return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False, width=4096), plan

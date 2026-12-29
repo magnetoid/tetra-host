@@ -870,6 +870,23 @@
     "request": null,
     "response": "AllVisitorsOut"
   },
+  "GET /api/v1/console/imports": {
+    "operationId": "list_imports_api_v1_console_imports_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[ImportOut]"
+  },
+  "GET /api/v1/console/imports/{run_id}": {
+    "operationId": "get_import_api_v1_console_imports__run_id__get",
+    "parameters": [
+      "header:authorization",
+      "path:run_id!"
+    ],
+    "request": null,
+    "response": "ImportDetailOut"
+  },
   "GET /api/v1/console/projects": {
     "operationId": "api_console_projects_api_v1_console_projects_get",
     "parameters": [
@@ -2317,6 +2334,16 @@
     ],
     "request": "AiAppApprovalIn",
     "response": "AiAppApprovedOut"
+  },
+  "POST /api/v1/console/imports/{run_id}/services/{service}/restart": {
+    "operationId": "restart_service_api_v1_console_imports__run_id__services__service__restart_post",
+    "parameters": [
+      "header:authorization",
+      "path:run_id!",
+      "path:service!"
+    ],
+    "request": null,
+    "response": null
   },
   "POST /api/v1/console/projects": {
     "operationId": "api_console_create_project_api_v1_console_projects_post",

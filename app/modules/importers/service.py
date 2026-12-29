@@ -60,7 +60,9 @@ from app.models.import_run import (
     ImportRun,
 )
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP, TenantResource
+from app.modules.importers import trial_controls
 from app.modules.importers.compose import (
+    TRIAL_NETWORK,
     ComposeImportError,
     ImportPlan,
     MissingRoutePort,
@@ -210,6 +212,7 @@ class CoolifyImporter:
             project=project,
             files_dir=self._files_dir(project),
             port_offset=STAGE_PORT_OFFSET if stage else 0,
+            trial=stage,
             exclude=sorted(
                 set(run_like.get("skip", []))
                 | (set(run_like.get("stage_exclude", [])) if stage else set())
@@ -217,7 +220,7 @@ class CoolifyImporter:
             image_ports=run_like.get("image_ports"),
             local_only_images=list(run_like.get("kong_images") or {}),
             image_overrides={**(run_like.get("image_overrides") or {}), **(run_like.get("kong_images") or {})},
-            publish={r["service"]: int(r["host_port"]) for r in run_like.get("routes") or []},
+            publish={r["service"]: int(r["host_port"]) for r in run_like.get("routes") or [] if r.get("host_port")},
         )
 
     async def plan(
@@ -263,7 +266,10 @@ class CoolifyImporter:
                     if port is None:
                         raise
                     base.setdefault("image_ports", {})[missing.image] = port
-            if detected.routes:
+            if detected.postgres_services:
+                base["routes"] = [{"service": r.service, "container_port": r.container_port,
+                                   "hosts": list(r.hosts), "host_port": None} for r in detected.routes]
+            elif detected.routes:
                 base["routes"] = await self._allocate_routes(session, detected)
             _, first = self._build(base, compose_text, env_text, stage=False)
             if first.postgres_services:
@@ -288,7 +294,7 @@ class CoolifyImporter:
                 skip.append(svc)
             else:
                 raise ImporterError(f"Image {ref} for {svc} is not on this host.", 422)
-        exclude = sorted(stage_exclude) if stage_exclude is not None else sorted(set(first.background) - first.postgres_services)
+        exclude = sorted(stage_exclude) if stage_exclude is not None else sorted(set(first.background) - first.postgres_services - {r.service for r in first.routes})
         exclude = [svc for svc in exclude if svc not in skip]
         overrides = {svc: _imported_tag(project, svc, ref) for svc, ref in built.items()}
         overrides.update(base.get("kong_images") or {})
@@ -309,7 +315,8 @@ class CoolifyImporter:
             )
         for svc, ref in prod.images.items():
             if svc not in prod.locally_built and svc not in base.get("kong_images", {}) and not await self.host.image_exists(ref):
-                warnings.append(f"{svc}: image {ref} is not local and will be pulled")
+                warnings.append(f"{svc}: image {ref} must be loaded locally before PostgreSQL stage"
+                                if prod.postgres_services else f"{svc}: image {ref} is not local and will be pulled")
         volumes: list[dict[str, Any]] = []
         stage_names = {v.key: v.target_name for v in staged.volumes}
         run_id = str(uuid4())
@@ -317,6 +324,11 @@ class CoolifyImporter:
             warnings.append("PostgreSQL requires a verified isolated restore for stage; automated cutover is disabled.")
         for vol in prod.volumes:
             protected = vol.key in prod.postgres_keys
+            if prod.postgres_services:
+                try:
+                    await self.host.verify_plain_volume(vol.source_name)
+                except DockerEngineError as exc:
+                    raise ImporterError(exc.message, 422) from None
             size = None if protected else await self.host.volume_size(vol.source_name)
             if (protected and not await self.host.volume_exists(vol.source_name)) or (
                 not protected and size is None
@@ -336,7 +348,7 @@ class CoolifyImporter:
 
         await self._ensure_no_volume_lost(session, tenant_id, project, volumes)
 
-        if base.get("routes"):
+        if base.get("routes") and not prod.postgres_services:
             proxy = await self.host.coolify_proxy_url()
             if proxy is None:
                 raise ImporterError(
@@ -411,7 +423,8 @@ class CoolifyImporter:
             select(ImportRun.summary).where(ImportRun.state != IMPORT_ROLLED_BACK)
         ):
             for route in (summary or {}).get("routes") or []:
-                taken.add(int(route["host_port"]))
+                if route.get("host_port"):
+                    taken.add(int(route["host_port"]))
         routes: list[dict[str, Any]] = []
         for route in detected.routes:
             for port in ROUTE_PORT_RANGE:
@@ -509,12 +522,17 @@ class CoolifyImporter:
             raise ImporterError(f"Unknown action '{action}'.", 400)
         if not self.settings.enable_provider_actions:
             raise ImporterError("Provider actions are disabled (ENABLE_PROVIDER_ACTIONS).", 403)
-        run = await self.get_run(session, tenant_id, run_id)
+        run = await trial_controls.lock_run(session, tenant_id, run_id)
+        if run is None:
+            raise ImporterError("Import run not found.", 404)
         if run.state not in _ALLOWED_FROM[action]:
             raise ImporterError(f"Cannot {action} a run that is {run.state}.", 409)
         if action == ACTION_CUTOVER:
             self._guard_postgres_cutover(run)
         run.state = _BUSY_STATE[action]
+        # Previous trial identities are never reused across a lifecycle transition.
+        if trial_controls.KEY in (run.summary or {}):
+            run.summary = {k: v for k, v in run.summary.items() if k != trial_controls.KEY}
         run.error = ""
         run.log += f"[{_now()}] {action} requested by {actor}\n"
         session.add(
@@ -605,7 +623,7 @@ class CoolifyImporter:
     @staticmethod
     def _vhosts(run: ImportRun) -> dict[int, str]:
         """Routed host port → the hostname to send when probing it."""
-        return {int(r["host_port"]): r["hosts"][0] for r in run.summary.get("routes") or []}
+        return {int(r["host_port"]): r["hosts"][0] for r in run.summary.get("routes") or [] if r.get("host_port")}
 
     def _probe_ports(self, run: ImportRun) -> list[int]:
         return sorted({int(p["host_port"]) for p in run.summary.get("ports", [])})
@@ -707,19 +725,44 @@ class CoolifyImporter:
                 "PostgreSQL cutover is disabled: the trial restore cannot prove a final write fence.", 409,
             )
 
+    async def _trial_snapshot(self, network: str, plan: ImportPlan) -> dict[str, str]:
+        targets = {(p.service, int(p.container_port)): None for p in plan.ports
+                   if p.protocol == "tcp" and p.container_port.isdecimal()}
+        for route in plan.routes:
+            targets[route.service, route.container_port] = route.hosts[0]
+        # An unexposed database still needs a non-vacuous startup check.
+        for service in plan.postgres_services:
+            if not any(svc == service for svc, _ in targets):
+                targets[service, 5432] = None
+        return {f"{svc}:{port}": await self.host.probe_trial(network, svc, port, host)
+                for (svc, port), host in sorted(targets.items())}
+
     async def _stage(self, session: AsyncSession, run: ImportRun) -> None:
         summary = dict(run.summary)
+        summary.pop(trial_controls.KEY, None)
         compose_text, env_text = self._secrets(run)
         stage_yaml, stage_plan = self._build(summary, compose_text, env_text, stage=True)
         restores: dict[str, tuple[str, dict[str, str]]] = {}
         stage_volumes = {vol.key: vol for vol in stage_plan.volumes}
-        if stage_plan.postgres_services:
+        isolated = bool(stage_plan.postgres_services)
+        project = _stage_name(run.project)
+        network = f"{project}_{TRIAL_NETWORK}"
+        if isolated:
+            if summary["stage_project"] != project:
+                raise ImporterError("Replan this import: stage project does not match.", 409)
             pins = summary.get("kong_images") or {}
             if set(pins) != stage_plan.kong_services:
                 raise ImporterError("Replan this import to pin the exact running Kong image.", 409)
             for svc, image in pins.items():
                 if await self.host.running_image(run.source_ref, svc) != image:
                     raise ImporterError("The running Kong image changed; replan this import.", 409)
+            await self.host.ensure_trial_network_free(network, project)
+            for vol in stage_volumes.values():
+                await self.host.verify_plain_volume(vol.source_name)
+            for svc, image in stage_plan.images.items():
+                source_image = (summary.get("locally_built") or {}).get(svc, image)
+                if svc in stage_plan.services and not await self.host.image_exists(source_image):
+                    raise ImporterError("Load all PostgreSQL trial images locally before staging.", 409)
             live_names = {v["source"] for v in summary["volumes"]} | {v.source_name for v in stage_volumes.values()}
             dest_names = {v["target"] for v in summary["volumes"]} | {v.target_name for v in stage_volumes.values()}
             if live_names & dest_names:
@@ -747,12 +790,16 @@ class CoolifyImporter:
                 await self.host.verify_restore(restore, labels)
                 restores[key] = (restore, labels)
         await self._ensure_still_free(session, run.tenant_id, summary["stage_project"])
+        if isolated:
+            binds = sorted({bind.rel_path for bind in stage_plan.binds})
+            await self.host.copy_trial_files(self._source_dir(run.source_ref), binds, self.stacks_dir, project)
         await self._tag_images(session, run)
-        try:
-            await self.engine.remove_stack(summary["stage_project"])
-        except DockerEngineError:
-            pass
-        await self._copy_files(session, run, summary["stage_project"])
+        if not isolated:
+            try:
+                await self.engine.remove_stack(summary["stage_project"])
+            except DockerEngineError:
+                pass
+            await self._copy_files(session, run, summary["stage_project"])
         for vol in stage_volumes.values():
             if vol.key in restores:
                 restore, labels = restores[vol.key]
@@ -762,6 +809,37 @@ class CoolifyImporter:
                 await self._log(session, run, f"copying {vol.source_name} → {vol.target_name} (live copy)")
                 await self.host.copy_volume(vol.source_name, vol.target_name)
         await self._log(session, run, f"starting {summary['stage_project']}")
+        if isolated:
+            stage_yaml, candidates = trial_controls.label_stage(stage_yaml, run, stage_plan)
+            try:
+                args = ("compose", "-p", project, "-f", "-", "--env-file", "/dev/null")
+                await self.engine._docker(*args, "up", "--no-start", "--no-build", "--pull", "never", stdin=stage_yaml)
+                await self.host.verify_trial_network(network, project)
+                await self.engine._docker(*args, "start", stdin=stage_yaml)
+            except DockerEngineError:
+                # Compose/daemon errors may include rendered credentials or command text.
+                raise ImporterError("Could not start the isolated PostgreSQL trial.", 409) from None
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self.wait_seconds
+            while True:
+                result = await self._trial_snapshot(network, stage_plan)
+                if result and all(answer != "closed" for answer in result.values()):
+                    break
+                if loop.time() >= deadline:
+                    raise ImporterError("PostgreSQL trial endpoints did not respond on the isolated network.", 504)
+                await self.sleep(self.poll_seconds)
+            summary.pop("baseline", None)
+            summary["stage_probe"] = result
+            try:
+                summary[trial_controls.KEY] = await trial_controls.attest(
+                    self.engine, run, args, stage_yaml, stage_plan.services, candidates,
+                )
+            except trial_controls.UnverifiedTrial:
+                await self._log(session, run, "Trial controls unavailable: container identity could not be verified")
+            run.summary = summary
+            run.state = IMPORT_STAGED
+            await self._log(session, run, f"isolated trial endpoints responded: {result}")
+            return
         await self.engine.deploy_stack(summary["stage_project"], stage_yaml)
         baseline = await self._source_snapshot(run)
         await self._log(session, run, f"live answers: {baseline}")

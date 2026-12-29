@@ -634,6 +634,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
     return ok(allVisitors(store, query("period"), now))
   }
+  if (at("GET console/imports")) return ok([])
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
 
   if (at("POST console/projects")) return addApp(store, null, data, "production", now)
