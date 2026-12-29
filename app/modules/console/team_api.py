@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +12,6 @@ from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.console import view
 from app.modules.console.team import TeamConsoleService
-from app.modules.workspaces.service import WorkspaceError
 
 router = APIRouter(prefix="/api/v1/console", tags=["api"])
 
@@ -21,10 +20,7 @@ async def get_team_console(
     session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AsyncIterator[TeamConsoleService]:
-    try:
-        yield TeamConsoleService(session, admin)
-    except WorkspaceError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    yield TeamConsoleService(session, admin)
 
 
 TeamConsole = Depends(get_team_console, scope="function")

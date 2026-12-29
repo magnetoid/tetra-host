@@ -14,6 +14,7 @@ from app.db import session_scope
 from app.models import Deployment, TenantResource
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.deploys.service import DeploysService
+from app.modules.deploys.work import DeploymentWork
 from app.services.app_origin import app_origin
 from app.services.docker_engine import DockerEngineError
 from app.services.github_webhook import sign
@@ -49,8 +50,8 @@ def started(monkeypatch):
     async def run(self, deployment_id, tenant_id, **kwargs):
         runs.append(kwargs["project"])
 
-    monkeypatch.setattr(DeploysService, "_run_deploy", run)
-    monkeypatch.setattr(DeploysService, "_run_rollback", run)
+    monkeypatch.setattr(DeploymentWork, "deploy", run)
+    monkeypatch.setattr(DeploymentWork, "roll_back", run)
     return runs
 
 

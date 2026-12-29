@@ -14,8 +14,8 @@ rules:
     Look keys up through ApiTokenService with the right kind, never in the table directly.
   severity: warn
 - id: tetra-mcp-tools-from-one-list
-  description: The tools of /mcp and of `tetra mcp serve` are one list, _TOOLS in tetra_cli/mcp.py. An
-    argument that isn't free text (_FREE_TEXT) becomes part of an address and must look like an id.
+  description: The tools of /mcp and of `tetra mcp serve` are one list, TOOLS in tetra_cli/tools/. An
+    argument that isn't free text (_FREE_TEXT in tetra_cli/mcp.py) becomes part of an address and must look like an id.
   severity: warn
 ---
 

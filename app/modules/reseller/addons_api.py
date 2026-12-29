@@ -1,6 +1,6 @@
 """`/api/v1/cloudflare`: Cloudflare plans and services for a team's zones."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import paginate
@@ -16,8 +16,7 @@ from app.modules.reseller.schemas import (
     ServiceActivateResponse,
     ZoneSubscriptionSummary,
 )
-from app.modules.reseller.service import ResellerError, ResellerService
-from app.services.http import ProviderAPIError
+from app.modules.reseller.service import ResellerService
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("addons"))])
 
@@ -80,10 +79,7 @@ async def api_cf_zones(
     service = ResellerService(request)
     if not service.client.is_configured():
         return AddonZonesResponse(configured=False, can_buy=False, zones=[])
-    try:
-        zones = await service.zones_for_tenant(session, current_admin.tenant_id)
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    zones = await service.zones_for_tenant(session, current_admin.tenant_id)
     return AddonZonesResponse(
         configured=True, can_buy=service.can_buy(), zones=[AddonZoneSummary(**z) for z in zones]
     )
@@ -102,12 +98,7 @@ async def api_cf_zone_plans(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> list[CloudflarePlanSummary]:
     service = ResellerService(request)
-    try:
-        plans = await service.list_plans_for_tenant(session, current_admin.tenant_id, zone_id)
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    plans = await service.list_plans_for_tenant(session, current_admin.tenant_id, zone_id)
     return paginate(response, [_cf_plan_summary(p) for p in plans], limit, offset)
 
 
@@ -121,10 +112,7 @@ async def api_cf_zone_subscription(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ZoneSubscriptionSummary:
     service = ResellerService(request)
-    try:
-        sub = await service.get_subscription_for_tenant(session, current_admin.tenant_id, zone_id)
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    sub = await service.get_subscription_for_tenant(session, current_admin.tenant_id, zone_id)
     return _subscription_summary(sub)
 
 
@@ -140,15 +128,10 @@ async def api_cf_activate_plan(
 ) -> ZoneSubscriptionSummary:
     """Activate/upgrade a tenant zone's paid Cloudflare plan (gated by provider actions)."""
     service = ResellerService(request)
-    try:
-        result = await service.activate_plan_for_tenant(
-            session, current_admin.tenant_id, zone_id,
-            payload.rate_plan_id, frequency=payload.frequency,
-        )
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    result = await service.activate_plan_for_tenant(
+        session, current_admin.tenant_id, zone_id,
+        payload.rate_plan_id, frequency=payload.frequency,
+    )
     return _subscription_summary(result)
 
 
@@ -166,14 +149,9 @@ async def api_cf_activate_service(
 ) -> ServiceActivateResponse:
     """Activate a resellable Cloudflare service on a tenant zone (gated by provider actions)."""
     service = ResellerService(request)
-    try:
-        out = await service.activate_service_for_tenant(
-            session, current_admin.tenant_id, zone_id, service_key
-        )
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    out = await service.activate_service_for_tenant(
+        session, current_admin.tenant_id, zone_id, service_key
+    )
     return ServiceActivateResponse(
         service=str(out.get("service") or service_key),
         note=str(out.get("note") or ""),

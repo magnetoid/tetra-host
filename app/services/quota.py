@@ -197,7 +197,7 @@ class QuotaService:
         never below the global per-app defaults — so a larger plan tier grants
         larger containers while no app is ever starved below the baseline. These
         values are stored on the reservation row and read back at build time by
-        the deploy engine (``_limits_for`` → ``apply_resource_limits``), so the
+        the deploy engine (``deploys/taking_over.py``), so the
         plan tier now sizes the real cgroup caps, not just the app count.
 
         Disk has no cgroup analogue in the compose/Docker path, so ``disk_mb``

@@ -5,7 +5,6 @@ The team is always the signed-in person's own, so no address names one. Only pla
 and change plugins, also those of their own team (ADR 0020).
 """
 
-from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,20 +16,16 @@ from app.api.deps import (
     require_platform_admin,
 )
 from app.models import AdminUser
-from app.modules.core.schemas import StatusComponent, StatusResponse
+from app.modules.core.schemas import StatusResponse
+from app.modules.core.status import platform_status
 from app.plugins import Item
-from app.services.cloudflare import CloudflareClient
-from app.services.docker_engine import DockerEngineError
-from app.services.http import ProviderAPIError
 from app.services.plugin_settings import (
-    PluginSettingError,
     change_plugin_settings,
     plugin_settings,
 )
 from app.services.plugin_state import (
     PLATFORM,
     PluginStateService,
-    PluginSwitchError,
     PluginView,
 )
 
@@ -166,12 +161,9 @@ def _plugins_out(views: list[PluginView]) -> list[PluginOut]:
 async def _switch(
     state: PluginStateService, key: str, body: PluginSwitchIn, tenant_id: str, actor: AdminUser
 ) -> None:
-    try:
-        await state.switch(
-            key, enabled=body.enabled, tenant_id=tenant_id, actor=actor, together=body.together
-        )
-    except PluginSwitchError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    await state.switch(
+        key, enabled=body.enabled, tenant_id=tenant_id, actor=actor, together=body.together
+    )
     # Saved before answering: the panel asks for its capabilities again right away.
     await state.session.commit()
 
@@ -239,10 +231,7 @@ async def api_change_plugin_settings(
 ) -> dict[str, str]:
     """Set some of a plugin's settings for the signed-in person's team. Answers all of them."""
     await _offered(state, key, current_admin.tenant_id)
-    try:
-        now = await change_plugin_settings(state.session, current_admin, key, changes)
-    except PluginSettingError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    now = await change_plugin_settings(state.session, current_admin, key, changes)
     await state.session.commit()
     return now
 
@@ -269,44 +258,5 @@ async def api_switch_platform_plugin(
 
 @router.get("/status", response_model=StatusResponse)
 async def api_status(request: Request) -> StatusResponse:
-    """PUBLIC platform status page feed. Liveness of the control plane + configured providers,
-    cached 30s so public traffic can't amplify into provider load."""
-    from datetime import UTC
-
-    from app.services.docker_engine import DockerEngine
-
-    async def compute() -> dict:
-        http = request.app.state.http_client
-        cache = request.app.state.cache
-        components: list[dict] = [
-            {"name": "Control plane API", "status": "operational", "detail": "Responding"}
-        ]
-
-        try:
-            await DockerEngine(docker_bin=request.state.settings.docker_bin).list_stacks()
-            components.append({"name": "Applications", "status": "operational", "detail": "Reachable"})
-        except DockerEngineError as exc:
-            components.append({"name": "Applications", "status": "degraded", "detail": str(exc)[:120]})
-
-        cloudflare = CloudflareClient.from_settings(http_client=http, cache=cache)
-        if cloudflare.is_configured():
-            try:
-                await cloudflare.list_zones()
-                components.append({"name": "DNS", "status": "operational", "detail": "Reachable"})
-            except ProviderAPIError as exc:
-                components.append({"name": "DNS", "status": "degraded", "detail": str(exc)[:120]})
-
-        settings = request.state.settings
-        if settings.openrouter_runtime_key or settings.openrouter_provisioning_key:
-            components.append({"name": "AI gateway", "status": "operational", "detail": "Configured"})
-
-        statuses = {c["status"] for c in components}
-        overall = "down" if "down" in statuses else "degraded" if "degraded" in statuses else "operational"
-        return {"overall": overall, "updated_at": datetime.now(UTC).isoformat(), "components": components}
-
-    data = await request.app.state.cache.get_or_set("status:public", 30, compute)
-    return StatusResponse(
-        overall=data["overall"],
-        updated_at=data["updated_at"],
-        components=[StatusComponent(**c) for c in data["components"]],
-    )
+    """Whether the platform works. Open to everybody."""
+    return await platform_status(request)

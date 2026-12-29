@@ -54,8 +54,9 @@ Ops scripts: `scripts/deploy.sh` (roll a server forward: DB backup, pull, migrat
 - `tetra login --url https://panel.cloud-industry.com` signs this computer in for 90 days: it makes an API key named after the computer (Profile, API keys) and keeps it in `~/.config/tetra-host/config.json` (override with `TETRA_API_URL` / `TETRA_TOKEN` env). `tetra logout` ends the key.
 - `tetra account show|update|photo|password` (a new email asks for your password), `tetra panel-mail show|set|test|log` (platform admins: the SMTP server the panel sends its own email through; `set --password` asks on the terminal, and none of it is in MCP), `tetra team activity [--project SLUG]`.
 - `tetra deploys list|git|redeploy|settings|rollback|cancel` (git deploys stream build logs live), `tetra deploys key show|make|check|rm|accept-host REPOSITORY` (the deploy key of a private repository), `tetra db list|create|connection|link|backup|backups|restore|schedule|rm`, `tetra backup list|now|restore|schedule|status|mail` (files and databases of apps, on the server and off it; `mail` is the whole mail server, for platform admins), `tetra deploys env list|set|rm|refs` (values may hold `${{service.field}}` references, ADR 0019), `tetra apps catalog|install|start|stop|restart|logs`, `tetra apps volumes APP [add|move|detach|attach|delete]` (the folders an app from Git keeps through its deploys), `tetra analytics [app]` (without an app: all of them, by project; with one, Cloudflare's numbers for its domains too), `tetra usage [--period 24h|7d|30d] [--account SLUG]` (what apps really use, by project; and your plan), `tetra errors <app>`, `tetra dns zones|records|add|rm`, `tetra domains list|overview|add|check|verify|rm`, `tetra mail show|records|usage|domain|mailbox|alias|quarantine|backups|restore` (a password the panel makes is printed once), `tetra teams`, `tetra accounts list|show|new|owner-link|cancel-link` (platform admins: every account with its owners, a new one, a link for an owner, and ending one), `tetra tenants plan SLUG PLAN` (they put a team on another plan), `tetra project …` (`show SLUG` lists all its services, `map SLUG` what each uses, keeps and what failed, `service SLUG NAME` tells about one, `security SLUG` says what to put right, `mail SLUG` shows the project's mail, `dns SLUG` where its domains' DNS is kept, `storage SLUG` its buckets), `tetra plugins list|on|off|settings` (platform admins: their team's switches, or everybody's with `--platform`), `tetra import list|show|coolify|stage|cutover|rollback|finalize` (finalize removes the stopped Coolify containers, keeps their volumes and ends rollback), `tetra dashboard`.
-- It's a thin client over [tetra_cli/client.py](tetra_cli/client.py) (injectable httpx transport → tested in-process with `httpx.MockTransport`). **When you add a dashboard feature, add the matching CLI command.**
-- `tetra mcp serve` ([tetra_cli/mcp.py](tetra_cli/mcp.py)) exposes the **third parity surface**: a hand-rolled MCP (JSON-RPC over stdio, no new deps) wrapping the same `/api/v1` contract so an AI agent sees exactly what a human does. Writes are double-gated — `--allow-writes` at startup **and** `confirm=true` per call; billable/admin ops (Hetzner, plans, tenants) and DNS writes are not exposed at all (ADR 0012).
+- It's a thin client over [tetra_cli/client.py](tetra_cli/client.py) (injectable httpx transport → tested in-process with `httpx.MockTransport`). **When you add a dashboard feature, add the matching CLI command.** It goes in the file of its area in `tetra_cli/commands/`, whose `add_to` holds the options;
+  `tetra_cli/panel.py` has what commands ask in the same way, `output.py` how they print.
+- `tetra mcp serve` ([tetra_cli/mcp.py](tetra_cli/mcp.py), its tools by area in `tetra_cli/tools/`) exposes the **third parity surface**: a hand-rolled MCP (JSON-RPC over stdio, no new deps) wrapping the same `/api/v1` contract so an AI agent sees exactly what a human does. Writes are double-gated — `--allow-writes` at startup **and** `confirm=true` per call; billable/admin ops (Hetzner, plans, tenants) and DNS writes are not exposed at all (ADR 0012).
 - `tetra mcp keys|connect|disconnect`: a person's AI apps, which use the same tools at the panel's own `/mcp` (`app/modules/mcp/`, ADR 0021) with a key each (`api_tokens.kind = mcp`) that works nowhere else, or a connection made by signing in at the console's `/connect` (ADR 0028; the same row plus `client_id`, its codes and tokens in `ai_app_codes` and `ai_app_tokens`). An argument of a tool that isn't free text goes into an address: `_FREE_TEXT` in `tetra_cli/mcp.py` names those that don't. `tetra team disconnect-ai` is an owner's way to cut off a member's.
 
 ## Backend architecture (`app/`)
@@ -82,7 +83,9 @@ with `UPDATE_SNAPSHOTS=1` only for intended changes. An endpoint's function name
 A module typically has: `api.py` (its `/api/v1` endpoints, thin handlers), `service.py` (business/provider logic),
 `plugin.py`, and often `schemas.py` (what the endpoints take and answer). `project_api.py` is what a project's page in
 the console shows of it, and `<what>_api.py` a part big enough for a file (`deploys/volumes_api.py`). `routes.py` is only
-for the old server-rendered pages (and `oidc`). What several modules' answers share is `app/api/answers.py`; the current
+for the old server-rendered pages (and `oidc`). In `deploys/`, `service.py` is what can be asked for, `work.py` what then
+happens in the background and `taking_over.py` how a new version replaces the one that runs; `console/app_page.py` is the
+page of one app. What several modules' answers share is `app/api/answers.py`; the current
 time and times with a zone are `app/times.py`. The keys of some plugins aren't their folder's name: `jobs` is `cron`,
 `apps` is `templates`, `billing` is `usage`, and `reseller` holds `storage`, `ai` and `addons`. `dns`, `infra`, `plans`,
 `sso` and `team` have no plugin of their own; another module's mounts their endpoints. An app's own domains are routes beside it: `app/modules/domains/state.py` says whether one
@@ -102,8 +105,9 @@ classes (`app/modules/*/service.py` and `app/services/`). Provider clients —
 `app/services/{mailcow,cloudflare,hetzner,glitchtip}.py`, plus supporting services
 (`builder`, `registry`, `docker_engine`, `edge`, `github_webhook`, `secrets`, `quota`, `limits`) —
 go through the shared retrying HTTP helper
-[app/services/http.py](app/services/http.py) (`request_json`, raises `ProviderAPIError`). Catch
-`ProviderAPIError` in routes for user-facing errors.
+[app/services/http.py](app/services/http.py) (`request_json`, raises `ProviderAPIError`). A service that won't do
+something raises a `Refused` (`app/services/refusals.py`) with a message for people and a status. `app/api/errors.py`
+turns that, engine errors and provider errors into answers, so an endpoint catches only what it answers differently.
 
 **Three entry surfaces share the same services:**
 - Server-rendered HTML/HTMX routes (the `app/modules/*` routers) — session-cookie auth, `require_admin`.
@@ -157,5 +161,5 @@ form flows.
 
 - Keep handlers thin; put logic in services. Add/extend a module + plugin rather than fattening `main.py`.
 - Typed boundaries: Pydantic contracts for the JSON API, explicit service method signatures.
-- When adding provider calls, route them through `app/services/http.py` and surface `ProviderAPIError`.
+- When adding provider calls, route them through `app/services/http.py` and let `ProviderAPIError` through.
 - `.torsor/` markdown is project memory/architectural intent (the `torsor-helper` MCP server reads it); keep it accurate when architecture changes. `AGENTS.md` is generated from it.

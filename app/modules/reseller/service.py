@@ -22,6 +22,7 @@ from app.models.tenant_resource import (
 )
 from app.services.cloudflare import CloudflareClient
 from app.services.http import ProviderAPIError
+from app.services.refusals import Refused
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -64,11 +65,8 @@ CLOUDFLARE_SERVICES: list[ResellableService] = [
 _SERVICE_BY_KEY = {s.key: s for s in CLOUDFLARE_SERVICES}
 
 
-class ResellerError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class ResellerError(Refused):
+    pass
 
 
 class ResellerService:

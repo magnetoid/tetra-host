@@ -7,8 +7,7 @@ from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant
 from app.models.deployment import STATUS_ERROR, STATUS_READY, Deployment
 from app.modules.auth.service import AuthService
-from app.modules.deploys.service import DeploysService
-from app.services.build_diagnostics import Diagnosis, analyze_build_log
+from app.services.build_diagnostics import Diagnosis, analyze_build_log, diagnose
 
 # ── Pure heuristic analyzer (deterministic, no network) ────────────────────
 
@@ -67,7 +66,50 @@ def test_diagnosis_to_dict_round_trips():
     assert d.to_dict()["likely_causes"] == ["a"]
 
 
-# ── Service (tenant-scoped, AI enrichment injectable + fallback) ───────────
+# ── With AI, which only adds to the answer ─────────────────────────────────
+
+
+def _ask(monkeypatch, answer) -> None:
+    monkeypatch.setattr("app.services.build_diagnostics.anthropic_diagnoser", answer)
+
+
+def test_explain_uses_the_heuristic_without_a_key():
+    found = asyncio.run(
+        diagnose("Nixpacks was unable to generate a build plan", STATUS_ERROR, "build failed")
+    )
+    assert (found.source, found.category) == ("heuristic", "build-config")
+
+
+def test_explain_prefers_the_answer_of_ai(monkeypatch):
+    async def answers(log, status, error):
+        return Diagnosis(summary="AI says: missing Dockerfile", category="build-config", source="ai")
+
+    _ask(monkeypatch, answers)
+    found = asyncio.run(diagnose("boom", STATUS_ERROR, ""))
+    assert (found.source, found.summary) == ("ai", "AI says: missing Dockerfile")
+
+
+def test_explain_falls_back_to_the_heuristic_when_ai_fails(monkeypatch):
+    async def fails(log, status, error):
+        raise RuntimeError("anthropic exploded")
+
+    _ask(monkeypatch, fails)
+    found = asyncio.run(diagnose("npm error ERESOLVE could not resolve", STATUS_ERROR, ""))
+    assert (found.source, found.category) == ("heuristic", "dependencies")
+
+
+def test_ai_is_not_asked_about_a_deployment_that_worked(monkeypatch):
+    calls: list[str] = []
+
+    async def asked(log, status, error):
+        calls.append(status)
+
+    _ask(monkeypatch, asked)
+    found = asyncio.run(diagnose("✓ built\n✓ live", STATUS_READY, ""))
+    assert (calls, found.source, found.category) == ([], "heuristic", "none")
+
+
+# ── API (GET /deploys/{id}/explain, tenant-scoped) ─────────────────────────
 
 
 async def _seed_with_deployment(*, slug: str, email: str, status: str, log: str, error: str = "") -> tuple[str, str]:
@@ -91,104 +133,6 @@ async def _seed_with_deployment(*, slug: str, email: str, status: str, log: str,
         session.add(dep)
         await session.flush()
         return tenant.id, dep.id
-
-
-def test_explain_uses_heuristic_when_no_diagnoser(client):
-    async def go():
-        tenant_id, dep_id = await _seed_with_deployment(
-            slug="ex", email="o@ex.test", status=STATUS_ERROR,
-            log="Nixpacks was unable to generate a build plan", error="build failed",
-        )
-        service = DeploysService(request=object())
-        async with session_scope() as session:
-            diag = await service.explain_deployment(session, tenant_id, dep_id, diagnoser=None)
-        assert diag is not None and diag.source == "heuristic"
-        assert diag.category == "build-config"
-
-    asyncio.run(go())
-
-
-def test_explain_prefers_ai_diagnoser_when_available(client):
-    async def fake_diagnoser(log, status, error):
-        return Diagnosis(
-            summary="AI says: missing Dockerfile", category="build-config",
-            likely_causes=["no Dockerfile"], suggested_fixes=["add one"],
-            confidence="high", source="ai",
-        )
-
-    async def go():
-        tenant_id, dep_id = await _seed_with_deployment(
-            slug="ai", email="o@ai.test", status=STATUS_ERROR, log="boom",
-        )
-        service = DeploysService(request=object())
-        async with session_scope() as session:
-            diag = await service.explain_deployment(
-                session, tenant_id, dep_id, diagnoser=fake_diagnoser
-            )
-        assert diag.source == "ai" and "AI says" in diag.summary
-
-    asyncio.run(go())
-
-
-def test_explain_falls_back_to_heuristic_when_ai_raises(client):
-    async def broken_diagnoser(log, status, error):
-        raise RuntimeError("anthropic exploded")
-
-    async def go():
-        tenant_id, dep_id = await _seed_with_deployment(
-            slug="fb", email="o@fb.test", status=STATUS_ERROR,
-            log="npm error ERESOLVE could not resolve",
-        )
-        service = DeploysService(request=object())
-        async with session_scope() as session:
-            diag = await service.explain_deployment(
-                session, tenant_id, dep_id, diagnoser=broken_diagnoser
-            )
-        assert diag.source == "heuristic" and diag.category == "dependencies"
-
-    asyncio.run(go())
-
-
-def test_explain_skips_ai_for_successful_deployment(client):
-    """A successful build has nothing to diagnose — the AI enricher must not be invoked."""
-    calls: list[tuple] = []
-
-    async def spy_diagnoser(log, status, error):
-        calls.append((status, error))
-        return Diagnosis(summary="fabricated failure", category="x", confidence="high", source="ai")
-
-    async def go():
-        tenant_id, dep_id = await _seed_with_deployment(
-            slug="ok", email="o@ok.test", status=STATUS_READY, log="✓ built\n✓ live",
-        )
-        service = DeploysService(request=object())
-        async with session_scope() as session:
-            diag = await service.explain_deployment(
-                session, tenant_id, dep_id, diagnoser=spy_diagnoser
-            )
-        assert calls == []  # AI never called for a non-failed deployment
-        assert diag.source == "heuristic" and diag.category == "none"
-
-    asyncio.run(go())
-
-
-def test_explain_returns_none_for_other_tenant(client):
-    async def go():
-        _, dep_id = await _seed_with_deployment(
-            slug="t1", email="o@t1.test", status=STATUS_ERROR, log="x",
-        )
-        other_id, _ = await _seed_with_deployment(
-            slug="t2", email="o@t2.test", status=STATUS_ERROR, log="y",
-        )
-        service = DeploysService(request=object())
-        async with session_scope() as session:
-            diag = await service.explain_deployment(session, other_id, dep_id, diagnoser=None)
-        assert diag is None
-
-    asyncio.run(go())
-
-
-# ── API (GET /deploys/{id}/explain, tenant-scoped) ─────────────────────────
 
 
 def _login(client, email: str) -> dict[str, str]:

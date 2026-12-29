@@ -6,7 +6,7 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.answers import ActionResponse, ProviderSummary, engine_error, paginate
+from app.api.answers import ActionResponse, ProviderSummary, paginate
 from app.api.deps import get_current_api_admin, require_team_manager
 from app.config import get_settings
 from app.db import DB_SESSION
@@ -31,7 +31,7 @@ from app.modules.domains.service import IMPORTED, DomainsService
 from app.modules.domains.summaries import domain_summaries, domain_summary
 from app.services.app_origin import app_origin
 from app.services.audit import record
-from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.docker_engine import DockerEngine
 from app.services.edge_status import edge_status
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -108,8 +108,6 @@ async def api_console_add_domain(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except DockerEngineError as exc:
-        raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
     record(session, admin, "domain.add", domain.hostname)
     # Looking takes seconds, in which nobody else could write.
     await session.commit()
@@ -145,8 +143,6 @@ async def api_add_domain(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-    except DockerEngineError as exc:
-        raise engine_error(exc) from exc
     record(session, current_admin, "domain.add", domain.hostname)
     # Looking takes seconds, in which nobody else could write.
     await session.commit()
@@ -183,10 +179,7 @@ async def api_verify_domain(
     service = DomainsService.for_request(request)
     before = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
     proven = before is not None and before.status == DOMAIN_VERIFIED
-    try:
-        domain = await service.verify_for_tenant(session, current_admin.tenant_id, domain_id)
-    except DockerEngineError as exc:
-        raise engine_error(exc) from exc
+    domain = await service.verify_for_tenant(session, current_admin.tenant_id, domain_id)
     if not proven:
         record(session, current_admin, "domain.verify", domain.hostname)
         await session.commit()
@@ -204,10 +197,7 @@ async def api_delete_domain(
     domain = await service.get_for_tenant(session, current_admin.tenant_id, domain_id)
     if domain is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Domain not found.")
-    try:
-        await service.delete_for_tenant(session, current_admin.tenant_id, domain_id)
-    except DockerEngineError as exc:
-        raise engine_error(exc) from exc
+    await service.delete_for_tenant(session, current_admin.tenant_id, domain_id)
     record(session, current_admin, "domain.delete", domain.hostname)
     await session.commit()
     message = f"{domain.hostname} is deleted."

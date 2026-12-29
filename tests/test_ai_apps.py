@@ -32,7 +32,7 @@ from app.services.build_diagnostics import anthropic_diagnoser
 from app.services.builder import Read
 from app.services.docker_engine import DockerEngine
 from app.services.error_diagnostics import anthropic_error_diagnoser
-from tetra_cli.mcp import _TOOLS
+from tetra_cli.tools import TOOLS
 
 KEYS = "/api/v1/console/ai-apps"
 
@@ -264,8 +264,8 @@ def test_an_app_that_only_looks_may_ask_whether_a_repository_can_be_read(client,
 def test_an_app_that_only_looks_is_not_even_shown_the_rest(client, people):
     secret = connect(client, people.owner)["secret"]
     shown = {tool["name"] for tool in ask(client, secret).json()["result"]["tools"]}
-    assert shown == {tool["name"] for tool in _TOOLS if not tool["write"]}
-    for tool in _TOOLS:
+    assert shown == {tool["name"] for tool in TOOLS if not tool["write"]}
+    for tool in TOOLS:
         if tool["write"]:
             worked, said = call(client, secret, tool["name"], confirm=True)
             assert not worked and "only look" in said, tool["name"]

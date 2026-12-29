@@ -8,7 +8,7 @@ from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_ERROR, STATUS_READY, Deployment
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
-from app.modules.deploys.service import DeploysService
+from app.modules.deploys.work import DeploymentWork
 
 
 async def _seed_deploy(
@@ -56,7 +56,7 @@ def _noop_rollback(monkeypatch):
     async def _noop(self, *a, **k):
         return None
 
-    monkeypatch.setattr(DeploysService, "_run_rollback", _noop)
+    monkeypatch.setattr(DeploymentWork, "roll_back", _noop)
 
 
 def test_rollback_creates_new_deployment_pinned_to_old_image(client, monkeypatch):

@@ -43,7 +43,7 @@ line-length = 100
 # clean of, so they can't regress:
 #   B006   — mutable default arguments
 #   RUF006 — asyncio.create_task() whose result is discarded (GC-mid-run risk;
-#            see app/modules/deploys/service.py::_spawn_background)
+#            see app/modules/deploys/running.py::start)
 # Pin the rule set explicitly: newer ruff releases widened the default selection,
 # which turned CI red on main without any code change.
 select = ["E4", "E7", "E9", "F", "I"]

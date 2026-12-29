@@ -17,6 +17,7 @@ from app.models import AdminUser, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_ERROR, STATUS_READY, Deployment
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
+from app.modules.deploys.old_images import drop_old_images
 from app.modules.deploys.service import DeploysService
 from app.services.builder import BuildResult
 from app.services.registry import ImageRegistry, is_registry_qualified
@@ -228,11 +229,11 @@ class FakeHealth:
 
 def _service(registry: ImageRegistry, *, keep: int = 5) -> DeploysService:
     service = DeploysService(request=object())
-    service.builder = FakeBuilder()
-    service.engine = FakeEngine()
-    service.health = FakeHealth()
-    service.registry = registry
-    service.keep_images = keep
+    service.tools.builder = FakeBuilder()
+    service.tools.engine = FakeEngine()
+    service.tools.health = FakeHealth()
+    service.tools.registry = registry
+    service.tools.keep_images = keep
     return service
 
 
@@ -245,12 +246,12 @@ def test_deploy_pushes_and_records_registry_ref(client):
         service = _service(
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404())
         )
-        await service._run_deploy(
+        await service.work.deploy(
             dep_id, tenant_id, git_url="https://g/x", ref="main", project="blog", port=3000
         )
         async with session_scope() as session:
             row = await session.get(Deployment, dep_id)
-            return row.status, row.image, row.log, service.engine.composes
+            return row.status, row.image, row.log, service.tools.engine.composes
 
     status, image, log, composes = asyncio.run(go())
     assert status == STATUS_READY
@@ -268,7 +269,7 @@ def test_deploy_survives_push_failure_with_local_image(client):
         service = _service(
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec, fail_on="push"))
         )
-        await service._run_deploy(
+        await service.work.deploy(
             dep_id, tenant_id, git_url="https://g/x", ref="main", project="blog", port=3000
         )
         async with session_scope() as session:
@@ -288,7 +289,7 @@ def test_preview_deploy_skips_registry_push(client):
         tenant_id = await _seed_tenant("regv", "o@regv.test")
         dep_id = await _seed_queued(tenant_id, project="blog-git-feat")
         service = _service(ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec)))
-        await service._run_deploy(
+        await service.work.deploy(
             dep_id, tenant_id, git_url="https://g/x", ref="feat",
             project="blog-git-feat", port=3000, env_project="blog",
         )
@@ -329,7 +330,7 @@ def test_prune_keeps_newest_n_and_protects_referenced_images(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.tools.registry, service.tools.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     removed = {a[2] for a in rec if a[:2] == ["docker", "rmi"]}
@@ -368,7 +369,7 @@ def test_prune_aborts_while_any_deployment_is_in_flight(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.tools.registry, service.tools.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     assert not any(a[:2] == ["docker", "rmi"] for a in rec)
@@ -403,7 +404,7 @@ def test_prune_protects_cross_tenant_images(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.tools.registry, service.tools.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     removed = {a[2] for a in rec if a[:2] == ["docker", "rmi"]}
@@ -439,7 +440,7 @@ def test_prune_window_counts_distinct_images_not_rows(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.tools.registry, service.tools.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     removed = {a[2] for a in rec if a[:2] == ["docker", "rmi"]}
@@ -473,7 +474,7 @@ def test_prune_cleans_failed_deployments_pushed_images(client):
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec), http_client=_http_404()),
             keep=3,
         )
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.tools.registry, service.tools.keep_images, tenant_id, "blog")
         async with session_scope() as session:
             rows = list(
                 await session.scalars(
@@ -504,7 +505,7 @@ def test_prune_disabled_registry_removes_nothing(client):
                     )
                 )
         service = _service(ImageRegistry(url="", runner=make_runner(rec)), keep=3)
-        await service._prune_old_images(tenant_id, "blog")
+        await drop_old_images(service.tools.registry, service.tools.keep_images, tenant_id, "blog")
 
     asyncio.run(go())
     # Without a registry, local images are the ONLY rollback copies — never prune them.
@@ -524,7 +525,7 @@ def test_rollback_pulls_missing_image_from_registry(client):
         service = _service(
             ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec, missing_images={ref}))
         )
-        await service._run_rollback(dep_id, tenant_id, project="blog", image=ref, port=3000)
+        await service.work.roll_back(dep_id, tenant_id, project="blog", image=ref, port=3000)
         async with session_scope() as session:
             row = await session.get(Deployment, dep_id)
             return row.status, row.log
@@ -543,7 +544,7 @@ def test_rollback_present_image_is_not_pulled(client):
         tenant_id = await _seed_tenant("regc", "o@regc.test")
         dep_id = await _seed_queued(tenant_id)
         service = _service(ImageRegistry(url="127.0.0.1:5000", runner=make_runner(rec)))
-        await service._run_rollback(dep_id, tenant_id, project="blog", image=ref, port=3000)
+        await service.work.roll_back(dep_id, tenant_id, project="blog", image=ref, port=3000)
         async with session_scope() as session:
             return (await session.get(Deployment, dep_id)).status
 
@@ -564,7 +565,7 @@ def test_rollback_fails_clearly_when_pull_fails(client):
                 runner=make_runner(rec, fail_on="pull", missing_images={ref}),
             )
         )
-        await service._run_rollback(dep_id, tenant_id, project="blog", image=ref, port=3000)
+        await service.work.roll_back(dep_id, tenant_id, project="blog", image=ref, port=3000)
         async with session_scope() as session:
             row = await session.get(Deployment, dep_id)
             return row.status, row.error
@@ -586,7 +587,7 @@ def test_rollback_fails_clearly_for_evicted_local_only_image(client):
                 runner=make_runner(rec, missing_images={"tetra-blog:gone2"}),
             )
         )
-        await service._run_rollback(
+        await service.work.roll_back(
             dep_id, tenant_id, project="blog", image="tetra-blog:gone2", port=3000
         )
         async with session_scope() as session:
@@ -610,7 +611,7 @@ def test_rollback_message_honest_when_no_registry_configured(client):
         service = _service(
             ImageRegistry(url="", runner=make_runner(rec, missing_images={"tetra-blog:gone3"}))
         )
-        await service._run_rollback(
+        await service.work.roll_back(
             dep_id, tenant_id, project="blog", image="tetra-blog:gone3", port=3000
         )
         async with session_scope() as session:

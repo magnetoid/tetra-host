@@ -9,16 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.job import JobRun, ScheduledJob
 from app.services.cron import is_valid_cron
+from app.services.refusals import Refused
 from app.services.web_address import is_web_address
 
 logger = logging.getLogger(__name__)
 
 
-class JobError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class JobError(Refused):
+    pass
 
 
 ALLOWED_METHODS = {"GET", "POST", "HEAD"}

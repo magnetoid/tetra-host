@@ -374,7 +374,7 @@ class DatabasesService:
         """Point an env var of one of the tenant's apps at this database with a service
         reference (``${{name.url}}``), filled in at each deploy. The app and the database
         must share an environment."""
-        from app.modules.deploys.service import DeploysService
+        from app.modules.deploys.variables import AppVariables
         from app.modules.workspaces.references import ServiceReferenceError, ServiceReferences
 
         db = await self.get_for_tenant(session, tenant_id, database_id)
@@ -408,9 +408,7 @@ class DatabasesService:
                 "of them so they share an environment, then link again.",
                 code=409,
             ) from exc
-        await DeploysService(None).set_env_for_tenant(
-            session, tenant_id, project, key=key, value=reference
-        )
+        await AppVariables(session, tenant_id, project).set(key, reference)
 
     async def update_backup_schedule(
         self,

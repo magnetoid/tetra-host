@@ -143,7 +143,7 @@ def test_the_data_of_a_database_isnt_copied_through_another_service_either():
 def test_a_detached_volume_of_an_app_from_git_isnt_copied_until_it_is_attached_again():
     import yaml
 
-    from app.modules.deploys.service import compose_for_image
+    from app.modules.deploys.version import compose_for_image
     from app.services.app_volumes import Volume
 
     def items(attached: bool) -> list[str]:

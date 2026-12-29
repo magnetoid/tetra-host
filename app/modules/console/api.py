@@ -18,15 +18,13 @@ from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION
 from app.modules.console import map as project_map
 from app.modules.console import view
+from app.modules.console.app_page import AppPage, Variable
 from app.modules.console.service import (
     ConsoleService,
     ProjectNotEmpty,
     ReferencesInTheWay,
-    Variable,
 )
-from app.modules.workspaces.service import WorkspaceError
 from app.services.app_logs import DEFAULT_LINES, MOST_LINES, Period
-from app.services.docker_engine import DockerEngineError
 from app.services.quota import QuotaExceeded
 
 router = APIRouter(prefix="/api/v1/console/projects", tags=["api"])
@@ -103,13 +101,9 @@ async def get_console(
     session: AsyncSession = DB_SESSION,
     admin: AdminUser = Depends(get_current_api_admin),
 ) -> AsyncIterator[ConsoleService]:
-    """The service, with its refusals turned into answers."""
+    """The service, which says it in a sentence when the plan allows no more apps."""
     try:
         yield ConsoleService(session, admin, request)
-    except WorkspaceError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except DockerEngineError as exc:
-        raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
     except QuotaExceeded as exc:
         # Plans only limit how many apps there are.
         apps = "1 app" if exc.limit == 1 else f"{exc.limit} apps"
@@ -288,14 +282,14 @@ async def api_console_logs(
     lines: int = Query(DEFAULT_LINES, ge=1, le=MOST_LINES), console: ConsoleService = Console,
 ) -> view.LogsOut:
     """The newest ``lines`` an app wrote, oldest first. ``period`` leaves out what is older."""
-    return await console.logs(slug, env, app, period=period, lines=lines)
+    return await AppPage(console, slug, env, app).logs(period=period, lines=lines)
 
 
 @router.get("/{slug}/cards/logs", response_model=view.LogsCardOut)
 async def api_console_logs_card(
     slug: str, env: str = ENV_PRODUCTION, console: ConsoleService = Console
 ) -> view.LogsCardOut:
-    return await console.logs_card(slug, env)
+    return await AppPage(console, slug, env).logs_card()
 
 
 @router.get("/{slug}/volumes", response_model=view.VolumesOut)
@@ -310,7 +304,7 @@ async def api_console_volumes(
 async def api_console_variables(
     slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
 ) -> view.VariablesOut:
-    return await console.variables(slug, env, app)
+    return await AppPage(console, slug, env, app).variables()
 
 
 @router.put("/{slug}/variables", response_model=view.VariablesOut)
@@ -319,8 +313,8 @@ async def api_console_set_variables(
     console: ConsoleService = Console,
 ) -> view.VariablesOut:
     """Add or change the given ones; the others stay. They count from the next deployment."""
-    return await console.set_variables(
-        slug, env, app, [Variable(v.key, v.value, v.secret) for v in payload.variables]
+    return await AppPage(console, slug, env, app).set_variables(
+        [Variable(v.key, v.value, v.secret) for v in payload.variables]
     )
 
 
@@ -329,7 +323,7 @@ async def api_console_delete_variable(
     slug: str, key: str, env: str = ENV_PRODUCTION, app: str | None = None,
     console: ConsoleService = Console,
 ) -> view.VariablesOut:
-    return await console.delete_variable(slug, env, app, key)
+    return await AppPage(console, slug, env, app).delete_variable(key)
 
 
 @router.get("/{slug}/settings/general", response_model=dict[str, str])
@@ -352,7 +346,7 @@ async def api_console_turn_on_pushes(
     console: ConsoleService = Console,
 ) -> PushHookOut:
     """Deploy each push to the app's branch. The secret for GitHub is shown only in this answer."""
-    pushes, secret = await console.turn_on_pushes(slug, env, app, payload.previews)
+    pushes, secret = await AppPage(console, slug, env, app).turn_on_pushes(payload.previews)
     return PushHookOut(url=pushes["pushUrl"], secret=secret, pushes=pushes["pushes"])
 
 
@@ -360,7 +354,7 @@ async def api_console_turn_on_pushes(
 async def api_console_turn_off_pushes(
     slug: str, env: str = ENV_PRODUCTION, app: str | None = None, console: ConsoleService = Console
 ) -> dict[str, str]:
-    return await console.turn_off_pushes(slug, env, app)
+    return await AppPage(console, slug, env, app).turn_off_pushes()
 
 
 @router.get("/{slug}/settings/{section}", response_model=dict[str, str])
@@ -369,7 +363,7 @@ async def api_console_settings(
     console: ConsoleService = Console,
 ) -> dict[str, str]:
     """``git``, ``build`` or ``health-check``, for an app from Git."""
-    return await console.app_settings(slug, env, app, section, {})
+    return await AppPage(console, slug, env, app).settings(section, {})
 
 
 @router.patch("/{slug}/settings/{section}", response_model=dict[str, str])
@@ -377,4 +371,4 @@ async def api_console_change_settings(
     slug: str, section: str, payload: dict[str, str], env: str = ENV_PRODUCTION,
     app: str | None = None, console: ConsoleService = Console,
 ) -> dict[str, str]:
-    return await console.app_settings(slug, env, app, section, payload)
+    return await AppPage(console, slug, env, app).settings(section, payload)

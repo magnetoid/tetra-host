@@ -1,7 +1,7 @@
 """`/api/v1/ai`: models, a team's keys, and what it spends. What a project shows of them is in
 ``ai_project_api.py``."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import paginate, project_of
@@ -22,8 +22,6 @@ from app.modules.reseller.schemas import (
     AiUsageEventSummary,
     AiUsageReport,
 )
-from app.modules.reseller.service import ResellerError
-from app.services.http import ProviderAPIError
 from app.services.project_links import project_slugs
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -69,10 +67,7 @@ async def api_ai_models(
     _: AdminUser = Depends(get_current_api_admin),
 ) -> list[AiModelSummary]:
     """The resellable OpenRouter model catalog."""
-    try:
-        models = await AiResellerService(request).list_models()
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    models = await AiResellerService(request).list_models()
     return paginate(response, [_ai_model_summary(m) for m in models], limit, offset)
 
 
@@ -100,16 +95,11 @@ async def api_ai_provision_key(
     """Provision a per-tenant OpenRouter runtime key (secret returned once)."""
     service = AiResellerService(request)
     project_id = await project_of(session, current_admin, payload.project)
-    try:
-        out = await service.provision_key_for_tenant(
-            session, current_admin.tenant_id,
-            label=payload.label, limit=payload.limit, limit_reset=payload.limit_reset,
-            project_id=project_id,
-        )
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    out = await service.provision_key_for_tenant(
+        session, current_admin.tenant_id,
+        label=payload.label, limit=payload.limit, limit_reset=payload.limit_reset,
+        project_id=project_id,
+    )
     return AiKeyCreated(
         key=str(out.get("key") or ""), hash=str(out.get("hash") or ""),
         label=str(out.get("label") or ""), limit=out.get("limit"),
@@ -125,15 +115,10 @@ async def api_ai_update_key(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AiKeySummary:
     service = AiResellerService(request)
-    try:
-        data = await service.update_key_for_tenant(
-            session, current_admin.tenant_id, key_hash,
-            limit=payload.limit, disabled=payload.disabled,
-        )
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    data = await service.update_key_for_tenant(
+        session, current_admin.tenant_id, key_hash,
+        limit=payload.limit, disabled=payload.disabled,
+    )
     return _ai_key_summary(data)
 
 
@@ -145,12 +130,7 @@ async def api_ai_revoke_key(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = AiResellerService(request)
-    try:
-        await service.revoke_key_for_tenant(session, current_admin.tenant_id, key_hash)
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    await service.revoke_key_for_tenant(session, current_admin.tenant_id, key_hash)
     return {"ok": True}
 
 
@@ -182,12 +162,7 @@ async def api_ai_chat(
     """Gateway chat completion, metered into the tenant's prepaid credit wallet."""
     service = AiResellerService(request)
     body = payload.model_dump(exclude_none=True)
-    try:
-        out = await service.chat_for_tenant(session, current_admin.tenant_id, body=body)
-    except ResellerError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except ProviderAPIError as exc:
-        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+    out = await service.chat_for_tenant(session, current_admin.tenant_id, body=body)
     return AiChatResponse(
         completion=out.get("completion", {}),
         usage=AiChatUsage(**out.get("usage", {})),

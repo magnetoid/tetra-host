@@ -1,9 +1,7 @@
 """`/api/v1/apps/{project}/volumes`: the folders that an app keeps through its deployments."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,9 +10,8 @@ from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.deploys.schemas import AppMount
 from app.modules.deploys.volumes import SeenVolume, VolumesOfApp, may_change
-from app.services.app_volumes import Volume, VolumeProblem
+from app.services.app_volumes import Volume
 from app.services.audit import record
-from app.services.docker_engine import DockerEngineError
 
 router = APIRouter(prefix="/api/v1/apps/{project}/volumes", tags=["api"])
 
@@ -51,14 +48,6 @@ class AppVolumeSaved(BaseModel):
     attached: bool
 
 
-@contextmanager
-def _answers() -> Iterator[None]:
-    try:
-        yield
-    except (VolumeProblem, DockerEngineError) as exc:
-        raise HTTPException(status_code=exc.code or 502, detail=exc.message) from exc
-
-
 def shown(volume: SeenVolume) -> AppVolumeOut:
     return AppVolumeOut(
         name=volume.name, path=volume.path, attached=volume.attached, in_use=volume.in_use,
@@ -75,8 +64,7 @@ async def api_app_volumes(
     project: str, session: AsyncSession = DB_SESSION, admin: AdminUser = Depends(get_current_api_admin),
 ) -> AppVolumesResponse:
     """The volumes and bind mounts of what runs now, and the folders that the app keeps."""
-    with _answers():
-        seen = await VolumesOfApp(session, admin.tenant_id, project).see()
+    seen = await VolumesOfApp(session, admin.tenant_id, project).see()
     return AppVolumesResponse(
         project=project, mounts=[AppMount(**m) for m in seen.mounts], can_change=may_change(seen, admin),
         volumes=[shown(v) for v in seen.volumes],
@@ -89,8 +77,7 @@ async def api_app_volume_add(
     admin: AdminUser = Depends(require_team_manager),
 ) -> AppVolumeSaved:
     """Keep a folder from the next deploy on. Files that are in it now come along."""
-    with _answers():
-        volume = await VolumesOfApp(session, admin.tenant_id, project).add(payload.name, payload.path)
+    volume = await VolumesOfApp(session, admin.tenant_id, project).add(payload.name, payload.path)
     record(session, admin, "app.volume_add", project, f"{volume.name} at {volume.path}")
     return _saved(volume)
 
@@ -101,10 +88,9 @@ async def api_app_volume_change(
     admin: AdminUser = Depends(require_team_manager),
 ) -> AppVolumeSaved:
     """Another folder, or whether the app has the volume. Applies at the next deploy."""
-    with _answers():
-        done = await VolumesOfApp(session, admin.tenant_id, project).change(
-            name, path=payload.path, attached=payload.attached
-        )
+    done = await VolumesOfApp(session, admin.tenant_id, project).change(
+        name, path=payload.path, attached=payload.attached
+    )
     for action, volume in done:
         about = f"{name} to {volume.path}" if action == "move" else name
         record(session, admin, f"app.volume_{action}", project, about)
@@ -117,7 +103,6 @@ async def api_app_volume_delete(
     admin: AdminUser = Depends(require_team_manager),
 ) -> Response:
     """Delete a detached volume with its files. ``confirm`` is its name, typed."""
-    with _answers():
-        await VolumesOfApp(session, admin.tenant_id, project).delete(name, confirm=confirm)
+    await VolumesOfApp(session, admin.tenant_id, project).delete(name, confirm=confirm)
     record(session, admin, "app.volume_delete", project, name)
     return Response(status_code=204)

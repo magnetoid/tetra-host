@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AppVolume
 from app.services.quota import QuotaService
+from app.services.refusals import Refused
 
 MOST = 10
 _LONGEST_FOLDER = 200
@@ -23,10 +24,8 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,29}")
 _SYSTEM = ("/proc", "/sys", "/dev", "/etc", "/bin", "/usr", "/lib")
 
 
-class VolumeProblem(Exception):
-    def __init__(self, message: str, code: int) -> None:
-        super().__init__(message)
-        self.message, self.code = message, code
+class VolumeProblem(Refused):
+    pass
 
 
 @dataclass(frozen=True, slots=True)

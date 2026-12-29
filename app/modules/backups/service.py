@@ -32,6 +32,7 @@ from app.modules.backups.restore import BackupNotFound
 from app.modules.backups.runner import BackupRunner, free_space, plan_of
 from app.modules.backups.stores import BackupsNotReady, ones_turn
 from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.refusals import Refused
 from app.times import aware
 
 NOT_SET_UP = "Backups aren't set up yet. Ask the platform's admin."
@@ -93,7 +94,7 @@ async def is_ready(session: AsyncSession) -> bool:
 async def environment(session: AsyncSession, tenant_id: str | None, environment_id: str) -> Environment:
     found = await session.get(Environment, environment_id)
     if found is None or found.tenant_id != (tenant_id or ""):
-        raise BackupNotFound(environment_id)
+        raise BackupNotFound
     return found
 
 
@@ -149,7 +150,7 @@ async def set_plan(
     await environment(session, tenant_id, environment_id)
     known = set(await stacks_in(session, tenant_id, environment_id))
     if unknown := sorted(set(paused_apps) - known):
-        raise ValueError(f"There is no app called {unknown[0]} here.")
+        raise Refused(f"There is no app called {unknown[0]} here.", 422)
     plan = await session.get(BackupPlan, environment_id)
     if plan is None:
         plan = BackupPlan.default(environment_id, tenant_id)
@@ -269,7 +270,7 @@ async def of_the_mail(session: AsyncSession) -> list[Backup]:
 
 async def set_mail_hours(session: AsyncSession, hours: int) -> BackupStorage:
     if hours not in MAIL_HOURS:
-        raise ValueError("Mail is backed up every 6 hours or once a day.")
+        raise Refused("Mail is backed up every 6 hours or once a day.", 422)
     storage = await session.get(BackupStorage, 1)
     if storage is None:
         storage = BackupStorage(id=1)
@@ -295,7 +296,7 @@ async def delete_now(runner: BackupRunner, backup_id: str) -> Backup:
     async with session_scope() as session:
         backup = await session.get(Backup, backup_id)
         if backup is None:
-            raise BackupNotFound(backup_id)
+            raise BackupNotFound
         used = await session.scalar(
             select(MailboxRestore.id).where(
                 MailboxRestore.backup_id == backup_id, MailboxRestore.status.in_([WAITING, RUNNING])

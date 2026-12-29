@@ -74,6 +74,7 @@ from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.http import ProviderAPIError
 from app.services.placement import taken, why_taken
+from app.services.refusals import Refused
 from app.services.secrets import decrypt, encrypt
 from app.services.stack_names import is_reserved, stack_owner
 
@@ -108,7 +109,7 @@ UpstreamProbe = Callable[[str, str], Awaitable[str]]  # (proxy_url, vhost) -> an
 Sleep = Callable[[float], Awaitable[None]]
 SessionFactory = Callable[[], Any]
 
-# Background steps must outlive the request that started them (see deploys/service.py).
+# Background steps must outlive the request that started them (see deploys/running.py).
 _background_tasks: set[asyncio.Task] = set()
 
 
@@ -118,11 +119,8 @@ def spawn_background(coro) -> None:
     task.add_done_callback(_background_tasks.discard)
 
 
-class ImporterError(Exception):
-    def __init__(self, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status_code = status_code
+class ImporterError(Refused):
+    pass
 
 
 def default_stacks_dir() -> str:

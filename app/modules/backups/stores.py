@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db import session_scope
 from app.models.backup import BackupStorage, BackupStore
+from app.services.refusals import Refused
 from app.services.restic import Repo, Restic, away, here
 from app.services.secrets import decrypt, encrypt
 
@@ -22,8 +23,8 @@ _A_MOMENT = 1.0
 _turns: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 
 
-class BackupsNotReady(RuntimeError):
-    """In words for people."""
+class BackupsNotReady(Refused):
+    status_code = 409
 
 
 @asynccontextmanager

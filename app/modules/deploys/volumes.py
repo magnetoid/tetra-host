@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.models import AdminUser
 from app.models.team import TEAM_MANAGERS
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
-from app.modules.deploys.service import DeploysService
+from app.modules.deploys.records import preview_of
 from app.services.app_origin import NOT_FROM_GIT, app_origin
 from app.services.app_turns import (
     one_at_a_time,
@@ -70,7 +70,7 @@ class VolumesOfApp:
         """No container is started to find anything out. While files are copied Docker may not
         answer at all, and the names are still shown."""
         from_git = await self._from_git()
-        preview = await DeploysService._preview(self.session, self.tenant_id, self.project)
+        preview = await preview_of(self.session, self.tenant_id, self.project)
         rows = await self.rows.all(self.tenant_id, preview.project if preview else self.project)
         try:
             mounts = await asyncio.wait_for(self.engine.stack_mounts(self.project), LIST_STACKS_SECONDS)
@@ -113,7 +113,7 @@ class VolumesOfApp:
             raise _refuse("Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).", 403)
         if not await self._from_git():
             raise _refuse(NOT_FROM_GIT, 409)
-        if await DeploysService._preview(self.session, self.tenant_id, self.project) is not None:
+        if await preview_of(self.session, self.tenant_id, self.project) is not None:
             raise _refuse(PREVIEW, 409)
 
     async def add(self, name: str, path: str) -> Volume:
