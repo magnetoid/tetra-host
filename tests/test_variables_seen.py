@@ -1,5 +1,6 @@
 """The panel knows whether an app that runs has the variables that are saved."""
 
+import asyncio
 import json
 
 import pytest
@@ -16,6 +17,7 @@ from app.modules.workspaces.service import WorkspaceService
 from app.services import secrets
 from app.services.docker_engine import DockerEngineError
 from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
+from tests.plugin_people import seed_people, team_id
 from tests.test_deploy_volumes import disks, interrupted, keep, run  # noqa: F401
 
 SAVED = Waiting(False, "", [])
@@ -294,6 +296,26 @@ def test_one_alone_is_named_alone(client):
         assert problem.value.message == "The panel can't read the variable COLOR any more. Enter it again, then deploy."
 
     run(client, scenario)
+
+
+# ── Asked for by its stack name ────────────────────────────────────────────
+
+
+def test_the_cli_and_ai_apps_ask_by_the_apps_name(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        await save(team, COLOR="red")
+
+    people = seed_people(client)
+
+    async def go():
+        await scenario(await team_id("acme"))
+
+    asyncio.run(go())
+    path = "/api/v1/deploys/blog/env/waiting"
+    assert client.get(path, headers=people.member).json() == {"waiting": True, "applies": FIRST, "unreadable": []}
+    nobody_knows = {"waiting": None, "applies": "", "unreadable": []}
+    assert client.get(path, headers=people.other).json() == nobody_knows, "another team's app"
 
 
 # ── The column ─────────────────────────────────────────────────────────────

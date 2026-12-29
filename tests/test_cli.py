@@ -1677,6 +1677,30 @@ def test_main_env_refs_prints_placeholders(monkeypatch, capsys):
     assert "${{blog-db.url}}" in out and "${{blog-db.host}}" in out
 
 
+@pytest.mark.parametrize(("answer", "said"), [
+    ({"waiting": False, "applies": "", "unreadable": []}, ""),
+    ({"waiting": None, "applies": "abc123", "unreadable": []}, ""),
+    ({"waiting": True, "applies": "abc123", "unreadable": []},
+     "Changes wait. The app gets them with its next deployment, not with a restart.\n"
+     "Apply them without newer code: tetra deploys redeploy blog --commit abc123\n"),
+    ({"waiting": True, "applies": "", "unreadable": []},
+     "Changes wait. The app gets them with its next deployment, not with a restart.\n"
+     "Deploy its newest code: tetra deploys redeploy blog\n"),
+    ({"waiting": None, "applies": "", "unreadable": ["KEY", "URL"]},
+     "Enter again: KEY, URL. The panel can't read or fill them in, and a deployment would fail.\n"),
+    (None, ""),  # a panel from before this
+])
+def test_env_list_says_whether_changes_wait(monkeypatch, capsys, answer, said):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/env/waiting"):
+            return httpx.Response(200, json=answer) if answer else httpx.Response(405, json={"detail": "Method Not Allowed"})
+        return httpx.Response(200, json=[{"key": "KEY", "value": "v"}])
+
+    monkeypatch.setattr(cli_panel, "client", lambda: make_client(handler))
+    assert main(["deploys", "env", "list", "blog"]) == 0
+    assert capsys.readouterr().out == "KEY=v\n" + said
+
+
 def test_main_env_list_shows_references(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

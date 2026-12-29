@@ -1296,6 +1296,15 @@
     "request": null,
     "response": "list[AppEnvVarSummary]"
   },
+  "GET /api/v1/deploys/{project}/env/waiting": {
+    "operationId": "api_deploy_env_waiting_api_v1_deploys__project__env_waiting_get",
+    "parameters": [
+      "header:authorization",
+      "path:project!"
+    ],
+    "request": null,
+    "response": "EnvWaitingOut"
+  },
   "GET /api/v1/deploys/{project}/references": {
     "operationId": "api_deploy_references_api_v1_deploys__project__references_get",
     "parameters": [

@@ -153,12 +153,14 @@ class PartOut(Out):
 
 
 class AppDetailOut(Out):
-    """``parts_note`` says why there are no parts, when that isn't because the app never ran."""
+    """``parts_note`` says why there are no parts, when that isn't because the app never ran.
+    ``waiting``: whether its variables were changed since it was deployed."""
 
     service: ServiceOut
     live: DeploymentOut | None
     parts: list[PartOut]
     parts_note: str = ""
+    waiting: bool | None
 
 
 class AppAddedOut(Out):
@@ -214,6 +216,12 @@ class VariablesOut(Out):
     # A preview uses the variables of its app.
     read_only: bool
     references: list[ReferenceOut]
+    # Whether the app runs with others than these. None: nobody knows.
+    waiting: bool | None
+    # The commit to deploy to apply them without newer code. Empty when there is none.
+    applies: str
+    # Those to enter again: they can't be read or filled in, and a deployment would fail.
+    unreadable: list[str]
 
 
 def live_since(d: Deployment) -> datetime | None:

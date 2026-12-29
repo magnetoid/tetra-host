@@ -42,6 +42,7 @@ from app.modules.deploys.app_settings import (
 )
 from app.modules.deploys.records import previews_of
 from app.modules.deploys.service import DeploysService
+from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.volumes import VolumesOfApp, may_change
 from app.modules.workspaces.references import Reference, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
@@ -568,7 +569,8 @@ class ConsoleService:
                 logger.info("console: parts of '%s' not read: %s", app.external_id, exc)
                 note = "The server couldn't be asked for the parts just now."
         return view.AppDetailOut(
-            service=service, live=await self.live_of(app.external_id), parts=parts, parts_note=note
+            service=service, live=await self.live_of(app.external_id), parts=parts, parts_note=note,
+            waiting=(await waiting(self.session, self.team, app.external_id)).changes,
         )
 
     @staticmethod

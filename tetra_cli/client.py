@@ -744,6 +744,17 @@ class TetraClient:
     def deploy_env(self, project: str) -> Any:
         return self._request("GET", f"/deploys/{project}/env")
 
+    def variables_waiting(self, project: str) -> dict[str, Any]:
+        """Whether changes to an app's variables wait for a deployment. Empty when the panel is from
+        before it could say."""
+        try:
+            answer = self._request("GET", f"/deploys/{project}/env/waiting")
+        except TetraError as exc:
+            if exc.status not in (404, 405):
+                raise
+            answer = {}
+        return answer if isinstance(answer, dict) else {}
+
     def deploy_env_set(
         self, project: str, key: str, value: str, is_secret: bool = False, is_build_time: bool = False
     ) -> Any:

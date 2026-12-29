@@ -51,7 +51,7 @@ def test_an_app_from_git(shop, containers):  # noqa: F811
     assert seen.status_code == 200, seen.text
     body, project = seen.json(), shop.call("GET").json()
     assert body == {
-        "service": project["services"][0], "live": project["live"], "partsNote": "",
+        "service": project["services"][0], "live": project["live"], "partsNote": "", "waiting": False,
         "parts": [{"name": "app", "image": f"tetra-shop:{FIRST[:12]}", "state": "running"}],
     }
 

@@ -192,8 +192,9 @@ def test_variables(client, shop):
         "variables": [
             {"key": "KEY", "value": None, "secret": True}, {"key": "PLAIN", "value": "a$b", "secret": False},
         ],
-        "readOnly": False, "references": [],
+        "readOnly": False, "references": [], "waiting": True, "applies": FIRST, "unreadable": [],
     }
+    assert shop.call("GET", "/apps/shop").json()["waiting"] is True
     assert "hush" not in shop.call("GET", "/variables").text
     for bad in ("1A", "A-B", "", "A B"):
         # One bad name stops all of them.
@@ -202,6 +203,9 @@ def test_variables(client, shop):
     assert len(shop.call("GET", "/variables").json()["variables"]) == 2
     assert [v["key"] for v in shop.call("DELETE", "/variables/KEY").json()["variables"]] == ["PLAIN"]
     assert shop.call("DELETE", "/variables/KEY").status_code == 404
+    taken_back = shop.call("DELETE", "/variables/PLAIN").json()
+    assert (taken_back["waiting"], taken_back["applies"]) == (False, "")
+    assert shop.call("GET", "/apps/shop").json()["waiting"] is False
 
 
 def test_logs_and_a_silent_docker(client, shop):

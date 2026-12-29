@@ -16,7 +16,11 @@ def _set_env_var(client: TetraClient, a: dict) -> dict:
     client.deploy_env_set(
         a["project"], a["key"], a["value"], is_secret=bool(a.get("is_secret", False))
     )
-    return {"project": a["project"], "key": a["key"], "saved": True, "applies": "on the next deploy"}
+    saved = {
+        "project": a["project"], "key": a["key"], "saved": True, "applies": "on the next deploy, not on a restart",
+    }
+    commit = client.variables_waiting(a["project"]).get("applies")
+    return saved | ({"redeploy_app_with_commit": commit} if commit else {})
 
 
 TOOLS: list[dict[str, Any]] = [
@@ -105,6 +109,16 @@ TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.deploy_references(a["project"]),
     },
     {
+        "name": "variables_waiting",
+        "description": "Whether an app runs with other environment variables than those that are saved "
+        "(null: nobody knows). A restart doesn't bring them, a deployment does: redeploy_app with "
+        "the commit in 'applies' brings them without newer code. 'unreadable' names those that a "
+        "person has to enter again first.",
+        "inputSchema": schema(project_arg("App/project name"), ["project"]),
+        "write": False,
+        "handler": lambda c, a: c.variables_waiting(a["project"]),
+    },
+    {
         "name": "check_repository",
         "description": (
             "Whether the team's deploys can read a Git repository now, and the public half of its deploy "
@@ -172,7 +186,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "redeploy_app",
-        "description": "Build an app from Git again and put it live (async; returns the deployment id).",
+        "description": "Build an app from Git again and put it live (async; returns the deployment id). "
+                       "With the commit that variables_waiting gives it only applies changed variables.",
         "inputSchema": schema(
             {"project": {"type": "string", "description": "App stack name"},
              "commit": {"type": "string",
@@ -237,7 +252,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "restart_app",
-        "description": "Restart an app's containers (same version, no rebuild).",
+        "description": "Restart an app's containers: the same version with the variables it has, no rebuild. "
+                       "Refused while a deployment of the app waits or works.",
         "inputSchema": schema({**project_arg("App/project name"), **CONFIRM}, ["project", "confirm"]),
         "write": True,
         "handler": lambda c, a: c.apps_restart(a["project"]),
