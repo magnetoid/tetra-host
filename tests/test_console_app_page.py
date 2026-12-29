@@ -168,3 +168,14 @@ def test_a_version_that_failed_after_it_took_over_is_what_visitors_see(client, s
     assert asyncio.run(the_only_one()) == 4000
     [seen] = client.get("/api/v1/console/projects", headers=shop.people.owner).json()
     assert (seen["state"], seen["address"]) == ("live", "shop.apps.example")
+
+
+def test_its_parts_run_while_a_backup_reads_their_files(shop, containers, monkeypatch):  # noqa: F811
+    containers["shop"] = [{"Service": "app", "State": "paused"}, {"Service": "db", "State": "running"}]
+
+    def parts() -> list[str]:
+        return [p["state"] for p in shop.call("GET", "/apps/shop").json()["parts"]]
+
+    assert parts() == ["paused", "running"]
+    monkeypatch.setattr("app.modules.console.service.all_standing_still", lambda: {"shop"})
+    assert parts() == ["running", "running"]

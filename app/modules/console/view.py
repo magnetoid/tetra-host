@@ -235,8 +235,9 @@ def kept_images(rows: Sequence[Deployment], keep: int | None) -> set[str]:
     return set(list(dict.fromkeys(d.image for d in reversed(ready)))[:keep])
 
 
-def view_parts(containers: Sequence[dict], *, runs: bool) -> list[PartOut]:
-    """By name. When nothing of the app runs, how each part took being stopped says nothing."""
+def view_parts(containers: Sequence[dict], *, runs: bool, pausing: bool = False) -> list[PartOut]:
+    """By name. When nothing of the app runs, how each part took being stopped says nothing.
+    ``pausing``: a backup reads its files right now, so what is paused goes on by itself."""
     parts: list[StackPart] = []
     images: dict[str, str] = {}
     for container in containers:
@@ -244,6 +245,8 @@ def view_parts(containers: Sequence[dict], *, runs: bool) -> list[PartOut]:
         if not name:
             continue
         said = str(container.get("State") or "")
+        if pausing and said == "paused":
+            said = "running"
         parts.append(StackPart("", name, said, code if isinstance(code, int) else None))
         if name not in images or said == "running":
             # A name and password may be in front of the registry. Nobody needs to see those.

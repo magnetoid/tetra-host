@@ -4,7 +4,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 _BUSY = {"restoring": "being restored", "starting": "starting", "deploying": "deploying now"}
-_PART = {"failed": "stopped with an error", "crashing": "keeps crashing"}
+_PART = {
+    "failed": "stopped with an error", "crashing": "keeps crashing", "paused": "stands still since its backup",
+    "unknown": "can't be checked now",
+}
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -31,7 +34,7 @@ def how_it_is(service: dict[str, Any]) -> str:
     elif service.get("crashing"):  # a panel from before
         return "keeps crashing"
     app = service["kind"] == "app"
-    if app and state != "running" and not service.get("liveSince"):
+    if app and state != "running" and not service.get("everRan", True):
         return "not live yet"
     if state == "unknown":
         return "can't be checked now"

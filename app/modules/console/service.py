@@ -563,7 +563,7 @@ class ConsoleService:
                     raise TimeoutError
                 parts = view.view_parts(await asyncio.wait_for(
                     self.deploys.tools.engine.stack_ps(app.external_id), LIST_STACKS_SECONDS
-                ), runs=service.state == "running")
+                ), runs=service.state == "running", pausing=app.external_id in all_standing_still())
             except (DockerEngineError, TimeoutError) as exc:
                 logger.info("console: parts of '%s' not read: %s", app.external_id, exc)
                 note = "The server couldn't be asked for the parts just now."
