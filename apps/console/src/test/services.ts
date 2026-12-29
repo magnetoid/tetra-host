@@ -2,7 +2,7 @@ import type { Problem, ProjectDetail, Service } from "@/contract/projects"
 
 export const app = (more: Partial<Service> = {}): Service => ({
   id: "s1", kind: "app", name: "website", ref: "website", detail: "App from Git", state: "running", address: "shop.example",
-  origin: "git", everRan: true, deploying: false, crashing: false, liveSince: "2026-12-24T09:00:00Z", busy: null, problems: [], ...more,
+  origin: "git", everRan: true, deploying: false, coming: null, crashing: false, liveSince: "2026-12-24T09:00:00Z", busy: null, problems: [], ...more,
 })
 export const database = (more: Partial<Service> = {}): Service => app({
   id: "s2", kind: "database", name: "main-db", ref: "db-1", detail: "Postgres 17", address: null, origin: null, liveSince: null, ...more,

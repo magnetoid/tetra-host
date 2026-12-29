@@ -86,6 +86,15 @@ class ProjectProblemOut(ServiceProblemOut):
     main: bool
 
 
+class ComingOut(Out):
+    """A deployment that waits or works. Meanwhile the app can't be started, stopped or restarted."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    deployment: str
+    can_cancel: bool
+
+
 class ServiceOut(Out):
     id: str
     kind: Literal["app", "database"]
@@ -101,6 +110,7 @@ class ServiceOut(Out):
     ever_ran: bool
     # A new version of the app is on its way, and since when the one before it is live.
     deploying: bool = False
+    coming: ComingOut | None = None
     # Nothing of it runs: Docker starts it again and again, because it keeps stopping.
     crashing: bool = False
     live_since: datetime | None = None

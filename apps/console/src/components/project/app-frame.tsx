@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
 import { segmentOf, type Capabilities } from "@/contract/plugins"
-import { canChangeServices, findItem, fitsApp, getCapabilities } from "@/lib/capabilities"
+import { findItem, fitsApp, getCapabilities, rightsIn } from "@/lib/capabilities"
 import { findProject } from "@/lib/find-project"
 import { appLink, projectLink } from "@/lib/project-link"
 import { firstOfEach, type Search } from "@/lib/search"
@@ -60,10 +60,7 @@ export async function AppFrame({
   const item = findItem(capabilities, "app_tabs", tab)
   return (
     <>
-      <AppHeader
-        project={project} service={service} tabs={tabs} tab={tab}
-        canChange={canChangeServices(capabilities, project)}
-      />
+      <AppHeader project={project} service={service} tabs={tabs} tab={tab} rights={rightsIn(capabilities, project)} />
       <Page underTabs>
         {!item ? (
           <SwitchedOff role={capabilities.person.role} />

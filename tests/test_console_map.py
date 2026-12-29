@@ -77,11 +77,11 @@ def _variables(**values: str) -> None:
     asyncio.run(add())
 
 
-def _deployed(status: str, *steps: tuple[str, str]) -> str:
+def _deployed(status: str, *steps: tuple[str, str], kind: str = "deployment") -> str:
     async def add() -> str:
         async with session_scope() as session:
             row = Deployment(
-                tenant_id=await team_id("acme"), project="shop", status=status, builder="dockerfile", port=3000,
+                tenant_id=await team_id("acme"), project="shop", status=status, builder="dockerfile", port=3000, kind=kind,
                 steps=[{"name": name, "state": state, "seconds": 1, "line": 0} for name, state in steps],
             )
             session.add(row)

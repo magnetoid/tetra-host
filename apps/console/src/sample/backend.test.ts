@@ -5,7 +5,7 @@ import type { ProjectMapData } from "@/contract/map"
 import type { MailBackups, MailboxBackups, MailboxChanged, MailboxRestoreStarted, MailDomainDetail, MailSetup } from "@/contract/mail"
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
-import type { AppDetail, Deployment, ProjectDetail, ProjectSummary } from "@/contract/projects"
+import type { AppDetail, Deployment, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
 import type { Plan, PlanInput, TeamCredit } from "@/contract/usage"
 
 import { handle } from "./backend"
@@ -693,6 +693,27 @@ describe("one app of a project", () => {
     expect((app("atlas-docs", "api", "", at(1)).body as AppDetail).live).toEqual(before)
   })
 
+  it("can't be stopped while it is deployed, and says which deployment that is", () => {
+    const { id } = deploy("harbor-cafe", "web").body as Deployment
+    const web = (now: Date) => project("harbor-cafe", now).services.find((s) => s.name === "web")!
+    expect(web(at(1)).coming).toEqual({ deployment: id, canCancel: true })
+    const refused = call("POST", "/apps/web/stop", undefined, at(1))
+    expect(refused.status).toBe(409)
+    expect(refused.body).toEqual({ detail: "web is being deployed. Try again when that is done." })
+    expect(web(at(600)).coming).toBeNull()
+    expect(call("POST", "/apps/web/stop", undefined, at(600)).status).toBe(200)
+  })
+
+  it("is started by the next version that goes live", () => {
+    const web = (now: Date) => project("harbor-cafe", now).services.find((s) => s.name === "web")!
+    web(start)
+    call("POST", "/apps/web/stop")
+    expect(web(at(1)).state).toBe("stopped")
+    deploy("harbor-cafe", "web", at(2))
+    expect(web(at(3)).state).toBe("stopped")
+    expect(web(at(600)).state).toBe("running")
+  })
+
   it("isn't found in another project or environment", () => {
     for (const [slug, name, query] of [["harbor-cafe", "api", ""], ["harbor-cafe", "database", ""], ["atlas-docs", "web", "?env=gone"]]) {
       expect(app(slug, name, query).status).toBe(404)
@@ -703,5 +724,43 @@ describe("one app of a project", () => {
     const errors = (slug: string, query: string) => call("GET", `/console/projects/${slug}/cards/errors${query}`)
     expect(errors("atlas-docs", "?env=production&app=api").body).toMatchObject({ app: "api", count: 0 })
     expect(errors("atlas-docs", "?env=production&app=nope").status).toBe(404)
+  })
+})
+
+describe("variables that wait", () => {
+  const path = (slug: string, env = "production") => `/console/projects/${slug}/variables?env=${env}&app=web`
+  const variables = (slug: string, now = start, env?: string) => call("GET", path(slug, env), undefined, now).body as Variables
+  const save = (value: string, now = start) =>
+    call("PUT", path("harbor-cafe"), { variables: [{ key: "SITE_NAME", value, secret: false }] }, now)
+  const live = (now = start) => project("harbor-cafe", now).live!
+
+  it("wait until a version gets them, and applying builds the commit that is live", () => {
+    expect(variables("harbor-cafe")).toMatchObject({ waiting: false, applies: "" })
+    save("Cafe")
+    expect(variables("harbor-cafe")).toMatchObject({ waiting: true, applies: live().commit })
+    call("POST", "/console/projects/harbor-cafe/deploy", { env: "production", app: "web", commit: live().commit }, at(1))
+    expect(variables("harbor-cafe", at(2)).waiting).toBe(true)
+    expect(variables("harbor-cafe", at(600))).toMatchObject({ waiting: false, applies: "" })
+    expect(live(at(600)).commit).toBe(live().commit)
+  })
+
+  it("don't when they were taken back, and a restart doesn't bring them", () => {
+    save("Cafe")
+    call("POST", "/apps/web/restart")
+    expect(variables("harbor-cafe").waiting).toBe(true)
+    save("Harbor Cafe")
+    expect(variables("harbor-cafe").waiting).toBe(false)
+  })
+
+  it("aren't known for an app that isn't from Git, and can't be applied in a preview", () => {
+    expect(variables("old-journal")).toMatchObject({ waiting: null, applies: "", unreadable: [] })
+    save("Cafe")
+    expect(variables("harbor-cafe", start, "new-menu")).toMatchObject({ waiting: true, applies: "" })
+  })
+
+  it("name the ones that can't be read", () => {
+    addHardCase(store, start)
+    const { slug } = store.projects.at(-1)!
+    expect(variables(slug)).toMatchObject({ waiting: null, applies: "", unreadable: ["WRITTEN_WITH_ANOTHER_SECRET"] })
   })
 })

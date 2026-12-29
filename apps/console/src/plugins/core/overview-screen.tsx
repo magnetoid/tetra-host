@@ -9,7 +9,7 @@ import { StaysCurrent } from "@/components/project/use-refresh-while"
 import { Card } from "@/components/ui/card"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
-import { canChangeServices, getCapabilities, newServices } from "@/lib/capabilities"
+import { getCapabilities, newServices, rightsIn } from "@/lib/capabilities"
 import { overviewView, VIEW_COOKIE } from "@/lib/overview-view"
 
 import type { ProjectScreenProps } from "../registry"
@@ -82,9 +82,6 @@ function rowOf(project: ProjectDetail, service: Service, capabilities: Capabilit
       </>
     ) : detail,
     state: stateOf(project, service, capabilities.items.service_pages),
-    // A database's actions are the Databases plugin's, so they go with it.
-    menu: canChangeServices(capabilities, project) && (service.kind === "app" || capabilities.plugins.includes("databases"))
-      ? <ServiceMenu project={project.slug} env={project.environment.slug} service={service} />
-      : null,
+    menu: <ServiceMenu project={project.slug} env={project.environment.slug} service={service} rights={rightsIn(capabilities, project)} />,
   }
 }

@@ -6,6 +6,7 @@ import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { appTab } from "@/test/app-pages"
 import { now } from "@/test/deployments"
+import { offered } from "@/test/menu"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -228,26 +229,55 @@ it("shows this app's own errors", async () => {
   expect(await screen.findByText("None since the last deployment")).toBeInTheDocument()
 })
 
-describe("start, stop and restart", () => {
+describe("what can be done with it", () => {
   const actions = () => screen.queryByRole("button", { name: "Actions for web" })
-
-  it("are in the header of an app that isn't from Git", async () => {
-    await open("old-journal")
+  const inMenu = async () => {
     await userEvent.click(actions()!)
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Start", "Stop", "Restart"])
-    await userEvent.click(screen.getByRole("menuitem", { name: "Restart" }))
+    return offered()
+  }
+
+  it("is in the header: a button, and the rest beside it", async () => {
+    await open("harbor-cafe")
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument()
+    expect(await inMenu()).toEqual(["Restart", "Stop"])
+    cleanup()
+    await open("old-journal")
+    expect(await inMenu()).toEqual(["Stop"])
+    await userEvent.keyboard("{Escape}")
+    await userEvent.click(screen.getByRole("button", { name: "Restart" }))
     expect(api).toHaveBeenCalledWith("/apps/web/restart", { method: "POST" })
   })
 
-  it("aren't for one from Git, nor for members", async () => {
-    await open("harbor-cafe")
+  it("is only Deploy for members and in a preview", async () => {
+    await open("harbor-cafe", { env: "new-menu" })
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument()
     expect(actions()).not.toBeInTheDocument()
     cleanup()
     refused.role = "member"
-    await open("old-journal")
+    await open("harbor-cafe")
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument()
     expect(actions()).not.toBeInTheDocument()
+    cleanup()
+    await open("old-journal")
+    expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument()
     expect(within(screen.getByRole("navigation", { name: "App" })).getAllByRole("link")).toHaveLength(5)
   })
+})
+
+it("says that changes to its variables wait", async () => {
+  await open("harbor-cafe")
+  expect(screen.queryByText(/Its variables were changed/)).not.toBeInTheDocument()
+  cleanup()
+  await backend("/console/projects/harbor-cafe/variables?env=production&app=web", {
+    method: "PUT", body: { variables: [{ key: "SITE_NAME", value: "Cafe", secret: false }] },
+  })
+  await open("harbor-cafe")
+  expect(screen.getByText(/Its variables were changed. The app gets them with its next deployment/)).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "See the variables" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/variables")
+  cleanup()
+  // A preview follows the variables of its app, and nothing is done about that here.
+  await open("harbor-cafe", { env: "new-menu" })
+  expect(screen.queryByText(/Its variables were changed/)).not.toBeInTheDocument()
 })
 
 it("stays current", async () => {

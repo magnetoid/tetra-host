@@ -6,6 +6,7 @@ import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { now } from "@/test/deployments"
+import { offered } from "@/test/menu"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -257,10 +258,10 @@ describe("a service's menu", () => {
     expect(api).toHaveBeenCalledWith("/apps/web/restart", { method: "POST" })
   })
 
-  it("deploys a Git app, which is how it is started", async () => {
+  it("deploys a Git app", async () => {
     await open("harbor-cafe")
     await menu("web")
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Deploy", "Remove"])
+    expect(offered()).toEqual(["Deploy", "Restart", "Stop", "Remove"])
     await userEvent.click(screen.getByRole("menuitem", { name: "Deploy" }))
     expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deploy", { method: "POST", body: { env: "production", app: "web" } })
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/apps\/web\/deployments\?id=/)))
@@ -277,7 +278,39 @@ describe("a service's menu", () => {
     await backend("/plugins/templates", { method: "PUT", body: { enabled: false } })
     await open("old-journal")
     await menu("web")
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Start", "Stop", "Restart", "Remove"])
+    expect(offered()).toEqual(["Restart", "Stop", "Remove"])
+  })
+
+  it("only deploys for a member and in a preview", async () => {
+    refused.role = "member"
+    await open("harbor-cafe")
+    await menu("web")
+    expect(offered()).toEqual(["Deploy"])
+    await userEvent.keyboard("{Escape}")
+    expect(services().queryByRole("button", { name: "Actions for database" })).not.toBeInTheDocument()
+    cleanup()
+    refused.role = ""
+    await open("harbor-cafe", { env: "new-menu" })
+    await menu("web")
+    expect(offered()).toEqual(["Deploy"])
+  })
+
+  it("starts what was stopped, after which it has Stop again", async () => {
+    await open("harbor-cafe")
+    await menu("web")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Stop" }))
+    await userEvent.click(within(screen.getByRole("alertdialog", { name: "Stop web?" })).getByRole("button", { name: "Stop" }))
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+    cleanup()
+    await open("harbor-cafe")
+    expect(services().getByText("Stopped")).toBeInTheDocument()
+    await menu("web")
+    expect(offered()).toEqual(["Deploy", "Start", "Remove"])
+    await userEvent.click(screen.getByRole("menuitem", { name: "Start" }))
+    cleanup()
+    await open("harbor-cafe")
+    await menu("web")
+    expect(offered()).toEqual(["Deploy", "Restart", "Stop", "Remove"])
   })
 })
 

@@ -57,7 +57,7 @@ async def _problems(console: ConsoleService, services: list[WorkspaceApp]) -> li
     return [
         view.ProblemOut(service=s.id, what=failed.what, deployment=failed.id)
         for s in apps
-        if (found := histories.get(s.external_id)) and not found.deploying and (failed := found.failed)
+        if (found := histories.get(s.external_id)) and not found.coming and (failed := found.failed)
     ]
 
 

@@ -49,6 +49,12 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
           </span>
         </p>
       )}
+      {!preview && detail.waiting && (
+        <p className="rounded-lg bg-status-live-soft px-3.5 py-2.5">
+          Its variables were changed. The app gets them with its next deployment, not with a restart.{" "}
+          <Link href={appLink(slug, app, "variables", { env })} className="text-link underline">See the variables</Link>
+        </p>
+      )}
       <LiveVersion project={slug} environment={environment} service={service} live={detail.live} last={fromGit ? deployments[0] : undefined} />
       {!preview && deployments.length > 0 && (
         <VersionHistory

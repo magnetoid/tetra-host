@@ -34,6 +34,7 @@ import { newcomers, team } from "./team"
 import { templates } from "./templates"
 import { changeVolumes, volumesOf } from "./volumes"
 import { teamsUse } from "./usage"
+import { given, rememberGiven, waitingOf } from "./waiting"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const WINDOW_DAYS = 30
@@ -141,20 +142,25 @@ function opensAt(project: StoredProject, env: string, app: string): string | nul
 }
 
 function viewService(project: StoredProject, stored: StoredService, now: Date): Service {
-  const { env, wrong, busy = null, ...service } = stored
-  const how = { crashing: wrong === CRASHES, problems: problemsOf(project, stored, now) }
-  if (service.kind === "database") return { ...service, ...how, busy, ref: service.id, address: null, deploying: false, liveSince: null }
-  const all = inApp(project, env, service.name)
+  const { env, wrong, busy = null, stoppedAt, ...service } = stored
+  const all = service.kind === "app" ? inApp(project, env, service.name) : []
   const live = liveVersions(all, now)[0]
-  const deploying = all.some((d) => isRunning(d, now))
+  const liveSince = live ? viewDeployment(live, all, now).liveAt : null
+  if (stoppedAt && liveSince && new Date(liveSince) > stoppedAt) service.state = "running"
+  const how = { crashing: wrong === CRASHES, problems: problemsOf(project, { ...stored, ...service }, now) }
+  if (service.kind === "database") {
+    return { ...service, ...how, busy, ref: service.id, address: null, deploying: false, coming: null, liveSince: null }
+  }
+  const coming = all.findLast((d) => isRunning(d, now))
   return {
-    ...service, ...how, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null,
-    deploying, busy: deploying ? "deploying" : busy, liveSince: live ? viewDeployment(live, all, now).liveAt : null,
+    ...service, ...how, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null, liveSince,
+    deploying: coming !== undefined, busy: coming ? "deploying" : busy,
+    coming: coming ? { deployment: coming.id, canCancel: canCancel(coming, now) } : null,
   }
 }
 
 /** Made up: an app from Git is one container, any other also has a database, and an imported one a helper that did its work and ended. */
-function partsOf(service: StoredService): Part[] {
+function partsOf(service: Service): Part[] {
   const { state } = service
   if (!service.everRan) return []
   if (service.origin === "git") return [{ name: "app", image: `tetra-${service.name}:9d51c7e20`, state }]
@@ -164,19 +170,21 @@ function partsOf(service: StoredService): Part[] {
 
 function appDetail(project: StoredProject, env: string, name: string, now: Date): Answer {
   if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
-  const service = project.services.find((s) => s.kind === "app" && s.env === env && s.name === name)
-  if (!service) return refuse(404, "App not found.")
+  const stored = project.services.find((s) => s.kind === "app" && s.env === env && s.name === name)
+  if (!stored) return refuse(404, "App not found.")
+  const service = viewService(project, stored, now)
   const all = inApp(project, env, name)
   const live = liveVersions(all, now)[0]
   return ok({
-    service: viewService(project, service, now), live: live ? viewDeployment(live, all, now) : null,
-    parts: partsOf(service), partsNote: "",
+    service, live: live ? viewDeployment(live, all, now) : null,
+    parts: partsOf(service), partsNote: "", waiting: waitingOf(project, env, name, now).waiting,
   } satisfies AppDetail)
 }
 
 function detail(store: Store, project: StoredProject, envSlug: string, now: Date): Answer {
   const environment = project.environments.find((e) => e.slug === envSlug)
   if (!environment) return refuse(404, "This environment no longer exists.")
+  store.seen = { slug: project.slug, env: envSlug }
   const services = project.services.filter((s) => s.env === envSlug)
   const all = inApp(project, envSlug, project.mainApp)
   const live = liveVersions(all, now)[0]
@@ -222,7 +230,7 @@ function start(
   if (inApp(project, env, app).some((d) => isRunning(d, now))) return refuse(409, "A deployment is already running.")
   const deployment: StoredDeployment = {
     id: `d${++store.counter}`, env, app, author: PERSON.name, startedAt: now, cancelledAt: null,
-    timing: SAMPLE_TIMING, ...what,
+    timing: SAMPLE_TIMING, got: given(project, app), ...what,
   }
   project.deployments.push(deployment)
   return ok(viewDeployment(deployment, inApp(project, env, app), now), 201)
@@ -516,27 +524,29 @@ function addApp(store: Store, into: StoredProject | null, body: Record<string, s
   return ok({ slug: project.slug, app, deploymentId: (started.body as { id: string }).id } satisfies AppAdded, 201)
 }
 
-function variables(project: StoredProject, env: string, app: string, method: string, key: string | undefined, body: unknown): Answer {
+function variables(project: StoredProject, env: string, app: string, method: string, key: string | undefined, body: unknown, now: Date): Answer {
   const readOnly = project.environments.find((e) => e.slug === env)?.kind === "preview"
   const own = (project.variables[app] ??= [])
   if (method !== "GET" && readOnly) return refuse(409, "A preview uses the variables of its app. Change them there.")
+  if (method !== "GET") rememberGiven(project, app)
   if (method === "PUT") {
-    const given = (body as { variables: StoredProject["variables"][string] }).variables
-    const bad = given.find((v) => !VARIABLE_NAME.test(v.key))
+    const entered = (body as { variables: StoredProject["variables"][string] }).variables
+    const bad = entered.find((v) => !VARIABLE_NAME.test(v.key))
     if (bad) return refuse(422, `"${bad.key}" can't be a name. Use letters, digits and _, and don't start with a digit.`)
-    const kept = own.filter((v) => !given.some((g) => g.key === v.key))
-    project.variables[app] = [...kept, ...given].sort((a, b) => (a.key < b.key ? -1 : 1))
+    const kept = own.filter((v) => !entered.some((e) => e.key === v.key))
+    project.variables[app] = [...kept, ...entered].sort((a, b) => (a.key < b.key ? -1 : 1))
   }
   if (method === "DELETE") {
     if (!own.some((v) => v.key === key)) return refuse(404, "Variable not found.")
     project.variables[app] = own.filter((v) => v.key !== key)
   }
   return ok({
-    variables: project.variables[app].map((v) => ({ ...v, value: v.secret ? null : v.value })),
+    variables: project.variables[app].map(({ key, value, secret }) => ({ key, value: secret ? null : value, secret })),
     readOnly,
     references: readOnly ? [] : project.services
       .filter((s) => s.kind === "database" && s.env === env)
       .map((s) => ({ service: s.name, fields: ["url", "host", "port", "user", "password", "database"] })),
+    ...waitingOf(project, env, app, now),
   } satisfies Variables)
 }
 
@@ -617,7 +627,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "mail") {
     return mail(store, method, parts, query, data, now)
   }
-  if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2])
+  if (at("POST apps/*/*") && ["start", "stop", "restart"].includes(parts[2])) return appAction(store, parts[1], parts[2], now)
   if (["POST apps/*/volumes", "PATCH apps/*/volumes/*", "DELETE apps/*/volumes/*"].some(at)) {
     return changeVolumes(store, method, parts, query, data, now)
   }
@@ -722,7 +732,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("GET console/projects/*/logs")) return logs(project.slug, query("app") ?? project.mainApp ?? "", now, query("lines"), query("period"))
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
-    return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body)
+    return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body, now)
   }
   if (at("GET console/projects/*/domains") || at("POST console/projects/*/domains")) {
     return projectDomains(store, project, method, query("env") ?? "production", query("app"), data)
@@ -773,11 +783,18 @@ function removeService(store: Store, project: StoredProject, id: string, query: 
 
 const isPreview = (project: StoredProject, env: string) => project.environments.find((e) => e.slug === env)?.kind === "preview"
 
-/** Only template and imported apps are started this way; a Git app starts by deploying. */
-function appAction(store: Store, name: string, action: string): Answer {
-  const service = store.projects.flatMap((p) => p.services).find((s) => s.kind === "app" && s.name === name)
-  if (!service) return refuse(404, "App not found.")
-  service.state = action === "stop" ? "stopped" : "running"
+function appAction(store: Store, name: string, action: string, now: Date): Answer {
+  const here = store.projects
+    .flatMap((project) => project.services.map((service) => ({ project, service })))
+    .filter(({ service }) => service.kind === "app" && service.name === name)
+  const found = here.find((h) => h.project.slug === store.seen?.slug && h.service.env === store.seen.env) ?? here[0]
+  if (!found) return refuse(404, "App not found.")
+  const { service } = found
+  const { busy } = viewService(found.project, service, now)
+  if (busy) return refuse(409, `${name} is being ${busy === "restoring" ? "restored" : "deployed"}. Try again when that is done.`)
+  if (action === "stop") Object.assign(service, { state: "stopped", stoppedAt: now, wrong: undefined })
+  // What keeps crashing does so again.
+  else if (service.wrong !== CRASHES) Object.assign(service, { state: "running", stoppedAt: undefined, wrong: undefined })
   const past = { start: "started", stop: "stopped", restart: "restarted" }[action]
   return ok({ ok: true, message: `App ${past}.`, project: name, domain: "" })
 }

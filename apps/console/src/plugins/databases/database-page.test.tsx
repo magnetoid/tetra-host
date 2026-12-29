@@ -126,6 +126,31 @@ it.each([
   expect(screen.getByRole("button", { name: "Show connection details" })).toBeInTheDocument()
 })
 
+it("restarts it, and asks before it stops it", async () => {
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Restart" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/restart", { method: "POST" })
+  await userEvent.click(screen.getByRole("button", { name: "Actions for database" }))
+  await userEvent.click(screen.getByRole("menuitem", { name: "Stop" }))
+  const question = screen.getByRole("alertdialog", { name: "Stop database?" })
+  expect(question).toHaveAccessibleDescription("Apps that use it stop working until it is started again.")
+  expect(api).not.toHaveBeenCalledWith("/databases/db-harbor/stop", { method: "POST" })
+  await userEvent.click(within(question).getByRole("button", { name: "Stop" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/stop", { method: "POST" })
+})
+
+it("only starts one that is stopped, and nothing while it is restored", async () => {
+  told.how = { state: "stopped" }
+  const { unmount } = await open("harbor-cafe", "db-harbor")
+  expect(screen.getByRole("button", { name: "Start" })).toBeEnabled()
+  expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument()
+  unmount()
+  told.how = { busy: "restoring" }
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.getByRole("button", { name: "Restart" })).toBeDisabled()
+})
+
 it("connects an app of the environment", async () => {
   await open("harbor-cafe", "db-harbor")
   await userEvent.click(screen.getByRole("button", { name: "Connect" }))

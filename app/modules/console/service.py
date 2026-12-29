@@ -287,7 +287,7 @@ class ConsoleService:
                 busy = "restoring"
             elif new and db:
                 busy = "starting"
-            elif new or history.deploying:
+            elif new or history.coming:
                 busy = "deploying"
             # What Docker says of a database that is being made means nothing yet.
             silent = docker.stacks is None or (new and db is not None)
@@ -590,7 +590,7 @@ class ConsoleService:
                     id=s.id, kind=s.kind, name=seen.name, ref=seen.ref, detail=detail, state=judged.state,
                     origin=origin, address=(addresses.get(s.external_id) or None) if ever_ran else None,
                     ever_ran=ever_ran, deploying=s.kind == KIND_APP and judged.busy == "deploying",
-                    crashing=judged.crashing, live_since=seen.history.live_since, busy=judged.busy,
+                    coming=seen.history.coming, crashing=judged.crashing, live_since=seen.history.live_since, busy=judged.busy,
                     problems=[view.ServiceProblemOut.model_validate(p) for p in judged.problems],
                 )
             )

@@ -1,14 +1,16 @@
 import { NotAvailable } from "@/components/shell/not-available"
+import { ServiceActions } from "@/components/project/service-menu"
 import { wordsOf } from "@/components/project/service-state"
 import { StaysCurrent } from "@/components/project/use-refresh-while"
 import type { Database, DatabaseBackup } from "@/contract/databases"
 import { api } from "@/lib/api-server"
+import { getCapabilities, rightsIn } from "@/lib/capabilities"
 import { projectLink } from "@/lib/project-link"
 
 import type { ServicePageProps } from "../registry"
 import { BackupList } from "./backup-list"
 import { ConnectionDetails } from "./connection-details"
-import { DatabaseActions, RemoveDatabase } from "./database-actions"
+import { RemoveDatabase } from "./remove-database"
 import { UseInApp } from "./use-in-app"
 
 /** A database of the project: how to reach it, its backups, and what can be done with it. */
@@ -23,7 +25,8 @@ export async function DatabasePage({ project, id }: ServicePageProps) {
       />
     )
   }
-  const [db, backups] = await Promise.all([
+  const [capabilities, db, backups] = await Promise.all([
+    getCapabilities(),
     api<Database>(`/databases/${encodeURIComponent(id)}`),
     api<DatabaseBackup[]>(`/databases/${encodeURIComponent(id)}/backups`),
   ])
@@ -44,7 +47,7 @@ export async function DatabasePage({ project, id }: ServicePageProps) {
             <span className={service.problems.length > 0 ? "text-status-err" : undefined}>{wordsOf(service).map((w) => w.text).join(". ")}</span>
           </p>
         </div>
-        <DatabaseActions id={db.id} name={db.name} />
+        <ServiceActions project={slug} env={environment.slug} service={service} rights={rightsIn(capabilities, project)} />
       </header>
       <ConnectionDetails id={db.id} />
       {apps.length > 0 && <UseInApp id={db.id} apps={apps} />}

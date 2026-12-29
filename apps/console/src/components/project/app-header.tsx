@@ -7,20 +7,19 @@ import { segmentOf, type Item } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { appLink, projectLink } from "@/lib/project-link"
 
-import { DeployButton } from "./deploy-button"
 import { environmentOptions } from "./environment-options"
 import { StateLine } from "./service-group"
-import { ServiceMenu } from "./service-menu"
+import type { Rights } from "./service-actions"
+import { ServiceActions } from "./service-menu"
 import { stateOf } from "./service-state"
 
 /** Whose app it is, how it is and what can be done with it, with its tabs below. The same on every tab. */
-export function AppHeader({ project, service, tabs, tab, canChange }: {
+export function AppHeader({ project, service, tabs, tab, rights }: {
   project: ProjectDetail
   service: Service
   tabs: Item[]
   tab: string
-  /** Whether this person may start and stop it. */
-  canChange: boolean
+  rights: Rights
 }) {
   const { slug, name, environment } = project
   const env = environment.slug
@@ -43,10 +42,7 @@ export function AppHeader({ project, service, tabs, tab, canChange }: {
                 </a>
               </Button>
             )}
-            {service.origin === "git" && (
-              <DeployButton key={`${env} ${service.name}`} project={slug} env={env} app={service.name} label="Deploy" />
-            )}
-            {canChange && service.origin !== "git" && <ServiceMenu project={slug} env={env} service={service} removable={false} />}
+            <ServiceActions key={`${env} ${service.name}`} project={slug} env={env} service={service} rights={rights} />
           </div>
         </div>
         <div className="mb-3 text-[13px] text-muted-foreground"><StateLine {...stateOf(project, service, [])} /></div>

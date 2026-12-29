@@ -4,7 +4,8 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 
-import { useServiceActions } from "@/components/project/service-menu"
+import type { Rights } from "@/components/project/service-actions"
+import { ActionItems, useServiceActions } from "@/components/project/service-menu"
 import { hasNewItems, NewMenuItems } from "@/components/shell/new-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { Item } from "@/contract/plugins"
@@ -48,29 +49,34 @@ function MenuAt({ at, open, onClose, onLeft, label, children }: MenuProps & { la
 type CardMenuProps = MenuProps & { card: MapCard; onMove: (() => void) | null }
 
 /** What can be done with a card. */
-export function CardMenu({ project, env, canChange, leadsTo, ...menu }: CardMenuProps & {
+export function CardMenu({ project, env, rights, leadsTo, ...menu }: CardMenuProps & {
   project: string
   env: string
-  canChange: boolean
+  rights: Rights
   /** The address to open once the service is removed, when its own pages are open. */
   leadsTo?: string
 }) {
   const { service } = menu.card
-  if (service && canChange) return <WithActions {...menu} project={project} env={env} service={service} leadsTo={leadsTo} />
+  if (service) return <WithActions {...menu} project={project} env={env} service={service} rights={rights} leadsTo={leadsTo} />
   return <MenuOf {...menu} />
 }
 
-function WithActions({ project, env, service, leadsTo, ...menu }: CardMenuProps & { project: string; env: string; service: Service; leadsTo?: string }) {
-  const { busy, deploy, run, remove, question } = useServiceActions(project, env, service, leadsTo)
+function WithActions({ project, env, service, rights, leadsTo, ...menu }: CardMenuProps & {
+  project: string
+  env: string
+  service: Service
+  rights: Rights
+  leadsTo?: string
+}) {
+  const doing = useServiceActions({ project, env, service, rights, leadsTo })
+  const of = { project, env, service, doing }
+  const isLast = (action: string) => action === "remove"
   return (
     <>
-      <MenuOf {...menu} last={<DropdownMenuItem onSelect={remove}>Remove</DropdownMenuItem>}>
-        {deploy && <DropdownMenuItem disabled={busy} onSelect={deploy}>Deploy</DropdownMenuItem>}
-        {run && service.state !== "stopped" && <DropdownMenuItem onSelect={() => run("restart")}>Restart</DropdownMenuItem>}
-        {run && service.state !== "running" && <DropdownMenuItem onSelect={() => run("start")}>Start</DropdownMenuItem>}
-        {run && service.state !== "stopped" && <DropdownMenuItem onSelect={() => run("stop")}>Stop</DropdownMenuItem>}
+      <MenuOf {...menu} last={<ActionItems {...of} shown={doing.actions.filter(isLast)} />}>
+        <ActionItems {...of} shown={doing.actions.filter((action) => !isLast(action))} />
       </MenuOf>
-      {question}
+      {doing.question}
     </>
   )
 }

@@ -8,6 +8,7 @@ import type { Deployment } from "@/contract/projects"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { now } from "@/test/deployments"
+import { offered } from "@/test/menu"
 import { router } from "@/test/navigation"
 import { renderServer, settled } from "@/test/render-server"
 
@@ -58,7 +59,8 @@ async function open(project: string, search: Record<string, string> = {}) {
 const card = (name: RegExp) => screen.getByRole("link", { name })
 const menuOf = async (name: string) => {
   await userEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }))
-  return (await screen.findAllByRole("menuitem")).map((item) => item.textContent)
+  await screen.findAllByRole("menuitem")
+  return offered()
 }
 const PLACES = "/console/projects/harbor-cafe/map/places?env=production"
 const map = (project: string) => backend<ProjectMapData>(`/console/projects/${project}/map?env=production`)
@@ -153,15 +155,15 @@ describe("when the page is read again", () => {
 describe("the menu of a card", () => {
   it("has what goes for an app from Git, and for a database", async () => {
     await open("harbor-cafe")
-    expect(await menuOf("web")).toEqual(["Open", "Visit (opens in a new tab)", "See logs", "Deploy", "Move", "Remove"])
+    expect(await menuOf("web")).toEqual(["Open", "Visit (opens in a new tab)", "See logs", "Deploy", "Restart", "Stop", "Move", "Remove"])
     await userEvent.keyboard("{Escape}")
     expect(await menuOf("database")).toEqual(["Open", "Restart", "Stop", "Move", "Remove"])
   })
 
-  it("only looks for a member, who can't move cards or tidy up", async () => {
+  it("looks and deploys for a member, who can't move cards or tidy up", async () => {
     told.role = "member"
     await open("harbor-cafe")
-    expect(await menuOf("web")).toEqual(["Open", "Visit (opens in a new tab)", "See logs"])
+    expect(await menuOf("web")).toEqual(["Open", "Visit (opens in a new tab)", "See logs", "Deploy"])
     await userEvent.keyboard("{Escape}")
     expect(screen.queryByRole("button", { name: "Tidy up" })).toBeNull()
     fireEvent.contextMenu(document.querySelector(".react-flow__pane")!)

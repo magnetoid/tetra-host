@@ -63,10 +63,20 @@ class Failed:
 
 
 @dataclass(frozen=True, slots=True)
+class Coming:
+    """A deployment that waits or works."""
+
+    deployment: str
+    # Until its image is built. A rollback builds none.
+    can_cancel: bool
+
+
+@dataclass(frozen=True, slots=True)
 class History:
     """What the deployments of an app say. Databases have none."""
 
-    deploying: bool = False
+    # Of several the one that was asked for last.
+    coming: Coming | None = None
     live_since: datetime | None = None
     # When the version that is live was deployed. It may have come back since.
     live_from: datetime | None = None
@@ -169,6 +179,10 @@ def words_for(steps: Sequence[dict] | None, kind: str, *, took_over: bool) -> st
     return "Rollback failed" if kind == KIND_ROLLBACK else _FAILED.get(step.get("name", ""), "Deployment failed")
 
 
+def _is_built(steps: Sequence[dict] | None) -> bool:
+    return any(s["name"] == "build" and s["state"] not in ("waiting", "running") for s in steps or [])
+
+
 async def read_histories(session: AsyncSession, team: str, stacks: Sequence[str]) -> dict[str, History]:
     """A cancelled deployment doesn't hide the failure before it."""
     if not stacks:
@@ -205,16 +219,14 @@ async def read_histories(session: AsyncSession, team: str, stacks: Sequence[str]
         )
     }
     live = {row.project: row for row in await session.execute(rows_of(first_of(went, went_live())))}
-    deploying = set(
-        await session.scalars(
-            select(Deployment.project).where(
-                Deployment.tenant_id == team, Deployment.project.in_(stacks),
-                Deployment.removed_at.is_(None), Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)),
-            ).distinct()
+    coming = {
+        row.project: Coming(row.id, row.kind != KIND_ROLLBACK and not _is_built(row.steps))
+        for row in await session.execute(
+            rows_of(first_of(Deployment.created_at, Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING))))
         )
-    )
+    }
     found = {}
-    for stack in {*newest, *live, *deploying}:
+    for stack in {*newest, *live, *coming}:
         last, now = newest.get(stack), live.get(stack)
         failed = None
         if last is not None and last.status == STATUS_ERROR:
@@ -223,7 +235,7 @@ async def read_histories(session: AsyncSession, team: str, stacks: Sequence[str]
                 last.id, words_for(last.steps, last.kind, took_over=took_over), aware(last.created_at), took_over
             )
         found[stack] = History(
-            deploying=stack in deploying, failed=failed,
+            coming=coming.get(stack), failed=failed,
             live_since=aware(now.went) if now else None, live_from=aware(now.created_at) if now else None,
         )
     return found

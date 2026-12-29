@@ -7,6 +7,7 @@ import {
 } from "@xyflow/react"
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
 
+import type { Rights } from "@/components/project/service-actions"
 import type { PluginCards } from "@/components/project/service-group"
 import type { CardPlace, ProjectMapData } from "@/contract/map"
 import type { Item } from "@/contract/plugins"
@@ -35,8 +36,7 @@ export type MapProps = {
   open: string | null
   /** Whether this person may move cards. */
   canArrange: boolean
-  /** Whether this person may start, stop and remove services. */
-  canChange: boolean
+  rights: Rights
   newItems: Item[]
 }
 
@@ -57,7 +57,7 @@ export default function MapCanvas(props: MapProps) {
   return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>
 }
 
-function Canvas({ project, env, cards: services, pluginCards, arrows: newArrows, places, open, canArrange: mayArrange, canChange, newItems }: MapProps) {
+function Canvas({ project, env, cards: services, pluginCards, arrows: newArrows, places, open, canArrange: mayArrange, rights, newItems }: MapProps) {
   const here = `${project}/${env}`
   const { saved, known, save, tidy } = usePlaces(
     `/console/projects/${encodeURIComponent(project)}/map/places?${new URLSearchParams({ env })}`, places,
@@ -221,7 +221,7 @@ function Canvas({ project, env, cards: services, pluginCards, arrows: newArrows,
       </div>
       {forMenu && opened && (
         <CardMenu
-          key={opened.id} {...forMenu} card={opened} project={project} env={env} canChange={canChange}
+          key={opened.id} {...forMenu} card={opened} project={project} env={env} rights={rights}
           leadsTo={opened.id === open ? projectLink(project, "overview", { env, view: "map" }) : undefined}
           onMove={canArrange ? () => setMoving(opened.id) : null} onLeft={() => focus(opened.id)}
         />

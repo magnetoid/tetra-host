@@ -21,6 +21,7 @@ export function addHardCase(store: Store, now: Date): void {
     commit: `${minutes}`.padStart(9, "0"),
     startedAt: new Date(now.getTime() - minutes * 60_000),
     outcome,
+    got: null,
   })
   store.projects.push({
     ...structuredClone(model),
@@ -38,7 +39,10 @@ export function addHardCase(store: Store, now: Date): void {
       })),
     ],
     variables: {
-      web: Array.from({ length: 10 }, (_, i) => ({ key: `STORE_${i}_URL`, value: `\${{store-${i}.url}}`, secret: false })),
+      web: [
+        ...Array.from({ length: 10 }, (_, i) => ({ key: `STORE_${i}_URL`, value: `\${{store-${i}.url}}`, secret: false })),
+        { key: "WRITTEN_WITH_ANOTHER_SECRET", value: "", secret: true, lost: true },
+      ],
     },
     mainApp: long,
     deployments: [

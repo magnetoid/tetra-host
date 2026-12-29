@@ -7,36 +7,8 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
-import type { DatabaseAction } from "@/contract/databases"
 import { api, reasonOf } from "@/lib/api-client"
 import { projectLink } from "@/lib/project-link"
-
-/** Start, stop and restart. */
-export function DatabaseActions({ id, name }: { id: string; name: string }) {
-  const router = useRouter()
-  const [busy, setBusy] = useState(false)
-
-  async function run(action: "start" | "stop" | "restart") {
-    setBusy(true)
-    try {
-      await api<DatabaseAction>(`/databases/${encodeURIComponent(id)}/${action}`, { method: "POST" })
-      toast(`${name} is ${{ start: "started", stop: "stopped", restart: "restarted" }[action]}.`)
-      router.refresh()
-    } catch (error) {
-      toast.error(reasonOf(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button disabled={busy} onClick={() => run("start")}>Start</Button>
-      <Button disabled={busy} onClick={() => run("stop")}>Stop</Button>
-      <Button disabled={busy} onClick={() => run("restart")}>Restart</Button>
-    </div>
-  )
-}
 
 /** Asks for the name: the data and every backup go with it. */
 export function RemoveDatabase({ project, env, serviceId, name }: { project: string; env: string; serviceId: string; name: string }) {

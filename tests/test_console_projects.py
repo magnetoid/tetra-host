@@ -74,7 +74,7 @@ def test_a_project_from_git_goes_live(client, shop):
         "address": "shop.apps.example", "mainApp": "shop", "keptData": [],
         "services": [
             {"kind": "app", "name": "shop", "ref": "shop", "detail": "App from Git", "state": "running",
-             "address": "shop.apps.example", "origin": "git", "everRan": True, "deploying": False, "crashing": False,
+             "address": "shop.apps.example", "origin": "git", "everRan": True, "deploying": False, "coming": None, "crashing": False,
              "busy": None, "problems": [], "liveSince": live["liveAt"]}
         ],
     }

@@ -60,6 +60,8 @@ export type Service = {
   everRan: boolean
   /** A new version of the app is on its way. False for databases. */
   deploying: boolean
+  /** The deployment that waits or works. It can be cancelled until its image is built. */
+  coming: { deployment: string; canCancel: boolean } | null
   /** Nothing of it runs: Docker starts it again and again, because it keeps stopping. */
   crashing: boolean
   /** Since when visitors see the version that is live. Null for databases, and for an app that never was. */
@@ -78,8 +80,11 @@ export type Part = {
   state: Service["state"] | "crashing" | "paused" | "failed" | "finished"
 }
 
-/** `GET /console/projects/{slug}/apps/{app}`. `partsNote` says why the parts can't be told now. */
-export type AppDetail = { service: Service; live: Deployment | null; parts: Part[]; partsNote: string }
+/**
+ * `GET /console/projects/{slug}/apps/{app}`. `partsNote` says why the parts can't be told now, `waiting` whether its
+ * variables were changed since it was deployed, null when nobody knows.
+ */
+export type AppDetail = { service: Service; live: Deployment | null; parts: Part[]; partsNote: string; waiting: boolean | null }
 
 export type ProjectSummary = {
   slug: string
@@ -140,6 +145,12 @@ export type Variables = {
   readOnly: boolean
   /** Services whose details a value can take over, written as ${{service.field}}. */
   references: { service: string; fields: string[] }[]
+  /** Whether the app runs with others than these. Null when nobody knows. */
+  waiting: boolean | null
+  /** The commit to deploy to apply them without newer code. Empty when there is none. */
+  applies: string
+  /** Those to enter again: they can't be read or filled in, and a deployment would fail. */
+  unreadable: string[]
 }
 
 /** `GET /console/projects/{slug}/cron-jobs`. `ok` is false when the last run failed; `detail` says how it went. */

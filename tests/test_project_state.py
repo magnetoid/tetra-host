@@ -185,6 +185,23 @@ def test_what_is_being_done_with_it(shop, docker, monkeypatch):  # noqa: F811
     assert (service["busy"], service["deploying"], service["problems"], project["busy"]) == ("deploying", True, [], "deploying")
 
 
+def test_what_is_coming_can_be_cancelled_until_its_image_is_built(shop, docker):  # noqa: F811
+    assert _said(shop)[0]["coming"] is None
+    _deployed("queued")
+    assert _said(shop)[0]["coming"]["canCancel"] is True
+    _deployed("building", ("code", "done"), ("build", "running"), ("health", "waiting"))
+    assert _said(shop)[0]["coming"]["canCancel"] is True
+    _deployed("building", ("code", "done"), ("build", "done"), ("health", "running"))
+    coming = _said(shop)[0]["coming"]
+    newest = shop.call("GET", "/deployments", app="shop").json()[0]
+    assert coming == {"deployment": newest["id"], "canCancel": False}
+
+
+def test_a_rollback_builds_nothing_and_cant_be_cancelled(shop, docker):  # noqa: F811
+    _deployed("queued", kind="rollback")
+    assert _said(shop)[0]["coming"]["canCancel"] is False
+
+
 def test_a_database_that_is_made_or_restored(shop, docker, monkeypatch):  # noqa: F811
     _database("main-db")
 

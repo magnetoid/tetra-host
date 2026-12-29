@@ -8,7 +8,7 @@ import type { ProjectMapData } from "@/contract/map"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
-import { canChangeServices, newServices } from "@/lib/capabilities"
+import { newServices, rightsIn } from "@/lib/capabilities"
 import { opened, pageAddress, panelAddress } from "@/lib/panel-address"
 import { appLink } from "@/lib/project-link"
 
@@ -46,7 +46,7 @@ export async function MapScreen({ project, searchParams, pluginCards, panel, cap
       places={read.places}
       open={card ? key(card.id) : null}
       canArrange={capabilities.person.role !== "member"}
-      canChange={canChangeServices(capabilities, project)}
+      rights={rightsIn(capabilities, project)}
       newItems={newServices(capabilities, project)}
       note={read.dataNote}
       head={<OverviewSwitch project={slug} env={env} current="map" />}
