@@ -17,6 +17,7 @@ _restored: set[str] = set()
 _installed: set[str] = set()
 _still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _filled: set[str] = set()
+_read: set[str] = set()
 _volumes: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _pressed: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -72,6 +73,16 @@ def being_filled(stack: str) -> Iterator[None]:
         _filled.discard(stack)
 
 
+@contextmanager
+def being_read(stack: str) -> Iterator[None]:
+    """A backup has it paused to read its files, and what wakes it now would write into them."""
+    _read.add(stack)
+    try:
+        yield
+    finally:
+        _read.discard(stack)
+
+
 def refused_while_deployed(stack: str) -> DockerEngineError:
     return DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
 
@@ -84,11 +95,17 @@ def refuse_while_filled(stack: str) -> None:
 @asynccontextmanager
 async def button_works(stack: str, deployed: Callable[[], Awaitable[bool]]) -> AsyncIterator[None]:
     """Start, stop or restart, until Docker is done with it. Refused as soon as a deployment of the
-    app waits, which is asked again when it is this button's turn. What was pressed before that is
-    waited for by the deployment, with ``no_button_works``."""
+    app waits, and while it is restored or a backup reads its files. That is asked again when it is
+    this button's turn. What was pressed before is waited for by the others, with
+    ``no_button_works``. A button waits for none of them, so nobody waits forever."""
     async def refuse() -> None:
+        refuse_while_restored(stack)
         if stack in _filled or await deployed():
             raise refused_while_deployed(stack)
+        if stack in _read:
+            raise DockerEngineError(
+                f"A backup of {stack} is reading its files. Try again when that is done.", 409
+            )
 
     await refuse()
     lock = _pressed.get(stack)
@@ -119,6 +136,7 @@ async def being_restored(stack: str) -> AsyncIterator[None]:
     async with one_at_a_time(stack):
         _restored.add(stack)
         try:
+            await no_button_works(stack)
             yield
         finally:
             _restored.discard(stack)

@@ -45,6 +45,7 @@ from app.services.limits import apply_resource_limits
 from app.services.placement import ensure_stack_name_free, placement_environment, taken
 from app.services.quota import QuotaService
 from app.services.removals import data_is_gone
+from app.services.stack_names import stack_owner
 from app.services.tenant_resources import TenantResourceFilter
 from app.services.undo import undo
 
@@ -110,7 +111,7 @@ class AppsService:
             provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=project
         )
         if not allowed:
-            raise DockerEngineError(message="App is not assigned to this tenant.", code=403)
+            raise DockerEngineError(message="Your team has no app of this name.", code=403)
 
     async def list_installed_for_tenant(
         self, session: AsyncSession, tenant_id: str | None
@@ -299,7 +300,6 @@ class AppsService:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
         stack = sanitize_project_name(project)
-        refuse_while_restored(stack)
         refuse_while_installed(stack)
         work = {
             "start": self.engine.start_stack, "stop": self.engine.stop_stack,
@@ -307,7 +307,13 @@ class AppsService:
         }.get(action)
         if work is None:
             raise DockerEngineError(message=f"Unknown action '{action}'.", code=400)
-        async with button_works(stack, lambda: is_being_deployed(session, tenant_id, stack)):
+
+        async def deployed() -> bool:
+            # The platform's own team may press the buttons of every team's apps.
+            owner = await stack_owner(session, stack)
+            return await is_being_deployed(session, tenant_id if owner is None else owner, stack)
+
+        async with button_works(stack, deployed):
             logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
             return await work(project)
 
