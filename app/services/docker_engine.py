@@ -15,7 +15,7 @@ import logging
 import os
 import re
 import tarfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import IO, Any
@@ -953,8 +953,9 @@ class DockerEngine:
                 await self._docker("rm", "--force", f"{MEASURER}{project}")
             except DockerEngineError:  # There is none.
                 pass
-            # So would one that fills them.
-            await self.remove_named(f"{FILLER}{project}_")
+            # So would one that fills them. By their whole names: "blog_x" may be another app.
+            own = await self.stack_volumes(project)
+            await self.remove_named(FILLER, only={f"{FILLER}{v}{end}" for v in own for end in ("", "-size")})
             # A volume that an image declares gets a random name. Each new version takes it over
             # under that name, and Compose then keeps it as if it were somebody else's.
             names = {mount["name"] for mount in await self.stack_mounts(project)}
@@ -1116,10 +1117,10 @@ class DockerEngine:
         if numbers is None or (int(numbers[1]), int(numbers[2])) < (1, 45):
             raise DockerTooOld(message="This needs Docker 26 or newer on the server.", code=503)
 
-    async def remove_named(self, prefix: str) -> int:
-        """Remove every container whose name starts like this, running or not."""
+    async def remove_named(self, prefix: str, *, only: Collection[str] | None = None) -> int:
+        """Remove every container whose name starts like this, or ``only`` those of them, running or not."""
         out = await self._docker("ps", "--all", "--filter", f"name=^/?{prefix}", "--format", "{{.Names}}")
-        names = [name for name in out.split() if name.startswith(prefix)]
+        names = [n for n in out.split() if n.startswith(prefix) and (only is None or n in only)]
         if names:
             await self._docker("rm", "--force", *names)
         return len(names)

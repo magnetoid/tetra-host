@@ -83,12 +83,12 @@ def test_removing_an_app_with_its_data_takes_unnamed_volumes_along(volumes, in_u
             return 0, json.dumps([{"ID": "c1"}]), ""
         if "inspect" in argv:
             return 0, json.dumps([{"Mounts": mounts}]), ""
-        if in_use and argv[1] == "volume":
+        if in_use and argv[1:3] == ["volume", "rm"]:
             return 1, "", "volume is in use"
         return 0, "", ""
 
     assert asyncio.run(_engine(runner).remove_stack("blog", volumes=volumes))["ok"]
-    asked = [c for c in calls if c[1] == "volume"]
+    asked = [c for c in calls if c[1:3] == ["volume", "rm"]]
     assert asked == ([["docker", "volume", "rm", UNNAMED]] if removed else [])
     if removed:
         assert calls.index(asked[0]) > next(i for i, c in enumerate(calls) if "down" in c)
@@ -714,12 +714,16 @@ def test_what_an_app_was_started_with_leaves_out_what_its_image_has():
 
 
 def test_removing_a_stack_with_its_volumes_ends_a_copy_into_them():
-    docker = Docker(ps="tetra-fill-shop_uploads\ntetra-fill-shop_uploads-image\n")
+    docker = Docker(
+        ps="tetra-fill-shop_uploads\ntetra-fill-shop_uploads-size\ntetra-fill-shop_x_data\n",
+        volume_ls="shop_uploads\tshop\nshop_x_data\tshop_x\n",
+    )
     asyncio.run(docker.engine().remove_stack("shop", volumes=True))
-    removed = docker.lines("rm --force tetra-fill-shop_uploads")
-    assert removed
+    # Not the one of another app, whose name begins the same.
+    (removed,) = docker.lines("rm --force tetra-fill-")
+    assert removed == "rm --force tetra-fill-shop_uploads tetra-fill-shop_uploads-size"
     down = next(i for i, argv in enumerate(docker.asked) if "down" in argv)
-    assert docker.asked.index(removed[0].split()) < down
+    assert docker.asked.index(removed.split()) < down
 
 
 def test_parts_of_every_stack_with_one_question():
