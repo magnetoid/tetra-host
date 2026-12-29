@@ -18,6 +18,7 @@ from app.modules.deploys.records import history
 from app.modules.deploys.steps import StepLog
 from app.modules.deploys.tools import Tools
 from app.modules.deploys.version import Version
+from app.services.app_turns import no_button_works
 from app.services.app_volumes import AppVolumes
 from app.services.docker_engine import DockerEngineError
 from app.services.edge import app_hostname, edge_enabled
@@ -164,6 +165,8 @@ class TakingOver:
     async def _start(
         self, deployment_id: str, version: Version, fresh: dict[str, str] | None = None
     ) -> None:
+        """After a Stop that is still working: it would stop this version."""
+        await no_button_works(version.project)
         check = running.ends_with_app(deployment_id)
         check()
         await self.tools.engine.deploy_public_stack(version.project, version.compose(public=True, fresh=fresh), {})

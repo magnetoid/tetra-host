@@ -6,7 +6,7 @@ be seen, but nobody may change or remove it yet.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from weakref import WeakValueDictionary
 
@@ -72,25 +72,35 @@ def being_filled(stack: str) -> Iterator[None]:
         _filled.discard(stack)
 
 
+def refused_while_deployed(stack: str) -> DockerEngineError:
+    return DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
+
+
 def refuse_while_filled(stack: str) -> None:
     if stack in _filled:
-        raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
+        raise refused_while_deployed(stack)
 
 
 @asynccontextmanager
-async def button_works(stack: str) -> AsyncIterator[None]:
-    """Start, stop or restart, until Docker is done with it."""
-    refuse_while_filled(stack)
+async def button_works(stack: str, deployed: Callable[[], Awaitable[bool]]) -> AsyncIterator[None]:
+    """Start, stop or restart, until Docker is done with it. Refused as soon as a deployment of the
+    app waits, which is asked again when it is this button's turn. What was pressed before that is
+    waited for by the deployment, with ``no_button_works``."""
+    async def refuse() -> None:
+        if stack in _filled or await deployed():
+            raise refused_while_deployed(stack)
+
+    await refuse()
     lock = _pressed.get(stack)
     if lock is None:
         lock = _pressed[stack] = asyncio.Lock()
     async with lock:
-        refuse_while_filled(stack)
+        await refuse()
         yield
 
 
 async def no_button_works(stack: str) -> None:
-    """For who has just made ``button_works`` refuse: waits for the one that came before."""
+    """For who made ``button_works`` refuse: waits for the one that came before."""
     if (lock := _pressed.get(stack)) is not None:
         async with lock:
             pass
@@ -101,7 +111,7 @@ def refuse_while_deployed(stack: str) -> None:
     refuse_while_filled(stack)
     lock = _locks.get(stack)
     if lock is not None and lock.locked():
-        raise DockerEngineError(f"{stack} is being deployed. Try again when that is done.", 409)
+        raise refused_while_deployed(stack)
 
 
 @asynccontextmanager

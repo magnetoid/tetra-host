@@ -17,8 +17,21 @@ from app.models import (
     PageView,
     RemovedTraffic,
 )
+from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.services.deploy_keys import drop_keys_without_an_app, repositories_of
 from app.times import utc_now
+
+
+async def is_being_deployed(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    """From the moment a deployment waits until it has ended. A rollback is one too."""
+    return await session.scalar(
+        select(Deployment.id)
+        .where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+            Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)), Deployment.removed_at.is_(None),
+        )
+        .limit(1)
+    ) is not None
 
 
 async def forget_app(session: AsyncSession, tenant_id: str | None, project: str) -> None:

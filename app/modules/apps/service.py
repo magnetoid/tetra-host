@@ -38,7 +38,7 @@ from app.services.app_turns import (
 )
 from app.services.compose_guard import why_refused
 from app.services.compute import ComputeSample, parse_compute_samples
-from app.services.deployment_history import forget_app, remove_app_data
+from app.services.deployment_history import forget_app, is_being_deployed, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
@@ -298,15 +298,16 @@ class AppsService:
     ) -> dict:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
-        refuse_while_restored(sanitize_project_name(project))
-        refuse_while_installed(sanitize_project_name(project))
+        stack = sanitize_project_name(project)
+        refuse_while_restored(stack)
+        refuse_while_installed(stack)
         work = {
             "start": self.engine.start_stack, "stop": self.engine.stop_stack,
             "restart": self.engine.restart_stack,
         }.get(action)
         if work is None:
             raise DockerEngineError(message=f"Unknown action '{action}'.", code=400)
-        async with button_works(sanitize_project_name(project)):
+        async with button_works(stack, lambda: is_being_deployed(session, tenant_id, stack)):
             logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
             return await work(project)
 

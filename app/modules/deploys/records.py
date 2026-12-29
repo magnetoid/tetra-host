@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.models import PreviewEnv, WorkspaceApp
-from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, Deployment, went_live
+from app.models.deployment import Deployment, went_live
+from app.services.deployment_history import is_being_deployed
 from app.services.quota import QuotaService
 
 
@@ -24,15 +25,7 @@ async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -
 
 
 async def place_stays(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
-    still_to_come = await session.scalar(
-        select(Deployment.id)
-        .where(
-            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
-            Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)), Deployment.removed_at.is_(None),
-        )
-        .limit(1)
-    )
-    return still_to_come is not None or await was_live(session, tenant_id, project)
+    return await is_being_deployed(session, tenant_id, project) or await was_live(session, tenant_id, project)
 
 
 async def give_place_back(session: AsyncSession, tenant_id: str | None, project: str) -> None:
