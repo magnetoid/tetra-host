@@ -7,6 +7,7 @@ from backup_helpers import (
     DATABASE,
     DB_KEY,
     FILES_KEY,
+    NIGHT,
     WEB,
     World,
     a_team,
@@ -17,14 +18,22 @@ from backup_helpers import (
     run,
     work_all,
 )
+from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
 from app.models import Deployment
+from app.models.backup import Backup, BackupPlan
 from app.modules.backups.restore import BackupNotFound, Restores, WrongName
 from app.modules.backups.runner import GB
+from app.modules.backups.service import of_environment
 from app.modules.backups.stores import BackupsNotReady
-from app.services.app_turns import one_at_a_time, refuse_while_restored
+from app.services.app_turns import (
+    button_works,
+    no_button_works,
+    one_at_a_time,
+    refuse_while_restored,
+)
 from app.services.docker_engine import DockerEngineError
 from app.services.restic import ResticError
 
@@ -272,6 +281,57 @@ def test_a_deployment_waits_until_the_restore_is_done(world):
     assert "restore here snap-2" in world.said
 
 
+def test_buttons_a_restore_and_a_deployment_never_wait_for_each_other_forever(world):
+    """The backup that a restore makes first pauses the app too."""
+    ended = []
+
+    async def work():
+        tenant = await backed_up(world)
+        at_work, go = asyncio.Event(), asyncio.Event()
+
+        async def nobody_deploys():
+            return False
+
+        async def press(button):
+            try:
+                async with button_works("shop", nobody_deploys):
+                    at_work.set()
+                    await go.wait()
+                    world.said.append(f"compose {button}")
+            except DockerEngineError as exc:
+                ended.append((button, exc.message))
+
+        async def deploy():
+            async with one_at_a_time("shop"):
+                await no_button_works("shop")
+                world.said.append("compose deployed")
+
+        async with session_scope() as session:
+            backup = await one(item=FILES_KEY)
+            plan = BackupPlan.default(backup.environment_id, tenant)
+            plan.paused = ["shop"]
+            session.add(plan)
+        stop = asyncio.create_task(press("stopped"))
+        await at_work.wait()
+        start = asyncio.create_task(press("started"))
+        await asyncio.sleep(0)
+        restoring = asyncio.create_task(restore(world, tenant, FILES_KEY))
+        await asyncio.sleep(0.3)
+        assert steps(world) == [], "nothing is touched before the button is done"
+        deployment = asyncio.create_task(deploy())
+        go.set()
+        async with asyncio.timeout(10):
+            await asyncio.gather(stop, start, deployment)
+            return await restoring
+
+    assert run(work).restore_status == "ok"
+    assert ended == [("started", "shop is being restored. Try again when that is done.")]
+    assert [s for s in steps(world) if not s.startswith("copy")] == [
+        "compose stopped", "compose -p shop pause", "backup here shop_uploads", "compose -p shop unpause",
+        "compose -p shop stop", "restore here snap-2", "compose -p shop start db web", "compose deployed",
+    ]
+
+
 @pytest.mark.parametrize("broken", [None, "load"])
 def test_a_database_that_was_stopped_is_stopped_again(world, broken):
     async def work():
@@ -294,3 +354,57 @@ def test_an_app_that_was_stopped_altogether_stays_so(world):
 
     assert run(work).restore_status == "ok"
     assert [s for s in world.said if s.startswith("compose")][-1] == "compose -p shop stop db"
+
+
+def test_a_name_that_is_another_teams_by_now_gives_nothing_away(world):
+    """The first deployment of this team's app failed and gave its name back."""
+    async def work():
+        tenant, environment = await a_team(runs=False)
+        await a_team("other")
+        await ready()
+        async with session_scope() as session:
+            seen = await of_environment(session, tenant, environment, world.engine)
+        assert seen.apps == []
+        assert await world.runner.enqueue(tenant, environment, "manual") == []
+
+        # One from the time when the app was this team's.
+        async with session_scope() as session:
+            session.add(Backup(
+                tenant_id=tenant, environment_id=environment, stack="shop", item=FILES_KEY, kind="files",
+                label="web files, /uploads", trigger="manual", status="ok", here_id="snap-1", created_at=NIGHT,
+            ))
+        world.said.clear()
+        async with session_scope() as session:
+            old = await session.scalar(select(Backup))
+        with pytest.raises(BackupsNotReady, match="The app is gone"):
+            await Restores(world.runner).accept(tenant, old.id, "shop")
+        assert (await world.runner.make(old, copy=False)).status == "error"
+        assert world.said == []
+
+    run(work)
+
+
+def test_a_restore_that_was_cut_off_doesnt_go_on_in_another_teams_app(world):
+    async def work():
+        tenant, environment = await a_team(runs=False)
+        await a_team("other")
+        await ready()
+        async with session_scope() as session:
+            before = Backup(
+                tenant_id=tenant, environment_id=environment, stack="shop", item=FILES_KEY, kind="files",
+                label="web files, /uploads", trigger="before", status="ok", here_id="snap-2", created_at=NIGHT,
+            )
+            session.add(before)
+            await session.flush()
+            session.add(Backup(
+                tenant_id=tenant, environment_id=environment, stack="shop", item=FILES_KEY, kind="files",
+                label="web files, /uploads", trigger="manual", status="ok", here_id="snap-1", created_at=NIGHT,
+                restore_status="running", restore_before_id=before.id,
+            ))
+        await Restores(world.runner).recover()
+        async with session_scope() as session:
+            cut_off = await session.scalar(select(Backup).where(Backup.here_id == "snap-1"))
+        assert (cut_off.restore_status, cut_off.restore_error) == ("error", "This app was removed.")
+        assert world.said == []
+
+    run(work)

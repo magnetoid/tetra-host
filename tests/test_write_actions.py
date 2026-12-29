@@ -66,7 +66,7 @@ def test_create_dns_record_is_tenant_scoped(client, monkeypatch):
 
     denied = client.post("/api/v1/dns/zones/zone-foreign/records", headers=headers, json=body)
     assert denied.status_code == 403
-    assert denied.json()["detail"] == "Zone is not assigned to this tenant."
+    assert denied.json()["detail"] == "Your team doesn't have this zone."
 
     assert created == ["zone-writer"]
 

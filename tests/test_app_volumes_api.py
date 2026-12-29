@@ -136,6 +136,14 @@ def test_who_had_the_name_before_neither_sees_nor_deletes_what_is_there_now(shop
     assert server.removed == [] and server.there == {"shop_uploads": "shop"}
 
 
+def test_an_app_that_never_ran_says_nothing_of_what_docker_has_under_its_name(shop, server):  # noqa: F811
+    """Something on the server that the panel has no record of, such as a part of the panel itself."""
+    _left_from_a_failed_first_deploy("errors")
+    server.running = {"errors_postgres": "/var/lib/postgresql/data"}
+    seen = shop.call_api("GET", "/apps/errors/volumes", who=shop.people.other).json()
+    assert "errors_postgres" not in str(seen) and seen["volumes"]
+
+
 def test_a_team_still_changes_an_app_whose_first_deploy_failed(shop, server):  # noqa: F811
     _left_from_a_failed_first_deploy("wiki")
     seen = shop.call_api("GET", "/apps/wiki/volumes", who=shop.people.other)

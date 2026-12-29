@@ -35,7 +35,7 @@ class DnsService:
         if not allowed:
             raise ProviderAPIError(
                 service="Cloudflare",
-                message="Zone is not assigned to this tenant.",
+                message="Your team doesn't have this zone.",
                 status_code=403,
             )
 

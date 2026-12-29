@@ -390,7 +390,7 @@ class DatabasesService:
             )
         )
         if owned is None:
-            raise DockerEngineError(message="App is not assigned to this tenant.", code=403)
+            raise DockerEngineError(message="Your team has no app of this name.", code=403)
         # A template or imported app is never redeployed and its variables can't be changed,
         # so the reference would do nothing except tie it to its environment.
         origin = await app_origin(session, tenant_id, project)

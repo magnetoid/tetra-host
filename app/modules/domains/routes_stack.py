@@ -99,6 +99,9 @@ class DomainRoutes:
                         message=f"The name '{stack}' is taken by an older app on this server.",
                         code=409,
                     )
+                if await stack_owner(session, project) not in (None, tenant_id or ""):
+                    # The app of these addresses never went live, and the name is another team's by now.
+                    return
                 wanted = await verified_hostnames(session, tenant_id, project)
             if not wanted:
                 await self.engine.remove_stack(stack)

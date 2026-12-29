@@ -8,7 +8,14 @@ import subprocess
 import pytest
 
 from app.db import session_scope
-from app.models import Environment, PreviewEnv, Tenant, WorkspaceApp, WorkspaceProject
+from app.models import (
+    Environment,
+    PreviewEnv,
+    Tenant,
+    TenantResource,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.modules.backups.items import items_of, stacks_in
 from app.services.app_databases import MAY_NOT_RESTORE, found_database, note_about
 from app.services.docker_engine import DockerEngine
@@ -193,6 +200,13 @@ def test_only_the_apps_of_the_environment_count(client):
             session.add_all([
                 service("shop"), service("shop_domains"), service("shop_next-1234abcd"),
                 service("shop-pr-1"), service("orders", kind="database"), service("try", "preview"),
+                service("never-live"),
+                *(
+                    TenantResource(
+                        tenant_id=tenant.id, provider="docker", resource_type="app", external_id=name, display_name=name,
+                    )
+                    for name in ("shop", "shop-pr-1", "orders", "try")
+                ),
                 PreviewEnv(
                     tenant_id=tenant.id, project="shop", branch="x", preview_project="shop-pr-1"
                 ),

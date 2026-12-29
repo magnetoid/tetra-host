@@ -214,12 +214,12 @@ def test_client_rollback_deploy_posts():
 
 def test_client_raises_on_error_with_detail():
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, json={"detail": "Zone is not assigned to this tenant."})
+        return httpx.Response(403, json={"detail": "Your team doesn't have this zone."})
 
     with pytest.raises(TetraError) as exc:
         make_client(handler).dns_rm("z1", "r1")
     assert exc.value.status == 403
-    assert "not assigned" in str(exc.value)
+    assert "doesn't have this zone" in str(exc.value)
 
 
 def test_client_stream_deploy_logs_parses_sse():

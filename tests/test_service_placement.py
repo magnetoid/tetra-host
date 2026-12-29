@@ -144,6 +144,32 @@ def test_git_deploy_is_placed_before_the_build(client, engine_fakes, monkeypatch
     assert asyncio.run(deployment_rows()) == 1
 
 
+def test_a_name_stays_with_the_team_whose_app_isnt_removed_yet(client, engine_fakes, monkeypatch):  # noqa: F811
+    """Its first deployment failed and gave its place in the plan back, but it is still in its project."""
+    asyncio.run(_seed("acme"))
+    beta = asyncio.run(_seed("beta"))
+    _fake_template(monkeypatch)
+    place = _production_env(client, _headers(client, "beta"), "beta", "api")
+
+    async def left_over():
+        async with session_scope() as session:
+            session.add(Deployment(
+                tenant_id=beta, project="wanted", status="error", git_url="https://github.com/a/b",
+            ))
+            session.add(WorkspaceApp(
+                tenant_id=beta, environment_id=place, name="wanted", driver="engine", external_id="wanted",
+            ))
+
+    asyncio.run(left_over())
+    h = _headers(client, "acme")
+    for path, body in (
+        ("/api/v1/apps/install", {"slug": "ghost", "name": "wanted"}),
+        ("/api/v1/deploys/git", {"git_url": "https://github.com/x/y.git", "name": "wanted"}),
+    ):
+        refused = client.post(path, json=body, headers=h)
+        assert (refused.status_code, refused.json()["detail"]) == (409, "The name 'wanted' is taken. Choose another name.")
+
+
 def test_stack_names_are_unique_across_tenants(client, engine_fakes, monkeypatch):  # noqa: F811
     asyncio.run(_seed("acme"))
     asyncio.run(_seed("beta", app="shared"))

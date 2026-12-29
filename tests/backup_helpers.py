@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.db import close_db, init_db, session_scope
-from app.models import Environment, Tenant, WorkspaceApp, WorkspaceProject
+from app.models import Environment, Tenant, TenantResource, WorkspaceApp, WorkspaceProject
 from app.models.backup import Backup, BackupStorage, BackupStore
 from app.modules.backups import mail
 from app.modules.backups.runner import DUMP, GB, BackupRunner
@@ -208,7 +208,8 @@ def run(work):
     return asyncio.run(all_of_it())
 
 
-async def a_team(slug="acme", *, stack="shop"):
+async def a_team(slug="acme", *, stack="shop", runs=True):
+    """``runs``: its app went live, so the name on the server is the team's."""
     async with session_scope() as session:
         tenant = Tenant(name=slug, slug=slug)
         session.add(tenant)
@@ -225,6 +226,10 @@ async def a_team(slug="acme", *, stack="shop"):
             tenant_id=tenant.id, environment_id=environment.id, name=stack, driver="engine",
             external_id=stack,
         ))
+        if runs:
+            session.add(TenantResource(
+                tenant_id=tenant.id, provider="docker", resource_type="app", external_id=stack, display_name=stack,
+            ))
         return tenant.id, environment.id
 
 

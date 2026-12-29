@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Environment, PreviewEnv, WorkspaceApp
+from app.models import Environment, PreviewEnv, TenantResource, WorkspaceApp
 from app.models.backup import FILES
+from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import ENV_PREVIEW, KIND_APP
 from app.services.app_databases import LABELS, AppDatabase, data_folder, found_database
 from app.services.docker_engine import DockerEngine
@@ -68,7 +69,12 @@ async def items_of(engine: DockerEngine, stack: str) -> list[BackupItem]:
 
 
 async def stacks_in(session: AsyncSession, tenant_id: str, environment_id: str) -> list[str]:
-    """The apps of an environment. Previews, and what the panel runs beside an app, aren't."""
+    """The apps of an environment. Previews, and what the panel runs beside an app, aren't. Nor one
+    that never went live: what is on the server under its name isn't its own."""
+    on_the_server = select(TenantResource.external_id).where(
+        TenantResource.tenant_id == tenant_id, TenantResource.provider == PROVIDER_DOCKER,
+        TenantResource.resource_type == RESOURCE_TYPE_APP,
+    )
     names = await session.scalars(
         select(WorkspaceApp.external_id)
         .join(Environment, Environment.id == WorkspaceApp.environment_id)
@@ -77,6 +83,7 @@ async def stacks_in(session: AsyncSession, tenant_id: str, environment_id: str) 
             WorkspaceApp.environment_id == environment_id,
             WorkspaceApp.kind == KIND_APP,
             Environment.kind != ENV_PREVIEW,
+            WorkspaceApp.external_id.in_(on_the_server),
             WorkspaceApp.external_id.not_in(select(PreviewEnv.preview_project)),
         )
         .order_by(WorkspaceApp.external_id)

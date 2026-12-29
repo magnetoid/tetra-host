@@ -10,7 +10,7 @@ from test_backup_storage import backblaze
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AuditEvent, Environment, WorkspaceApp, WorkspaceProject
+from app.models import AuditEvent, Environment, TenantResource, WorkspaceApp, WorkspaceProject
 from app.models.backup import Backup
 from app.modules.backups import api, nightly, service
 from tests.plugin_people import seed_people, team_id
@@ -52,6 +52,9 @@ async def _environment(slug):
         await session.flush()
         session.add(WorkspaceApp(
             tenant_id=tenant, environment_id=env.id, name="shop", driver="engine", external_id="shop"
+        ))
+        session.add(TenantResource(
+            tenant_id=tenant, provider="docker", resource_type="app", external_id="shop", display_name="shop",
         ))
         return env.id
 
