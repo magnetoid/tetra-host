@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 from backup_helpers import DB_KEY, FILES_KEY, WEB, World
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from test_backup_storage import backblaze
 
 from app.config import get_settings
@@ -190,6 +190,20 @@ def test_the_schedule(client, people, env):
         answer = client.put(f"{API}/plan", headers=people.admin, params=env, json={**plan, **wrong})
         assert answer.status_code == 422, wrong
     assert audit() == [("backup.plan", "Production", "04:30 UTC, 7 days here, 90 days away")]
+
+
+def test_the_schedule_can_be_changed_after_an_app_in_it_is_gone(client, people, env):
+    """The console sends back what it was given, and has no switch for an app that isn't there."""
+    plan = {"time": "04:30", "days_here": 7, "days_away": 90, "paused_apps": ["shop"]}
+    assert client.put(f"{API}/plan", headers=people.admin, params=env, json=plan).status_code == 200
+
+    async def gone():
+        async with session_scope() as session:
+            await session.execute(delete(TenantResource).where(TenantResource.external_id == "shop"))
+
+    asyncio.run(gone())
+    changed = client.put(f"{API}/plan", headers=people.admin, params=env, json={**plan, "time": "05:00"})
+    assert (changed.status_code, changed.json()["time"]) == (200, "05:00")
 
 
 def test_a_restore_is_started_and_refusals_are_written_down(client, people, env, world, monkeypatch):

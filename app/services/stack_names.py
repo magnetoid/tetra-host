@@ -8,10 +8,11 @@ app is gone while its data is still there, because Docker would hand that data o
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ManagedDatabase, PreviewEnv, TenantResource
+from app.models import Deployment, ManagedDatabase, PreviewEnv, TenantResource
+from app.models.deployment import STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.services import kept_data
 
@@ -76,3 +77,17 @@ async def name_holder(session: AsyncSession, project: str) -> str | None:
     a new stack may have it."""
     owner = await stack_owner(session, project)
     return owner if owner is not None else await kept_data.owner(session, project)
+
+
+async def another_waits(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    """Whether another team has an app of this name that never went live. It holds nothing on the
+    server, but it is still in its project, with its history, addresses and backups, and can be
+    deployed again. Of several teams with one, from before this was asked, the first may."""
+    rows = await session.execute(
+        select(Deployment.tenant_id, func.min(Deployment.created_at), func.count().filter(Deployment.status == STATUS_READY))
+        .where(Deployment.project == project, Deployment.removed_at.is_(None))
+        .group_by(Deployment.tenant_id)
+    )
+    since = {team: first for team, first, ready in rows if not ready}
+    mine = since.pop(tenant_id or "", None)
+    return any(mine is None or first < mine for first in since.values())

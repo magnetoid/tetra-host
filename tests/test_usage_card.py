@@ -132,6 +132,20 @@ def test_what_ran_on_an_earlier_day_stood_still_since(shop, acme):  # noqa: F811
     assert fresh["memory"] == round(190 * MB * 6 / (23 * 12 + 2))
 
 
+def test_what_ran_earlier_on_the_day_the_period_begins_stood_still_since(shop, acme):  # noqa: F811
+    add(*(use(UsageHour, acme, HOUR - ago, "*", 12, 0, 0, 0) for ago in range(1, 24)))
+    add_database(shop, acme, NOW - timedelta(days=9))
+    began = HOUR - 23
+    assert began // 24 == (began - 1) // 24, "both are on one day"
+    add(
+        use(UsageDay, acme, began // 24, "fresh-db", 12, 9, 9 * MB, MB),
+        use(UsageHour, acme, began - 1, "fresh-db", 12, 9, 9 * MB, MB),
+        use(UsageHour, acme, HOUR - 1, "fresh-db", 6, 24, 6 * 190 * MB, 210 * MB),
+    )
+    fresh = next(s for s in shop.call("GET", CARD).json()["services"] if s["ref"] == "fresh-db")
+    assert fresh["memory"] == round(190 * MB * 6 / (23 * 12 + 2))
+
+
 def test_the_days_of_a_week_before_it_was_there_dont_count_either(shop, acme):  # noqa: F811
     add_database(shop, acme, NOW - timedelta(hours=2))
     add(use(UsageDay, acme, DAY, "fresh-db", 5, 20, 5 * 190 * MB, 210 * MB))

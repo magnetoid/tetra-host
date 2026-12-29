@@ -113,7 +113,7 @@ class SecurityChecks:
             return Check(
                 "network", "Networks couldn't be checked", "Docker didn't answer. Try again later.", "unknown"
             )
-        shared = {container.stack for container in routed if container.on_shared_network}
+        shared = {c.stack for c in routed if c.on_shared_network} & await self.console.own_stacks()
         found = [
             Found(app.name, "", self._path(slug, "deployments", app, env))
             for app, env in apps

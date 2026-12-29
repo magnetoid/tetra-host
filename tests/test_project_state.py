@@ -251,10 +251,11 @@ def test_a_preview_that_never_went_live_has_no_address(client, shop, docker):  #
 def test_a_template_that_is_installed_for_the_first_time(client, shop, docker, monkeypatch):  # noqa: F811
     """The team that installs it sees that. One whose own app of this name failed doesn't: from the
     time when such a name was free for others."""
-    async def free(*_, **_more):
-        return None
+    async def nobody(*_):
+        return False
 
-    monkeypatch.setattr("app.modules.apps.service.ensure_stack_name_free", free)
+    for asks in ("placement", "quota"):
+        monkeypatch.setattr(f"app.services.{asks}.another_waits", nobody)
     async def get_template(self, slug):
         return AppTemplate(slug=slug, name="Wiki", compose_b64=base64.b64encode(b"services: {web: {image: nginx}}").decode())
 

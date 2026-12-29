@@ -7,14 +7,20 @@ must be free on the host across all tenants (409, ADR 0019).
 
 from __future__ import annotations
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Environment, WorkspaceApp
+from app.models import Environment
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services import kept_data
 from app.services.docker_engine import DockerEngineError
-from app.services.stack_names import LONGEST_NAME, is_reserved, name_holder, stack_owner, taken
+from app.services.stack_names import (
+    LONGEST_NAME,
+    another_waits,
+    is_reserved,
+    name_holder,
+    stack_owner,
+    taken,
+)
 
 
 async def placement_environment(
@@ -47,12 +53,7 @@ async def why_taken(session: AsyncSession, tenant_id: str | None, project: str) 
     """Why nothing new can have the name, "" when it can. Another team only learns that it is
     taken: tenants must not learn about each other."""
     if await name_holder(session, project) is None:
-        # One whose first deployment failed holds no name on the server, but it is still in its
-        # project, with its history, addresses and backups. Two teams must not have the same.
-        others = select(WorkspaceApp.id).where(
-            WorkspaceApp.external_id == project, WorkspaceApp.tenant_id != (tenant_id or "")
-        )
-        return "" if await session.scalar(others.limit(1)) is None else taken(project)
+        return taken(project) if await another_waits(session, tenant_id, project) else ""
     if await kept_data.owner(session, project) == (tenant_id or ""):
         return (
             f"The data of a removed app is kept under '{project}'. "

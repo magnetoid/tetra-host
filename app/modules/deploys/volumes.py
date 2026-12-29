@@ -108,7 +108,7 @@ class VolumesOfApp:
             provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=self.project
         ):
             raise _refuse("Your team has no app of this name.", 403)
-        return origin == "git"
+        return mine and origin == "git"
 
     async def _to_change(self) -> None:
         if not self.actions_enabled:

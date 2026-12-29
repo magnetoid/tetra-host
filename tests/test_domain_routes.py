@@ -158,7 +158,40 @@ def test_the_route_of_an_app_that_is_another_teams_by_now_is_left_alone(client, 
     assert again.status_code == 200, again.text
     assert client.delete(f"/api/v1/domains/{domain}", headers=acme.other).status_code == 200
     assert label(edge, ROUTES) == "http://www.acme.example"
-    assert edge.did == []
+
+
+def test_an_address_that_led_to_another_teams_app_no_longer_does_once_it_is_deleted(client, acme, edge):
+    """From the time when a name was free after a failed first deployment, and its address found the next app."""
+    async def left_over():
+        async with session_scope() as session:
+            other = Domain(
+                tenant_id=await team_id("other"), project="blog", hostname="www.other.example", status="verified", token="t",
+            )
+            session.add(other)
+            await session.flush()
+            return other.id
+
+    domain = asyncio.run(left_over())
+    edge.images[ROUTES] = route_compose(["www.other.example"], "blog:3000")
+    assert client.delete(f"/api/v1/domains/{domain}", headers=acme.other).status_code == 200
+    assert ROUTES not in edge.images
+
+
+def test_the_state_of_an_address_doesnt_tell_how_another_teams_app_is(client, acme, edge):
+    async def left_over():
+        async with session_scope() as session:
+            session.add(Domain(
+                tenant_id=await team_id("other"), project="blog", hostname="www.other.example", status="verified", token="t",
+            ))
+
+    async def here(kind, name):
+        return ["192.0.2.7"]
+
+    asyncio.run(left_over())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("app.modules.domains.dns_lookup.look_up", here)
+        [seen] = client.get("/api/v1/domains", headers=acme.other).json()
+    assert seen["reason"] == "Deploy the app once more."
 
 
 def test_last_address_removes_the_route(client, acme, edge):

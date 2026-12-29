@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime
 from time import time
 
-from sqlalchemy import BigInteger, cast, extract, func, select
+from sqlalchemy import BigInteger, cast, extract, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -172,8 +172,11 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         if row.samples:
             own[row.stack, row.at] = row.samples
             first_seen[row.stack] = min(first_seen.get(row.stack, row.at), row.at)
-    earliest = select(UsageDay.stack, func.min(UsageDay.at)).where(UsageDay.tenant_id == team, UsageDay.samples > 0)
-    first_days = {stack: day for stack, day in await session.execute(earliest.group_by(UsageDay.stack))}
+    # Hours aren't kept as long as days, and a day can have begun before the first hour that is asked for.
+    ran_before = set(await session.scalars(union(
+        select(table.stack).where(table.tenant_id == team, table.samples > 0, table.at < span.first),
+        select(UsageDay.stack).where(UsageDay.tenant_id == team, UsageDay.samples > 0, UsageDay.at < span.start // _DAY),
+    )))
 
     def average(sums: dict[str, int], stack: str, of: int = samples) -> int | None:
         return round(sums.get(stack, 0) / (of or 1)) if samples else None
@@ -182,7 +185,7 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         """The team's rounds since the service first ran. Before that it didn't stand still: it wasn't
         there. In its first hour or day only its own count, because the others can be from before it."""
         began = first_seen.get(stack)
-        if began is None or (stack in first_days and first_days[stack] < span.start // _DAY):
+        if began is None or stack in ran_before:
             return samples
         return own[stack, began] + sum(row.samples for at, row in rounds.items() if at > began)
 

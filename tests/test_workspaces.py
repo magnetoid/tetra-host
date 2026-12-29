@@ -247,6 +247,18 @@ async def _edit(work) -> None:
         await work(session, tenant.id)
 
 
+def test_an_app_named_like_another_teams_preview_keeps_its_place(seeded):
+    beta = _login(seeded, "beta@x.test")
+
+    async def failed():
+        async with session_scope() as session:
+            team = await session.scalar(select(Tenant.id).where(Tenant.slug == "beta"))
+            session.add(Deployment(tenant_id=team, project="shop-pr-x", status="error"))
+
+    asyncio.run(failed())
+    assert set(_apps(seeded, beta, "beta")) == {"blog", "shop-pr-x"}
+
+
 def test_a_preview_follows_its_app_to_another_project(seeded):
     alpha = _login(seeded, "alpha@x.test")
     shop = _apps(seeded, alpha, "alpha")["shop"]

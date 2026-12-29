@@ -12,7 +12,7 @@ export const storageServices: ServiceSource<StorageCard> = {
   onMap: true,
   path: ({ slug }) => `/console/projects/${encodeURIComponent(slug)}/cards/storage`,
   none: ({ slug }) => (
-    <>No buckets yet. <Link href={projectLink(slug, "storage")} className="text-link hover:underline">Open Storage</Link></>
+    <>No buckets yet. <Link href={projectLink(slug, "storage")} className="text-link underline">Open Storage</Link></>
   ),
   rows: ({ buckets }, { slug }) =>
     buckets.map((name) => ({ name, href: projectLink(slug, "storage"), detail: "Cloudflare R2 bucket" })),

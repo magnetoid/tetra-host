@@ -12,7 +12,7 @@ export const mailServices: ServiceSource<ProjectMail> = {
   onMap: true,
   path: ({ slug }) => `/console/projects/${encodeURIComponent(slug)}/mail`,
   none: ({ slug }) => (
-    <>No mail yet. <Link href={projectLink(slug, "mail")} className="text-link hover:underline">Open Mail</Link></>
+    <>No mail yet. <Link href={projectLink(slug, "mail")} className="text-link underline">Open Mail</Link></>
   ),
   rows: ({ domains }, { slug }) => domains.map((d) => ({
     name: d.name,

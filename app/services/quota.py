@@ -30,7 +30,7 @@ from app.models import Deployment, Plan, Tenant, TenantResource
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.services.docker_engine import DockerEngineError
-from app.services.stack_names import name_holder, taken
+from app.services.stack_names import another_waits, name_holder, taken
 
 # The set of Deployment statuses that represent an in-flight (slot-consuming) build.
 _INFLIGHT_STATUSES = (STATUS_QUEUED, STATUS_BUILDING)
@@ -308,7 +308,7 @@ class QuotaService:
         await self.wait_turn()
 
         # Step 2: two teams with one name would share one stack, address and volumes.
-        if await name_holder(self._session, project) is not None:
+        if await name_holder(self._session, project) is not None or await another_waits(self._session, self._tenant_id, project):
             raise DockerEngineError(message=taken(project), code=409)
 
         # Step 3: read the count under the lock.

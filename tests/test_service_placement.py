@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -9,6 +10,8 @@ from app.db import session_scope
 from app.models import Deployment, WorkspaceApp
 from app.services.app_catalog import AppTemplate
 from app.services.builder import BuildError
+from app.services.deployment_history import forget_app
+from app.services.placement import why_taken
 from tests.kept_fakes import volumes  # noqa: F401  (fixture)
 from tests.test_databases import _headers, _seed, engine_fakes  # noqa: F401  (fixture)
 
@@ -168,6 +171,26 @@ def test_a_name_stays_with_the_team_whose_app_isnt_removed_yet(client, engine_fa
     ):
         refused = client.post(path, json=body, headers=h)
         assert (refused.status_code, refused.json()["detail"]) == (409, "The name 'wanted' is taken. Choose another name.")
+
+
+def test_of_two_teams_with_one_name_the_first_may_go_on(client, engine_fakes):  # noqa: F811
+    """Both first deployments failed, from the time when that left the name free."""
+    acme, beta, gamma = (asyncio.run(_seed(slug)) for slug in ("acme", "beta", "gamma"))
+
+    async def reasons():
+        async with session_scope() as session:
+            for minutes, team in ((0, acme), (1, beta)):
+                session.add(Deployment(
+                    tenant_id=team, project="wanted", status="error", git_url="https://github.com/a/b",
+                    created_at=datetime(2026, 12, 1, 12, minutes, tzinfo=UTC),
+                ))
+        async with session_scope() as session:
+            before = [bool(await why_taken(session, team, "wanted")) for team in (acme, beta, gamma)]
+            # Nobody has opened a page since, so its place in a project isn't known either.
+            await forget_app(session, acme, "wanted")
+            return before, [bool(await why_taken(session, team, "wanted")) for team in (acme, beta, gamma)]
+
+    assert asyncio.run(reasons()) == ([False, True, True], [True, False, True])
 
 
 def test_stack_names_are_unique_across_tenants(client, engine_fakes, monkeypatch):  # noqa: F811

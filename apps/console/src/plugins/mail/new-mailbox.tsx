@@ -21,7 +21,7 @@ export async function NewMailbox({ searchParams = {} }: NewItemProps) {
     return (
       <p className="max-w-[760px]">
         Set up mail on a domain first.{" "}
-        <Link href="/domains" className="text-link hover:underline">Go to Domains</Link>
+        <Link href="/domains" className="text-link underline">Go to Domains</Link>
       </p>
     )
   }
