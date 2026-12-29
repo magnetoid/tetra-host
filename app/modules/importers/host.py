@@ -12,14 +12,19 @@ import asyncio
 import json
 import re
 import uuid
+from collections.abc import Collection
 from pathlib import PurePosixPath
 
 import httpx
 
+from app.modules.importers.compose import MADE_BY
 from app.services.docker_engine import DockerEngine, DockerEngineError
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$")
+
+_STACK = '{{.Label "com.docker.compose.project"}}'
+_RUN = f'{{{{.Label "{MADE_BY}"}}}}'
 
 # What the names of the helper containers start with.
 HELPER = "tetra-import-"
@@ -107,6 +112,24 @@ class HostOps:
         parent, rel = _check_dir(parent), _check_rel(rel)
         await self._run("-v", f"{parent}:/dst", self.helper_image, "rm", "-rf", f"/dst/{rel}")
 
+    async def stacks_there(self) -> dict[str, set[str]]:
+        """The runs that made the containers of each stack on the server, "" for one that none did."""
+        found: dict[str, set[str]] = {}
+        for stack, run in await self._rows(2, "ps", "--all", "--format", f"{_STACK}\t{_RUN}"):
+            if stack:
+                found.setdefault(stack, set()).add(run)
+        return found
+
+    async def volumes_there(self) -> dict[str, tuple[str, str]]:
+        """The stack whose Compose made each volume, and the run that did, "" for none."""
+        rows = await self._rows(3, "volume", "ls", "--format", f"{{{{.Name}}}}\t{_STACK}\t{_RUN}")
+        return {name: (stack, run) for name, stack, run in rows}
+
+    async def _rows(self, columns: int, *args: str) -> list[list[str]]:
+        out = await self.engine._docker(*args)
+        rows = [[part.strip() for part in line.split("\t")] for line in out.splitlines() if line.strip()]
+        return [(row + [""] * columns)[:columns] for row in rows]
+
     async def volume_exists(self, name: str) -> bool:
         try:
             await self.engine._docker("volume", "inspect", _check_name(name))
@@ -172,22 +195,28 @@ class HostOps:
         )).strip() != image:
             raise DockerEngineError(message="Cannot verify the exact local Kong image ID.", code=409)
 
-    async def copy_restore(self, source: str, target: str, labels: dict[str, str]) -> None:
+    async def copy_restore(
+        self, source: str, target: str, labels: dict[str, str], *, run_id: str
+    ) -> None:
         await self.verify_restore(source, labels)
         target = _check_name(target)
         # The copy empties its target. Do not touch an existing or shared volume.
         if target in await self.engine.existing_volumes([target]):
             raise DockerEngineError(message="Remove the old PostgreSQL trial volume before restaging.", code=409)
-        await self.copy_volume(source, target, postgres_restore=True)
+        await self.copy_volume(source, target, run_id=run_id, postgres_restore=True)
 
-    async def copy_volume(self, source: str, target: str, *, postgres_restore: bool = False) -> None:
-        """Replace ``target``'s contents with an exact copy of ``source`` (ownership kept)."""
+    async def copy_volume(
+        self, source: str, target: str, *, run_id: str, earlier: Collection[str] = (),
+        postgres_restore: bool = False,
+    ) -> None:
+        """Make ``target`` an exact copy of ``source`` (ownership kept). One that the run itself or an
+        ``earlier`` one of the same import left goes first."""
         source, target = _check_name(source), _check_name(target)
         if source == target:
             raise DockerEngineError(message="Refusing to copy a volume onto itself", code=400)
         if not await self.volume_exists(source):
             raise DockerEngineError(message=f"Source volume {source} does not exist", code=404)
-        await self.engine._docker("volume", "create", target)
+        await self._make_volume(target, run_id, earlier)
         script = "set -e; find /to -mindepth 1 -delete; cp -a /from/. /to/"
         if postgres_restore:
             script = _PGDATA_CHECK + script
@@ -201,6 +230,15 @@ class HostOps:
             "-v", f"{source}:/from:ro", "-v", f"{target}:/to",
             self.helper_image, "sh", "-c", script, "sh", "/from",
         )
+
+    async def _make_volume(self, name: str, run_id: str, earlier: Collection[str]) -> None:
+        """Marked with the run. Docker answers the same when there is one of that name, and changes
+        nothing on it, so whose it is gets asked again after."""
+        if (await self.volumes_there()).get(name) in {("", run) for run in (run_id, *earlier)}:
+            await self.remove_volume(name)
+        await self.engine._docker("volume", "create", "--label", f"{MADE_BY}={run_id}", name)
+        if (await self.volumes_there()).get(name) != ("", run_id):
+            raise DockerEngineError(message=f"The server has a volume {name} that isn't this import's.", code=409)
 
     async def remove_volume(self, name: str) -> None:
         if await self.volume_exists(name):

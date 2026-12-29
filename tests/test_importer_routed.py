@@ -18,6 +18,7 @@ from app.models.import_run import (
     IMPORT_STAGED,
 )
 from app.modules.importers.compose import (
+    MADE_BY,
     ComposeImportError,
     ImportPlan,
     Route,
@@ -97,6 +98,7 @@ class RoutedHost:
         self.running = {RUUID}
         self.images = {f"{RUUID}:8d1eea37"}
         self.probes: list[tuple[int, str | None]] = []
+        self.marks: dict[str, str] = {}
 
     async def __call__(self, argv, stdin, env):
         args = argv[1:]
@@ -109,10 +111,16 @@ class RoutedHost:
         if args[0] == "tag":
             self.images.add(args[2])
             return 0, "", ""
+        if args[0] == "ps":
+            return 0, "".join(f"{name}\t{mark}\n" for name, mark in self.marks.items()), ""
+        if args[:2] == ["volume", "ls"]:
+            return 0, "", ""
         if args[:3] == ["port", "coolify-proxy", "443/tcp"]:
             return 0, "127.0.0.1:8445\n", ""
         if args[0] == "compose":
             project, verb = args[2], args[3]
+            if verb == "-f":
+                self.marks[project] = yaml.safe_load(stdin)["services"][WEB]["labels"][MADE_BY]
             if verb in ("-f", "start"):
                 self.running.add(project)
             elif verb in ("stop", "down"):

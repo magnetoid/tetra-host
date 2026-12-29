@@ -157,15 +157,6 @@ def _brought_by(run: ImportRun) -> str:
     return f"(run {run.id})"
 
 
-def _started(log: str, stack: str) -> bool:
-    """Whether a run has put containers under this name. Its log is the only place that says so."""
-    return re.search(rf"\] starting {re.escape(stack)}( on the original ports)?$", log, re.M) is not None
-
-
-def _copied(log: str, volume: str) -> bool:
-    return re.search(rf" → {re.escape(volume)}( \(live copy\))?$", log, re.M) is not None
-
-
 class CoolifyImporter:
     def __init__(
         self,
@@ -224,6 +215,7 @@ class CoolifyImporter:
         env_text: str,
         *,
         stage: bool,
+        run_id: str = "",
     ) -> tuple[str, ImportPlan]:
         project = trial_stack(run_like["project"]) if stage else run_like["project"]
         return build_stack(
@@ -242,6 +234,7 @@ class CoolifyImporter:
             local_only_images=list(run_like.get("kong_images") or {}),
             image_overrides={**(run_like.get("image_overrides") or {}), **(run_like.get("kong_images") or {})},
             publish={r["service"]: int(r["host_port"]) for r in run_like.get("routes") or []},
+            made_by=run_id,
         )
 
     async def plan(
@@ -497,36 +490,43 @@ class CoolifyImporter:
     async def _ensure_nothing_there(
         self, session: AsyncSession, tenant_id: str, app_uuid: str, project: str,
         volumes: list[dict[str, Any]],
-    ) -> None:
+    ) -> set[str]:
         """The import replaces the containers under its names, and its copy empties the volumes it
-        goes to. What is there may only be from an import of the same app. The names alone don't say
-        it: the volume `b_c` of an app `a` is called like `c` of an app `a_b`. Asked at the plan, which
-        holds nothing and may be old, and again when a step has its names."""
-        logs = await self._logs_under_way(session, tenant_id, app_uuid, project)
+        goes to. What is there may only be from an import of the same app, whose runs are the answer.
+        Asked at the plan, which holds nothing and may be old, and again when a step has its names."""
+        own = await self._runs_under_way(session, tenant_id, app_uuid, project)
         try:
-            stacks = {project, trial_stack(project)} & await self.engine.names_in_use()
-            there = await self.engine.owners_of(
-                [name for vol in volumes for name in (vol["target"], vol["stage_target"]) if name]
+            theirs = await self._strangers(
+                {project, trial_stack(project)},
+                {name for vol in volumes for name in (vol["target"], vol["stage_target"]) if name}, own,
             )
         except DockerEngineError as exc:
             raise ImporterError(f"Could not look at what the server has: {exc.message}", 502) from exc
-        theirs = {stack for stack in stacks if not any(_started(log, stack) for log in logs)}
-        # The importer's copies have no label. One that has is an app's, whatever was copied there once.
-        theirs.update(
-            vol for vol, owner in there.items() if owner or not any(_copied(log, vol) for log in logs)
-        )
         if theirs:
             logger.warning("import as '%s' is refused: the server has %s", project, ", ".join(sorted(theirs)))
-            raise ImporterError(taken(project), 409)
+            # What is in the way may be data of the team's own removed app, which it can delete.
+            reason = await why_taken(session, tenant_id, project, but_import=(tenant_id, app_uuid))
+            raise ImporterError(reason or taken(project), 409)
+        return own
+
+    async def _strangers(self, stacks: set[str], volumes: set[str], own: set[str]) -> set[str]:
+        """Which of these names have something on the server that isn't from one of these runs. The
+        volume `b_c` of an app `a` is called like `c` of an app `a_b`. The importer makes its volumes
+        itself, so one that Compose made is an app's."""
+        found = {stack for stack, runs in (await self.host.stacks_there()).items() if stack in stacks and runs - own}
+        for name, (stack, run) in (await self.host.volumes_there()).items():
+            if stack in stacks or (name in volumes and (stack or run not in own)):
+                found.add(name)
+        return found
 
     @staticmethod
-    async def _logs_under_way(
+    async def _runs_under_way(
         session: AsyncSession, tenant_id: str, app_uuid: str, project: str
-    ) -> list[str]:
-        """What the imports of an app under this name did. Not those that have come to an end: the app
-        can be removed then, and its names be somebody else's."""
-        return list(await session.scalars(
-            select(ImportRun.log).where(
+    ) -> set[str]:
+        """The imports of an app under this name. Not those that have come to an end: the app can be
+        removed then, and its data be kept."""
+        return set(await session.scalars(
+            select(ImportRun.id).where(
                 ImportRun.tenant_id == tenant_id, ImportRun.project == project,
                 ImportRun.source_ref == app_uuid,
                 ImportRun.state.not_in((IMPORT_FINALIZED, IMPORT_ENDED)),
@@ -790,7 +790,7 @@ class CoolifyImporter:
     async def _stage(self, session: AsyncSession, run: ImportRun) -> None:
         summary = dict(run.summary)
         compose_text, env_text = self._secrets(run)
-        stage_yaml, stage_plan = self._build(summary, compose_text, env_text, stage=True)
+        stage_yaml, stage_plan = self._build(summary, compose_text, env_text, stage=True, run_id=run.id)
         restores: dict[str, tuple[str, dict[str, str]]] = {}
         stage_volumes = {vol.key: vol for vol in stage_plan.volumes}
         if stage_plan.postgres_services:
@@ -827,7 +827,7 @@ class CoolifyImporter:
                 await self.host.verify_restore(restore, labels)
                 restores[key] = (restore, labels)
         await self._ensure_still_free(session, run.tenant_id, run.source_ref, summary["stage_project"])
-        await self._ensure_nothing_there(
+        own = await self._ensure_nothing_there(
             session, run.tenant_id, run.source_ref, run.project, summary["volumes"]
         )
         await self._tag_images(session, run)
@@ -840,11 +840,11 @@ class CoolifyImporter:
             if vol.key in restores:
                 restore, labels = restores[vol.key]
                 await self._log(session, run, f"copying isolated restore → {vol.target_name}")
-                await self.host.copy_restore(restore, vol.target_name, labels)
+                await self.host.copy_restore(restore, vol.target_name, labels, run_id=run.id)
                 await self._log(session, run, f"copied isolated restore → {vol.target_name}")
             else:
                 await self._log(session, run, f"copying {vol.source_name} → {vol.target_name} (live copy)")
-                await self.host.copy_volume(vol.source_name, vol.target_name)
+                await self.host.copy_volume(vol.source_name, vol.target_name, run_id=run.id, earlier=own)
         await self._log(session, run, f"starting {summary['stage_project']}")
         await self.engine.deploy_stack(summary["stage_project"], stage_yaml)
         baseline = await self._source_snapshot(run)
@@ -865,7 +865,7 @@ class CoolifyImporter:
         self._guard_postgres_cutover(run)
         summary = dict(run.summary)
         compose_text, env_text = self._secrets(run)
-        prod_yaml, _ = self._build(summary, compose_text, env_text, stage=False)
+        prod_yaml, _ = self._build(summary, compose_text, env_text, stage=False, run_id=run.id)
         await self._ensure_still_free(session, run.tenant_id, run.source_ref, run.project)
         await self._ensure_nothing_there(
             session, run.tenant_id, run.source_ref, run.project, summary["volumes"]
@@ -883,10 +883,16 @@ class CoolifyImporter:
             await self.engine.stop_stack(source)
             stopped = True
             await self._wait_closed(run, baseline)
+            # That took minutes. What an earlier run left holds its volumes, which go now.
+            own = await self._ensure_nothing_there(
+                session, run.tenant_id, run.source_ref, run.project, summary["volumes"]
+            )
+            if run.project in await self.host.stacks_there():
+                await self.engine.remove_stack(run.project)
             await self._copy_files(session, run, run.project)
             for vol in summary["volumes"]:
                 await self._log(session, run, f"copying {vol['source']} → {vol['target']}")
-                await self.host.copy_volume(vol["source"], vol["target"])
+                await self.host.copy_volume(vol["source"], vol["target"], run_id=run.id, earlier=own)
             await self._log(session, run, f"starting {run.project} on the original ports")
             await self.engine.deploy_stack(run.project, prod_yaml)
             result = await self._wait_for(lambda: self._snapshot(run), baseline)
@@ -912,21 +918,30 @@ class CoolifyImporter:
         await self._teardown_stage(session, run)
 
     async def _restore_source(self, session: AsyncSession, run: ImportRun) -> None:
-        logs = await self._logs_under_way(session, run.tenant_id, run.source_ref, run.project)
-        if not any(_started(log, run.project) for log in logs):
-            pass  # What is there, if anything, isn't from this import.
-        elif await self._still_ours(session, run):
-            try:
+        try:
+            if await self._is_ours_to_stop(session, run):
                 await self.engine.stop_stack(run.project)
-            except DockerEngineError as exc:
-                await self._log(session, run, f"{run.project} couldn't be stopped: {exc.message}")
-        else:
-            await self._log(session, run, f"{run.project} isn't this import's any more; it is left alone")
+        except DockerEngineError as exc:
+            await self._log(session, run, f"{run.project} couldn't be stopped: {exc.message}")
         await self.engine.start_stack(run.summary["source_project"])
         baseline = run.summary.get("baseline") or {}
         if baseline:
             await self._wait_for(lambda: self._source_snapshot(run), baseline)
         await self._log(session, run, "Coolify containers are serving again")
+
+    async def _is_ours_to_stop(self, session: AsyncSession, run: ImportRun) -> bool:
+        """What runs under the app's name. A switch that failed has no app on record yet, and an app
+        from before containers were marked has only that."""
+        if await self._app_is_there(session, run):
+            return True
+        runs = (await self.host.stacks_there()).get(run.project)
+        if not runs:
+            return False
+        own = await self._runs_under_way(session, run.tenant_id, run.source_ref, run.project)
+        if runs <= own and await self._still_ours(session, run):
+            return True
+        await self._log(session, run, f"{run.project} isn't this import's any more; it is left alone")
+        return False
 
     async def _rollback(self, session: AsyncSession, run: ImportRun) -> None:
         await self._log(
@@ -1029,16 +1044,18 @@ class CoolifyImporter:
 
     async def _teardown_stage(self, session: AsyncSession, run: ImportRun) -> None:
         stage = run.summary["stage_project"]
-        if await name_holder(session, stage, but_import=(run.tenant_id, run.source_ref)) is not None:
-            await self._log(session, run, f"{stage} isn't this import's any more; it is left alone")
-            return
+        own = await self._runs_under_way(session, run.tenant_id, run.source_ref, run.project)
+        holder = await name_holder(session, stage, but_import=(run.tenant_id, run.source_ref))
         try:
-            await self.engine.remove_stack(run.summary["stage_project"])
-            for vol in run.summary["volumes"]:
-                if vol.get("stage_target"):
-                    await self.host.remove_volume(vol["stage_target"])
+            if holder is not None or await self._strangers({stage}, set(), own):
+                await self._log(session, run, f"{stage} isn't this import's any more; it is left alone")
+                return
+            await self.engine.remove_stack(stage)
+            for name, (_, made_by) in (await self.host.volumes_there()).items():
+                if made_by in own and name.startswith(f"{stage}_"):
+                    await self.host.remove_volume(name)
             if run.summary.get("binds"):
-                await self.host.remove_dir(self.stacks_dir, run.summary["stage_project"])
+                await self.host.remove_dir(self.stacks_dir, stage)
             await self._log(session, run, "removed the trial copy")
             await self._plan_again(session, run)
         except DockerEngineError as exc:

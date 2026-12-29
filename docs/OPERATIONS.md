@@ -172,9 +172,14 @@ systemctl restart tetra-host
     hand. The panel's log then says how many. `docker ps --all --filter label=com.docker.compose.project=x` and
     `docker volume ls --filter label=com.docker.compose.project=x` show them. Remove them only when you know whose they
     are. A platform admin can also give the stack to its account, so that the panel has it
-    (`POST /api/v1/tenant-resources`). The volumes of an import have no label: `docker volume ls --filter name=x`.
-    An import is refused for `x` also when there is an `x-staging`, such as a trial copy that couldn't be removed,
-    which the import's log says.
+    (`POST /api/v1/tenant-resources`).
+
+  An import marks its containers and volumes with the label `com.cloud-industry.tetra.import=<run>`. It replaces,
+  stops or removes only what runs of the same app made, and nothing of a run that is over (finalized or ended).
+  It is refused for `x` also when there is an `x-staging`, such as a trial copy that couldn't be removed, which the
+  import's log says. Its volumes have no label of Compose:
+  `docker volume ls --filter label=com.cloud-industry.tetra.import` shows them. What an import left before there were
+  marks counts as somebody else's: clear it by hand first. An app that was live then can still go back.
 
   When Docker doesn't answer, the panel says so and starts nothing. An import asks at the plan, and again before the
   trial and before the switch: a plan holds no name. A name is free again only once Docker has removed what was under
