@@ -28,7 +28,7 @@ export async function AppOverviewScreen({ project, app, service, cards, useCards
   const coming = deployments.find(isRunning)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <StaysCurrent busy={coming !== undefined} />
+      <StaysCurrent busy={coming !== undefined || service.busy !== null} />
       {preview && (
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg bg-status-live-soft px-3.5 py-2.5">
           <p className="min-w-0 flex-[1_1_200px] wrap-anywhere">

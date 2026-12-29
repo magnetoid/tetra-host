@@ -1,7 +1,8 @@
 import { PERIODS } from "@/contract/analytics"
 import { usagePeriodOf, type MeasuredUse, type ProjectUse, type ServiceUse, type UseCard } from "@/contract/usage"
 
-import type { Store, StoredProject } from "./store"
+import { isPluginOn } from "./resolve"
+import type { Store, StoredProject, StoredService } from "./store"
 
 const MB = 1024 ** 2
 const HOUR = 3_600_000
@@ -27,16 +28,20 @@ const servicesOf = (project: StoredProject): Runs["services"] =>
     name: s.name, ref: refOf(project, s), kind: s.kind,
     environment: project.environments.find((e) => e.slug === s.env)?.name ?? s.env,
   }))
-const refOf = (project: StoredProject, { env, name }: { env: string; name: string }) => `${project.slug}/${env}/${name}`
+/** With its id, because an app and a database may have the same name. */
+const refOf = (project: StoredProject, { env, id }: StoredService) => `${project.slug}/${env}/${id}`
 
-/** What one service uses over so many hours: made up, but the same each time. `i` is its place in the project. */
-function useOf(slug: string, service: Runs["services"][number], i: number, hours: number): ServiceUse {
+/**
+ * What one service uses over so many hours: made up, but the same each time. `i` is its place in the project. `counted`:
+ * whether Analytics is on, which counts the traffic.
+ */
+function useOf(slug: string, service: Runs["services"][number], i: number, hours: number, counted: boolean): ServiceUse {
   const weight = service.name.length + slug.length + i * 3
   const database = service.kind === "database"
   const memory = (database ? 34 : 11) * weight * MB
   return {
     ...service, memory, memoryMost: Math.round(memory * 1.4), cpu: weight * (database ? 5 : 9),
-    disk: (database ? 210 : 24) * weight * MB, traffic: database ? null : weight * hours * 2 * MB,
+    disk: (database ? 210 : 24) * weight * MB, traffic: database || !counted ? null : weight * hours * 2 * MB,
   }
 }
 
@@ -54,9 +59,10 @@ export function teamsUse(store: Store, team: string, asked: string | null, now: 
     const at = new Date(now.getTime() - (points - 1 - i) * (hourly ? HOUR : 24 * HOUR)).toISOString()
     return hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10)
   })
+  const counted = isPluginOn(store, "analytics", team)
   const projects = projectsOf(store, team).filter((p) => p.services.length > 0).map((project): ProjectUse => {
     const services = project.services
-      .map((service, i) => useOf(project.slug, service, i, points * (hourly ? 1 : 24)))
+      .map((service, i) => useOf(project.slug, service, i, points * (hourly ? 1 : 24), counted))
       .sort((a, b) => b.memory! - a.memory!)
     const sum = (key: "memory" | "cpu" | "disk" | "traffic") => add(services.map((s) => s[key]))
     return { slug: project.slug, name: project.name, memory: sum("memory"), cpu: sum("cpu"), disk: sum("disk"), traffic: sum("traffic"), services }
@@ -79,11 +85,13 @@ export function teamsUse(store: Store, team: string, asked: string | null, now: 
   }
 }
 
-/** The last day of a project's services in one environment, or of one app there. Null when there is no such app. */
-export function usedInProject(project: StoredProject, env: string, app: string | null): UseCard | null {
-  const asked = project.services.filter((s) => s.env === env && (app === null || (s.kind === "app" && s.name === app))).map((s) => refOf(project, s))
+/** The last day of the services that a project lists in one environment, or of one app there. Null when there is no such app. */
+export function usedInProject(store: Store, project: StoredProject, env: string, app: string | null): UseCard | null {
+  const [counted, databases] = [isPluginOn(store, "analytics"), isPluginOn(store, "databases")]
+  const isAsked = ({ kind, name }: StoredService) => (kind === "app" ? app === null || name === app : app === null && databases)
+  const asked = project.services.filter((s) => s.env === env && isAsked(s)).map((s) => refOf(project, s))
   if (app !== null && asked.length === 0) return null
-  const services = servicesOf(project).map((s, i) => useOf(project.slug, s, i, 24)).filter((s) => asked.includes(s.ref))
+  const services = servicesOf(project).map((s, i) => useOf(project.slug, s, i, 24, counted)).filter((s) => asked.includes(s.ref))
   const sum = (key: "memory" | "cpu" | "disk" | "traffic") => add(services.map((s) => s[key]))
   const total = { memory: sum("memory"), cpu: sum("cpu"), disk: sum("disk"), traffic: sum("traffic") }
   return { services, total: services.length > 1 ? total : null }

@@ -20,14 +20,15 @@ vi.mock("next/headers", () => ({
 }))
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
-const told = vi.hoisted(() => ({ refused: "", role: "" }))
+const told = vi.hoisted(() => ({ refused: "", role: "", busy: "" }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
     ...real,
     api: async (path: string, init?: object) => {
       if (told.refused && path.includes(told.refused)) throw new ApiError(502, { detail: "Down" })
-      const body = await real.api<{ person?: object }>(path, init)
+      const body = await real.api<{ person?: object; services?: object[] }>(path, init)
+      if (told.busy && body.services) return { ...body, services: body.services.map((s) => ({ ...s, busy: told.busy })) }
       return told.role && path === "/meta/capabilities" ? { ...body, person: { ...body.person, role: told.role } } : body
     },
   }
@@ -37,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now })
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
-  Object.assign(told, { refused: "", role: "" })
+  Object.assign(told, { refused: "", role: "", busy: "" })
   browser.cookie = "map"
   sessionStorage.clear()
   resetSampleStore()
@@ -152,6 +153,23 @@ describe("when the page is read again", () => {
   })
 })
 
+describe("while the map is open", () => {
+  it.each([
+    ["every half minute", "", 30],
+    ["every few seconds while a database is made", "starting", 3],
+    ["every few seconds while a backup is restored", "restoring", 3],
+  ])("it is read again %s", async (_, busy, seconds) => {
+    vi.useRealTimers() // Only the date is made up in this file.
+    vi.useFakeTimers({ now })
+    told.busy = busy
+    await renderServer(await page("harbor-cafe"))
+    await act(() => vi.advanceTimersByTimeAsync((seconds - 1) * 1000))
+    expect(router.refresh).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(router.refresh).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("the menu of a card", () => {
   it("has what goes for an app from Git, and for a database", async () => {
     await open("harbor-cafe")
@@ -210,6 +228,24 @@ describe("with the keyboard", () => {
     expect(places).toContainEqual({ card: "service:db-harbor", x: 380, y: 0 })
     // The arrow leaves from the middle of its new right side.
     expect(document.querySelector(".react-flow__edge path")).toHaveAttribute("d", expect.stringMatching(/^M280,88 /))
+  })
+})
+
+describe("after a question from a card's menu", () => {
+  it.each([
+    ["Stop", "Stop web?", "{Escape}"], ["Remove", "Remove web?", "{Escape}"], ["Stop", "Stop web?", "{Tab}{Enter}"],
+  ])("the keyboard is back on the card: %s, %s, %s", async (action, title, keys) => {
+    await open("harbor-cafe")
+    act(() => screen.getByRole("button", { name: "Actions for web" }).focus())
+    await userEvent.keyboard("{Enter}")
+    act(() => screen.getByRole("menuitem", { name: action }).focus())
+    await userEvent.keyboard("{Enter}")
+    const question = await screen.findByRole("alertdialog", { name: title })
+    await waitFor(() => expect(question).toContainElement(document.activeElement as HTMLElement))
+    await userEvent.keyboard(keys)
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(api.mock.calls.some(([path]) => path === "/apps/web/stop")).toBe(keys !== "{Escape}")
+    await waitFor(() => expect(card(/^web,/)).toHaveFocus())
   })
 })
 

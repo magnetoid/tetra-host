@@ -20,6 +20,11 @@ describe("how a service is", () => {
     ["failed after it took over", app({ problems: [buildFailed({ what: "Didn't answer after it went live", still: null })] }), "error",
       ["Didn't answer after it went live 29 Dec, 14:05"]],
     ["failed, never live", app({ ...neverLive, problems: [buildFailed({ still: null })] }), "error", ["Build failed 29 Dec, 14:05", "Nothing is live yet"]],
+    // A preview counts as one that ran, also when its first build failed.
+    ["a preview that failed, never live", app({ state: "stopped", liveSince: null, problems: [buildFailed({ still: null })] }), "error",
+      ["Build failed 29 Dec, 14:05", "Nothing is live yet"]],
+    ["a preview whose first build was cancelled", app({ state: "stopped", liveSince: null }), "off", ["Nothing is live yet"]],
+    ["stopped, and nobody knows since when it was live", app({ origin: "template", state: "stopped", liveSince: null }), "off", ["Stopped"]],
     ["a part", app({ problems: [now("mailer stopped with an error")] }), "error", ["mailer stopped with an error"]],
     ["live from Git", app(), "ok", ["Live since 24 Dec"]],
     ["from a template", app({ origin: "template" }), "ok", ["Running"]],

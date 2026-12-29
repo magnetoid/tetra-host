@@ -23,7 +23,7 @@ import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
 import { liveApps, platform } from "./platform"
 import { allProblems, CRASHES, problemsOf } from "./problems"
-import { dependentsOf, isOn, resolveItems } from "./resolve"
+import { dependentsOf, isOn, isPluginOn, offFor, resolveItems, type Scope } from "./resolve"
 import { securityOf } from "./security"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject, type StoredService } from "./store"
 import { account } from "./account"
@@ -34,7 +34,7 @@ import { newcomers, team } from "./team"
 import { templates } from "./templates"
 import { changeVolumes, volumesOf } from "./volumes"
 import { teamsUse, usedInProject } from "./usage"
-import { given, rememberGiven, waitingOf } from "./waiting"
+import { given, rememberGiven, rememberRepository, waitingOf } from "./waiting"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const WINDOW_DAYS = 30
@@ -43,17 +43,6 @@ const WINDOW_DAYS = 30
 const PER_APP = new Set(["git", "build", "health-check"])
 const CARD_OWNER: Record<string, string> = {
   visitors: "analytics", uptime: "uptime", errors: "errors", storage: "storage", usage: "usage",
-}
-
-type Scope = "team" | "platform"
-
-/** What is off for the signed-in team, or for everyone. */
-const offFor = (store: Store, scope: Scope): ReadonlySet<string> =>
-  scope === "platform" ? store.offEverywhere : new Set([...store.offEverywhere, ...store.off])
-
-const isPluginOn = (store: Store, key: string) => {
-  const manifest = MANIFESTS.find((m) => m.key === key)
-  return manifest !== undefined && isOn(manifest, MANIFESTS, offFor(store, "team"))
 }
 
 const inApp = (project: StoredProject, env: string, app: string | null) =>
@@ -127,7 +116,7 @@ function summary(store: Store, project: StoredProject, now: Date): ProjectSummar
     slug: project.slug,
     name: project.name,
     address: project.address,
-    state: !main ? "empty" : main.state === "running" ? (liveVersions(all, now).length ? "live" : "stopped") : main.state,
+    state: project.services.length === 0 ? "empty" : main?.state === "running" ? (liveVersions(all, now).length ? "live" : "stopped") : (main?.state ?? "stopped"),
     deployments: viewAll(project, "production", project.mainApp, now).filter(
       (d) => new Date(d.createdAt) >= since || d.id === before?.id,
     ),
@@ -147,11 +136,13 @@ function viewService(project: StoredProject, stored: StoredService, now: Date): 
   const live = liveVersions(all, now)[0]
   const liveSince = live ? viewDeployment(live, all, now).liveAt : null
   if (stoppedAt && liveSince && new Date(liveSince) > stoppedAt) service.state = "running"
+  const coming = all.findLast((d) => isRunning(d, now))
+  // None of its versions went live yet. When none is on its way either, the backend says that it never ran.
+  if (all.length > 0 && !live) Object.assign(service, { state: "stopped", everRan: coming !== undefined })
   const how = { crashing: wrong === CRASHES, problems: problemsOf(project, { ...stored, ...service }, now) }
   if (service.kind === "database") {
     return { ...service, ...how, busy, ref: service.id, address: null, deploying: false, coming: null, liveSince: null }
   }
-  const coming = all.findLast((d) => isRunning(d, now))
   return {
     ...service, ...how, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null, liveSince,
     deploying: coming !== undefined, busy: coming ? "deploying" : busy,
@@ -221,7 +212,7 @@ function start(
   project: StoredProject,
   env: string,
   app: string,
-  what: Pick<StoredDeployment, "kind" | "message" | "branch" | "commit" | "outcome">,
+  what: Pick<StoredDeployment, "kind" | "message" | "branch" | "commit" | "outcome" | "repository">,
   now: Date,
 ): Answer {
   const service = project.services.find((s) => s.env === env && s.kind === "app" && s.name === app)
@@ -274,8 +265,8 @@ function deploymentAction(store: Store, project: StoredProject, id: string, acti
   }
   if (action === "rollback") {
     if (!canRollBackTo(target, all, now)) return refuse(409, "This version is no longer kept.")
-    const { message, branch, commit } = target
-    return start(store, project, target.env, target.app, { kind: "rollback", message, branch, commit, outcome: "ready" }, now)
+    const { message, branch, commit, repository } = target
+    return start(store, project, target.env, target.app, { kind: "rollback", message, branch, commit, repository, outcome: "ready" }, now)
   }
   return refuse(404, "Not found.")
 }
@@ -311,6 +302,7 @@ function settings(project: StoredProject, section: string, app: string, change: 
   if (change) {
     const problem = problemWith(section, change)
     if (problem) return refuse(422, problem)
+    if (section === "git" && change.repository) rememberRepository(project, app, current.repository)
     Object.assign(current, change)
   }
   return ok(current)
@@ -355,7 +347,7 @@ function card(store: Store, project: StoredProject, segment: string, env: string
     }
     case "usage": {
       if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
-      const used = usedInProject(project, env, asked)
+      const used = usedInProject(store, project, env, asked)
       return used ? ok(used) : refuse(404, "App not found.")
     }
     default:
@@ -667,7 +659,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*")) return detail(store, project, query("env") ?? "production", now)
   if (at("DELETE console/projects/*")) {
     const left = [
-      ...project.services.filter((s) => s.env === "production").map((s) => s.name),
+      ...project.services.filter((s) => s.env === "production" && viewService(project, s, now).everRan).map((s) => s.name),
       ...(project.kept ?? []).map((k) => `${k.name} (its kept data)`),
     ]
     if (left.length) return refuse(409, "Remove everything in this project first.", { left })
@@ -779,7 +771,9 @@ function removeService(store: Store, project: StoredProject, id: string, query: 
   if (holds && query("data") !== "true") {
     project.kept = [...(project.kept ?? []), { id: `kept-${id}`, name: service.name, removedAt: now.toISOString(), env }]
   }
-  project.services = project.services.filter((s) => !(s.kind === "app" && s.name === service.name && (s.env === env || isPreview(project, s.env))))
+  const goes = (name: string, at: string) => name === service.name && (at === env || isPreview(project, at))
+  project.services = project.services.filter((s) => !(s.kind === "app" && goes(s.name, s.env)))
+  project.deployments = project.deployments.filter((d) => !goes(d.app, d.env))
   if (project.mainApp === service.name && env === "production") {
     project.mainApp = project.services.find((s) => s.kind === "app" && s.env === "production")?.name ?? null
   }
@@ -828,6 +822,11 @@ function moveService(
   project.services = project.services.filter((s) => s !== service)
   if (service.kind === "app") {
     if (project.mainApp === service.name) project.mainApp = project.services.find((s) => s.kind === "app" && s.env === "production")?.name ?? null
+    const versions = inApp(project, env, service.name)
+    project.deployments = project.deployments.filter((d) => !versions.includes(d))
+    // On a real server two apps never have the same name. Here one of them has no versions then.
+    const alone = !target.services.some((s) => s.kind === "app" && s.env === toEnv && s.name === service.name)
+    if (alone) target.deployments.push(...versions.map((d) => ({ ...d, env: toEnv })))
     if (target !== project) {
       target.variables[service.name] = project.variables[service.name] ?? []
       delete project.variables[service.name]

@@ -6,7 +6,7 @@ import type { MailBackups, MailboxBackups, MailboxChanged, MailboxRestoreStarted
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
 import type { AppDetail, Deployment, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
-import type { Plan, PlanInput, TeamCredit } from "@/contract/usage"
+import type { MeasuredUse, Plan, PlanInput, TeamCredit, UseCard } from "@/contract/usage"
 
 import { handle } from "./backend"
 import { addHardCase } from "./hard-case"
@@ -186,6 +186,31 @@ describe("projects", () => {
       ["harbor-cafe", "live"], ["atlas-docs", "live"], ["field-notes", "live"],
       ["old-journal", "live"], ["spring-campaign", "empty"],
     ])
+  })
+
+  it("says that nothing is live, and not that it is empty, when only a database is left", () => {
+    call("DELETE", "/console/projects/old-journal/services/web?confirm=web&data=true")
+    const all = call("GET", "/console/projects").body as ProjectSummary[]
+    expect(all.find((p) => p.slug === "old-journal")).toMatchObject({ state: "stopped", mainApp: null })
+  })
+
+  it("has nothing live in a new project until its first version is", () => {
+    const made = call("POST", "/console/projects", { name: "New Shop", repository: "github.com/acme/shop", branch: "main" })
+    const { deploymentId } = made.body as { deploymentId: string }
+    const app = (now: Date) => project("new-shop", now).services[0]
+    expect(app(at(1))).toMatchObject({ state: "stopped", busy: "deploying", everRan: true })
+    call("POST", `/console/projects/new-shop/deployments/${deploymentId}/cancel`, undefined, at(1))
+    expect(app(at(2))).toMatchObject({ state: "stopped", busy: null, everRan: false, address: null, problems: [] })
+    deploy("new-shop", "new-shop", at(3))
+    expect(app(at(60))).toMatchObject({ state: "running", busy: null, everRan: true })
+  })
+
+  it("deletes a project whose only app never ran", () => {
+    const made = call("POST", "/console/projects", { name: "New Shop", repository: "github.com/acme/shop", branch: "main" })
+    const { deploymentId } = made.body as { deploymentId: string }
+    expect(call("DELETE", "/console/projects/new-shop", undefined, at(1))).toMatchObject({ status: 409, body: { left: ["new-shop"] } })
+    call("POST", `/console/projects/new-shop/deployments/${deploymentId}/cancel`, undefined, at(1))
+    expect(call("DELETE", "/console/projects/new-shop", undefined, at(2)).status).toBe(204)
   })
 
   it("uses only invented addresses", () => {
@@ -388,6 +413,14 @@ describe("databases and templates", () => {
     expect(new Set(all.map((d) => d.engine))).toEqual(new Set(["postgres", "mysql", "mariadb", "redis"]))
     const last = (id: string) => (call("GET", `/databases/${id}/backups`).body as { status: string }[])[0].status
     expect([last("db-atlas"), last("db-comments")]).toEqual(["error", "running"])
+  })
+
+  it("stops and starts a database everywhere it is shown", () => {
+    const seen = () => project("harbor-cafe").services.find((s) => s.id === "db-harbor")!.state
+    for (const [action, state] of [["stop", "stopped"], ["start", "running"], ["stop", "stopped"], ["restart", "running"]]) {
+      expect(call("POST", `/databases/db-harbor/${action}`).status).toBe(200)
+      expect(seen()).toBe(state)
+    }
   })
 
   it("refuses a second backup or a restore while one runs", () => {
@@ -674,6 +707,40 @@ it("lists the data that a removed app leaves, until it is deleted", () => {
   expect(call("DELETE", `${place}?confirm=${kept.name}`).status).toBe(404)
 })
 
+describe("what a project uses", () => {
+  const used = (query = "") => call("GET", `/console/projects/harbor-cafe/cards/usage${query}`).body as UseCard
+  const off = (key: string) => call("PUT", `/plugins/${key}`, { enabled: false })
+
+  it("is told of the services that it lists", () => {
+    expect(used().services.map((s) => s.name)).toEqual(["web", "database"])
+    off("databases")
+    expect(used().services.map((s) => s.name)).toEqual(["web"])
+    expect(used().total).toBeNull()
+  })
+
+  it("is told of one app, also beside a database of the same name", () => {
+    call("POST", "/databases", { name: "web", engine: "postgres", environment_id: "harbor-cafe:production" })
+    expect(used("?app=web")).toMatchObject({ services: [{ name: "web", kind: "app" }], total: null })
+    expect(new Set(used().services.map((s) => s.ref)).size).toBe(3)
+  })
+
+  it("has no traffic while Analytics is off, which counts it", () => {
+    const team = () => call("GET", "/console/usage?period=24h").body as MeasuredUse
+    const another = () => call("GET", "/admin/usage/harbor-cafe?period=24h").body as MeasuredUse
+    expect(used().total!.traffic).toBeGreaterThan(0)
+    expect(team().traffic.total).toBeGreaterThan(0)
+    off("analytics")
+    expect([...used().services, used().total!].map((s) => s.traffic)).toEqual([null, null, null])
+    expect(used().total!.memory).toBeGreaterThan(0)
+    expect(team().traffic).toEqual({ total: null, by: Array(24).fill(null) })
+    expect(team().projects.map((p) => p.traffic)).toEqual([null, null, null, null])
+    // Another account has switched nothing off.
+    expect(another().traffic.total).toBeGreaterThan(0)
+    call("PUT", "/admin/plugins/analytics", { enabled: false })
+    expect(another().traffic.total).toBeNull()
+  })
+})
+
 describe("one app of a project", () => {
   const app = (slug: string, name: string, query = "", now = start) => call("GET", `/console/projects/${slug}/apps/${name}${query}`, undefined, now)
 
@@ -712,6 +779,31 @@ describe("one app of a project", () => {
     deploy("harbor-cafe", "web", at(2))
     expect(web(at(3)).state).toBe("stopped")
     expect(web(at(600)).state).toBe("running")
+  })
+
+  it("takes its versions along when it is moved, and still runs while the next one is built", () => {
+    const { id, commit } = (app("atlas-docs", "api").body as AppDetail).live!
+    expect(call("POST", "/console/projects/atlas-docs/services/api/move", { environment: "field-notes:production" }).status).toBe(200)
+    expect((app("field-notes", "api").body as AppDetail).live).toMatchObject({ id, commit })
+    expect(list("atlas-docs", "api")).toEqual([])
+    deploy("field-notes", "api", at(1))
+    expect(app("field-notes", "api", "", at(2)).body).toMatchObject({ live: { id }, service: { state: "running", busy: "deploying" } })
+  })
+
+  it("leaves the versions of an app of the same name where they are", () => {
+    const versions = (project: string) => list(project, "web").map((d) => d.id)
+    const there = versions("atlas-docs")
+    // It refers to the database of its project.
+    expect(call("DELETE", "/console/projects/harbor-cafe/variables/DATABASE_URL?env=production&app=web").status).toBe(200)
+    expect(call("POST", "/console/projects/harbor-cafe/services/web/move", { environment: "atlas-docs:production" }).status).toBe(200)
+    expect(versions("atlas-docs")).toEqual(there)
+  })
+
+  it("takes its versions with it when it is removed, and those of its previews", () => {
+    expect(list("harbor-cafe", "web").length).toBeGreaterThan(0)
+    expect(call("DELETE", "/console/projects/harbor-cafe/services/web?confirm=web").status).toBe(204)
+    const left = store.projects.find((p) => p.slug === "harbor-cafe")!.deployments
+    expect(left.filter((d) => d.app === "web")).toEqual([])
   })
 
   it("isn't found in another project or environment", () => {
@@ -756,6 +848,32 @@ describe("variables that wait", () => {
     expect(variables("old-journal")).toMatchObject({ waiting: null, applies: "", unreadable: [] })
     save("Cafe")
     expect(variables("harbor-cafe", start, "new-menu")).toMatchObject({ waiting: true, applies: "" })
+  })
+
+  it("can't be applied to a version from another repository", () => {
+    const repository = (address: string) => call("PATCH", "/console/projects/harbor-cafe/settings/git?app=web", { repository: address })
+    save("Cafe")
+    repository("https://github.com/Northlight/harbor-cafe.git")
+    expect(variables("harbor-cafe")).toMatchObject({ waiting: true, applies: live().commit })
+    repository("github.com/acme/other")
+    expect(variables("harbor-cafe")).toMatchObject({ waiting: true, applies: "", unreadable: [] })
+    const [, before] = list("harbor-cafe", "web").filter((d) => d.liveAt)
+    deploy("harbor-cafe", "web", at(1))
+    save("Harbor", at(20))
+    expect(variables("harbor-cafe", at(20))).toMatchObject({ waiting: true, applies: live(at(20)).commit })
+    call("POST", `/console/projects/harbor-cafe/deployments/${before.id}/rollback`, undefined, at(21))
+    save("Cafe", at(40))
+    expect(live(at(40)).commit).toBe(before.commit)
+    expect(variables("harbor-cafe", at(40))).toMatchObject({ waiting: true, applies: "" })
+  })
+
+  it("name the ones that refer to a database that is gone", () => {
+    save("Cafe")
+    expect(variables("harbor-cafe", start, "new-menu").unreadable).toEqual([])
+    call("DELETE", "/console/projects/harbor-cafe/services/db-harbor?confirm=database")
+    for (const env of ["production", "new-menu"]) {
+      expect(variables("harbor-cafe", start, env)).toMatchObject({ waiting: null, applies: "", unreadable: ["DATABASE_URL"] })
+    }
   })
 
   it("name the ones that can't be read", () => {

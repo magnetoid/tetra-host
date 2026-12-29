@@ -36,6 +36,8 @@ export type StoredDeployment = {
   timing: { code: number; build: number; health: number }
   /** The variables that it gave the app. Null when nobody knows, and not there while none of them were changed. */
   got?: string | null
+  /** The repository it came from. Not there while that is the one in the app's settings. */
+  repository?: string
 }
 
 /** The rest is worked out when it is read. */

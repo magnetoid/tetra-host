@@ -7,7 +7,7 @@ import type { Deployment } from "@/contract/projects"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { appTab } from "@/test/app-pages"
-import { now } from "@/test/deployments"
+import { now, ready } from "@/test/deployments"
 import { place, router } from "@/test/navigation"
 import { renderServer, settled } from "@/test/render-server"
 
@@ -246,6 +246,19 @@ describe("actions", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Cancelled 15 Dec")
     expect(detail().queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument()
     expect(detail().getByRole("button", { name: "Try again" })).toBeInTheDocument()
+  })
+
+  it("cancels one that waits for its turn too, which has no steps yet, but no rollback", async () => {
+    const waiting = ready("next", 0, { status: "queued", liveAt: null, seconds: null })
+    const show = (deployment: Deployment) =>
+      render(<DeploymentDetail project="harbor-cafe" env="production" deployment={deployment} liveId="other" />)
+    show(waiting)
+    api.mockResolvedValueOnce({ ...waiting, status: "cancelled" })
+    await user.click(detail().getByRole("button", { name: "Cancel" }))
+    expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deployments/next/cancel", { method: "POST" })
+    cleanup()
+    show({ ...waiting, kind: "rollback" })
+    expect(detail().queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument()
   })
 
   it("takes Cancel away once the new version is starting", async () => {

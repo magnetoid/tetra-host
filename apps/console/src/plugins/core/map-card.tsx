@@ -53,6 +53,9 @@ export function spoken({ name, what, state, data }: MapCard, uses: string[]): st
   ].filter(Boolean).join(", ")
 }
 
+/** The id in the page of what has the keyboard when it is on a card. */
+export const elementOf = ({ id }: MapCard) => `card-${id}`
+
 export type CardNode = Node<{ card: MapCard; label: string; open: boolean; moving: boolean }, "card">
 
 type Doings = {
@@ -67,7 +70,7 @@ export const CardOnMap = memo(function CardOnMap({ data: { card, label, open, mo
   const { id, name, detail, state, service, href } = card
   const Icon = service?.kind === "database" ? Database : service?.origin === "git" ? Box : Package
   const about = {
-    "data-card": id, "aria-label": label, draggable: false,
+    id: elementOf(card), "data-card": id, "aria-label": label, draggable: false,
     onFocus: () => point(id), onBlur: () => point(null),
     className: "absolute inset-0 rounded-2xl",
   }

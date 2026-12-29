@@ -406,8 +406,11 @@ One place decides it for the console, `tetra` and AI apps: `app/modules/console/
 - **"Stands still since its backup"**: its containers are paused and no backup is at work. Press Restart.
 - **"Build failed 29 Dec, 14:05"** stays until a later deployment or rollback succeeds, also when the app is stopped.
 - **"Can't be checked now"**: Docker didn't answer in time. The page opens anyway.
-- Start, Stop and Restart answer 409 from the moment a deployment waits until it has ended. A version that takes over
-  waits for a button that is still at work (`app/services/app_turns.py`).
+- Start, Stop and Restart answer 409 from the moment a deployment waits until it has ended, while the app is restored,
+  and while a backup that pauses it reads its files. A version that takes over, a backup and a restore wait for a
+  button that is still at work (`app/services/app_turns.py`).
+- **A name stays with its team** as long as the app is in a project, also when its first deployment failed. Until an app
+  was live, what Docker has under its name isn't the app's: no state, volumes, logs or backups of it are shown.
 
 ## A project's map
 
@@ -598,7 +601,7 @@ install.
 - **Traffic of removed apps** is copied to `usage_removed_traffic` when Analytics forgets an app, so the team's
   total stays. It goes as old counts do, with Analytics' own setting.
 - `None` is unknown and never shown as 0. An app that didn't run used 0, and one
-  that was just added is unknown until its first round.
+  that was just added is unknown until its first round. Its average counts from the hour or day in which it first ran.
 - Numbers start with the first round after the update; there is none from before. Hours and days are in UTC.
 - A project's Overview and an app's show the last 24 hours of the same numbers, in every environment except previews.
 - CLI: `tetra usage [--period 24h|7d|30d]`, and `--account <slug>` for platform admins.

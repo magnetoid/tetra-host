@@ -10,8 +10,8 @@ export type Tone = "ok" | "off" | "live" | "error"
 export type Words = { text: string; href?: string }
 export type State = { tone: Tone; words: Words[] }
 
-/** What has to be known to say how a service is. */
-type How = Pick<Service, "kind" | "origin" | "state" | "busy" | "problems" | "everRan" | "liveSince">
+/** What has to be known to say how a service is. A list of projects doesn't tell `crashing`. */
+type How = Pick<Service, "kind" | "origin" | "state" | "busy" | "problems" | "everRan" | "liveSince"> & Partial<Pick<Service, "crashing">>
 
 const BUSY: Record<NonNullable<Service["busy"]>, string> = {
   restoring: "Being restored", starting: "Starting", deploying: "Deploying now",
@@ -25,7 +25,7 @@ export function toneOf({ busy, problems, state }: How): Tone {
 
 /** How it is, in the words that every screen uses. */
 export function wordsOf(how: How): { text: string; problem?: Problem }[] {
-  const { busy, problems, state, kind, everRan } = how
+  const { busy, problems, state } = how
   if (busy) return [{ text: BUSY[busy] }]
   const wrong = problems.flatMap((problem) => [
     { text: inWords(problem), problem }, ...(problem.still ? [{ text: stillRuns(problem.at, problem.still) }] : []),
@@ -33,13 +33,23 @@ export function wordsOf(how: How): { text: string; problem?: Problem }[] {
   if (state === "running") return wrong.length > 0 ? wrong : [{ text: running(how) }]
   // Why nothing of it runs says more than that it is stopped.
   if (whyNot(how)) return wrong
-  if (kind === "app" && !everRan) return [...wrong, { text: "Nothing is live yet" }]
+  if (neverLive(how)) return [...wrong, { text: "Nothing is live yet" }]
   return [{ text: state === "stopped" ? "Stopped" : "Can't be checked now" }, ...wrong]
 }
 
-/** What keeps all of it from running, such as that it keeps crashing. */
-export const whyNot = ({ state, problems }: How): Problem | undefined =>
-  state === "running" ? undefined : problems.find((p) => !p.deployment)
+const CRASHES: Problem = { what: "Keeps crashing", at: null, deployment: "", still: null }
+
+/**
+ * What keeps all of it from running, such as that it keeps crashing. That is no problem to tell while a new version is
+ * on its way, but until then it is still why nothing runs.
+ */
+export function whyNot({ state, problems, crashing }: How): Problem | undefined {
+  if (state === "running") return undefined
+  return problems.find((p) => !p.deployment) ?? (crashing ? CRASHES : undefined)
+}
+
+/** `everRan` is true for every preview, so for what comes from Git the day it went live decides. */
+export const neverLive = ({ kind, origin, everRan, liveSince }: How) => kind === "app" && (!everRan || (origin === "git" && !liveSince))
 
 // Only an app from Git gets new versions, so only there the day says something.
 const running = ({ origin, liveSince }: How) => (origin === "git" && liveSince ? `Live since ${formatDay(liveSince)}` : "Running")

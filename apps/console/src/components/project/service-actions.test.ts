@@ -15,6 +15,7 @@ describe("what an owner can do with an app from Git", () => {
     ["runs an old version, because the new one failed", { problems: [buildFailed()] }, ["deploy", "restart", "stop", "remove"]],
     ["has a part that stopped with an error", { problems: [now("mailer stopped with an error")] }, ["deploy", "restart", "stop", "remove"]],
     ["keeps crashing", { state: "stopped", crashing: true, problems: [now("Keeps crashing")] }, ["deploy", "restart", "stop", "remove"]],
+    ["keeps crashing until its new version is there", { state: "stopped", crashing: true, busy: "deploying" }, ["deploy", "restart", "stop", "remove"]],
     ["stands still", { state: "stopped", problems: [now("Stands still since its backup")] }, ["deploy", "restart", "stop", "remove"]],
     ["is stopped", { state: "stopped" }, ["deploy", "start", "remove"]],
     ["is stopped after a new version failed", { state: "stopped", problems: [buildFailed({ still: null })] }, ["deploy", "start", "remove"]],

@@ -52,6 +52,12 @@ function parse(typed: string): Parsed | null {
   return { key: address.replace(/\.git$/, ""), address, addUrl: "" }
 }
 
+/** Whether two addresses mean the same one, however they are written. */
+export function sameRepository(one: string, other: string): boolean {
+  const [a, b] = [parse(one), parse(other)]
+  return one === other || (a !== null && a.key === b?.key)
+}
+
 function half(key: string, n: number, now: Date): KeyHalf {
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   const text = (seed: number, length: number) =>

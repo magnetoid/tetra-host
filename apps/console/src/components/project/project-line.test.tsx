@@ -61,6 +61,35 @@ describe("the line under a project's name", () => {
     expect(line({ state: "stopped", problems: [now("Stands still since its backup")] })).toBe("Stands still since its backup.")
   })
 
+  it("doesn't call a preview stopped that was never live", () => {
+    const first = { state: "stopped" as const, liveSince: null, problems: [buildFailed({ still: null })] }
+    expect(said(project([app(first)])).text).toBe("Nothing is live yet. website: build failed")
+    expect(said(project([app(first), app({ id: "s3", name: "worker", ref: "worker" })])).text).toBe("website isn't live yet. website: build failed")
+  })
+
+  it("says what keeps the main app from running in red, and leads to its place", () => {
+    const crashes = { state: "stopped" as const, crashing: true, problems: [now("Keeps crashing")] }
+    const logs = "/projects/shop/apps/website/logs"
+    expect(said(project([app(crashes)]))).toEqual({ text: "Keeps crashing.", links: [["Keeps crashing", logs]] })
+    expect(said(project([app({ state: "stopped", problems: [now("Stands still since its backup")] })])).links)
+      .toEqual([["Stands still since its backup", logs]])
+    expect(said(project([app(crashes), app({ id: "s3", name: "worker", ref: "worker" })])).links).toEqual([["website keeps crashing", logs]])
+    render(<ProjectLine project={project([app(crashes)])} pages={pages} />)
+    expect(screen.getByRole("link")).toHaveClass("text-status-err")
+  })
+
+  it("still says that it keeps crashing while a new version is on its way", () => {
+    expect(said(project([app({ busy: "deploying", state: "stopped", crashing: true })])).text).toBe("Keeps crashing. A new version is on its way.")
+  })
+
+  it("underlines its links, which stand inside a sentence", () => {
+    for (const of of [project([app()], { live }), project([app({ busy: "deploying" })])]) {
+      const { unmount } = render(<ProjectLine project={of} pages={pages} />)
+      expect(screen.getByRole("link")).toHaveClass("underline")
+      unmount()
+    }
+  })
+
   it("leads to the deployment that is on its way", () => {
     expect(said(project([app({ busy: "deploying" })]))).toEqual({
       text: "Live. A new version is on its way.", links: [["A new version is on its way", "/projects/shop/apps/website/deployments"]],
@@ -93,7 +122,7 @@ describe("the line under a project's name", () => {
     expect(said(project([app({ problems: [buildFailed()] }), broken])).links.at(-1)).toEqual(["2 problems", "/projects/shop/overview?view=list"])
     // What the line says already isn't counted once more.
     expect(said(project([app({ state: "stopped", problems: [now("Keeps crashing")] }), broken])).links)
-      .toEqual([["main-db: keeps crashing", "/projects/shop/databases/db-1"]])
+      .toEqual([["Keeps crashing", "/projects/shop/apps/website/logs"], ["main-db: keeps crashing", "/projects/shop/databases/db-1"]])
   })
 
   it("has something to say without an app", () => {

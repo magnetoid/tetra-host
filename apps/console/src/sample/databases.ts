@@ -153,6 +153,8 @@ export function databases(
   }
   if (at("POST databases/*/*") && ["start", "stop", "restart"].includes(parts[2])) {
     db.running = parts[2] !== "stop"
+    const service = store.projects.flatMap((p) => p.services).find((s) => s.id === db.id)
+    if (service) service.state = db.running ? "running" : "stopped"
     const past = { start: "started", stop: "stopped", restart: "restarted" }[parts[2]]
     return ok({ message: `Database ${past}.` })
   }

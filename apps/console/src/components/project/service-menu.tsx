@@ -97,13 +97,17 @@ export function ActionItems({ project, env, service, doing: { off, isOff, act },
     <>
       {shown.map((action) => {
         const does = whatItDoes(action, service)
+        // Those with a reason to be off can still be reached, or people who can't see the menu wouldn't hear it.
+        const why = off !== null && isPress(action)
         return (
           <DropdownMenuItem
-            key={action} disabled={isOff(action)} onSelect={() => act(action)}
-            aria-labelledby={`${id}-${action}`} aria-describedby={does ? `${id}-${action}-does` : undefined}
+            key={action} disabled={!why && isOff(action)} aria-disabled={isOff(action) || undefined}
+            onSelect={(event) => (why ? event.preventDefault() : act(action))}
+            aria-describedby={[why && `${id}-off`, does && `${id}-${action}-does`].filter(Boolean).join(" ") || undefined}
           >
-            <span id={`${id}-${action}`}>{LABELS[action]}</span>
-            {does && <span id={`${id}-${action}-does`} className="block text-[13px] text-muted-foreground">{does}</span>}
+            {LABELS[action]}
+            {/* Not a part of its name. */}
+            {does && <span id={`${id}-${action}-does`} aria-hidden className="block text-[13px] text-muted-foreground">{does}</span>}
           </DropdownMenuItem>
         )
       })}

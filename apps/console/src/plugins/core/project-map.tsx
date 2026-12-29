@@ -34,7 +34,7 @@ export function ProjectMap({ head, note, team, panel, children, ...map }: MapPro
   children?: ReactNode
 }) {
   const { project, env } = map
-  useStaysCurrent(map.cards.some((c) => c.service?.deploying))
+  useStaysCurrent(map.cards.some((c) => c.service?.busy))
   const router = useRouter()
   const [activity, setActivity] = useState(false)
   const close = () => router.push(projectLink(project, "overview", { env, view: "map" }), { scroll: false })

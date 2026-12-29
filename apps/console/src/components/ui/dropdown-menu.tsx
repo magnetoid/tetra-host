@@ -27,11 +27,18 @@ export function DropdownMenuContent({ className, sideOffset = 6, ...props }: Com
   )
 }
 
+/**
+ * One that is off is `disabled`, and the keyboard passes it by. With `aria-disabled` alone it can still be reached, to
+ * hear why it is off, and its `onSelect` has to do nothing.
+ */
 export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof Menu.Item>) {
   return (
     <Menu.Item
       className={cn(
-        "block cursor-pointer rounded-md px-2.5 py-2 outline-none select-none data-disabled:cursor-default data-disabled:text-muted-foreground data-highlighted:bg-accent",
+        "block cursor-pointer rounded-md px-2.5 py-2 outline-none select-none data-highlighted:bg-accent",
+        "aria-disabled:cursor-default aria-disabled:text-muted-foreground",
+        // Under the pointer it doesn't look like one that can be pressed. The keyboard still shows where it is.
+        "aria-disabled:data-highlighted:bg-transparent aria-disabled:focus-visible:-outline-offset-2 aria-disabled:focus-visible:outline-solid",
         className,
       )}
       {...props}

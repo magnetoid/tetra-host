@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { Item } from "@/contract/plugins"
 import type { Service } from "@/contract/projects"
 
-import type { MapCard } from "./map-card"
+import { elementOf, type MapCard } from "./map-card"
 
 type At = { x: number; y: number }
 type MenuProps = {
@@ -22,8 +22,12 @@ type MenuProps = {
   onLeft: () => void
 }
 
-/** A menu that opens at a point of the window. */
-function MenuAt({ at, open, onClose, onLeft, label, children }: MenuProps & { label: string; children: ReactNode }) {
+/** A menu that opens at a point of the window. `opener` is the id of what a question that it asks goes back to. */
+function MenuAt({ at, open, onClose, onLeft, label, opener, children }: MenuProps & {
+  label: string
+  opener?: string
+  children: ReactNode
+}) {
   return (
     <DropdownMenu key={`${at.x} ${at.y}`} open={open} onOpenChange={(now) => !now && onClose()}>
       {/* On the body: inside a page that is moved by a transform, "fixed" doesn't count from the window. */}
@@ -34,7 +38,7 @@ function MenuAt({ at, open, onClose, onLeft, label, children }: MenuProps & { la
         document.body,
       )}
       <DropdownMenuContent
-        align="start" sideOffset={2} className="w-[230px]" aria-label={label} aria-labelledby={undefined}
+        align="start" sideOffset={2} className="w-[230px]" aria-label={label} aria-labelledby={undefined} data-opener={opener}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           onLeft()
@@ -84,7 +88,7 @@ function WithActions({ project, env, service, rights, leadsTo, ...menu }: CardMe
 function MenuOf({ card, onMove, children, last, ...menu }: CardMenuProps & { children?: ReactNode; last?: ReactNode }) {
   const address = card.service?.address
   return (
-    <MenuAt {...menu} label={`Actions for ${card.name}`}>
+    <MenuAt {...menu} label={`Actions for ${card.name}`} opener={elementOf(card)}>
       {card.href && <DropdownMenuItem asChild><Link href={card.href} scroll={false}>Open</Link></DropdownMenuItem>}
       {address && (
         <DropdownMenuItem asChild>

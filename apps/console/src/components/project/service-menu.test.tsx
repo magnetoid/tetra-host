@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -73,6 +73,34 @@ describe("the menu", () => {
     cleanup()
     await menu(app({ busy: "deploying", deploying: true, coming: { deployment: "d7", canCancel: false } }))
     expect(item("See the deployment")).toBeInTheDocument()
+  })
+
+  it("says to people who can't see it why some are off", async () => {
+    render(<ServiceMenu project="shop" env="production" service={database({ busy: "starting", state: "unknown" })} rights={owner} />)
+    act(() => screen.getByRole("button", { name: "Actions for main-db" }).focus())
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() => expect(item("Restart")).toHaveFocus())
+    expect(item("Restart")).toHaveAttribute("aria-disabled", "true")
+    expect(item("Restart")).toHaveAccessibleDescription("Off until it has started. Takes a few seconds")
+    await userEvent.keyboard("{ArrowDown}")
+    expect(item("Stop")).toHaveFocus()
+    expect(item("Stop")).toHaveAccessibleDescription("Off until it has started.")
+    for (const name of ["Restart", "Stop", "Start"]) {
+      act(() => item(name).focus())
+      await userEvent.keyboard("{Enter}")
+      await userEvent.click(item(name))
+    }
+    expect(api).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+
+  it("names each by what can be read on it", async () => {
+    await menu(app())
+    for (const name of ["Deploy", "Restart", "Stop", "Remove"]) {
+      expect(item(name)).toHaveAccessibleName(name)
+      // Another name than the words on it is one that people who speak to their computer can't guess.
+      for (const attribute of ["aria-label", "aria-labelledby"]) expect(item(name)).not.toHaveAttribute(attribute)
+    }
   })
 
   it("has only Deploy for a member, and isn't there when nothing is left", async () => {

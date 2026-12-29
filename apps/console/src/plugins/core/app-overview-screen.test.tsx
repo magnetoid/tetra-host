@@ -1,26 +1,31 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { appTab } from "@/test/app-pages"
-import { now } from "@/test/deployments"
+import { now, ready } from "@/test/deployments"
 import { offered } from "@/test/menu"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
+import { app, project } from "@/test/services"
+
+import { LiveVersion } from "./live-version"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 const refused = vi.hoisted(() => ({ path: "", role: "", parts: "" }))
+const told = vi.hoisted(() => ({ busy: "" }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
     ...real,
     api: async (path: string, init?: object) => {
       if (refused.path && path.includes(refused.path)) throw new ApiError(502, { detail: "Analytics is down" })
-      const body = await real.api<{ person?: object }>(path, init)
+      const body = await real.api<{ person?: object; services?: object[] }>(path, init)
+      if (told.busy && body.services) return { ...body, services: body.services.map((s) => ({ ...s, busy: told.busy })) }
       if (refused.parts && path.includes("/apps/")) return { ...body, parts: [], partsNote: refused.parts }
       return refused.role && path === "/meta/capabilities" ? { ...body, person: { ...body.person, role: refused.role } } : body
     },
@@ -32,6 +37,7 @@ beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
   Object.assign(refused, { path: "", role: "", parts: "" })
+  told.busy = ""
   resetSampleStore()
   api.mockImplementation(backend)
 })
@@ -123,6 +129,13 @@ it("says that it keeps crashing, and leads to its log", async () => {
   await open("harbor-cafe")
   expect(screen.getByRole("heading", { level: 2, name: "Keeps crashing" })).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Keeps crashing" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs")
+})
+
+it("says so also while the version that should end it is on its way", () => {
+  const crashing = app({ busy: "deploying", state: "stopped", crashing: true })
+  render(<LiveVersion project="shop" environment={project([]).environment} service={crashing} live={ready("abc", 2)} />)
+  const heading = screen.getByRole("heading", { level: 2, name: "Keeps crashing" })
+  expect(heading.querySelector("[aria-hidden]")).toHaveClass("bg-status-err")
 })
 
 it("explains a failure and leads to its log", async () => {
@@ -280,11 +293,16 @@ it("says that changes to its variables wait", async () => {
   expect(screen.queryByText(/Its variables were changed/)).not.toBeInTheDocument()
 })
 
-it("stays current", async () => {
+it.each([
+  ["every half minute", "", 30],
+  ["every few seconds while a backup is restored", "restoring", 3],
+  ["every few seconds while a template is installed", "deploying", 3],
+])("stays current, %s", async (_, busy, seconds) => {
   vi.useRealTimers() // Only the date is made up in this file.
   vi.useFakeTimers({ now })
+  told.busy = busy
   await open("harbor-cafe")
-  await act(() => vi.advanceTimersByTimeAsync(29_000))
+  await act(() => vi.advanceTimersByTimeAsync((seconds - 1) * 1000))
   expect(router.refresh).not.toHaveBeenCalled()
   await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(router.refresh).toHaveBeenCalledTimes(1)

@@ -1,5 +1,10 @@
 import { PLACES, type Item, type Place, type PluginManifest, type Role } from "@/contract/plugins"
 
+import { MANIFESTS } from "./manifests"
+import type { Store } from "./store"
+
+export type Scope = "team" | "platform"
+
 /** A plugin is on when nobody switched it off and everything it needs is on. Core is always on. */
 export function isOn(manifest: PluginManifest, manifests: PluginManifest[], off: ReadonlySet<string>): boolean {
   if (manifest.core) return true
@@ -8,6 +13,16 @@ export function isOn(manifest: PluginManifest, manifests: PluginManifest[], off:
     const needed = manifests.find((m) => m.key === key)
     return needed !== undefined && isOn(needed, manifests, off)
   })
+}
+
+/** What is off for the signed-in team, or for everyone. */
+export const offFor = (store: Store, scope: Scope): ReadonlySet<string> =>
+  scope === "platform" ? store.offEverywhere : new Set([...store.offEverywhere, ...store.off])
+
+/** For the signed-in team, or for another account, which has switched nothing off itself. */
+export function isPluginOn(store: Store, key: string, team = store.team.slug): boolean {
+  const manifest = MANIFESTS.find((m) => m.key === key)
+  return manifest !== undefined && isOn(manifest, MANIFESTS, offFor(store, team === store.team.slug ? "team" : "platform"))
 }
 
 /** `off` is everything that is off for the team, `offEverywhere` only what the platform switched off. */
