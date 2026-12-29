@@ -1,5 +1,6 @@
 import { AppCards } from "@/components/project/app-cards"
 import { AppFrame } from "@/components/project/app-frame"
+import { UseCards } from "@/components/project/use-cards"
 import { SwitchedOff } from "@/components/shell/not-available"
 import { openScreen } from "@/lib/open-screen"
 import type { Search } from "@/lib/search"
@@ -11,7 +12,9 @@ export default async function AppTabPage({ params, searchParams }: Props) {
   return (
     <AppFrame slug={decodeURIComponent(project)} app={decodeURIComponent(app)} tab={tab} search={search}>
       {(props, capabilities) =>
-        openScreen(capabilities, "app_tabs", tab, { ...props, cards: <AppCards {...props} /> }) ?? <SwitchedOff role={capabilities.person.role} />
+        openScreen(capabilities, "app_tabs", tab, {
+          ...props, cards: <AppCards {...props} />, useCards: <UseCards project={props.project} app={props.app} />,
+        }) ?? <SwitchedOff role={capabilities.person.role} />
       }
     </AppFrame>
   )

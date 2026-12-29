@@ -3,12 +3,16 @@ import type { Service } from "@/contract/projects"
 import { whyNot } from "./service-state"
 
 export type Action = "deploy" | "restart" | "stop" | "start" | "remove"
-/** Who asks, and where. A preview follows its branch, so there is nothing else to do with it. */
-export type Rights = { preview: boolean; mayChange: boolean }
+/**
+ * Who asks, and where. A preview follows its branch, so there is nothing else to do with it. `databases`: whether their
+ * plugin is on, which is what does everything with a database.
+ */
+export type Rights = { preview: boolean; mayChange: boolean; databases: boolean }
 
 /** What this person can do with a service as it is now. */
-export function actionsFor(service: Service, { preview, mayChange }: Rights): Action[] {
-  const { state, origin, everRan } = service
+export function actionsFor(service: Service, { preview, mayChange, databases }: Rights): Action[] {
+  const { kind, state, origin, everRan } = service
+  if (kind === "database" && !databases) return []
   const deploy: Action[] = origin === "git" ? ["deploy"] : []
   if (preview || !mayChange) return deploy
   if (!everRan) return [...deploy, "remove"]

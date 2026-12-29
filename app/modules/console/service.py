@@ -171,6 +171,14 @@ class ConsoleService:
     async def find_environment(self, slug: str, env_slug: str) -> Environment:
         return await self._environment(await self._project(slug), env_slug)
 
+    async def find_services(self, slug: str, env_slug: str, name: str | None) -> list[WorkspaceApp]:
+        """For plugins that show something about a project's services: those its page lists, or one app of them."""
+        await self.refresh_index()
+        if name is not None:
+            return [await self.app_of(slug, env_slug, name)]
+        env = await self._environment(await self._project(slug), env_slug)
+        return await self._services([env.id])
+
     async def visible_services(self, env: Environment) -> list[WorkspaceApp]:
         """Without databases when their plugin is off."""
         services = await self._services([env.id])

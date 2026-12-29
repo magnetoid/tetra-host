@@ -32,8 +32,9 @@ const canAddServices = ({ person }: Capabilities, { environment }: Pick<ProjectD
   person.role !== "member" && environment.kind !== "preview"
 
 /** For `actionsFor`: what may be done with the services here. */
-export const rightsIn = ({ person }: Capabilities, { environment }: Pick<ProjectDetail, "environment">): Rights => ({
+export const rightsIn = ({ person, plugins }: Capabilities, { environment }: Pick<ProjectDetail, "environment">): Rights => ({
   preview: environment.kind === "preview", mayChange: person.role !== "member",
+  databases: plugins.includes("databases"),
 })
 
 /** What this person can add to the project here. */

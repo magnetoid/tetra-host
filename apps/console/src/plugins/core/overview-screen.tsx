@@ -19,7 +19,7 @@ import { OverviewSwitch } from "./overview-switch"
 
 /** All the project's services and how each is doing, as a list or a map, then what plugins say about the project. */
 export async function OverviewScreen(props: ProjectScreenProps) {
-  const { project, searchParams, cards, pluginServices } = props
+  const { project, searchParams, cards, useCards, pluginServices } = props
   const { slug, environment, services, mainApp, keptData } = project
   const [capabilities, remembered] = await Promise.all([getCapabilities(), cookies()])
   const production = environment.kind === "production"
@@ -34,6 +34,7 @@ export async function OverviewScreen(props: ProjectScreenProps) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
           {kept && <Card className="pt-2">{kept}</Card>}
+          {useCards}
           {production && mainApp && cards}
         </div>
       </div>
@@ -61,6 +62,7 @@ export async function OverviewScreen(props: ProjectScreenProps) {
           </div>
         </Card>
       )}
+      {useCards}
       {production && mainApp && cards}
     </div>
   )

@@ -71,6 +71,12 @@ export type ServiceUse = {
   traffic: number | null
 }
 
+/**
+ * `GET /console/projects/{slug}/cards/usage`: the last 24 hours of the services that a project lists, or of one app.
+ * `total` is null for a single service, and a number in it as soon as it isn't known of one of them.
+ */
+export type UseCard = { services: ServiceUse[]; total: Record<"memory" | "cpu" | "disk" | "traffic", number | null> | null }
+
 /** The sums of its services, those that use the most memory first. */
 export type ProjectUse = {
   slug: string

@@ -33,7 +33,7 @@ import { forgetPlaces, projectMap, savePlaces } from "./map"
 import { newcomers, team } from "./team"
 import { templates } from "./templates"
 import { changeVolumes, volumesOf } from "./volumes"
-import { teamsUse } from "./usage"
+import { teamsUse, usedInProject } from "./usage"
 import { given, rememberGiven, waitingOf } from "./waiting"
 
 const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
@@ -42,7 +42,7 @@ const WINDOW_DAYS = 30
 /** Settings that belong to one app. They exist only for apps that come from Git. */
 const PER_APP = new Set(["git", "build", "health-check"])
 const CARD_OWNER: Record<string, string> = {
-  visitors: "analytics", uptime: "uptime", errors: "errors", storage: "storage",
+  visitors: "analytics", uptime: "uptime", errors: "errors", storage: "storage", usage: "usage",
 }
 
 type Scope = "team" | "platform"
@@ -352,6 +352,11 @@ function card(store: Store, project: StoredProject, segment: string, env: string
       if (!app) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
       const issues = app === project.mainApp ? crashesOf(project, now) : []
       return ok({ count: issues.length, note: "", app, dsn: `https://key@errors.example/${project.slug}`, issues })
+    }
+    case "usage": {
+      if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
+      const used = usedInProject(project, env, asked)
+      return used ? ok(used) : refuse(404, "App not found.")
     }
     default:
       return ok(storageCard(store, project.slug))

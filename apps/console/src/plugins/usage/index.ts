@@ -4,12 +4,16 @@ import type { Screens } from "../registry"
 import { CreditsScreen } from "./credits-screen"
 import { PlansScreen } from "./plans-screen"
 import { UsagePage } from "./usage-page"
+import { UseCard } from "./use-card"
 
 export const icons = { "usage.usage": Gauge, "usage.plans": Layers, "usage.ai-credits": Sparkles }
 
 export const screens: Screens = {
   menu: {
     "usage.usage": UsagePage,
+  },
+  use_cards: {
+    "usage.usage": UseCard,
   },
   admin_sections: {
     "usage.plans": PlansScreen,

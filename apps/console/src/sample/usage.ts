@@ -1,7 +1,7 @@
 import { PERIODS } from "@/contract/analytics"
-import { usagePeriodOf, type MeasuredUse, type ProjectUse, type ServiceUse } from "@/contract/usage"
+import { usagePeriodOf, type MeasuredUse, type ProjectUse, type ServiceUse, type UseCard } from "@/contract/usage"
 
-import type { Store } from "./store"
+import type { Store, StoredProject } from "./store"
 
 const MB = 1024 ** 2
 const HOUR = 3_600_000
@@ -18,11 +18,26 @@ function projectsOf(store: Store, team: string): Runs[] {
   }
   return store.projects.map((project) => ({
     slug: project.slug, name: project.name,
-    services: project.services.map((s) => ({
-      name: s.name, ref: `${project.slug}/${s.env}/${s.name}`, kind: s.kind,
-      environment: project.environments.find((e) => e.slug === s.env)?.name ?? s.env,
-    })),
+    services: servicesOf(project),
   }))
+}
+
+const servicesOf = (project: StoredProject): Runs["services"] =>
+  project.services.map((s) => ({
+    name: s.name, ref: refOf(project, s), kind: s.kind,
+    environment: project.environments.find((e) => e.slug === s.env)?.name ?? s.env,
+  }))
+const refOf = (project: StoredProject, { env, name }: { env: string; name: string }) => `${project.slug}/${env}/${name}`
+
+/** What one service uses over so many hours: made up, but the same each time. `i` is its place in the project. */
+function useOf(slug: string, service: Runs["services"][number], i: number, hours: number): ServiceUse {
+  const weight = service.name.length + slug.length + i * 3
+  const database = service.kind === "database"
+  const memory = (database ? 34 : 11) * weight * MB
+  return {
+    ...service, memory, memoryMost: Math.round(memory * 1.4), cpu: weight * (database ? 5 : 9),
+    disk: (database ? 210 : 24) * weight * MB, traffic: database ? null : weight * hours * 2 * MB,
+  }
 }
 
 const add = (values: (number | null)[]) => {
@@ -40,16 +55,9 @@ export function teamsUse(store: Store, team: string, asked: string | null, now: 
     return hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10)
   })
   const projects = projectsOf(store, team).filter((p) => p.services.length > 0).map((project): ProjectUse => {
-    const services = project.services.map((service, i): ServiceUse => {
-      const weight = service.name.length + project.slug.length + i * 3
-      const database = service.kind === "database"
-      const memory = (database ? 34 : 11) * weight * MB
-      return {
-        ...service, memory, memoryMost: Math.round(memory * 1.4), cpu: weight * (database ? 5 : 9),
-        disk: (database ? 210 : 24) * weight * MB,
-        traffic: database ? null : weight * points * (hourly ? 1 : 24) * 2 * MB,
-      }
-    }).sort((a, b) => b.memory! - a.memory!)
+    const services = project.services
+      .map((service, i) => useOf(project.slug, service, i, points * (hourly ? 1 : 24)))
+      .sort((a, b) => b.memory! - a.memory!)
     const sum = (key: "memory" | "cpu" | "disk" | "traffic") => add(services.map((s) => s[key]))
     return { slug: project.slug, name: project.name, memory: sum("memory"), cpu: sum("cpu"), disk: sum("disk"), traffic: sum("traffic"), services }
   }).sort((a, b) => (b.memory ?? 0) - (a.memory ?? 0))
@@ -69,4 +77,14 @@ export function teamsUse(store: Store, team: string, asked: string | null, now: 
     ai: { total: add(ai), by: ai },
     projects, removed: null,
   }
+}
+
+/** The last day of a project's services in one environment, or of one app there. Null when there is no such app. */
+export function usedInProject(project: StoredProject, env: string, app: string | null): UseCard | null {
+  const asked = project.services.filter((s) => s.env === env && (app === null || (s.kind === "app" && s.name === app))).map((s) => refOf(project, s))
+  if (app !== null && asked.length === 0) return null
+  const services = servicesOf(project).map((s, i) => useOf(project.slug, s, i, 24)).filter((s) => asked.includes(s.ref))
+  const sum = (key: "memory" | "cpu" | "disk" | "traffic") => add(services.map((s) => s[key]))
+  const total = { memory: sum("memory"), cpu: sum("cpu"), disk: sum("disk"), traffic: sum("traffic") }
+  return { services, total: services.length > 1 ? total : null }
 }

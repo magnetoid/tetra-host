@@ -11,6 +11,7 @@ import {
   type ServicePageProps,
   type ServiceSource,
   type SettingsScreenProps,
+  type UseCardProps,
 } from "@/plugins/registry"
 
 import { findItem } from "./capabilities"
@@ -19,15 +20,16 @@ type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
 type AppPlace = "app_tabs" | "app_settings" | "app_cards"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services" | "use_cards">, segment: string): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "team_settings" | "admin_sections", segment: string, props: SettingsScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "menu", segment: string, props: MenuScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "domain_tabs", segment: string, props: DomainScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: ProjectPlace, segment: string, props: ProjectScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: AppPlace, segment: string, props: AppScreenProps): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: "use_cards", segment: string, props: UseCardProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "service_pages", segment: string, props: ServicePageProps): ReactElement | null
-export function openScreen(capabilities: Capabilities, place: Place, segment: string, props?: MenuScreenProps | ProjectScreenProps | NewItemProps | DomainScreenProps | ServicePageProps | SettingsScreenProps) {
+export function openScreen(capabilities: Capabilities, place: Place, segment: string, props?: MenuScreenProps | ProjectScreenProps | NewItemProps | DomainScreenProps | ServicePageProps | SettingsScreenProps | UseCardProps) {
   const item = findItem(capabilities, place, segment)
   const Screen = item && (screenFor(place, item.id) as ComponentType<object> | undefined)
   return Screen ? createElement(Screen, props) : null

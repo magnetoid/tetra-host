@@ -5,9 +5,9 @@ import { app, buildFailed, database, now } from "@/test/services"
 
 import { actionsFor, offWhile } from "./service-actions"
 
-const owner = { preview: false, mayChange: true }
-const member = { preview: false, mayChange: false }
-const inPreview = { preview: true, mayChange: true }
+const owner = { preview: false, mayChange: true, databases: true }
+const member = { preview: false, mayChange: false, databases: true }
+const inPreview = { preview: true, mayChange: true, databases: true }
 
 describe("what an owner can do with an app from Git", () => {
   it.each<[string, Partial<Service>, string[]]>([
@@ -41,7 +41,12 @@ it("leaves members with Deploy", () => {
 
 it("only deploys a preview, whoever asks", () => {
   expect(actionsFor(app(), inPreview)).toEqual(["deploy"])
-  expect(actionsFor(app({ state: "stopped" }), { preview: true, mayChange: false })).toEqual(["deploy"])
+  expect(actionsFor(app({ state: "stopped" }), { ...inPreview, mayChange: false })).toEqual(["deploy"])
+})
+
+it("does nothing with a database while the Databases plugin is off", () => {
+  expect(actionsFor(database(), { ...owner, databases: false })).toEqual([])
+  expect(actionsFor(app(), { ...owner, databases: false })).toHaveLength(4)
 })
 
 it("says why they are off", () => {

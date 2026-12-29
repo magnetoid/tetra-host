@@ -10,8 +10,9 @@ from app.db import DB_SESSION
 from app.models import AdminUser, Tenant
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.models.billing import MICRO_USD_PER_USD
+from app.models.workspace import ENV_PRODUCTION
 from app.modules.billing.credits import CreditService
-from app.modules.billing.measured import MeasuredUseOut, measured_use
+from app.modules.billing.measured import MeasuredUseOut, UseCardOut, measured_use, use_of
 from app.modules.billing.plan_use import plan_use
 from app.modules.billing.schemas import (
     CreditBalanceResponse,
@@ -43,6 +44,15 @@ async def api_console_usage(
     """What the team's apps and databases really use, by project (24h, 7d or 30d; anything else is 7d)."""
     await console.refresh_index()
     return await measured_use(session, console.team, period)
+
+
+@router.get("/console/projects/{slug}/cards/usage", response_model=UseCardOut, dependencies=_USAGE)
+async def api_console_usage_card(
+    slug: str, env: str = ENV_PRODUCTION, app: str | None = None,
+    console: ConsoleService = Depends(get_console, scope="function"), session: AsyncSession = DB_SESSION,
+) -> UseCardOut:
+    """What the services of a project used in the last 24 hours, or one app of it."""
+    return await use_of(session, console.team, await console.find_services(slug, env, app))
 
 
 @router.get(

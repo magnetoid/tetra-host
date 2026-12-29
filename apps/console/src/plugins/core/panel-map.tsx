@@ -9,6 +9,7 @@ export const PLACES: [Place, string][] = [
   ["project_settings", "Project settings"],
   ["app_tabs", "An app's page"],
   ["app_cards", "An app's overview"],
+  ["use_cards", "What services use"],
   ["app_settings", "An app's settings"],
   ["domain_tabs", "On a domain"],
   ["service_pages", "A service's page"],

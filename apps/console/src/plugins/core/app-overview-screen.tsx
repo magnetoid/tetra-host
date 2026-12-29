@@ -15,7 +15,7 @@ import { LiveVersion } from "./live-version"
 import { VersionHistory } from "./version-history"
 
 /** What is live of one app, its last 30 days, what it is made of and what plugins say about it. */
-export async function AppOverviewScreen({ project, app, service, cards }: AppScreenProps) {
+export async function AppOverviewScreen({ project, app, service, cards, useCards }: AppScreenProps) {
   const { slug, environment } = project
   const env = environment.slug
   const path = `/console/projects/${encodeURIComponent(slug)}`
@@ -62,6 +62,7 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
         />
       )}
       <AppParts parts={detail.parts} partsNote={detail.partsNote} />
+      {useCards}
       {!preview && cards}
     </div>
   )

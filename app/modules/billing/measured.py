@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models import AiUsageEvent, AnalyticsSite, AppRequests, RemovedTraffic, UsageDay, UsageHour
 from app.models.usage import ALL
-from app.models.workspace import KIND_APP
+from app.models.workspace import KIND_APP, WorkspaceApp
 from app.modules.analytics.service import Span
 from app.modules.console.view import Out
 from app.modules.workspaces.service import WorkspaceService
@@ -77,6 +77,21 @@ class ProjectUseOut(Out):
     disk: int | None = None
     traffic: int | None = None
     services: list[ServiceUseOut] = []
+
+
+class UseSumOut(Out):
+    """Unknown as soon as it isn't known of one of them: a sum of the rest would say too little."""
+
+    memory: int | None
+    cpu: int | None
+    disk: int | None
+    traffic: int | None
+
+
+class UseCardOut(Out):
+    services: list[ServiceUseOut]
+    # ``None`` for a single service.
+    total: UseSumOut | None
 
 
 class RemovedUseOut(Out):
@@ -256,3 +271,18 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         ai=SumOut(total=sum(ai_by), by=ai_by) if ai_by is not None else SumOut(total=None, by=unknown),
         projects=sorted(projects.values(), key=lambda p: -(p.memory or 0)), removed=removed,
     )
+
+
+async def use_of(session: AsyncSession, team: str, services: list[WorkspaceApp]) -> UseCardOut:
+    """What these services of a team used in the last 24 hours, in their order."""
+    measured = {s.ref: s for p in (await measured_use(session, team, "24h")).projects for s in p.services}
+    found = [measured[s.external_id] for s in services if s.external_id in measured]
+
+    def total(what: str, of: list[ServiceUseOut]) -> int | None:
+        used = [getattr(s, what) for s in of]
+        return sum(used) if used and None not in used else None
+
+    apps = [s for s in found if s.kind == KIND_APP]
+    return UseCardOut(services=found, total=UseSumOut(
+        memory=total("memory", found), cpu=total("cpu", found), disk=total("disk", found), traffic=total("traffic", apps),
+    ) if len(found) > 1 else None)
