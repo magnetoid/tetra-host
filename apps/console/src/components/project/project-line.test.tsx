@@ -26,6 +26,12 @@ describe("the line under a project's name", () => {
     })
   })
 
+  it("cuts a long name and keeps the sentence whole", () => {
+    const long = { ...live, message: "Show the delivery time of each order on the summary page 🚚", author: "a".repeat(60) }
+    expect(said(project([app()], { live: long })).text)
+      .toBe(`Live. “Show the delivery time of each order on the…”, since 24 Dec by ${"a".repeat(29)}….`)
+  })
+
   it("leaves out what nobody knows", () => {
     const unnamed = { ...live, message: null, author: null, commit: "4cc08e1fa00" }
     expect(said(project([app()], { live: unnamed })).text).toBe("Live. 4cc08e1, since 24 Dec.")

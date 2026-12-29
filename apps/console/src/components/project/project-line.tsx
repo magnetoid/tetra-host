@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import type { Item } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
+import { cut } from "@/lib/cut"
 import { formatDay, versionName } from "@/lib/format"
 import { appLink, projectLink } from "@/lib/project-link"
 
@@ -48,11 +49,11 @@ function MainApp({ project, app }: { project: ProjectDetail; app: Service }) {
   return (
     <>
       {how}{" "}
-      <Link href={appLink(slug, app.name, "deployments", { env, id: live.id })} className="inline-block max-w-[40ch] truncate align-bottom text-link hover:underline">
-        {live.message === null ? name : `“${name}”`}
+      <Link href={appLink(slug, app.name, "deployments", { env, id: live.id })} className="text-link hover:underline">
+        {live.message === null ? name : `“${cut(name, 48)}”`}
       </Link>
       {`, since ${formatDay(live.liveAt ?? live.createdAt)}`}
-      {live.author && <> by <span className="inline-block max-w-[24ch] truncate align-bottom">{live.author}</span></>}.
+      {live.author && ` by ${cut(live.author, 30)}`}.
     </>
   )
 }

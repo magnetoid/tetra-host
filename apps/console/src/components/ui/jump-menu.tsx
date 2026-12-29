@@ -4,7 +4,7 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 
 import { Button } from "./button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "./dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
 
 export type Jump = { label: string; href: string }
 
@@ -28,7 +28,8 @@ export function JumpMenu({ label, options, note, onOpen, children }: {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        {note && <DropdownMenuLabel role="status">{note}</DropdownMenuLabel>}
+        {/* An item, because a menu may hold nothing else that is read out. */}
+        {note && <DropdownMenuItem disabled>{note}</DropdownMenuItem>}
         {options.map((o) => (
           <DropdownMenuItem key={o.href} asChild className="truncate"><Link href={o.href}>{o.label}</Link></DropdownMenuItem>
         ))}

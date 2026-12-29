@@ -166,8 +166,8 @@ describe("the menu of other projects", () => {
     api.mockRejectedValue(new Error("offline"))
     await open("harbor-cafe", "overview")
     await press()
-    expect(await screen.findByText("The projects couldn't be loaded.")).toBeInTheDocument()
-    expect(items()).toEqual([["All projects", "/projects"]])
+    expect(await screen.findByRole("menuitem", { name: "The projects couldn't be loaded." })).toHaveAttribute("aria-disabled", "true")
+    expect(items().slice(1)).toEqual([["All projects", "/projects"]])
   })
 
   it("says so when there are none", async () => {
