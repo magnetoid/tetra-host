@@ -88,6 +88,37 @@ def test_nobody_gets_the_data_of_a_removed_app(client, people, imported):
     assert not is_there()
 
 
+def test_a_stack_nobody_has_on_record_is_left_alone(client, people):
+    """Started by hand on the server. An app of its name would replace its container and get its files."""
+    def up():
+        subprocess.run(["docker", "compose", "-p", APP, "-f", "-", "up", "-d"], input=COMPOSE, text=True, check=True)
+
+    def looks() -> str:
+        return docker("inspect", "--format", "{{.Id}} {{.State.StartedAt}} {{.State.Running}}", container)
+
+    def refused() -> None:
+        for path, body in (
+            ("/deploys/git", {"git_url": "https://github.com/acme/shop", "ref": "main", "name": APP, "port": 8000}),
+            ("/apps/install", {"slug": "wiki", "name": APP}),
+        ):
+            said = client.post(f"/api/v1{path}", headers=people.owner, json=body)
+            assert (said.status_code, said.json()["detail"]) == (409, f"The name '{APP}' is taken. Choose another name.")
+
+    up()
+    [container] = docker("ps", "-q", "--filter", f"label=com.docker.compose.project={APP}").split()
+    in_app("echo ours > /data/secret")
+    before = looks()
+    refused()
+    assert looks() == before and in_app("cat /data/secret") == "ours"
+    # Stopped, and with only its files left, it is still somebody's.
+    docker("stop", "--time", "1", container)
+    refused()
+    subprocess.run(["docker", "compose", "-p", APP, "down"], check=True)
+    refused()
+    up()
+    assert in_app("cat /data/secret") == "ours"
+
+
 def test_two_names_that_docker_joins_the_same_way(client, people, monkeypatch):
     """"a" with the volume "b_data" and "a_b" with "data" are both "a_b_data"."""
     texts = {"long": COMPOSE.replace("data", "b_data").replace("/b_data", "/data"), "short": COMPOSE}

@@ -127,6 +127,27 @@ def test_removing_an_app_with_its_data_leaves_nothing(panel, tmp_path):  # noqa:
     assert volumes() <= before
 
 
+@pytest.mark.parametrize("label", ["tetra_1=http://shop.example", "com.docker.compose.project=other"])
+def test_an_image_cant_say_whose_its_container_is(panel, tmp_path, label):  # noqa: F811
+    """A container gets the labels of its image, and by these the router and the panel know it."""
+    commit(tmp_path, "one", f"LABEL {label}")
+    row = panel.send("POST", "/deploys/git", json={
+        "git_url": "https://github.com/acme/shop", "ref": "main", "name": APP, "port": 8000,
+    })
+    row = done(panel, row, status="error")
+    name, _, value = label.partition("=")
+    assert name in row["log"] and containers(APP) == []
+    subprocess.run(
+        ["docker", "build", "--quiet", "--tag", "labelled", str(tmp_path / "acme" / "shop")], check=True
+    )
+    made = docker("create", "labelled")
+    try:
+        assert docker("inspect", "--format", f'{{{{index .Config.Labels "{name}"}}}}', made) == value
+    finally:
+        subprocess.run(["docker", "rm", "--force", made], check=False)
+        subprocess.run(["docker", "image", "rm", "--force", "labelled"], check=False)
+
+
 @pytest.mark.parametrize("lines", [
     ["USER 1000"], ["USER 1000:2000"],
     ["RUN adduser -D -u 1500 shop", "USER shop"],

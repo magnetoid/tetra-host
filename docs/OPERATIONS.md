@@ -127,9 +127,10 @@ systemctl restart tetra-host
   them at each database's `backup_cron` (UTC, daily 03:00 by default) and keeps the newest
   `backup_keep` scheduled ones. Manual backups stay until deleted.
 - A template or database that is being installed is recorded before Docker is done (`unfinished_installs`,
-  migration `0026_unfinished_installs`). When the panel is killed meanwhile, the next start takes it back with its
-  volumes, and tries every minute until Docker answers. Nobody can use it until then. One that was cut off more than
-  a day before that start is kept, and shows in its project like any other.
+  migration `0026_unfinished_installs`). When it doesn't start, or the panel is killed meanwhile, it is taken back
+  with its volumes. That is tried every minute until Docker has done it, and nobody can use it or get its name
+  before. One that was cut off more than a day before the panel starts again is kept, and shows in its project like
+  any other.
 - Errors: since 26 December 2026 each app has a GlitchTip project of its own, named after the app and its team.
   An app that sent crashes before needs the new address from its Errors card. Older projects stay in GlitchTip.
 - A restore first makes a backup of what is there (`before_restore`, kept until deleted) and changes nothing
@@ -160,6 +161,32 @@ systemctl restart tetra-host
   volume in the way can be of an app with a shorter name: `wiki` with `db_data` and `wiki_db` with `data` are the
   same volume. Look at one with `docker volume inspect <name>`, and remove it by hand only when you know whose it
   was: `docker volume ls --filter label=com.docker.compose.project=<app>`.
+- **When a name is refused.** An app's name is one for the whole server: it names the app's containers, its volumes
+  and its address. A new app from Git, a template, a preview or an import gets "The name 'x' is taken" when
+  - an app, a preview or a database of any team has it, also one whose first deployment failed but which is still in
+    its project,
+  - data of a removed app is kept under it (above),
+  - an import from Coolify uses it at the moment: `x` during the switch and the way back, `x-staging` from the start of
+    the trial until the switch is done,
+  - Docker has containers or volumes under it that the panel has no record of, such as a stack somebody started by
+    hand. The panel's log then says how many. `docker ps --all --filter label=com.docker.compose.project=x` and
+    `docker volume ls --filter label=com.docker.compose.project=x` show them. Remove them only when you know whose they
+    are. A platform admin can also give the stack to its account, so that the panel has it
+    (`POST /api/v1/tenant-resources`). The volumes of an import have no label: `docker volume ls --filter name=x`.
+    An import is refused for `x` also when there is an `x-staging`, such as a trial copy that couldn't be removed,
+    which the import's log says.
+
+  When Docker doesn't answer, the panel says so and starts nothing. An import asks at the plan, and again before the
+  trial and before the switch: a plan holds no name. A name is free again only once Docker has removed what was under
+  it, so an app that can't be removed stays in its project. Names that begin with `tetra-fill-`,
+  `tetra-size-`, `tetra-import-` or `tetra-backup-`, or have `_next-` in them, are the panel's own.
+- **An image's labels.** Containers get the labels of their image, and the router and the panel know a container by its
+  labels. A version whose image has one that begins with `tetra` or `com.docker.compose.` isn't started. Take the
+  `LABEL` line out of the Dockerfile, or use another base image.
+- **An imported app that is removed** ends its import (`ended` in `tetra import list`). Coolify's containers stay
+  stopped, and can be started in Coolify. Its port isn't given to another import, because nginx may still lead the
+  old address there: take that line out. Going back stops only what the import started itself, and can be tried again
+  when it failed.
 - The old addresses `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` lead
   into the console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
