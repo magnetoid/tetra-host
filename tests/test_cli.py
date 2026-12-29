@@ -1250,7 +1250,9 @@ def test_accounts_show(monkeypatch, capsys):
         "team": [person, {**person, "name": "Max", "role": "member", "second_step": False}],
         "invites": [{"id": "i-1", "email": "eva@harbor.example", "role": "owner", "expires_at": "2027-01-08T10:00:00Z"}],
         "use": {"apps": 1, "apps_limit": 5, "domains": 2, "domains_limit": None, "mailboxes": None, "mailboxes_limit": 20},
-        "project_list": [{"slug": "shop", "name": "Shop", "address": "shop.harbor.example", "state": "live", "deployments": []}],
+        "project_list": [{"slug": "shop", "name": "Shop", "address": "shop.harbor.example", "state": "live", "deployments": [], "problems": [
+            {"service": "worker", "kind": "app", "ref": "worker", "main": False, "what": "Build failed",
+             "at": "2026-12-29T14:05:00Z", "deployment": "d1", "still": None}]}],
     }, asked)
     assert main(["accounts", "show", "harbor"]) == 0
     assert asked == [("GET", "/api/v1/admin/accounts/harbor", None)]
@@ -1258,6 +1260,7 @@ def test_accounts_show(monkeypatch, capsys):
     for text in (
         "second step on", "second step off", "apps 1 of 5", "domains 2", "mailboxes unknown",
         "eva@harbor.example", "until 2027-01-08", "Shop", "shop.harbor.example", "live",
+        "Shop, worker: Build failed 29 Dec, 14:05",
     ):
         assert text in out
     assert "domains 2 of" not in out
@@ -2364,7 +2367,7 @@ def test_project_show_lists_every_kind_of_service(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "show", "shop"]) == 0
     out = capsys.readouterr().out
-    assert "shop  running  App from Git, shop.example" in out
+    assert "shop  live  App from Git, shop.example" in out
     assert "data  stopped  Postgres 17" in out
     assert "shop.example  kept elsewhere" in out
     assert "can't be read right now" in out

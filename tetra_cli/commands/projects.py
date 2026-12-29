@@ -7,6 +7,7 @@ from tetra_cli import panel
 from tetra_cli.client import TetraClient, TetraError
 from tetra_cli.commands.databases import print_database
 from tetra_cli.output import c, print_table
+from tetra_cli.service_words import how_it_is, part_word, problem_lines
 
 
 def _app_rows(apps: list[dict], with_team: bool = False) -> list[list[str]]:
@@ -124,17 +125,19 @@ def cmd_project_show(args: argparse.Namespace) -> int:
     project = client.console_project(args.project, args.env)
     print(f"{c(project['name'], '1')}  {project['environment']['name']}")
 
-    def group(title: str, rows: list[tuple[str, str, str]]) -> None:
+    def group(title: str, rows: list[tuple[str, str, str]], wrong: dict[str, list[str]] | None = None) -> None:
         if rows:
             print("\n" + c(title, "1"))
         for row in rows:
             print("  " + "  ".join(part for part in row if part))
+            for line in (wrong or {}).get(row[0], []):
+                print("    " + c(line, "31"))
 
     for title, kind in (("Apps", "app"), ("Databases", "database")):
+        here = [s for s in project["services"] if s["kind"] == kind]
         group(title, [
-            (s["name"], s["state"], ", ".join(filter(None, (s["detail"], s["address"]))))
-            for s in project["services"] if s["kind"] == kind
-        ])
+            (s["name"], how_it_is(s), ", ".join(filter(None, (s["detail"], s["address"])))) for s in here
+        ], {s["name"]: problem_lines(s) for s in here})
     if not project["services"]:
         print("\nNo apps or databases here yet.")
     group("Removed, data kept", [
@@ -159,11 +162,15 @@ def cmd_project_service(args: argparse.Namespace) -> int:
         raise TetraError(f"No service '{args.name}' in {args.project}/{args.env}.")
     if found["kind"] == "database":
         print_database(client.db_get(found["ref"]))
+        for line in problem_lines(found, all_of_them=True):
+            print(c(line, "31"))
         return 0
     app = client.console_app(args.project, found["ref"], args.env)
     service, live = app["service"], app["live"]
-    print(f"{c(service['name'], '1')}  {service['state']}")
+    print(f"{c(service['name'], '1')}  {how_it_is(service)}")
     print("  " + ", ".join(filter(None, (service["detail"], service["address"]))))
+    for line in problem_lines(service):
+        print("  " + c(line, "31"))
     if live is None:
         print("  Live: nothing yet")
     else:
@@ -176,20 +183,10 @@ def cmd_project_service(args: argparse.Namespace) -> int:
     if app["parts"]:
         print("\n" + c("Parts", "1"))
     for part in app["parts"]:
-        print("  " + "  ".join(filter(None, (part["name"], part["state"], part["image"]))))
+        print("  " + "  ".join(filter(None, (part["name"], part_word(part["state"]), part["image"]))))
     if app["partsNote"]:
         print(f"  {app['partsNote']}")
     return 0
-
-
-def _state_on_map(service: dict[str, Any]) -> str:
-    if service["deploying"]:
-        return "deploying"
-    if not service["everRan"]:
-        return "not live yet"
-    if service.get("crashing"):
-        return "keeps crashing"
-    return "live" if service["kind"] == "app" and service["state"] == "running" else service["state"]
 
 
 def cmd_project_map(args: argparse.Namespace) -> int:
@@ -198,10 +195,13 @@ def cmd_project_map(args: argparse.Namespace) -> int:
     names = {s["id"]: s["name"] for s in found["services"]}
     for service in found["services"]:
         what = "app" if service["kind"] == "app" else service["detail"]
-        print(f"{c(service['name'], '1')}  {what}, {_state_on_map(service)}")
-        for problem in found["problems"]:
-            if problem["service"] == service["id"]:
-                print(f"    problem: {problem['what']}")
+        print(f"{c(service['name'], '1')}  {what}, {how_it_is(service)}")
+        # A panel from before only has them on the map.
+        wrong = problem_lines(service) if "problems" in service else [
+            p["what"] for p in found["problems"] if p["service"] == service["id"]
+        ]
+        for line in wrong:
+            print(f"    problem: {line}")
         for data in found["data"]:
             if data["service"] == service["id"]:
                 print(f"    data: {', '.join(data['names'])}")
