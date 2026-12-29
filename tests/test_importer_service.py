@@ -8,7 +8,7 @@ import uuid
 import pytest
 import yaml
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.config import get_settings
 from app.db.session import close_db, init_db, session_scope
@@ -28,7 +28,10 @@ from app.models.import_run import (
 from app.modules.importers import service as importers
 from app.modules.importers.host import COPY_FILES
 from app.modules.importers.service import STAGE_PORT_OFFSET, CoolifyImporter, ImporterError
-from app.services.docker_engine import DockerEngine
+from app.services.deployment_history import remove_app_data
+from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.placement import ensure_stack_name_free
+from app.services.quota import Allocation, QuotaService
 from app.services.secrets import decrypt
 from tests.test_importer_compose import ENV, SOURCE, UUID
 
@@ -45,6 +48,7 @@ class FakeHost:
         self.made_by: dict[str, str] = {}
         self.images = {f"{UUID}_mtio-web:abc123", f"{UUID}_mtio-mailer:abc123", "kong:2.8.1"}
         self.running = {UUID}
+        self.containers = {UUID}  # Of stacks that run and of those that are stopped.
         self.stacks: dict[str, str] = {}
         self.fail_up: set[str] = set()
         self.fail_start = False
@@ -95,6 +99,7 @@ class FakeHost:
                     return 1, "", "boom"
                 self.stacks[project] = stdin
                 self.running.add(project)
+                self.containers.add(project)
             elif verb == "stop":
                 self.running.discard(project)
             elif verb == "start" and self.fail_start:
@@ -103,6 +108,7 @@ class FakeHost:
                 self.running.add(project)
             elif verb == "down":
                 self.running.discard(project)
+                self.containers.discard(project)
                 self.stacks.pop(project, None)
             return 0, "", ""
         return 1, "", f"unexpected docker call {args}"
@@ -164,6 +170,14 @@ async def _run(run_id: str) -> ImportRun:
         run = await session.get(ImportRun, run_id)
         session.expunge(run)
         return run
+
+
+@pytest.fixture(autouse=True)
+def whats_on_the_server(monkeypatch):
+    async def names(self) -> set[str]:
+        return set(getattr(self._run, "containers", ()))
+
+    monkeypatch.setattr(DockerEngine, "names_in_use", names)
 
 
 @pytest.fixture
@@ -421,6 +435,8 @@ def test_a_cutover_cut_off_by_a_restart_goes_back_to_coolify(actions_on, starts)
         await _act(importer, tenant_id, run_id, "stage")
         fake.running.discard(UUID)
         fake.running.add("mtio")
+        begun = (await _run(run_id)).log + "[2026-12-29 10:00:00] starting mtio on the original ports\n"
+        await _set(run_id, log=begun)
         fake.helpers = {"tetra-import-0123"}
         fake.fail_start = not starts
         run = await _restarted(importer, run_id, IMPORT_CUTTING_OVER)
@@ -451,7 +467,10 @@ def test_what_a_restart_cut_off_can_be_asked_for_again(actions_on, state, then):
     importer = _importer(fake)
 
     async def main():
-        run_id = await _plan(importer, await _tenant_id())
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover") if state == IMPORT_FINALIZING else ():
+            await _act(importer, team, run_id, action)
         before = set(fake.running)
         run = await _restarted(importer, run_id, state)
         await close_db()
@@ -623,3 +642,564 @@ def test_failed_finalize_leaves_the_import_live(actions_on):
     assert "did not come up" in after.error
     assert not any(c[:4] == ["compose", "-p", UUID, "down"] for c in fake.calls)
 
+
+
+# ── Whose the names are ──────────────────────────────────────────────────
+
+TAKEN = "The name 'mtio' is taken. Choose another name."
+
+
+async def _new_app(tenant_id: str, project: str, **deployment) -> None:
+    async with session_scope() as session:
+        session.add(TenantResource(
+            tenant_id=tenant_id, provider="docker", resource_type="app", external_id=project, display_name=project,
+        ))
+        session.add(Deployment(
+            tenant_id=tenant_id, project=project, status="ready", **({"builder": "nixpacks"} | deployment),
+        ))
+
+
+async def _set(run_id: str, **values) -> None:
+    async with session_scope() as session:
+        run = await session.get(ImportRun, run_id)
+        for name, value in values.items():
+            setattr(run, name, value)
+
+
+async def _app_removed(tenant_id: str, project: str) -> None:
+    async with session_scope() as session:
+        await session.execute(delete(TenantResource).where(TenantResource.external_id == project))
+        await remove_app_data(session, tenant_id, project)
+
+
+def _off_the_server(fake: FakeHost) -> None:
+    """What the removal of the app with its data does there."""
+    fake.running.discard("mtio")
+    fake.containers.discard("mtio")
+    fake.volumes.discard("mtio_mtio-postgres-data")
+
+
+async def _why_not(tenant_id: str, name: str) -> str:
+    """What a new app of this name is told, before its place in the plan is taken and then too."""
+    said = []
+    for ask in (
+        lambda session: ensure_stack_name_free(session, tenant_id, name, verb="deployed"),
+        lambda session: QuotaService(session, tenant_id).check_and_reserve(name, Allocation(0, 0, 0), name),
+    ):
+        try:
+            async with session_scope() as session:
+                await ask(session)
+                await session.rollback()
+            said.append("")
+        except DockerEngineError as exc:
+            said.append(exc.message)
+    assert said[0] == said[1]
+    return said[0]
+
+
+@pytest.mark.parametrize("state, held", [
+    (IMPORT_PLANNED, ()),
+    (IMPORT_STAGING, ("mtio-staging",)),
+    (IMPORT_STAGED, ("mtio-staging",)),
+    (IMPORT_CUTTING_OVER, ("mtio", "mtio-staging")),
+    (IMPORT_ROLLING_BACK, ("mtio",)),
+    (IMPORT_ROLLED_BACK, ()),
+    (IMPORT_FAILED, ()),
+    (IMPORT_LIVE, ()),
+    (IMPORT_FINALIZED, ()),
+])
+def test_nobody_gets_the_names_of_a_running_import(actions_on, state, held):
+    """Its app gets a record only once it is live. What has gone to an end holds nothing: what is left
+    of it is on the server, which is asked too."""
+    async def main():
+        team, other = await _tenant_id(), await _tenant_id()
+        run_id = await _plan(_importer(FakeHost()), team)
+        await _set(run_id, state=state)
+        said = {name: [await _why_not(t, name) for t in (team, other)] for name in ("mtio", "mtio-staging")}
+        await close_db()
+        return said
+
+    for name, answers in asyncio.run(main()).items():
+        assert answers == [f"The name '{name}' is taken. Choose another name." if name in held else ""] * 2
+
+
+def test_a_step_of_an_import_waits_for_its_turn(actions_on, monkeypatch):
+    """Whoever takes a name at the same moment sees that it is held, or the import sees their app."""
+    fake, turns = FakeHost(), []
+    wait = QuotaService.wait_turn
+
+    async def counted(self):
+        await wait(self)
+        async with session_scope() as session:
+            turns.append(await session.scalar(select(ImportRun.state)))
+
+    monkeypatch.setattr(QuotaService, "wait_turn", counted)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(_importer(fake), team)
+        await _act(_importer(fake), team, run_id, "stage")
+        await close_db()
+
+    asyncio.run(main())
+    assert turns == [IMPORT_PLANNED]
+
+
+@pytest.mark.parametrize("name", ["mtio", "mtio-staging"])
+def test_an_import_cant_take_a_stack_nobody_has_on_record(actions_on, monkeypatch, name):
+    async def names(self):
+        return {name}
+
+    monkeypatch.setattr(DockerEngine, "names_in_use", names)
+
+    async def main():
+        team = await _tenant_id()
+        importer = _importer(FakeHost())
+        with pytest.raises(ImporterError) as refused:
+            await _plan(importer, team)
+        # Unless an earlier import of the same app left it there, which its log says.
+        async with session_scope() as session:
+            before = ImportRun(tenant_id=team, source_ref=UUID, project="mtio", state=IMPORT_ROLLED_BACK)
+            session.add(before)
+        with pytest.raises(ImporterError):
+            await _plan(importer, team)
+        await _set(before.id, log=f"[2026-12-29 10:00:00] starting {name}\n")
+        await _plan(importer, team)
+        # Its app was removed, and what has the name now came after.
+        await _set(before.id, state="ended")
+        with pytest.raises(ImporterError):
+            await _plan(importer, team)
+        await close_db()
+        return refused.value
+
+    error = asyncio.run(main())
+    assert (error.status_code, error.message) == (409, TAKEN)
+
+
+@pytest.mark.parametrize("action, name", [("stage", "mtio-staging"), ("stage", "mtio"), ("cutover", "mtio")])
+def test_a_stack_that_came_after_the_plan_is_left_alone(actions_on, action, name):
+    """Somebody started it by hand. A plan holds nothing, and may be old."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        if action == "cutover":
+            await _act(importer, team, run_id, "stage")
+        fake.running.add(name)
+        fake.containers.add(name)
+        before = len(fake.calls)
+        await _act(importer, team, run_id, action)
+        run = await _run(run_id)
+        # Going back is offered now, and there is nothing to go back from.
+        await _act(importer, team, run_id, "rollback")
+        await close_db()
+        return run, fake.calls[before:]
+
+    run, calls = asyncio.run(main())
+    assert run.state == IMPORT_FAILED and "is taken" in run.error, run.log
+    assert name in fake.running and UUID in fake.running
+    assert not any(name in call or call[:2] == ["volume", "create"] for call in calls), calls
+
+
+def test_an_import_asks_a_server_that_answers(actions_on, monkeypatch):
+    async def silent(self):
+        raise DockerEngineError(message="Docker didn't answer in time.", code=504)
+
+    monkeypatch.setattr(DockerEngine, "names_in_use", silent)
+
+    async def main():
+        with pytest.raises(ImporterError) as refused:
+            await _plan(_importer(FakeHost()), await _tenant_id())
+        await close_db()
+        return refused.value
+
+    assert asyncio.run(main()).status_code == 502
+
+
+def test_an_import_never_gets_a_name_the_panel_clears_away(actions_on):
+    async def main():
+        team = await _tenant_id()
+        async with session_scope() as session:
+            with pytest.raises(ImporterError) as refused:
+                await _importer(FakeHost()).plan(
+                    session, tenant_id=team, actor="ops@example.com", app_uuid=UUID, project="tetra-import-shop",
+                )
+        await close_db()
+        return refused.value
+
+    assert asyncio.run(main()).status_code == 422
+
+
+def test_what_the_import_of_another_app_left_is_not_written_over(actions_on):
+    """What was written on the engine before its rollback is only in there."""
+    fake = FakeHost()
+    fake.volumes.add("mtio_mtio-postgres-data")
+
+    async def main():
+        team = await _tenant_id()
+        async with session_scope() as session:
+            session.add(ImportRun(tenant_id=team, source_ref="other00", project="mtio", state=IMPORT_ROLLED_BACK))
+        with pytest.raises(ImporterError) as refused:
+            await _plan(_importer(fake), team)
+        await close_db()
+        return refused.value
+
+    assert asyncio.run(main()).message == TAKEN
+
+
+@pytest.mark.parametrize("action, volume", [
+    ("stage", "mtio-staging_mtio-postgres-data"), ("cutover", "mtio_mtio-postgres-data"),
+])
+def test_a_volume_an_app_made_meanwhile_is_not_written_over(actions_on, action, volume):
+    """The volume `b_c` of an app `a` is called like the volume `c` of an app `a_b`."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        if action == "cutover":
+            await _act(importer, team, run_id, "stage")
+        fake.volumes.add(volume)
+        fake.made_by[volume] = "mtio_mtio"
+        before = len(fake.calls)
+        await _act(importer, team, run_id, action)
+        run = await _run(run_id)
+        await close_db()
+        return run, fake.calls[before:]
+
+    run, calls = asyncio.run(main())
+    assert run.state == IMPORT_FAILED and "is taken" in run.error, run.log
+    assert not any(volume in " ".join(call) for call in calls), calls
+    assert ["compose", "-p", UUID, "stop"] not in calls and UUID in fake.running
+
+
+@pytest.mark.parametrize("label", ["", "mtio_mtio"])
+@pytest.mark.parametrize("ended", [True, False])
+def test_a_volume_isnt_the_imports_because_it_once_copied_to_that_name(actions_on, label, ended):
+    """The app was removed with its data, or the import went back and somebody cleared what it left."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover", *(() if ended else ("rollback",))):
+            await _act(importer, team, run_id, action)
+        if ended:
+            await _app_removed(team, "mtio")
+        _off_the_server(fake)
+        fake.running.add(UUID)
+        fake.volumes.add("mtio_mtio-postgres-data")
+        fake.made_by["mtio_mtio-postgres-data"] = label
+        try:
+            await _plan(importer, team)
+            return ""
+        except ImporterError as exc:
+            return exc.message
+        finally:
+            await close_db()
+
+    # Without a label, what a run left that can still go on is taken to be its own.
+    assert asyncio.run(main()) == (TAKEN if ended or label else "")
+
+
+def test_a_volume_another_import_made_meanwhile_is_not_written_over(actions_on):
+    """Docker doesn't say whose it is: the importer's copies have no label."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        await _act(importer, team, run_id, "stage")
+        fake.volumes.add("mtio_mtio-postgres-data")
+        before = len(fake.calls)
+        await _act(importer, team, run_id, "cutover")
+        run = await _run(run_id)
+        await close_db()
+        return run, fake.calls[before:]
+
+    run, calls = asyncio.run(main())
+    assert run.state == IMPORT_FAILED and run.error == TAKEN, run.log
+    assert not any("mtio_mtio-postgres-data" in " ".join(call) for call in calls), calls
+    assert UUID in fake.running
+
+
+def test_one_import_of_an_app_at_a_time(actions_on):
+    """Two copies would write into the same volumes, and one that fails would start Coolify's
+    containers beside the live app."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        first, second = await _plan(importer, team), await _plan(importer, team)
+        await _act(importer, team, first, "stage")
+        await _act(importer, team, second, "stage")
+        assert (await _run(second)).state == IMPORT_STAGED, "only the trial was made again"
+        await _act(importer, team, first, "cutover")
+        assert (await _run(first)).state == IMPORT_LIVE
+        # The trial copy of both is gone, so the second one holds its name no longer.
+        left = await _run(second)
+        assert left.state == IMPORT_PLANNED and "trial copy" in left.log.splitlines()[-1]
+        assert await _why_not(await _tenant_id(), "mtio-staging") == ""
+        said = []
+        for state, action in ((IMPORT_STAGED, "stage"), (IMPORT_STAGED, "cutover"), (IMPORT_FAILED, "rollback")):
+            await _set(second, state=state)
+            with pytest.raises(ImporterError) as refused:
+                await _act(importer, team, second, action)
+            said.append((refused.value.status_code, refused.value.message))
+        await close_db()
+        return first, said
+
+    first, said = asyncio.run(main())
+    assert said == [(409, f"Import run {first} for this app is live.")] * 3
+    assert "mtio" in fake.running and UUID not in fake.running
+
+
+# ── Only what is still its own ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("whose", ["another team's", "the same team's"])
+@pytest.mark.parametrize("how", ["asked", "after a restart"])
+def test_a_rollback_leaves_another_app_alone(actions_on, whose, how):
+    """The imported app was removed, and a new one has its name."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover"):
+            await _act(importer, team, run_id, action)
+        await _app_removed(team, "mtio")
+        owner = team if whose == "the same team's" else await _tenant_id()
+        await _new_app(owner, "mtio")
+        await _set(run_id, state=IMPORT_LIVE)  # As one from before its app's removal ended it.
+        before = len(fake.calls)
+        if how == "asked":
+            await _act(importer, team, run_id, "rollback")
+        else:
+            await _restarted(importer, run_id, IMPORT_ROLLING_BACK)
+        run = await _run(run_id)
+        async with session_scope() as session:
+            left = await session.scalar(select(TenantResource).where(TenantResource.external_id == "mtio"))
+            rows = await session.scalar(select(Deployment).where(
+                Deployment.project == "mtio", Deployment.removed_at.is_(None),
+            ))
+        await close_db()
+        return run, fake.calls[before:], left, rows
+
+    run, calls, left, deployment = asyncio.run(main())
+    assert run.state == IMPORT_ROLLED_BACK, run.log
+    assert not any("mtio" in call for call in calls), calls
+    assert "mtio" in fake.running and UUID in fake.running
+    assert left is not None and deployment.builder == "nixpacks"
+    assert "isn't this import's" in run.log
+
+
+def test_a_rollback_stops_what_an_earlier_run_left_on_the_ports(actions_on, monkeypatch):
+    """The first run couldn't stop its own app again, and the second one never came that far."""
+    fake = FakeHost()
+    importer = _importer(fake)
+    stop = DockerEngine.stop_stack
+
+    async def busy(self, project):
+        if project == "mtio":
+            raise DockerEngineError(message="the server is busy", code=502)
+        return await stop(self, project)
+
+    async def main():
+        team = await _tenant_id()
+        first, second = await _plan(importer, team), await _plan(importer, team)
+        await _act(importer, team, first, "stage")
+        await _act(importer, team, second, "stage")
+        monkeypatch.setattr(DockerEngine, "stop_stack", busy)
+        importer.probe = _wrong(fake)
+        await _act(importer, team, first, "cutover")
+        said = (await _run(first)).log
+        monkeypatch.setattr(DockerEngine, "stop_stack", stop)
+        importer.probe = fake.probe
+        assert "mtio" in fake.running
+        await _set(second, state=IMPORT_FAILED)
+        await _act(importer, team, second, "rollback")
+        run = await _run(second)
+        await close_db()
+        return said, run
+
+    said, run = asyncio.run(main())
+    assert "mtio couldn't be stopped: the server is busy" in said
+    assert run.state == IMPORT_ROLLED_BACK, run.log
+    assert "mtio" not in fake.running and UUID in fake.running
+
+
+def _wrong(fake: FakeHost):
+    """The app comes up on the engine, and answers something else than it did."""
+    async def probe(port: int) -> str:
+        return "http:500" if "mtio" in fake.running else await fake.probe(port)
+
+    return probe
+
+
+def test_a_rollback_of_an_old_run_leaves_the_later_import_alone(actions_on):
+    """The first one failed at its trial. The same app was imported again, and Coolify's containers are
+    gone since."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        old = await _plan(importer, team)
+        fake.fail_up = {"mtio-staging"}
+        await _act(importer, team, old, "stage")
+        assert (await _run(old)).state == IMPORT_FAILED
+        fake.fail_up = set()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover", "finalize"):
+            await _act(importer, team, run_id, action)
+        assert (await _run(run_id)).state == IMPORT_FINALIZED
+        fake.fail_start, before = True, len(fake.calls)
+        await _act(importer, team, old, "rollback")
+        # Also when Coolify's containers are there again.
+        fake.fail_start = False
+        await _act(importer, team, old, "rollback")
+        async with session_scope() as session:
+            rows = [
+                await session.scalar(select(TenantResource.id).where(TenantResource.external_id == "mtio")),
+                await session.scalar(select(Deployment.id).where(
+                    Deployment.project == "mtio", Deployment.removed_at.is_(None),
+                )),
+            ]
+        await close_db()
+        return fake.calls[before:], rows
+
+    calls, rows = asyncio.run(main())
+    assert "mtio" in fake.running and all(rows)
+    assert not any("mtio" in call for call in calls), calls
+
+
+def test_the_trial_of_an_import_goes_without_what_isnt_its_own(actions_on):
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        await _act(importer, team, run_id, "stage")
+        await _new_app(await _tenant_id(), "mtio-staging")
+        await _act(importer, team, run_id, "cutover")
+        run = await _run(run_id)
+        await close_db()
+        return run
+
+    run = asyncio.run(main())
+    assert run.state == IMPORT_LIVE, run.log
+    assert "mtio-staging" in fake.running and "mtio-staging_mtio-postgres-data" in fake.volumes
+    assert not any(call[-3:] == ["rm", "-rf", "/dst/mtio-staging"] for call in fake.calls)
+
+
+def test_a_rollback_that_failed_can_be_tried_again(actions_on):
+    """The site is down then, and nothing else in the panel would bring it back."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover"):
+            await _act(importer, team, run_id, action)
+        fake.fail_start = True
+        await _act(importer, team, run_id, "rollback")
+        assert (await _run(run_id)).state == IMPORT_FAILED
+        fake.fail_start = False
+        await _act(importer, team, run_id, "rollback")
+        run = await _run(run_id)
+        await close_db()
+        return run
+
+    assert asyncio.run(main()).state == IMPORT_ROLLED_BACK
+    assert UUID in fake.running and "mtio" not in fake.running
+
+
+def test_an_import_ends_with_its_app(actions_on):
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover"):
+            await _act(importer, team, run_id, action)
+        await _app_removed(team, "mtio")
+        _off_the_server(fake)
+        ended = await _run(run_id)
+        for action in ("rollback", "finalize", "cutover"):
+            with pytest.raises(ImporterError) as refused:
+                await _act(importer, team, run_id, action)
+            assert refused.value.status_code == 409
+        again = await _run(await _plan(importer, team))
+        await close_db()
+        return ended, again
+
+    ended, again = asyncio.run(main())
+    assert ended.state == "ended" and "Coolify's containers are stopped" in ended.log
+    assert again.state == IMPORT_PLANNED
+
+
+@pytest.mark.parametrize("how", ["asked", "after a restart"])
+def test_an_app_removed_while_its_import_is_finalized_ends_it(actions_on, how):
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover"):
+            await _act(importer, team, run_id, action)
+
+        async def gone(port: int) -> str:
+            if "mtio" in fake.running:
+                _off_the_server(fake)
+                await _app_removed(team, "mtio")
+            return "closed"
+
+        importer.probe = gone
+        if how == "asked":
+            await _act(importer, team, run_id, "finalize")
+        else:
+            await _set(run_id, state=IMPORT_FINALIZING)
+            await gone(0)
+            await _restarted(importer, run_id, IMPORT_FINALIZING)
+        run = await _run(run_id)
+        await _plan(importer, team)  # And another import may follow.
+        await close_db()
+        return run
+
+    run = asyncio.run(main())
+    assert (run.state, run.error) == ("ended", ""), run.log
+    assert not any(call[:4] == ["compose", "-p", UUID, "down"] for call in fake.calls)
+
+
+def test_an_import_isnt_finalized_without_its_app(actions_on):
+    """Something else may answer at its ports: Coolify's containers, started again by hand."""
+    fake = FakeHost()
+    importer = _importer(fake)
+
+    async def main():
+        team = await _tenant_id()
+        run_id = await _plan(importer, team)
+        for action in ("stage", "cutover"):
+            await _act(importer, team, run_id, action)
+        await _app_removed(team, "mtio")
+        await _set(run_id, state=IMPORT_LIVE)  # As one from before its app's removal ended it.
+        fake.running = {UUID}
+        await _act(importer, team, run_id, "finalize")
+        run = await _run(run_id)
+        await close_db()
+        return run
+
+    assert asyncio.run(main()).state == "ended"
+    assert UUID in fake.running

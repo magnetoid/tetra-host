@@ -15,12 +15,14 @@ from app.models import (
     DeployHook,
     Deployment,
     Domain,
+    ImportRun,
     PageView,
     RemovedTraffic,
     UsageDay,
     UsageHour,
 )
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
+from app.models.import_run import IMPORT_ENDED, IMPORT_LIVE
 from app.services.deploy_keys import drop_keys_without_an_app, repositories_of
 from app.times import utc_now
 
@@ -55,13 +57,16 @@ async def forget_app(session: AsyncSession, tenant_id: str | None, project: str)
 async def remove_app_data(session: AsyncSession, tenant_id: str | None, project: str) -> None:
     """The app was removed. Besides its history, its variables, push hooks, volumes'
     names, domains and visitor counts go, or the next app of this name would get the old secrets, visitors and
-    numbers, and be deployed from the old repository. Domains with a route need ``DomainsService.remove_app`` before this."""
+    numbers, and be deployed from the old repository. Domains with a route need ``DomainsService.remove_app`` before this.
+
+    An import that brought the app is over: going back would stop whatever has the name by then."""
     read_from = await repositories_of(session, tenant_id or "", project)
     await forget_app(session, tenant_id, project)
     await _delete_all(session, AppEnvVar, tenant_id, project)
     await _delete_all(session, DeployHook, tenant_id, project)
     await _delete_all(session, AppVolume, tenant_id, project)
     await _delete_all(session, Domain, tenant_id, project)
+    await _end_import(session, tenant_id, project)
     sites = select(AnalyticsSite.id).where(
         AnalyticsSite.tenant_id == (tenant_id or ""), AnalyticsSite.project == project
     )
@@ -84,6 +89,21 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
         )
     # Last, when nothing of this app counts as using them any more.
     await drop_keys_without_an_app(session, tenant_id or "", read_from)
+
+
+async def _end_import(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+    said = (
+        f"[{utc_now():%Y-%m-%d %H:%M:%S}] ENDED: the app was removed. Coolify's containers are "
+        "stopped; to use them again, start them in Coolify\n"
+    )
+    await session.execute(
+        update(ImportRun)
+        .where(
+            ImportRun.tenant_id == (tenant_id or ""), ImportRun.project == project,
+            ImportRun.state == IMPORT_LIVE,
+        )
+        .values(state=IMPORT_ENDED, log=ImportRun.log + said)
+    )
 
 
 async def drop_other_hooks(

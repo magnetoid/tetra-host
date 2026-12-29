@@ -74,10 +74,13 @@ async def refuse_another_teams(session: AsyncSession, tenant_id: str | None, pro
         raise DockerEngineError(message=taken(project), code=409)
 
 
-async def why_taken(session: AsyncSession, tenant_id: str | None, project: str) -> str:
+async def why_taken(
+    session: AsyncSession, tenant_id: str | None, project: str, *,
+    but_import: tuple[str, str] | None = None,
+) -> str:
     """Why nothing new can have the name, "" when it can. Another team only learns that it is
     taken: tenants must not learn about each other."""
-    if await name_holder(session, project) is None:
+    if await name_holder(session, project, but_import=but_import) is None:
         return taken(project) if await another_waits(session, tenant_id, project) else ""
     if await kept_data.owner(session, project) == (tenant_id or ""):
         return (

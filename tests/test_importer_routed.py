@@ -10,8 +10,20 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db.session import close_db, init_db, session_scope
 from app.models import Deployment, ImportRun, Tenant
-from app.models.import_run import IMPORT_LIVE, IMPORT_PLANNED, IMPORT_ROLLED_BACK, IMPORT_STAGED
-from app.modules.importers.compose import ComposeImportError, build_stack, detect_routes
+from app.models.import_run import (
+    IMPORT_ENDED,
+    IMPORT_LIVE,
+    IMPORT_PLANNED,
+    IMPORT_ROLLED_BACK,
+    IMPORT_STAGED,
+)
+from app.modules.importers.compose import (
+    ComposeImportError,
+    ImportPlan,
+    Route,
+    build_stack,
+    detect_routes,
+)
 from app.modules.importers.service import STAGE_PORT_OFFSET, CoolifyImporter
 from app.services.docker_engine import DockerEngine
 
@@ -168,11 +180,20 @@ def test_routed_app_plan_stage_cutover_rollback(monkeypatch, infer):
         async with session_scope() as session:
             dep = await session.scalar(select(Deployment).where(Deployment.project == "morpheus-direct"))
             dep_view = (dep.domain, dep.port)
+        # The operator's nginx leads the old address to the port, also after the app was removed.
+        async with session_scope() as session:
+            session.add(ImportRun(
+                tenant_id=tenant_id, source_ref="other00", project="gone", state=IMPORT_ENDED,
+                summary={"routes": [{"service": "web", "host_port": 9201, "hosts": ["gone.example"]}]},
+            ))
+            await session.flush()
+            detected = ImportPlan(routes=[Route(WEB, 3000, ("next.example",))])
+            [following] = await importer._allocate_routes(session, detected)
         rolled = await act(tenant_id, run_id, "rollback")
         await close_db()
-        return planned, staged, live, running_after_cutover, dep_view, rolled
+        return planned, staged, live, running_after_cutover, dep_view, rolled, following
 
-    planned, staged, live, running_after_cutover, dep_view, rolled = asyncio.run(main())
+    planned, staged, live, running_after_cutover, dep_view, rolled, following = asyncio.run(main())
 
     state, summary = planned
     assert state == IMPORT_PLANNED
@@ -194,6 +215,7 @@ def test_routed_app_plan_stage_cutover_rollback(monkeypatch, infer):
     )
     assert RUUID not in running_after_cutover and "morpheus-direct" in running_after_cutover
     assert dep_view == ("morpheus.direct", 9200)
+    assert following["host_port"] == 9202
 
     assert rolled[0] == IMPORT_ROLLED_BACK, rolled[1]
     assert RUUID in fake.running and "morpheus-direct" not in fake.running

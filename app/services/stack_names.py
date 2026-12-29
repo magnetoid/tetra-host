@@ -8,11 +8,17 @@ app is gone while its data is still there, because Docker would hand that data o
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Deployment, ManagedDatabase, PreviewEnv, TenantResource
+from app.models import Deployment, ImportRun, ManagedDatabase, PreviewEnv, TenantResource
 from app.models.deployment import STATUS_READY
+from app.models.import_run import (
+    IMPORT_CUTTING_OVER,
+    IMPORT_ROLLING_BACK,
+    IMPORT_STAGED,
+    IMPORT_STAGING,
+)
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.services import kept_data
 
@@ -21,6 +27,10 @@ LONGEST_NAME = 63
 
 # Ends the name of the stack that carries an app's own addresses. No app can be called that.
 _ROUTES = "_domains"
+# Ends the name of the trial copy of an app that is imported.
+_TRIAL = "-staging"
+
+
 # Containers and images of the panel's own, which it clears away by how their name begins, and a new
 # version that is tried beside the one that runs.
 _HELPERS = ("tetra-fill-", "tetra-size-", "tetra-import-", "tetra-backup-")
@@ -29,6 +39,10 @@ STARTING = "_next-"
 
 def routes_stack(project: str) -> str:
     return f"{project}{_ROUTES}"
+
+
+def trial_stack(project: str) -> str:
+    return f"{project}{_TRIAL}"
 
 
 def is_reserved(project: str) -> bool:
@@ -82,11 +96,36 @@ async def stack_owners(session: AsyncSession) -> dict[str, str]:
     return found
 
 
-async def name_holder(session: AsyncSession, project: str) -> str | None:
-    """Whose the name is: who runs a stack under it, else who has data under it. ``None`` when
-    a new stack may have it."""
+async def _importer(
+    session: AsyncSession, project: str, but: tuple[str, str] | None
+) -> str | None:
+    """Whose import has a stack of this name, or is about to: its app gets a record only once it is
+    live. One that has come to an end holds nothing, and what is left of it is on the server."""
+    holds = and_(
+        ImportRun.project == project, ImportRun.state.in_((IMPORT_CUTTING_OVER, IMPORT_ROLLING_BACK))
+    )
+    if project.endswith(_TRIAL):
+        holds = or_(holds, and_(
+            ImportRun.project == project.removesuffix(_TRIAL),
+            ImportRun.state.in_((IMPORT_STAGING, IMPORT_STAGED, IMPORT_CUTTING_OVER)),
+        ))
+    query = select(ImportRun.tenant_id).where(holds)
+    if but is not None:
+        team, source = but
+        query = query.where(or_(ImportRun.tenant_id != team, ImportRun.source_ref != source))
+    return await session.scalar(query.limit(1))
+
+
+async def name_holder(
+    session: AsyncSession, project: str, *, but_import: tuple[str, str] | None = None
+) -> str | None:
+    """Whose the name is: who runs a stack under it, who has data under it, or who imports an app
+    under it. ``None`` when a new stack may have it. ``but_import`` is the team and the source of
+    the import that asks: its own runs aren't in its way."""
     owner = await stack_owner(session, project)
-    return owner if owner is not None else await kept_data.owner(session, project)
+    if owner is None:
+        owner = await kept_data.owner(session, project)
+    return owner if owner is not None else await _importer(session, project, but_import)
 
 
 async def another_waits(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
