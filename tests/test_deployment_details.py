@@ -643,3 +643,23 @@ def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
 
 def _request():
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))
+
+
+@pytest.mark.parametrize("label", ["tetra", "tetra_1", "tetra_1.reverse_proxy", "com.docker.compose.project"])
+def test_an_image_cant_say_how_it_is_reached(client, host, label):  # noqa: F811
+    """A container gets the labels of its image. The router and Compose go by some of them."""
+    async def scenario(team):
+        host.labels = {"maintainer": "Ada", "org.opencontainers.image.title": "Blog"}
+        first = await deployment(await first_deploy(team))
+        assert first.status == "ready"
+        host.next, host.did, host.labels = SECOND, [], host.labels | {label: "x"}
+        again = await DeploysService(None).deploy_again(team, "blog")
+        await settled()
+        row = await deployment(again)
+        assert row.status == "error" and f"'{label}'" in row.error
+        assert host.did == []
+        back = await DeploysService(None).rollback_for_tenant(team, first.id)
+        await settled()
+        assert (await deployment(back)).status == "error" and host.did == []
+
+    run(client, scenario)

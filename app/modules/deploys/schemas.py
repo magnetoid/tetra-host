@@ -85,7 +85,7 @@ class AppMount(BaseModel):
 
 
 class DeployHookRequest(BaseModel):
-    project: str
+    project: str = Field(min_length=1, max_length=120)
     git_url: str
     ref: str = "main"
     port: int = 3000

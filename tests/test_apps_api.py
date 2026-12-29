@@ -301,6 +301,10 @@ def test_install_over_quota_returns_402(client, monkeypatch):
     assert body["used"] == 1
 
 
+async def _cleared(self, project, *, volumes=False):
+    return {"ok": True}
+
+
 def test_install_failure_releases_reservation(client, monkeypatch):
     """If engine.deploy_stack raises DockerEngineError, the quota reservation is released (no orphan)."""
     asyncio.run(_seed_quota_tenant(max_apps=2, already_installed=0))
@@ -318,6 +322,7 @@ def test_install_failure_releases_reservation(client, monkeypatch):
 
     monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", fake_get_template)
     monkeypatch.setattr("app.services.docker_engine.DockerEngine.deploy_stack", failing_deploy)
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.remove_stack", _cleared)
 
     headers = _login_quota(client)
     response = client.post(
@@ -371,6 +376,7 @@ def test_install_non_docker_error_releases_reservation(client, monkeypatch):
 
     monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", fake_get_template)
     monkeypatch.setattr("app.services.docker_engine.DockerEngine.deploy_stack", crashing_deploy)
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.remove_stack", _cleared)
 
     headers = _login_quota(client)
 
@@ -514,13 +520,44 @@ def test_an_install_that_ends_early_leaves_nothing(notes, how):
     assert notes.down == [("notes", True, 1)]
 
 
+def test_an_install_docker_cant_clear_keeps_its_name(notes, monkeypatch):
+    """Until it is gone: whoever got the name meanwhile would get what is left under it."""
+    clear, tries = DockerEngine.remove_stack, []
+
+    async def no_docker(self, project, *, volumes=False):
+        tries.append(project)
+        raise DockerEngineError("Docker is not available", 503)
+
+    async def up():
+        raise DockerEngineError("no such image", 502)
+
+    async def go():
+        with pytest.raises(DockerEngineError, match="no such image"):
+            await notes.install()
+        assert (await notes.rows())["reserved"] == 1 and is_being_installed("notes")
+        while len(tries) < 3:
+            await asyncio.sleep(0.01)
+        with pytest.raises(DockerEngineError) as again:
+            await notes.install()
+        assert (again.value.code, again.value.message) == (409, "The name 'notes' is taken. Choose another name.")
+        monkeypatch.setattr(DockerEngine, "remove_stack", clear)
+        async with asyncio.timeout(5):
+            while is_being_installed("notes"):
+                await asyncio.sleep(0.01)
+        return await notes.rows(), await unfinished_installs()
+
+    notes.up = up
+    monkeypatch.setattr(DockerEngine, "remove_stack", no_docker)
+    monkeypatch.setattr("app.services.undo.AGAIN_SECONDS", 0.01)
+    assert asyncio.run(go()) == ({"reserved": 0, "placed": 0, "deployments": 0}, set())
+
+
 async def _restarted(app) -> None:
     await take_back_unfinished(app, await unfinished_installs())
 
 
-async def _killed(work) -> None:
+async def _killed(*_) -> None:
     """The panel is killed, so nothing is taken back."""
-    work.close()
 
 
 def _cut_off(notes, monkeypatch) -> None:
@@ -597,7 +634,7 @@ def test_nobody_can_use_what_docker_couldnt_clear_yet(client, notes, monkeypatch
         return await notes.rows()
 
     monkeypatch.setattr(DockerEngine, "remove_stack", no_docker)
-    monkeypatch.setattr("app.modules.apps.unfinished.AGAIN_SECONDS", 0.01)
+    monkeypatch.setattr("app.services.undo.AGAIN_SECONDS", 0.01)
     assert asyncio.run(go())["reserved"] == 0
 
 

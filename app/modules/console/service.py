@@ -694,11 +694,16 @@ class ConsoleService:
         return view.AppAddedOut(slug=slug, app=app, deployment_id=deployment_id)
 
     async def _free_name(self, wanted: str) -> str:
-        """An app's name is also its name on the server, where every team's apps are."""
+        """An app's name is also its name on the server, where every team's apps are, and maybe more
+        than the panel has on record."""
         wanted = wanted[:40].strip("-")
+        try:
+            there = await self.deploys.tools.engine.names_in_use()
+        except DockerEngineError:
+            there = set()  # It is asked again before the name is given.
         for number in range(1, 100):
             name = wanted if number == 1 else f"{wanted}-{number}"
-            taken = await name_holder(self.session, name) is not None or await self.session.scalar(
+            taken = name in there or await name_holder(self.session, name) is not None or await self.session.scalar(
                 select(WorkspaceApp.id).where(WorkspaceApp.external_id == name).limit(1)
             )
             if not taken:

@@ -11,7 +11,8 @@ from app.models import Deployment, WorkspaceApp
 from app.services.app_catalog import AppTemplate
 from app.services.builder import BuildError
 from app.services.deployment_history import forget_app
-from app.services.placement import why_taken
+from app.services.docker_engine import DockerEngineError
+from app.services.placement import ensure_stack_name_free, why_taken
 from tests.kept_fakes import volumes  # noqa: F401  (fixture)
 from tests.test_databases import _headers, _seed, engine_fakes  # noqa: F401  (fixture)
 
@@ -72,6 +73,25 @@ def test_database_without_environment_goes_to_the_databases_project(client, engi
     # Deleting the database drops its service row.
     assert client.delete(f"/api/v1/databases/{r.json()['id']}", headers=h).status_code in (200, 204)
     assert "cache" not in _services(client, h, "acme")
+
+
+def test_names_that_the_panel_clears_away_are_never_given(client, volumes):  # noqa: F811
+    """It removes its own helpers and copies by how their names begin or what is in them."""
+    async def go():
+        team = await _seed("acme")
+        answers = {}
+        for name in ("tetra-fill-x", "tetra-size-x", "tetra-import-x", "tetra-backup-x", "a_next-b", "tetra-site", "next-b"):
+            async with session_scope() as session:
+                try:
+                    await ensure_stack_name_free(session, team, name, verb="deployed")
+                except DockerEngineError as exc:
+                    answers[name] = (exc.code, exc.message)
+        return answers
+
+    refused = (422, "The panel uses names like this itself. Choose another name.")
+    assert asyncio.run(go()) == dict.fromkeys(
+        ("tetra-fill-x", "tetra-size-x", "tetra-import-x", "tetra-backup-x", "a_next-b"), refused
+    )
 
 
 def test_another_teams_environment_is_refused(client, engine_fakes, monkeypatch):  # noqa: F811

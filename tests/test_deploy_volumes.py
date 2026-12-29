@@ -636,7 +636,11 @@ def test_a_rollback_that_waits_for_its_turn_ends_too(client, host, disks, monkey
         async with one_at_a_time("blog"):
             row = await DeploysService(None).rollback_for_tenant(team, first)
             await asyncio.sleep(0)
-            await asyncio.wait_for(remove(team), 10)
+            removing = asyncio.create_task(remove(team))
+            async with asyncio.timeout(10):
+                while (await deployment(row)).status != "cancelled":
+                    await asyncio.sleep(0.01)
+        await asyncio.wait_for(removing, 10)
         await settled()
         assert (await deployment(row)).status == "cancelled" and host.images == {}
 

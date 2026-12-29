@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models import Deployment, Domain, ManagedDatabase, Plan, Tenant, TenantResource
 from app.modules.deploys.service import DeploysService
+from app.services.docker_engine import DockerEngine
 from tests.deploy_fakes import FIRST, GIT, SECOND, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 from tests.test_plugin_guards import switch_off
@@ -278,6 +279,23 @@ def test_more_than_one_app(client, shop):
         assert [p["slug"] for p in client.get(API, headers=who).json()] == ["shop"]
     again = client.post(API, headers=shop.people.owner, json={"name": "shop", "repository": GIT, "branch": "main"})
     assert again.status_code == 409
+
+
+def test_a_name_on_the_server_gets_a_number(client, shop, monkeypatch):
+    """Something runs under it that no team has on record."""
+    asked, look = [], DockerEngine.names_in_use
+
+    async def names_in_use(self):
+        asked.append(1)
+        return await look(self)
+
+    monkeypatch.setattr(DockerEngine, "names_in_use", names_in_use)
+    shop.host.strangers = {"wiki", "wiki-2"}
+    new = {"name": "Wiki", "repository": GIT, "branch": "main"}
+    made = client.post(API, headers=shop.people.owner, json=new)
+    assert (made.status_code, made.json()["app"]) == (201, "wiki-3")
+    assert len(asked) == 2  # once for all the names, and once before it is reserved
+    wait(client, shop.people.owner, "wiki", made.json()["deploymentId"])
 
 
 def test_names_without_latin_letters(client, shop):

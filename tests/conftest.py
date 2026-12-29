@@ -86,6 +86,23 @@ def _no_dns(monkeypatch):
     monkeypatch.setattr(git_web, "public_addresses", one)
 
 
+@pytest.fixture(autouse=True)
+def _empty_server(request, monkeypatch):
+    """Nothing runs on the server that the panel didn't start, no image has labels, and nobody asks a
+    real Docker about it. Tests of these questions, and those with a real Docker, use the real ones."""
+    if request.node.path.name.startswith("test_real_"):
+        return
+
+    async def nothing(self) -> set[str]:
+        return set()
+
+    async def none(self, image: str) -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.names_in_use", nothing)
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.labels_of", none)
+
+
 @pytest.fixture
 def client() -> TestClient:
     with TestClient(app) as test_client:

@@ -28,11 +28,15 @@ SECOND = "2" * 40
 @pytest.fixture
 def host(monkeypatch):
     """``host.next`` is the commit a branch points at. ``host.broken`` holds commits whose app
-    stops at once, ``host.dies`` those that stop once they have taken over, ``host.unbuildable`` those that don't build. ``host.did`` is what Docker did."""
+    stops at once, ``host.dies`` those that stop once they have taken over, ``host.unbuildable`` those that don't build. ``host.did`` is what Docker did.
+    ``host.strangers`` are stacks that somebody started by hand, ``host.fall_over`` those that Docker
+    makes but can't start, and ``host.stay`` those that can't be removed. ``host.labels`` are those of
+    every image that is built, and ``host.emptied`` the stacks that went with their volumes."""
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.example")
     state = SimpleNamespace(
         next=FIRST, broken=set(), dies=set(), unbuildable=set(), did=[], built=[], gate=None, images={}, down=False,
+        strangers=set(), fall_over=set(), stay=set(), labels={}, emptied=set(),
         asked=None, writes=[
             "app-1  | 2026-12-23T10:00:00.120000000Z started",
             "app-1  | 2026-12-23T10:00:01.000000000Z Error: no such table",
@@ -56,10 +60,16 @@ def host(monkeypatch):
     async def up(self, project, compose_yaml, env=None):
         state.did.append(("up", project))
         state.images[project] = compose_yaml
+        if project in state.fall_over:
+            raise DockerEngineError(message="no such network", code=502)
 
     async def down(self, project, *, volumes=False):
+        if project in state.stay:
+            raise DockerEngineError(message="the server is busy", code=502)
         state.did.append(("down", project))
         state.images.pop(project, None)
+        if volumes:
+            state.emptied.add(project)
 
     async def look(self, project):
         broken = state.broken if "_next-" in project else state.broken | state.dies
@@ -81,6 +91,20 @@ def host(monkeypatch):
         if state.down:
             raise DockerEngineError(message="docker not available", code=503)
         return [{"Name": name, "Status": "running(1)"} for name in state.images]
+
+    async def names_in_use(self):
+        if state.down:
+            raise DockerEngineError(message="docker not available", code=503)
+        return {*state.images, *state.strangers}
+
+    async def left_under(self, stack):
+        if stack in state.strangers:
+            return {"somebody/else:1"}, set()
+        services = yaml.safe_load(state.images[stack])["services"] if stack in state.images else {}
+        return {service["image"] for service in services.values()}, set()
+
+    async def labels_of(self, image):
+        return state.labels
 
     async def edge_containers(self):
         """What `docker ps` would say about the stacks that were started here."""
@@ -119,6 +143,7 @@ def host(monkeypatch):
         "deploy_stack": up, "remove_stack": down, "container_state": look, "logs": logs, "list_stacks": stacks,
         "edge_containers": edge_containers, "ensure_network": ensure_network, "look_at": look_at,
         "let_router_in": let_router_in, "_all_volumes": no_volumes, "stack_mounts": no_mounts,
+        "names_in_use": names_in_use, "left_under": left_under, "labels_of": labels_of,
     }.items():
         monkeypatch.setattr(engine + name, fake)
     monkeypatch.setattr("app.services.health.HealthCheck.__init__.__kwdefaults__", {

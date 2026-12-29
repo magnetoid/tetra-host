@@ -443,6 +443,34 @@ class DockerEngine:
             logger.warning("docker %s didn't answer within %ss", args[0], LIST_STACKS_SECONDS)
             raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
 
+    async def names_in_use(self) -> set[str]:
+        """Every stack that has a container or a volume on this server, running or not, also those
+        that the panel knows nothing of. One of which only an empty network is left doesn't count:
+        nothing in the panel could remove that, and the name would be lost."""
+        async def ask() -> set[str]:
+            containers = await self._docker(
+                "ps", "--all", "--format", '{{.Label "com.docker.compose.project"}}'
+            )
+            found = {line.strip() for line in containers.splitlines()}
+            return (found | set((await self._all_volumes()).values())) - {""}
+
+        try:
+            return await asyncio.wait_for(ask(), LIST_STACKS_SECONDS)
+        except TimeoutError as exc:
+            logger.warning("docker didn't say within %ss which names are in use", LIST_STACKS_SECONDS)
+            raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
+
+    async def left_under(self, stack: str) -> tuple[set[str], set[str]]:
+        """What a stack's containers were made from, and its volumes: that says whose it is."""
+        ids = (await self._docker(
+            "ps", "--all", "--no-trunc", "--quiet", "--filter", f"label=com.docker.compose.project={stack}"
+        )).split()
+        images = await self._docker(
+            "inspect", "--type", "container", "--format", "{{.Config.Image}}", *ids
+        ) if ids else ""
+        volumes = {name for name, owner in (await self._all_volumes()).items() if owner == stack}
+        return {line.strip() for line in images.splitlines() if line.strip()}, volumes
+
     async def list_stacks(self) -> list[dict[str, Any]]:
         return _parse_json_objects(
             await self._docker_in_time("compose", "ls", "--all", "--format", "json")
@@ -781,6 +809,8 @@ class DockerEngine:
 
     async def owners_of(self, volumes: list[str]) -> dict[str, str]:
         """The stack of each volume that is there, "" for one that Compose didn't make."""
+        if not volumes:
+            return {}
         there = await self._all_volumes()
         return {name: there[name] for name in volumes if name in there}
 
@@ -821,6 +851,9 @@ class DockerEngine:
             await self._docker("image", "inspect", "--format", "{{json .Config}}", image)
         )
         return found[0] if found else {}
+
+    async def labels_of(self, image: str) -> dict[str, str]:
+        return (await self._config_of(image)).get("Labels") or {}
 
     async def declared_folders(self, image: str) -> set[str]:
         """Those its Dockerfile names with VOLUME."""

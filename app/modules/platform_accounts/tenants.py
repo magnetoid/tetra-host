@@ -8,13 +8,18 @@ from app.models import AdminUser, Tenant, TenantResource
 from app.models.audit import AuditEvent
 from app.models.plan import Plan
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING, TENANT_REJECTED, TENANT_SUSPENDED
+from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
 from app.modules.platform_accounts.schemas import (
     TenantAdminCreateRequest,
     TenantResourceCreateRequest,
 )
 from app.services.account_mail import account_was_approved, account_was_refused
+from app.services.docker_engine import sanitize_project_name
+from app.services.placement import OF_THE_PANEL
+from app.services.quota import QuotaService
 from app.services.refusals import Refused
+from app.services.stack_names import another_waits, is_cleared_away, is_reserved, name_holder
 
 # What can be done with an account: the state it has to be in, and the one it gets.
 _MOVES = {
@@ -93,6 +98,8 @@ class TenantsService:
         tenant = await self._tenant(wanted.tenant_slug)
         provider, kind = wanted.provider.strip().lower(), wanted.resource_type.strip().lower()
         external_id = wanted.external_id.strip()
+        if (provider, kind) == (PROVIDER_DOCKER, RESOURCE_TYPE_APP):
+            external_id = await self._app_to_give(tenant, external_id)
         if provider == "coolify":
             raise Refused("Coolify apps are no longer managed by the panel; import them with `tetra import`.")
         taken = await self.session.scalar(
@@ -112,6 +119,21 @@ class TenantsService:
         await self.session.flush()
         await self.session.refresh(resource, attribute_names=["tenant"])
         return resource
+
+    async def _app_to_give(self, tenant: Tenant, typed: str) -> str:
+        """The name Docker has for it. It may be a stack that the panel didn't start, so Docker isn't
+        asked, but nobody may have it on record: whoever is given an app can stop and remove it."""
+        name = sanitize_project_name(typed)
+        if name != typed.strip().lower():
+            raise Refused("The panel can't manage a stack of this name.", 422)
+        if is_reserved(name) or is_cleared_away(name):
+            raise Refused(OF_THE_PANEL, 422)
+        await QuotaService(self.session, tenant.id).wait_turn()
+        if await name_holder(self.session, name) is not None or await another_waits(
+            self.session, tenant.id, name
+        ):
+            raise Refused("Resource already assigned.", 409)
+        return name
 
     async def _tenant(self, slug: str) -> Tenant:
         tenant = await self.auth.get_tenant_by_slug(slug)

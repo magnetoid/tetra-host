@@ -1,4 +1,20 @@
+import asyncio
+import os
 import re
+
+import pytest
+from sqlalchemy import select
+
+from app.db import session_scope
+from app.models import (
+    Deployment,
+    KeptData,
+    ManagedDatabase,
+    PreviewEnv,
+    Tenant,
+    TenantResource,
+)
+from tests.plugin_people import sign_in
 
 
 def extract_csrf_token(html: str) -> str:
@@ -144,3 +160,53 @@ def test_admin_page_lists_all_tenants_and_supports_deactivation(authenticated_cl
     )
     assert reactivate_response.status_code == 200
     assert "Active" in reactivate_response.text
+
+
+async def _names_that_somebody_has() -> None:
+    """The team Harbor has an app, a preview, a database, kept data, and an app that never went live."""
+    async with session_scope() as session:
+        harbor = Tenant(name="Harbor", slug="harbor", status="active")
+        session.add_all([harbor, Tenant(name="Lake", slug="lake", status="active")])
+        await session.flush()
+        session.add_all([
+            TenantResource(
+                tenant_id=harbor.id, provider="docker", resource_type="app", external_id="blog", display_name="blog",
+            ),
+            PreviewEnv(tenant_id=harbor.id, project="blog", branch="dev", preview_project="blog-git-dev", domain=""),
+            ManagedDatabase(tenant_id=harbor.id, name="db", engine="postgres", version="16", project="tdb-0123456789ab"),
+            KeptData(stack="old", tenant_id=harbor.id, volumes=["old_files"]),
+            Deployment(tenant_id=harbor.id, project="soon", git_url="https://example.test/x.git", status="error", port=3000),
+        ])
+
+
+@pytest.mark.parametrize("way", ["page", "api"])
+def test_a_name_that_somebody_has_cant_be_assigned(authenticated_client, way):
+    asyncio.run(_names_that_somebody_has())
+    client = authenticated_client
+
+    def assign(name: str) -> bool:
+        wanted = {
+            "tenant_slug": "lake", "provider": "docker", "resource_type": "app", "external_id": name, "display_name": "An app",
+        }
+        if way == "api":
+            headers = sign_in(client, os.environ["ADMIN_BOOTSTRAP_EMAIL"], os.environ["ADMIN_BOOTSTRAP_PASSWORD"])
+            return client.post("/api/v1/tenant-resources", headers=headers, json=wanted).status_code == 200
+        token = extract_csrf_token(client.get("/admin").text)
+        answer = client.post("/admin/resources", data={**wanted, "csrf_token": token}, follow_redirects=False)
+        return "success" in answer.headers["location"]
+
+    theirs = ("blog", "Blog", "blog-git-dev", "tdb-0123456789ab", "old", "soon")
+    # The panel's own beside an app, and one that would be another stack's name here.
+    for name in (*theirs, "blog_domains", "blog_next-1234abcd", "shop_"):
+        assert not assign(name), name
+    # One that the panel didn't start, under the name that Docker has for it.
+    assert assign("Wiki")
+
+    async def lakes() -> list[str]:
+        async with session_scope() as session:
+            lake = await session.scalar(select(Tenant.id).where(Tenant.slug == "lake"))
+            return list(await session.scalars(
+                select(TenantResource.external_id).where(TenantResource.tenant_id == lake)
+            ))
+
+    assert asyncio.run(lakes()) == ["wiki"]

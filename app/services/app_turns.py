@@ -6,6 +6,7 @@ be seen, but nobody may change or remove it yet.
 """
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from weakref import WeakValueDictionary
@@ -14,7 +15,7 @@ from app.services.docker_engine import DockerEngineError
 
 _locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _restored: set[str] = set()
-_installed: set[str] = set()
+_installed: Counter[str] = Counter()
 _still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 _filled: set[str] = set()
 _read: set[str] = set()
@@ -29,6 +30,11 @@ async def one_at_a_time(stack: str) -> AsyncIterator[None]:
         lock = _locks[stack] = asyncio.Lock()
     async with lock:
         yield
+
+
+def somebody_has_the_turn(stack: str) -> bool:
+    lock = _locks.get(stack)
+    return lock is not None and lock.locked()
 
 
 @asynccontextmanager
@@ -126,8 +132,7 @@ async def no_button_works(stack: str) -> None:
 def refuse_while_deployed(stack: str) -> None:
     """From the moment a deployment has its turn. One that is still building doesn't count."""
     refuse_while_filled(stack)
-    lock = _locks.get(stack)
-    if lock is not None and lock.locked():
+    if somebody_has_the_turn(stack):
         raise refused_while_deployed(stack)
 
 
@@ -144,12 +149,15 @@ async def being_restored(stack: str) -> AsyncIterator[None]:
 
 @contextmanager
 def being_installed(stack: str) -> Iterator[None]:
-    """A template or a database that starts for the first time."""
-    _installed.add(stack)
+    """A template or a database that starts for the first time, until it runs or is gone again. Its
+    clearing goes on when whoever asked for it has long had the answer, so each is counted."""
+    _installed[stack] += 1
     try:
         yield
     finally:
-        _installed.discard(stack)
+        _installed[stack] -= 1
+        if not _installed[stack]:
+            del _installed[stack]
 
 
 def is_being_installed(stack: str) -> bool:

@@ -14,7 +14,7 @@ from app.models.deployment import STATUS_READY, Deployment, utc_now
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppConfig
-from app.modules.deploys.records import history
+from app.modules.deploys.records import history, was_live
 from app.modules.deploys.steps import StepLog
 from app.modules.deploys.tools import Tools
 from app.modules.deploys.variables_seen import started_with
@@ -25,7 +25,9 @@ from app.services.docker_engine import DockerEngineError
 from app.services.edge import app_hostname, edge_enabled
 from app.services.edge_status import edge_status
 from app.services.health import HealthCheckFailed, HealthCheckStopped
+from app.services.placement import ensure_nothing_there
 from app.services.registry import is_registry_qualified
+from app.services.stack_names import STARTING
 from app.services.tenant_network import tenant_network_name
 from app.services.volume_filling import VolumeFilling, room_for_volumes
 
@@ -41,6 +43,8 @@ STAYS_UP = (
     "so it stays up."
 )
 
+PANELS_LABELS = ("tetra", "com.docker.compose")
+
 
 class StaysUp(DockerEngineError):
     """The deployment failed, but its version is what runs now."""
@@ -49,7 +53,7 @@ class StaysUp(DockerEngineError):
 def health_copy_name(project: str, deployment_id: str) -> str:
     """The stack that a new version is tried in. Known by the deployment, so that one left behind
     by a restart of the panel can be found."""
-    return f"{project}_next-{deployment_id[:8]}"
+    return f"{project}{STARTING}{deployment_id[:8]}"
 
 
 class TakingOver:
@@ -67,8 +71,12 @@ class TakingOver:
             await say("→ joining the private network shared with this team's databases")
         if running.is_removed(deployment_id):
             raise running.AppRemoved
+        await self._refuse_labels(image)
         steps.start("health")
         await self._try_beside(deployment_id, version, config, say)
+        # What fails now isn't the check's fault.
+        steps.finish()
+        await self._refuse_strangers(tenant_id, project, settings_of)
         steps.start("live")
         if warning := await self.prepare_edge():
             await say(warning)
@@ -78,6 +86,27 @@ class TakingOver:
             await say(warning)
         steps.finish()
         return address
+
+    async def _refuse_labels(self, image: str) -> None:
+        """A container gets the labels of its image too. The router and Compose go by theirs, which
+        only the panel sets."""
+        label = next((key for key in await self.tools.engine.labels_of(image) if key.startswith(PANELS_LABELS)), None)
+        if label:
+            raise DockerEngineError(
+                message=f"The app's image has the label '{label}'. Labels that begin with "
+                f"{' or '.join(PANELS_LABELS)} are the panel's own. Remove it from the Dockerfile, "
+                "or use another base image.",
+                code=422,
+            )
+
+    async def _refuse_strangers(self, tenant_id: str | None, project: str, settings_of: str) -> None:
+        """What runs under the name of an app that never was live must be its own. That was asked when
+        the app got its name, but a build takes minutes. From here on this version may be removed
+        again when it can't be started, so nothing else may be there."""
+        async with session_scope() as session:
+            if await was_live(session, tenant_id, project):
+                return
+        await ensure_nothing_there(self.tools.engine, tenant_id, project, volumes_of=settings_of)
 
     async def _try_beside(
         self, deployment_id: str, version: Version, config: AppConfig,

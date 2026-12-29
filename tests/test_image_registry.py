@@ -221,6 +221,12 @@ class FakeEngine:
 
     deploy_public_stack = deploy_stack
 
+    async def names_in_use(self):
+        return set()
+
+    async def labels_of(self, image):
+        return {}
+
 
 class FakeHealth:
     async def run(self, stack, compose, **kwargs):

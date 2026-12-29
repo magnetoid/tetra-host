@@ -1,11 +1,13 @@
 """Start, Stop and Restart, and deployments of the same app: never both at once."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Deployment, Tenant
+from app.models import AppEnvVar, Deployment, PreviewEnv, Tenant, TenantResource
 from app.modules.apps.service import AppsService
 from app.modules.deploys.service import DeploysService
 from app.services.app_turns import being_read, being_restored, one_at_a_time
@@ -45,6 +47,12 @@ async def press(team, action="stop", project="blog"):
         except DockerEngineError as exc:
             return exc.code, exc.message
     return None
+
+
+async def remove(team, project="blog"):
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))
+    async with session_scope() as session:
+        await AppsService(request).remove_for_tenant(session, team, project)
 
 
 async def until(done):
@@ -111,6 +119,54 @@ def test_the_platforms_own_team_is_refused_too(client, host, pressed):  # noqa: 
         await settled()
         assert [await press(platform, action) for action in BUTTONS] == [None] * 3
         assert pressed == list(BUTTONS)
+
+    run(client, scenario)
+
+
+def test_nobody_can_touch_a_stack_that_isnt_on_record(client, host, pressed):  # noqa: F811
+    """The server also has stacks that aren't the panel's."""
+    async def scenario(team):
+        platform = await the_platforms_team()
+        refused = (404, "App not found.")
+        assert [await press(platform, action, "mailserver") for action in BUTTONS] == [refused] * 3
+        with pytest.raises(DockerEngineError) as said:
+            await remove(platform, "mailserver")
+        assert (said.value.code, said.value.message) == refused
+        assert pressed == host.did == []
+
+    run(client, scenario)
+
+
+def test_what_the_platform_removes_is_its_owners(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        platform = await the_platforms_team()
+        async with session_scope() as session:
+            session.add(AppEnvVar(tenant_id=team, project="blog", key="A", value=""))
+            session.add(AppEnvVar(tenant_id=platform, project="blog", key="B", value=""))
+        await remove(platform)
+        assert host.images == {}
+        async with session_scope() as session:
+            assert list(await session.scalars(select(AppEnvVar.key))) == ["B"]
+            assert list(await session.scalars(select(TenantResource))) == []
+            assert (await session.scalars(select(Deployment))).one().removed_at is not None
+
+    run(client, scenario)
+
+
+def test_a_preview_is_removed_like_an_app(client, host):  # noqa: F811
+    async def scenario(team):
+        await first_deploy(team)
+        platform = await the_platforms_team()
+        for who in (team, platform):
+            await DeploysService(None).deploy_preview_for_tenant(
+                team, git_url=GIT, branch="dev", project="blog", port=3000
+            )
+            await settled()
+            await remove(who, "blog-git-dev")
+            assert set(host.images) == {"blog"}
+            async with session_scope() as session:
+                assert list(await session.scalars(select(PreviewEnv))) == []
 
     run(client, scenario)
 

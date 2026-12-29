@@ -34,6 +34,7 @@ from app.modules.deploys.records import (
     give_place_back,
     history,
     preview_of,
+    was_live,
 )
 from app.modules.deploys.tools import Tools
 from app.modules.deploys.work import DeploymentWork
@@ -41,9 +42,14 @@ from app.modules.workspaces.service import WorkspaceService
 from app.services.app_origin import refuse_other_origins
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngineError, sanitize_project_name
-from app.services.placement import ensure_stack_name_free, placement_environment
+from app.services.placement import (
+    ensure_nothing_there,
+    ensure_stack_name_free,
+    placement_environment,
+    strangers_there,
+)
 from app.services.quota import QuotaService
-from app.services.stack_names import LONGEST_NAME
+from app.services.stack_names import LONGEST_NAME, STARTING
 
 logger = logging.getLogger(__name__)
 
@@ -51,11 +57,11 @@ logger = logging.getLogger(__name__)
 def preview_project_name(project: str, branch: str) -> str:
     """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``.
     One too long for an address is cut, and a hash keeps two such branches apart."""
-    name = sanitize_project_name(f"{project}-git-{branch}")
+    name = sanitize_project_name(f"{project}-git-{branch}").replace(STARTING, "-next-")
     if len(name) <= LONGEST_NAME:
         return name
     end = hashlib.sha256(f"{project}\0{branch}".encode()).hexdigest()[:8]
-    return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}"
+    return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}".replace(STARTING, "-next-")
 
 
 class DeploysService:
@@ -90,9 +96,11 @@ class DeploysService:
         require_git_address(git_url)
         project = sanitize_project_name(name)
         async with session_scope() as session:
-            placement = await placement_environment(session, tenant_id, environment_id)
+            await placement_environment(session, tenant_id, environment_id)
             await ensure_stack_name_free(session, tenant_id, project, verb="deployed")
-
+        await ensure_nothing_there(self.tools.engine, tenant_id, project)
+        async with session_scope() as session:
+            placement = await placement_environment(session, tenant_id, environment_id)
             # Atomically check quota and reserve BEFORE the build is scheduled.
             # QuotaExceeded is not caught here — it rolls back and propagates.
             # Per-app allocation is plan-derived (larger tiers → larger cgroup
@@ -185,18 +193,7 @@ class DeploysService:
         async with session_scope() as session:
             # A first deployment that fails right now would take the app's record along.
             await QuotaService(session, tenant_id or "").wait_turn()
-            existing = await session.scalar(
-                select(TenantResource).where(
-                    TenantResource.tenant_id == (tenant_id or ""),
-                    TenantResource.provider == PROVIDER_DOCKER,
-                    TenantResource.resource_type == RESOURCE_TYPE_APP,
-                    TenantResource.external_id == project,
-                )
-            )
-            if existing is None:
-                raise DockerEngineError(
-                    message=f"App '{project}' is not deployed; deploy it first.", code=404
-                )
+            await self._require_app(session, tenant_id, project)
             await refuse_other_origins(session, tenant_id, project, known=True)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
@@ -291,6 +288,8 @@ class DeploysService:
         """The first deployment failed and gave its place back, so take one again."""
         async with session_scope() as session:
             await ensure_stack_name_free(session, tenant_id, project, verb="deployed")
+        await ensure_nothing_there(self.tools.engine, tenant_id, project)
+        async with session_scope() as session:
             quota = QuotaService(session, tenant_id or "")
             await quota.check_and_reserve(project, await quota.plan_allocation(), project)
             deployment = Deployment(
@@ -326,6 +325,8 @@ class DeploysService:
         """
         self._require_actions()
         async with session_scope() as session:
+            # The app may be removed right now.
+            await QuotaService(session, tenant_id or "").wait_turn()
             target = await deployment_of(session, tenant_id, deployment_id)
             if target is None:
                 raise DockerEngineError(message="Deployment not found.", code=404)
@@ -335,18 +336,7 @@ class DeploysService:
                     message="Can only roll back to a successful deployment with a built image.",
                     code=409,
                 )
-            existing = await session.scalar(
-                select(TenantResource).where(
-                    TenantResource.tenant_id == (tenant_id or ""),
-                    TenantResource.provider == PROVIDER_DOCKER,
-                    TenantResource.resource_type == RESOURCE_TYPE_APP,
-                    TenantResource.external_id == target.project,
-                )
-            )
-            if existing is None:
-                raise DockerEngineError(
-                    message=f"App '{target.project}' is not deployed; deploy it first.", code=404
-                )
+            await self._require_app(session, tenant_id, target.project)
             new_deployment = Deployment(
                 tenant_id=tenant_id or "", project=target.project, git_url=target.git_url,
                 ref=target.ref, status=STATUS_QUEUED, port=target.port,
@@ -380,21 +370,27 @@ class DeploysService:
         """
         self._require_actions()
         settings = get_settings()
+        asked = False
         async with session_scope() as session:
             await refuse_other_origins(session, tenant_id, project)
+            if await self._preview_for(session, tenant_id, project, branch) is None:
+                await self._require_app(session, tenant_id, project)
+                stack, asked = preview_project_name(project, branch), True
+                await ensure_stack_name_free(session, tenant_id, stack, verb="deployed")
+        if asked:
+            # Removing a preview deletes its volumes, so it must never get somebody's name.
+            await ensure_nothing_there(self.tools.engine, tenant_id, stack, volumes_of=project)
+        async with session_scope() as session:
             # The number of previews and the name are looked at below.
             await QuotaService(session, tenant_id or "").wait_turn()
-            preview = await session.scalar(
-                select(PreviewEnv).where(
-                    PreviewEnv.tenant_id == (tenant_id or ""),
-                    PreviewEnv.project == project,
-                    PreviewEnv.branch == branch,
-                )
-            )
+            preview = await self._preview_for(session, tenant_id, project, branch)
+            if preview is None and not asked:
+                raise DockerEngineError(message="This preview was just removed. Try again.", code=409)
             # One that is there already keeps its name, also if it would get another one today.
             stack = preview.preview_project if preview else preview_project_name(project, branch)
             domain = f"{stack}.{self.tools.base_domain}" if self.tools.base_domain else ""
             if preview is None:
+                await self._require_app(session, tenant_id, project)
                 count = await session.scalar(
                     select(func.count())
                     .select_from(PreviewEnv)
@@ -411,7 +407,6 @@ class DeploysService:
                         ),
                         code=409,
                     )
-                # Removing a preview deletes its volumes, so it must never get somebody's name.
                 await ensure_stack_name_free(session, tenant_id, stack, verb="deployed")
                 preview = PreviewEnv(
                     tenant_id=tenant_id or "", project=project, branch=branch,
@@ -435,35 +430,68 @@ class DeploysService:
         )
         return deployment_id, domain
 
-    async def _remove_preview(self, preview_project: str) -> None:
-        """Best-effort stack removal — the stack may already be gone."""
-        try:
-            await self.tools.engine.remove_stack(preview_project, volumes=True)
-        except DockerEngineError:
-            pass
+    @staticmethod
+    async def _preview_for(
+        session: AsyncSession, tenant_id: str | None, project: str, branch: str
+    ) -> PreviewEnv | None:
+        return await session.scalar(
+            select(PreviewEnv).where(
+                PreviewEnv.tenant_id == (tenant_id or ""), PreviewEnv.project == project,
+                PreviewEnv.branch == branch,
+            )
+        )
+
+    @staticmethod
+    async def _require_app(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+        """Its record is what makes an app the team's."""
+        if await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.tenant_id == (tenant_id or ""),
+                TenantResource.provider == PROVIDER_DOCKER,
+                TenantResource.resource_type == RESOURCE_TYPE_APP,
+                TenantResource.external_id == project,
+            )
+        ) is None:
+            raise DockerEngineError(
+                message=f"App '{project}' is not deployed; deploy it first.", code=404
+            )
+
+    async def _off_the_server(self, session: AsyncSession, preview: PreviewEnv) -> None:
+        """With its volumes. What Docker can't remove keeps its name, so that it can be tried again and
+        nobody else gets it. Under the name of a preview that never ran there may be something else."""
+        team, stack = preview.tenant_id, preview.preview_project
+        if not await was_live(session, team, stack) and await strangers_there(
+            self.tools.engine, team, stack, volumes_of=preview.project
+        ):
+            return
+        await self.tools.engine.remove_stack(stack, volumes=True)
 
     async def remove_previews(self, session: AsyncSession, previews: list[PreviewEnv]) -> None:
-        """Off the server and out of the project, and saved: who removes an app goes on with Docker,
-        and nobody else could save meanwhile. An app that is removed takes all of its own along:
-        without its push hook nothing else would ever stop them."""
+        """Off the server and out of the project, each one saved at once: who removes an app goes on
+        with Docker, and nobody else could save meanwhile. An app that is removed takes all of its own
+        along: without its push hook nothing else would ever stop them. Call with nothing written in
+        ``session``: a deployment that is stopped writes too, and SQLite lets only one do so."""
         if not previews:
             return
         self._require_actions()
-        # Before anything is written in this session: a deployment that is stopped writes too, and
-        # SQLite lets only one do so.
         for preview in previews:
-            await running.stop_deployments(preview.tenant_id, preview.preview_project)
-            await self._remove_preview(preview.preview_project)
-        for preview in previews:
-            await forget_app(session, preview.tenant_id, preview.preview_project)
-            await session.execute(
-                delete(WorkspaceApp).where(
-                    WorkspaceApp.tenant_id == preview.tenant_id,
-                    WorkspaceApp.external_id == preview.preview_project,
+            team, stack = preview.tenant_id, preview.preview_project
+            async with running.nothing_deploys(team, stack):
+                # GitHub tells twice that a branch is gone, and somebody may have made it again.
+                if await session.scalar(select(PreviewEnv.id).where(PreviewEnv.id == preview.id)) is None:
+                    continue
+                await self._off_the_server(session, preview)
+                quota = QuotaService(session, team)
+                await quota.wait_turn()
+                await forget_app(session, team, stack)
+                await quota.release(stack)  # An old one may have a record of its own.
+                await session.execute(
+                    delete(WorkspaceApp).where(
+                        WorkspaceApp.tenant_id == team, WorkspaceApp.external_id == stack
+                    )
                 )
-            )
-            await session.delete(preview)
-        await session.commit()
+                await session.delete(preview)
+                await session.commit()
 
     async def teardown_preview_for_branch(
         self, tenant_id: str | None, project: str, branch: str
@@ -471,13 +499,7 @@ class DeploysService:
         """Tear down the preview for ``branch`` (webhook branch-delete path)."""
         self._require_actions()
         async with session_scope() as session:
-            preview = await session.scalar(
-                select(PreviewEnv).where(
-                    PreviewEnv.tenant_id == (tenant_id or ""),
-                    PreviewEnv.project == project,
-                    PreviewEnv.branch == branch,
-                )
-            )
+            preview = await self._preview_for(session, tenant_id, project, branch)
             if preview is None:
                 return False
             preview_id = preview.id
@@ -490,14 +512,7 @@ class DeploysService:
             preview = await session.get(PreviewEnv, preview_id)
             if preview is None or preview.tenant_id != (tenant_id or ""):
                 return False
-            stack = preview.preview_project
-        await running.stop_deployments(tenant_id, stack)
-        async with session_scope() as session:
-            preview = await session.get(PreviewEnv, preview_id)
-            if preview is not None:
-                await session.delete(preview)
-            await forget_app(session, tenant_id, stack)
-        await self._remove_preview(stack)
+            await self.remove_previews(session, [preview])
         return True
 
 

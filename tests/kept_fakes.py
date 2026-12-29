@@ -30,6 +30,12 @@ def volumes(monkeypatch):
             raise DockerEngineError("Docker didn't answer", 503)
         return dict(state.there)
 
+    async def names_in_use(self):
+        return {stack for stack in (await all_volumes(self)).values() if stack}
+
+    async def left_under(self, stack):
+        return set(), {name for name, owner in state.there.items() if owner == stack}
+
     async def stack_mounts(self, project):
         return [{"type": "volume", "name": name} for name in state.mounted.get(project, [])]
 
@@ -44,6 +50,8 @@ def volumes(monkeypatch):
 
     monkeypatch.setattr(DockerEngine, "_docker", docker)
     monkeypatch.setattr(DockerEngine, "_all_volumes", all_volumes)
+    monkeypatch.setattr(DockerEngine, "names_in_use", names_in_use)
+    monkeypatch.setattr(DockerEngine, "left_under", left_under)
     monkeypatch.setattr(DockerEngine, "stack_mounts", stack_mounts)
     monkeypatch.setattr(DockerEngine, "remove_stack", remove_stack)
     return state

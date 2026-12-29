@@ -21,6 +21,10 @@ LONGEST_NAME = 63
 
 # Ends the name of the stack that carries an app's own addresses. No app can be called that.
 _ROUTES = "_domains"
+# Containers and images of the panel's own, which it clears away by how their name begins, and a new
+# version that is tried beside the one that runs.
+_HELPERS = ("tetra-fill-", "tetra-size-", "tetra-import-", "tetra-backup-")
+STARTING = "_next-"
 
 
 def routes_stack(project: str) -> str:
@@ -29,6 +33,12 @@ def routes_stack(project: str) -> str:
 
 def is_reserved(project: str) -> bool:
     return project.endswith(_ROUTES)
+
+
+def is_cleared_away(project: str) -> bool:
+    """The panel would remove an app of such a name as one of its own helpers. An app that has one
+    from before keeps it."""
+    return project.startswith(_HELPERS) or STARTING in project
 
 
 def taken(project: str) -> str:

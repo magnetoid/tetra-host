@@ -14,10 +14,9 @@ from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import ENV_PREVIEW, KIND_APP
 from app.services.app_databases import LABELS, AppDatabase, data_folder, found_database
 from app.services.docker_engine import DockerEngine
-from app.services.stack_names import is_reserved
+from app.services.stack_names import STARTING, is_reserved
 
 # A new version of an app while it starts, beside the present one.
-_STARTING = "_next-"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,4 +87,4 @@ async def stacks_in(session: AsyncSession, tenant_id: str, environment_id: str) 
         )
         .order_by(WorkspaceApp.external_id)
     )
-    return [name for name in names if not is_reserved(name) and _STARTING not in name]
+    return [name for name in names if not is_reserved(name) and STARTING not in name]

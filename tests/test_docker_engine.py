@@ -11,6 +11,10 @@ from app.services.docker_engine import (
     sanitize_project_name,
 )
 
+# Before ``_empty_server`` puts its own in place.
+NAMES_IN_USE = DockerEngine.names_in_use
+LABELS_OF = DockerEngine.labels_of
+
 
 def _engine(runner):
     return DockerEngine(runner=runner)
@@ -746,3 +750,56 @@ def test_parts_of_every_stack_with_one_question():
         ("app", "running", None), ("migrate", "exited", 0), ("mailer", "exited", 137),
     ]
     assert [(p.name, p.state, p.exit_code) for p in found["blog"]] == [("app", "restarting", 1)]
+
+
+def _server(containers: str, volumes: str, answers: dict[str, str] | None = None):
+    """What `docker ps` and `docker volume ls` say, and what other commands do by their first word."""
+    async def runner(argv, stdin, env):
+        if argv[1] == "ps":
+            return (0, containers, "")
+        if argv[1:3] == ["volume", "ls"]:
+            return (0, volumes, "")
+        return (0, (answers or {}).get(argv[1], ""), "")
+
+    return _engine(runner)
+
+
+def test_names_in_use_are_those_of_containers_and_of_volumes():
+    """A stack that was stopped or taken down by hand is still somebody's."""
+    engine = _server("mailserver\nmailserver\n\nblog_next-12345678\n", "data\t\nwiki_db\twiki\n")
+    assert asyncio.run(NAMES_IN_USE(engine)) == {"mailserver", "blog_next-12345678", "wiki"}
+
+
+@pytest.mark.parametrize("silent", ["ps", "volume"])
+def test_a_docker_that_says_nothing_never_means_that_a_name_is_free(silent, monkeypatch):
+    monkeypatch.setattr("app.services.docker_engine.LIST_STACKS_SECONDS", 0.05)
+
+    async def runner(argv, stdin, env):
+        if argv[1] == silent:
+            await asyncio.sleep(5)
+        return (0, "", "")
+
+    with pytest.raises(DockerEngineError) as exc:
+        asyncio.run(NAMES_IN_USE(_engine(runner)))
+    assert exc.value.code == 504
+
+    async def broken(argv, stdin, env):
+        return (1, "", "no") if argv[1] == silent else (0, "", "")
+
+    with pytest.raises(DockerEngineError):
+        asyncio.run(NAMES_IN_USE(_engine(broken)))
+
+
+def test_what_is_left_under_a_name_is_told_by_its_images_and_volumes():
+    engine = _server(
+        "aaa\nbbb\n", "blog_uploads\tblog\nwiki_db\twiki\n", {"inspect": "tetra-blog:1\ntetra-blog:2\n"}
+    )
+    assert asyncio.run(engine.left_under("blog")) == ({"tetra-blog:1", "tetra-blog:2"}, {"blog_uploads"})
+    # No containers: nothing is inspected, which Docker would call an error.
+    assert asyncio.run(_server("", "", {"inspect": "x"}).left_under("blog")) == (set(), set())
+
+
+def test_the_labels_of_an_image_are_read_from_its_configuration():
+    said = _server("", "", {"image": '{"Labels":{"tetra_1":"http://other.example"}}\n'})
+    assert asyncio.run(LABELS_OF(said, "blog:1")) == {"tetra_1": "http://other.example"}
+    assert asyncio.run(LABELS_OF(_server("", "", {"image": '{"Labels":null}'}), "blog:1")) == {}

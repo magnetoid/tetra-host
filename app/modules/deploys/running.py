@@ -1,7 +1,8 @@
 """The deployments that run in this panel now: starting one, ending one, and the end of the panel."""
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager
 
 from sqlalchemy import select
 
@@ -14,6 +15,7 @@ from app.models.deployment import (
     STATUS_READY,
     Deployment,
 )
+from app.services.app_turns import one_at_a_time, somebody_has_the_turn
 from app.services.docker_engine import DockerEngineError
 
 TERMINAL_STATES = {STATUS_READY, STATUS_ERROR, STATUS_CANCELLED}
@@ -146,6 +148,30 @@ async def stop_deployments(tenant_id: str | None, project: str) -> None:
                 # Without a task, or cancelled before its first step: nobody else ends it.
                 if row and row.status not in TERMINAL_STATES:
                     mark_cancelled(row, "the app was removed")
+
+
+@asynccontextmanager
+async def nothing_deploys(tenant_id: str | None, project: str) -> AsyncIterator[None]:
+    """For who removes an app or a preview, until that is saved. What a push starts meanwhile waits
+    for its turn, and ends when the app is gone by then."""
+    await stop_deployments(tenant_id, project)
+    # Never while holding the turn: a deployment that can't be cancelled any more needs it to end.
+    until = asyncio.get_running_loop().time() + END_SECONDS
+    while somebody_has_the_turn(project):
+        if asyncio.get_running_loop().time() > until:
+            raise DockerEngineError(message=f"{project} is busy. Try again in a minute.", code=409)
+        await asyncio.sleep(0.1)
+        await stop_deployments(tenant_id, project)
+    async with one_at_a_time(project):
+        yield
+
+
+async def refuse_removed(deployment_id: str) -> None:
+    """The app may have been removed while its deployment waited for its turn."""
+    async with session_scope() as session:
+        row = await session.get(Deployment, deployment_id)
+        if row is not None and row.removed_at is not None:
+            raise AppRemoved
 
 
 async def _running(tenant_id: str | None, project: str) -> list[str]:

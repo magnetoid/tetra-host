@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, Form, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
@@ -8,7 +10,10 @@ from app.db import DB_SESSION
 from app.models import AdminUser, Tenant, TenantResource
 from app.models.tenant import TENANT_ACTIVE, TENANT_SUSPENDED
 from app.modules.auth.service import AuthService
+from app.modules.platform_accounts.schemas import TenantResourceCreateRequest
+from app.modules.platform_accounts.tenants import TenantsService
 from app.routes.deps import require_platform_admin, verify_csrf_token
+from app.services.refusals import Refused
 from app.templating import build_templates
 
 templates = build_templates()
@@ -183,34 +188,17 @@ async def create_tenant_resource(
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
-    auth_service = AuthService(session)
-    tenant = await auth_service.get_tenant_by_slug(tenant_slug)
-    if tenant is None:
-        return _redirect("/admin?error=Tenant+not+found")
-
-    normalized_provider = provider.strip().lower()
-    normalized_resource_type = resource_type.strip().lower()
-    normalized_external_id = external_id.strip()
-    existing = await session.scalar(
-        select(TenantResource).where(
-            TenantResource.provider == normalized_provider,
-            TenantResource.resource_type == normalized_resource_type,
-            TenantResource.external_id == normalized_external_id,
+    try:
+        await TenantsService(session).give(
+            TenantResourceCreateRequest(
+                tenant_slug=tenant_slug, provider=provider, resource_type=resource_type,
+                external_id=external_id, display_name=display_name,
+            )
         )
-    )
-    if existing is not None:
-        return _redirect("/admin?error=Resource+already+assigned")
-
-    resource = TenantResource(
-        tenant_id=tenant.id,
-        provider=normalized_provider,
-        resource_type=normalized_resource_type,
-        external_id=normalized_external_id,
-        display_name=display_name.strip() or normalized_external_id,
-    )
-    session.add(resource)
-    await session.flush()
+    except Refused as exc:
+        return _redirect(f"/admin?{urlencode({'error': str(exc)})}")
     return _redirect("/admin?success=Resource+assigned")
+
 
 @router.post("/resources/{resource_id}/delete")
 async def delete_tenant_resource(

@@ -297,16 +297,13 @@ class DatabasesService:
                     raise
             except BaseException:  # Also that the request was cancelled.
                 logger.exception("database '%s' failed to start; removing it", name)
-                await undo(self.take_back(tenant, database_id, project))
+                await undo(project, lambda: self.take_back(tenant, database_id, project))
                 raise
         return db
 
     async def take_back(self, tenant_id: str, database_id: str, project: str) -> None:
-        """A database that never ran, off the server and off the records."""
-        try:
-            await self.engine.remove_stack(project, volumes=True)
-        except DockerEngineError as exc:
-            logger.warning("database %s didn't start and wasn't cleared: %s", project, exc)
+        """A database that never ran, off the server and then off the records."""
+        await self.engine.remove_stack(project, volumes=True)
         async with session_scope() as session:
             await session.execute(delete(ManagedDatabase).where(ManagedDatabase.id == database_id))
             await session.execute(

@@ -5,7 +5,15 @@ import json
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Plan, Tenant, TenantResource
+from app.models import (
+    AdminUser,
+    Deployment,
+    KeptData,
+    Plan,
+    PreviewEnv,
+    Tenant,
+    TenantResource,
+)
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.auth.service import AuthService
 from app.modules.deploys.service import DeploysService
@@ -73,6 +81,36 @@ def test_create_lists_and_deletes_hook(client):
 
     assert client.delete(f"/api/v1/deploy-hooks/{created['id']}", headers=headers).status_code == 200
     assert client.get("/api/v1/deploy-hooks", headers=headers).json() == []
+
+
+def test_a_hook_for_another_teams_app_is_refused(client):
+    team = asyncio.run(_seed(slug="ha", email="a@ha.test", app_project="shop"))
+    asyncio.run(_seed(slug="hb", email="b@hb.test"))
+    ours, theirs = _login(client, "a@ha.test"), _login(client, "b@hb.test")
+
+    async def more() -> None:
+        async with session_scope() as session:
+            session.add_all([
+                KeptData(stack="old", tenant_id=team, volumes=["old_files"]),
+                Deployment(tenant_id=team, project="soon", git_url="https://github.com/x/y", status="error", port=3000),
+                PreviewEnv(tenant_id=team, project="shop", branch="dev", preview_project="shop-git-dev", domain=""),
+            ])
+
+    asyncio.run(more())
+
+    def ask(headers, name):
+        answer = client.post(
+            "/api/v1/deploy-hooks", headers=headers, json={"project": name, "git_url": "https://github.com/x/y"}
+        )
+        return answer.status_code, answer.json().get("detail") or answer.json()["project"]
+
+    for name in ("shop", "Shop ", "old", "soon", "shop-git-dev"):
+        stack = name.strip().lower()
+        assert ask(theirs, name) == (409, f"The name '{stack}' is taken. Choose another name.")
+    # The team's own: live, removed with its data kept, and never live. And one that nobody has yet.
+    assert [ask(ours, name) for name in ("Shop", "old", "soon", "new one")] == [
+        (200, "shop"), (200, "old"), (200, "soon"), (200, "new-one"),
+    ]
 
 
 def test_hooks_are_tenant_scoped(client):

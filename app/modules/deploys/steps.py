@@ -51,5 +51,8 @@ class StepLog:
             if step["state"] == "running":
                 step.update(state=state, seconds=round(self._clock() - self._began, 1), **more)
 
+    def began(self, name: StepName) -> bool:
+        return any(step["name"] == name and step["state"] != "waiting" for step in self._steps)
+
     def view(self) -> list[dict]:
         return [dict(step) for step in self._steps]
