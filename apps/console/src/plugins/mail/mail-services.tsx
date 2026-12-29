@@ -18,6 +18,6 @@ export const mailServices: ServiceSource<ProjectMail> = {
     name: d.name,
     href: `/domains/${encodeURIComponent(d.name)}/mail`,
     detail: `${d.mailboxes} ${d.mailboxes === 1 ? "mailbox" : "mailboxes"}, ${d.aliases} ${d.aliases === 1 ? "forward" : "forwards"}`,
-    state: { good: d.active, label: d.active ? "On" : "Off" },
+    state: { tone: d.active ? "ok" : "off", words: [{ text: d.active ? "On" : "Off" }] },
   })),
 }

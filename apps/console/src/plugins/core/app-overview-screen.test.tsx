@@ -59,7 +59,7 @@ it("shows what is live", async () => {
 it.each([
   ["running", "Live"],
   ["stopped", "Stopped"],
-  ["unknown", "The server can't say if this is running"],
+  ["unknown", "Can't be checked now"],
 ])("says so when the app is %s", async (state, heading) => {
   await open("harbor-cafe")
   cleanup()
@@ -105,6 +105,23 @@ it("offers nothing for a past version that is the same as the live one", async (
   await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu, live from/ }))
   expect(screen.getByText(/The same version is live now\./)).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /Roll back|Build this/ })).not.toBeInTheDocument()
+})
+
+it("says in the header what failed, while the card tells about the version that runs", async () => {
+  await open("field-notes")
+  const header = within(document.querySelector("header")!)
+  expect(document.querySelector("header")).toHaveTextContent("Build failed 15 Dec, 02:24. The version from 7 Dec still runs")
+  expect(header.getByRole("link", { name: "Build failed 15 Dec, 02:24" })).toHaveAttribute("href", expect.stringMatching(/apps\/web\/deployments\?id=d\d+$/))
+  expect(screen.getByRole("heading", { level: 2, name: "Live" })).toBeInTheDocument()
+})
+
+it("says that it keeps crashing, and leads to its log", async () => {
+  await open("harbor-cafe")
+  cleanup()
+  Object.assign(stored("harbor-cafe").services[0], { state: "stopped", wrong: "Keeps crashing" })
+  await open("harbor-cafe")
+  expect(screen.getByRole("heading", { level: 2, name: "Keeps crashing" })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Keeps crashing" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs")
 })
 
 it("explains a failure and leads to its log", async () => {
@@ -171,9 +188,9 @@ it("doesn't offer to make another app of a preview live: that is always the main
 it("leads to the log when the first deployment failed", async () => {
   const notes = stored("field-notes")
   notes.deployments = notes.deployments.filter((d) => d.outcome !== "ready")
-  notes.services[0].everRan = false
+  Object.assign(notes.services[0], { everRan: false, state: "stopped" })
   await open("field-notes")
-  expect(screen.getByText("Not live yet")).toBeInTheDocument()
+  expect(document.querySelector("header")).toHaveTextContent("Build failed 15 Dec, 02:24. Nothing is live yet")
   expect(screen.getByRole("heading", { name: "Nothing is live yet" })).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "See the last deployment" }))
     .toHaveAttribute("href", `/projects/field-notes/apps/web/deployments?id=${notes.deployments[0].id}`)
@@ -186,7 +203,7 @@ describe("the parts", () => {
   it("are listed with how each is", async () => {
     await open("old-journal")
     expect(parts()).toEqual([
-      "appweb:2Running", "dbpostgres:17Running", "mailerregistry.example/mailer:1Stopped",
+      "appweb:2Running", "dbpostgres:17Running", "migrateregistry.example/web:1Finished",
     ])
   })
 

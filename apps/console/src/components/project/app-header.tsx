@@ -9,9 +9,9 @@ import { appLink, projectLink } from "@/lib/project-link"
 
 import { DeployButton } from "./deploy-button"
 import { environmentOptions } from "./environment-options"
+import { StateLine } from "./service-group"
 import { ServiceMenu } from "./service-menu"
-import { isWell, stateOf } from "./service-state"
-import { StatusDot } from "./status-dot"
+import { stateOf } from "./service-state"
 
 /** Whose app it is, how it is and what can be done with it, with its tabs below. The same on every tab. */
 export function AppHeader({ project, service, tabs, tab, canChange }: {
@@ -31,12 +31,8 @@ export function AppHeader({ project, service, tabs, tab, canChange }: {
         <Link href={projectLink(slug, "overview", { env })} className="block w-fit max-w-full truncate text-[13px] text-muted-foreground hover:text-foreground hover:underline">
           {name}
         </Link>
-        <div className="mb-3.5 flex flex-wrap items-center gap-3">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
           <h1 className="max-w-full truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{service.name}</h1>
-          <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <StatusDot tone={service.deploying ? "live" : isWell(service) ? "ok" : "off"} busy={service.deploying} />
-            <span>{stateOf(service)}</span>
-          </span>
           {/* The app may have another name elsewhere, or not be there, so this leads to the project. */}
           <LinkMenu label="Environment" options={environmentOptions(project, (e) => projectLink(slug, "overview", { env: e }))} />
           <div className="flex max-w-full min-w-0 gap-3 wide:ml-auto">
@@ -53,6 +49,7 @@ export function AppHeader({ project, service, tabs, tab, canChange }: {
             {canChange && service.origin !== "git" && <ServiceMenu project={slug} env={env} service={service} removable={false} />}
           </div>
         </div>
+        <div className="mb-3 text-[13px] text-muted-foreground"><StateLine {...stateOf(project, service, [])} /></div>
         <Tabs
           label="App"
           tabs={tabs.map((item) => ({

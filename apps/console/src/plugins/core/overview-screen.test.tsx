@@ -146,11 +146,29 @@ it("says in its row what an app is up to", async () => {
   web.state = "stopped"
   expect(await row()).toHaveTextContent("Stopped")
   web.state = "unknown"
-  expect(await row()).toHaveTextContent("Unknown")
+  expect(await row()).toHaveTextContent("Can't be checked now")
   Object.assign(web, { state: "running", origin: "template" })
   expect(await row()).toHaveTextContent("Running")
   Object.assign(web, { origin: "git", everRan: false })
-  expect(await row()).toHaveTextContent("Not live yet")
+  web.state = "stopped"
+  expect(await row()).toHaveTextContent("Nothing is live yet")
+})
+
+it("says what failed and what still runs, and leads to that deployment", async () => {
+  await open("field-notes")
+  const [failed] = await backend<{ id: string }[]>("/console/projects/field-notes/deployments?env=production&app=web")
+  const web = within(within(screen.getByRole("region", { name: "Apps" })).getAllByRole("listitem")[0])
+  expect(web.getByText("The version from 7 Dec still runs")).toBeInTheDocument()
+  expect(web.getByRole("link", { name: "Build failed 15 Dec, 02:24" })).toHaveAttribute("href", `/projects/field-notes/apps/web/deployments?id=${failed.id}`)
+})
+
+it("says under the project's name how it is, on every tab", async () => {
+  await open("harbor-cafe")
+  const header = () => document.querySelector("header")!
+  expect(header()).toHaveTextContent("Live. “Christmas opening hours”, since 13 Dec by Sam Reed.")
+  cleanup()
+  await renderServer(await TabPage({ params: Promise.resolve({ project: "field-notes", tab: "activity" }), searchParams: Promise.resolve({}) }))
+  expect(header()).toHaveTextContent("Live. “Photos in notes”, since 7 Dec by Sam Reed. web: build failed")
 })
 
 describe("+ New service", () => {

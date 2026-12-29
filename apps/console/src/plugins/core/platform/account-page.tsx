@@ -2,6 +2,7 @@ import { ChevronLeft } from "lucide-react"
 import Link from "next/link"
 import type { ReactNode } from "react"
 
+import { problemOf } from "@/components/project/service-state"
 import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { MeasuredUse } from "@/components/usage/measured-use"
@@ -161,14 +162,15 @@ function Projects({ projects }: { projects: ProjectSummary[] }) {
     <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
       {projects.map((project) => {
         const [state, tone] = RUNS[project.state]
-        const failed = project.deployments.find((d) => d.status !== "cancelled")?.status === "error"
         return (
           <li key={project.slug} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <div className="min-w-0 flex-1 basis-[180px]">
               <p className="font-medium wrap-anywhere">{project.name}</p>
               {project.address && <p className={`wrap-anywhere ${SMALL}`}>{project.address}</p>}
+              {project.problems.map((p) => (
+                <p key={`${p.ref} ${p.what}`} className="text-[13px] wrap-anywhere text-status-err">{problemOf(p)}</p>
+              ))}
             </div>
-            {failed && <p className="text-[13px] text-status-err">Last deployment failed</p>}
             <Badge tone={tone}>{state}</Badge>
           </li>
         )

@@ -7,7 +7,9 @@ import { expect, test } from "./start"
 const SCREENS = {
   Projects: "/projects",
   Overview: "/projects/harbor-cafe/overview",
+  "Overview after a failure": "/projects/field-notes/overview",
   "Overview as a map": "/projects/harbor-cafe/overview?view=map",
+  "A map after a failure": "/projects/field-notes/overview?view=map",
   "A service beside the map": "/projects/harbor-cafe/overview?open=app:web",
   "An app": "/projects/harbor-cafe/apps/web/overview",
   "An app of many parts": "/projects/old-journal/apps/web/overview",

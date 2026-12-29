@@ -12,20 +12,21 @@ import { renderServer } from "@/test/render-server"
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
-const silent = vi.hoisted(() => ({ docker: false }))
+const told = vi.hoisted(() => ({ how: null as object | null }))
 const restored = vi.hoisted(() => ({ last: null as object | null }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
     ...real,
-    // Docker didn't answer: the panel still knows the database, not whether it runs.
     api: async (path: string, init?: object) => {
       const answer = await real.api(path, init)
       if (restored.last && path.endsWith("/backups")) {
         const [newest, ...older] = answer as object[]
         return [{ ...newest, ...restored.last }, ...older]
       }
-      return silent.docker && /^\/databases\/[^/]+$/.test(path) ? { ...(answer as object), status: "unknown" } : answer
+      if (!told.how || !/^\/console\/projects\/[^/]+$/.test(path)) return answer
+      const project = answer as { services: { kind: string }[] }
+      return { ...project, services: project.services.map((s) => (s.kind === "database" ? { ...s, ...told.how } : s)) }
     },
   }
 })
@@ -33,7 +34,7 @@ vi.mock("@/lib/api-server", async (original) => {
 beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
-  silent.docker = false
+  told.how = null
   restored.last = null
   resetSampleStore()
   api.mockImplementation(backend)
@@ -113,10 +114,15 @@ it("backs up now", async () => {
   expect(router.refresh).toHaveBeenCalled()
 })
 
-it("says Unknown when Docker doesn't answer", async () => {
-  silent.docker = true
+it.each([
+  [{ state: "unknown" }, "Can't be checked now"],
+  [{ state: "unknown", busy: "starting" }, "Starting"],
+  [{ state: "stopped" }, "Stopped"],
+  [{ state: "stopped", crashing: true, problems: [{ what: "Keeps crashing", at: null, deployment: "", still: null }] }, "Keeps crashing"],
+])("says how it is, as the list does: %j", async (how, words) => {
+  told.how = how
   await open("harbor-cafe", "db-harbor")
-  expect(screen.getByText("Unknown")).toBeInTheDocument()
+  expect(screen.getByText(words)).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Show connection details" })).toBeInTheDocument()
 })
 

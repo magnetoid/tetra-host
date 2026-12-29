@@ -2,6 +2,7 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 
 import { OriginNote } from "@/components/project/origin-note"
+import { toneOf, whyNot } from "@/components/project/service-state"
 import { StatusDot } from "@/components/project/status-dot"
 import { Card } from "@/components/ui/card"
 import type { Deployment, Environment, Service } from "@/contract/projects"
@@ -29,14 +30,16 @@ export function LiveVersion({ project, environment, service, live, last }: {
     )
   }
   const day = formatDay(live.liveAt ?? live.createdAt)
+  const wrong = whyNot(service)
   return (
     <Card>
       <h2 className="mb-3.5 flex items-center gap-2 text-base font-semibold">
-        <StatusDot tone={state === "running" ? "ok" : "off"} />
-        {state === "stopped"
-          ? "Stopped"
-          : state === "unknown"
-            ? "The server can't say if this is running"
+        {/* This is about the version that is live, so a newer one that failed doesn't count. */}
+        <StatusDot tone={state === "running" ? "ok" : wrong ? toneOf(service) : "off"} />
+        {wrong
+          ? wrong.what
+          : state !== "running"
+            ? state === "stopped" ? "Stopped" : "Can't be checked now"
             : kind === "production" ? "Live" : `${kind === "preview" ? "Preview" : environment.name} is ready`}
       </h2>
       <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-4 gap-y-2 wide:grid-cols-[110px_minmax(0,1fr)]">

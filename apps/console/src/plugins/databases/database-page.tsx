@@ -1,4 +1,5 @@
 import { NotAvailable } from "@/components/shell/not-available"
+import { wordsOf } from "@/components/project/service-state"
 import { StaysCurrent } from "@/components/project/use-refresh-while"
 import type { Database, DatabaseBackup } from "@/contract/databases"
 import { api } from "@/lib/api-server"
@@ -9,14 +10,6 @@ import { BackupList } from "./backup-list"
 import { ConnectionDetails } from "./connection-details"
 import { DatabaseActions, RemoveDatabase } from "./database-actions"
 import { UseInApp } from "./use-in-app"
-
-/** Docker's word in plain words. */
-export function stateOf(status: string): string {
-  if (status.startsWith("running")) return "Running"
-  if (status === "starting") return "Starting"
-  if (!status || status === "unknown") return "Unknown"
-  return "Stopped"
-}
 
 /** A database of the project: how to reach it, its backups, and what can be done with it. */
 export async function DatabasePage({ project, id }: ServicePageProps) {
@@ -41,14 +34,14 @@ export async function DatabasePage({ project, id }: ServicePageProps) {
   const running = backups.some((b) => b.status === "running" || b.restore_status === "running")
   return (
     <div className="grid max-w-[720px] gap-10">
-      <StaysCurrent busy={running} />
+      <StaysCurrent busy={running || service.busy !== null} />
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="mr-auto min-w-0">
           <h2 className="truncate text-xl font-semibold">{db.name}</h2>
           <p className="text-muted-foreground">
             <span>{`${db.engine_label} ${db.version}`}</span>
             <span aria-hidden> · </span>
-            <span>{stateOf(db.status)}</span>
+            <span className={service.problems.length > 0 ? "text-status-err" : undefined}>{wordsOf(service).map((w) => w.text).join(". ")}</span>
           </p>
         </div>
         <DatabaseActions id={db.id} name={db.name} />

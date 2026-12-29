@@ -40,7 +40,7 @@ describe("the header", () => {
     await open("atlas-docs", "api", "deployments")
     expect(screen.getByRole("link", { name: "Atlas Docs" })).toHaveAttribute("href", "/projects/atlas-docs/overview")
     expect(screen.getByRole("heading", { level: 1, name: "api" })).toBeInTheDocument()
-    expect(screen.getByText("Running")).toBeInTheDocument()
+    expect(document.querySelector("header")).toHaveTextContent(/Live since \d+ \w+/)
     expect(screen.getByRole("link", { name: /Visit site/ })).toHaveAttribute("href", "https://api.apps.example")
     await waitFor(() => expect(document.title).toBe("api, Deployments | Atlas Docs | Tetra"))
   })

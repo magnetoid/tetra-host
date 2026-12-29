@@ -59,6 +59,7 @@ export async function ProjectFrame({
         tab={page ? "overview" : tab}
         path={path}
         newItems={newServices(capabilities, project)}
+        pages={capabilities.items.service_pages}
       />
       <Page underTabs>
         {!findItem(capabilities, page ? "service_pages" : "project_tabs", tab) ? (

@@ -22,6 +22,7 @@ import { reseller, storageCard, teamAiKeys, teamBuckets } from "./reseller"
 import { schedules, teamChecks, teamJobs, uptimeCard } from "./schedules"
 import { MANIFESTS } from "./manifests"
 import { liveApps, platform } from "./platform"
+import { allProblems, CRASHES, problemsOf } from "./problems"
 import { dependentsOf, isOn, resolveItems } from "./resolve"
 import { securityOf } from "./security"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject, type StoredService } from "./store"
@@ -114,19 +115,22 @@ function pluginSettings(store: Store, method: string, key: string, changes: Reco
   return ok(Object.fromEntries(plugin.settings.map((s) => [s.key, chosen[s.key] ?? s.default])))
 }
 
-function summary(project: StoredProject, now: Date): ProjectSummary {
+function summary(store: Store, project: StoredProject, now: Date): ProjectSummary {
   const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000)
   const all = inApp(project, "production", project.mainApp)
   // The version that was live when the window opened started before it.
   const before = liveVersions(all.filter((d) => d.startedAt < since), now)[0]
+  const services = shownServices(store, project, "production", now)
+  const main = services.find((s) => s.kind === "app" && s.name === project.mainApp)
   return {
     slug: project.slug,
     name: project.name,
     address: project.address,
-    state: project.services.length === 0 ? "empty" : liveVersions(all, now).length ? "live" : "stopped",
+    state: !main ? "empty" : main.state === "running" ? (liveVersions(all, now).length ? "live" : "stopped") : main.state,
     deployments: viewAll(project, "production", project.mainApp, now).filter(
       (d) => new Date(d.createdAt) >= since || d.id === before?.id,
     ),
+    mainApp: project.mainApp, busy: main?.busy ?? null, problems: allProblems(services, project.mainApp),
   }
 }
 
@@ -136,23 +140,26 @@ function opensAt(project: StoredProject, env: string, app: string): string | nul
   return `${env === "production" ? "" : `${env}-`}${app}.apps.example`
 }
 
-function viewService(project: StoredProject, { env, ...service }: StoredService, now: Date): Service {
-  if (service.kind === "database") return { ...service, ref: service.id, address: null, deploying: false, crashing: false, liveSince: null }
+function viewService(project: StoredProject, stored: StoredService, now: Date): Service {
+  const { env, wrong, busy = null, ...service } = stored
+  const how = { crashing: wrong === CRASHES, problems: problemsOf(project, stored, now) }
+  if (service.kind === "database") return { ...service, ...how, busy, ref: service.id, address: null, deploying: false, liveSince: null }
   const all = inApp(project, env, service.name)
   const live = liveVersions(all, now)[0]
+  const deploying = all.some((d) => isRunning(d, now))
   return {
-    ...service, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null,
-    deploying: all.some((d) => isRunning(d, now)), crashing: service.crashing ?? false, liveSince: live ? viewDeployment(live, all, now).liveAt : null,
+    ...service, ...how, ref: service.name, address: service.everRan ? opensAt(project, env, service.name) : null,
+    deploying, busy: deploying ? "deploying" : busy, liveSince: live ? viewDeployment(live, all, now).liveAt : null,
   }
 }
 
-/** Made up: an app from Git is one container, any other also has a database, and an imported one a mail sender that stopped. */
+/** Made up: an app from Git is one container, any other also has a database, and an imported one a helper that did its work and ended. */
 function partsOf(service: StoredService): Part[] {
   const { state } = service
   if (!service.everRan) return []
   if (service.origin === "git") return [{ name: "app", image: `tetra-${service.name}:9d51c7e20`, state }]
   const parts: Part[] = [{ name: "app", image: `${service.name}:2`, state }, { name: "db", image: "postgres:17", state }]
-  return service.origin === "imported" ? [...parts, { name: "mailer", image: "registry.example/mailer:1", state: "stopped" }] : parts
+  return service.origin === "imported" ? [...parts, { name: "migrate", image: "registry.example/web:1", state: "finished" }] : parts
 }
 
 function appDetail(project: StoredProject, env: string, name: string, now: Date): Answer {
@@ -197,7 +204,7 @@ const shownServices = (store: Store, project: StoredProject, env: string, now: D
 
 function mapAnswer(store: Store, project: StoredProject, method: string, env: string, given: { places?: CardPlace[]; others?: CardPlace[] }, now: Date): Answer {
   if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
-  if (method === "GET") return projectMap(store, project, env, shownServices(store, project, env, now), now)
+  if (method === "GET") return projectMap(store, project, env, shownServices(store, project, env, now))
   return method === "PUT" ? savePlaces(store, project, env, given.places ?? [], given.others ?? []) : forgetPlaces(store, project, env)
 }
 
@@ -564,7 +571,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (store.offEverywhere.has("backups")) return refuse(404, "plugin_disabled")
     return adminBackups(store, method, parts.slice(2), data, now)
   }
-  const forStaff = platform(store, method, parts, query, data, now, usageOn, () => store.projects.map((p) => summary(p, now)))
+  const forStaff = platform(store, method, parts, query, data, now, usageOn, () => store.projects.map((p) => summary(store, p, now)))
   if (forStaff) return forStaff
   if (parts[0] === "console" && parts[1] === "ai-apps") {
     return isPluginOn(store, "mcp") ? aiApps(store, method, parts, query, data, now) : refuse(404, "plugin_disabled")
@@ -634,7 +641,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
     return ok(allVisitors(store, query("period"), now))
   }
-  if (at("GET console/projects")) return ok(store.projects.map((p) => summary(p, now)))
+  if (at("GET console/projects")) return ok(store.projects.map((p) => summary(store, p, now)))
 
   if (at("POST console/projects")) return addApp(store, null, data, "production", now)
 

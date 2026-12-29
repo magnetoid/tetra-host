@@ -45,6 +45,9 @@ export function sampleAccounts(now: Date): SampleAccounts {
       "harbor-cafe": [{
         slug: "website", name: "Website", address: "harborcafe.example", state: "live",
         deployments: [version("d2", "error", 1, "Add the winter menu"), version("d1", "ready", 12, "New opening hours")],
+        mainApp: "site", busy: null, problems: [{
+          service: "site", kind: "app", ref: "site", main: true, what: "Build failed", at: ago(DAY), deployment: "d2", still: ago(12 * DAY),
+        }],
       }],
     },
   }

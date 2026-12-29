@@ -68,6 +68,19 @@ describe("the map", () => {
     expect(map("atlas-docs").problems).toEqual([])
   })
 
+  it("says the same of a failure in the list, on the map and in Projects", () => {
+    const [failed, before] = list("field-notes", "web")
+    const problem = { what: "Build failed", at: failed.createdAt, deployment: failed.id, still: before.createdAt }
+    expect(project("field-notes").services[0]).toMatchObject({ busy: null, problems: [problem] })
+    const all = call("GET", "/console/projects").body as ProjectSummary[]
+    expect(all.find((p) => p.slug === "field-notes")).toMatchObject({
+      state: "live", busy: null, mainApp: "web", problems: [{ ...problem, service: "web", kind: "app", ref: "web", main: true }],
+    })
+    deploy("field-notes", "web")
+    expect(project("field-notes", at(1)).services[0]).toMatchObject({ busy: "deploying", problems: [] })
+    expect(project("field-notes", at(60)).services[0]).toMatchObject({ busy: null, problems: [] })
+  })
+
   it("keeps places apart for each environment, and the ones that didn't move", () => {
     const [web, api] = [{ card: "service:web", x: 40, y: 60 }, { card: "service:api", x: 400, y: 0 }]
     expect(put([web, api]).status).toBe(204)
@@ -669,7 +682,7 @@ describe("one app of a project", () => {
     expect(seen.service).toEqual(project("old-journal").services[0])
     expect(seen.live).toMatchObject({ app: "web", status: "ready" })
     expect(seen.service.liveSince).toBe(seen.live?.liveAt)
-    expect(seen.parts.map((p) => [p.name, p.state])).toEqual([["app", "running"], ["db", "running"], ["mailer", "stopped"]])
+    expect(seen.parts.map((p) => [p.name, p.state])).toEqual([["app", "running"], ["db", "running"], ["migrate", "finished"]])
   })
 
   it("is deploying alone, while the version before stays live", () => {

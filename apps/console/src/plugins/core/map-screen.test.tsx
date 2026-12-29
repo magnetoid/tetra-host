@@ -76,9 +76,9 @@ describe("the cards", () => {
   it("say what failed and lead to that log", async () => {
     await open("field-notes")
     const [failed] = await backend<Deployment[]>("/console/projects/field-notes/deployments?env=production&app=web")
-    expect(screen.getByRole("link", { name: "Build failed" }))
+    expect(screen.getByRole("link", { name: "Build failed 15 Dec, 02:24" }))
       .toHaveAttribute("href", `/projects/field-notes/overview?open=app%3Aweb&tab=deployments&id=${failed.id}`)
-    expect(card(/^web,/)).toHaveAccessibleName("web, app, build failed, live since 7 Dec, keeps uploads")
+    expect(card(/^web,/)).toHaveAccessibleName("web, app, build failed 15 Dec, 02:24, the version from 7 Dec still runs, keeps uploads")
   })
 
   it("come from plugins too, and one that can't be read stops nothing", async () => {
@@ -96,7 +96,7 @@ describe("the cards", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     await open("harbor-cafe")
     expect(card(/^web,/)).toHaveAccessibleName("web, app, live since 13 Dec")
-    expect(screen.getByText("What failed and what uses what couldn't be read just now.")).toBeInTheDocument()
+    expect(screen.getByText("What uses what couldn't be read just now.")).toBeInTheDocument()
   })
 })
 

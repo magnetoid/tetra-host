@@ -37,7 +37,12 @@ export type StoredDeployment = {
 }
 
 /** The rest is worked out when it is read. */
-export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "crashing" | "liveSince"> & { env: string; crashing?: boolean }
+export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "crashing" | "liveSince" | "busy" | "problems"> & {
+  env: string
+  /** What is wrong with it now, such as that it keeps crashing. */
+  wrong?: string
+  busy?: Service["busy"]
+}
 
 export type StoredProject = {
   slug: string

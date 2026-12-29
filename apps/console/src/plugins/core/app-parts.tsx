@@ -1,5 +1,5 @@
 import { ServiceRows } from "@/components/project/service-group"
-import { wordFor } from "@/components/project/service-state"
+import { stateOfPart } from "@/components/project/service-state"
 import { Card } from "@/components/ui/card"
 import type { AppDetail } from "@/contract/projects"
 
@@ -13,7 +13,7 @@ export function AppParts({ parts, partsNote }: Pick<AppDetail, "parts" | "partsN
         <div className="-mb-2">
           <ServiceRows
             rows={parts.map(({ name, image, state }) => ({
-              id: name, name, href: null, detail: image, state: { good: state === "running", label: wordFor(state) },
+              id: name, name, href: null, detail: image, state: stateOfPart(state),
             }))}
           />
         </div>

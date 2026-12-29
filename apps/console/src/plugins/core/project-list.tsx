@@ -2,8 +2,9 @@
 
 import { FolderKanban } from "lucide-react"
 import Link from "next/link"
-import { useState } from "react"
+import { Fragment, useState } from "react"
 
+import { mainAppOf, problemOf, toneOf, wordsOf } from "@/components/project/service-state"
 import { StatusDot } from "@/components/project/status-dot"
 import { useStaysCurrent } from "@/components/project/use-refresh-while"
 import { BandDates, VersionBand } from "@/components/project/version-band"
@@ -15,14 +16,14 @@ import { Input } from "@/components/ui/input"
 import type { Item } from "@/contract/plugins"
 import type { ProjectSummary } from "@/contract/projects"
 import { bandStart } from "@/lib/band"
-import { formatDay, isRunning, versionName } from "@/lib/format"
+import { isRunning, versionName } from "@/lib/format"
 
 const COLUMNS =
   "wide:grid-cols-[minmax(170px,1.1fr)_minmax(160px,1.5fr)_minmax(150px,1.2fr)] wide:gap-7"
 
 export function ProjectList({ projects, newItems, now }: { projects: ProjectSummary[]; newItems: Item[]; now: string }) {
   const [query, setQuery] = useState("")
-  useStaysCurrent(projects.some((p) => p.deployments.some(isRunning)))
+  useStaysCurrent(projects.some((p) => p.busy || p.deployments.some(isRunning)))
   const wanted = query.trim().toLowerCase()
   const shown = projects.filter((p) => `${p.name}\n${p.address ?? ""}`.toLowerCase().includes(wanted))
   const today = new Date(now)
@@ -74,14 +75,16 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
 }
 
 function Row({ project, now }: { project: ProjectSummary; now: Date }) {
-  const change = lastChange(project)
+  const main = mainAppOf(project)
+  const latest = project.deployments.find((d) => d.status !== "cancelled")
+  const empty = !latest && project.state === "empty"
   return (
     <li
       className={`relative grid grid-cols-[minmax(0,1fr)] items-center gap-2.5 border-b border-border px-2 py-[18px] hover:bg-sidebar ${COLUMNS}`}
     >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <StatusDot tone={project.state === "live" ? "ok" : "off"} busy={project.deployments.some(isRunning)} />
+          <StatusDot tone={toneOf(main)} busy={main.busy !== null} />
           {/* The link covers the whole row. */}
           <Link href={`/projects/${project.slug}`} className="truncate text-[15px] font-semibold after:absolute after:inset-0">
             {project.name}
@@ -91,23 +94,16 @@ function Row({ project, now }: { project: ProjectSummary; now: Date }) {
       </div>
       <VersionBand deployments={project.deployments} now={now} size="small" />
       <div className="min-w-0">
-        {change.name && <div className="truncate">{change.name}</div>}
-        <div className={`text-[13px] ${change.failed ? "text-status-err" : "text-muted-foreground"}`}>{change.text}</div>
+        {latest && <div className="truncate">{versionName(latest)}</div>}
+        <div className="text-[13px] wrap-anywhere text-muted-foreground">
+          {empty ? "Nothing deployed yet" : wordsOf(main).map(({ text, problem }, i) => (
+            <Fragment key={text}>{i > 0 && ". "}<span className={problem && "text-status-err"}>{text}</span></Fragment>
+          ))}
+        </div>
+        {project.problems.filter((p) => !p.main).map((p) => (
+          <div key={`${p.ref} ${p.what}`} className="text-[13px] wrap-anywhere text-status-err">{problemOf(p)}</div>
+        ))}
       </div>
     </li>
   )
-}
-
-function lastChange({ state, deployments }: ProjectSummary): { name?: string; text: string; failed?: boolean } {
-  const latest = deployments.find((d) => d.status !== "cancelled")
-  if (!latest) return { text: "Nothing deployed yet" }
-  const name = versionName(latest)
-  if (latest.status === "error") {
-    const day = formatDay(latest.createdAt)
-    if (state !== "live") return { name, failed: true, text: `Failed ${day}` }
-    return { name, failed: true, text: `Failed ${day}, ${latest.liveAt ? "still live" : "old version still live"}` }
-  }
-  if (!latest.liveAt) return { name, text: "Deploying now" }
-  const day = formatDay(latest.liveAt)
-  return { name, text: { live: `Live since ${day}`, unknown: `Deployed ${day}`, stopped: "Stopped", empty: "Stopped" }[state] }
 }
