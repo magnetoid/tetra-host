@@ -85,9 +85,10 @@ with its own menu in place of the main one. A section may have pages of its own 
 
 ## Plugins add everything
 
-The panel has fixed places: the menu, the project's tabs, the cards on Overview, an app's tabs, settings and cards, a
-domain's tabs, "+ New", project settings and team settings. What is about one app goes on that app's page, not on a
-project tab with a choice of app (ADR 0024). A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
+The panel has fixed places: the menu, the project's tabs, the cards on Overview, what services use (`use_cards`, on
+the project's Overview and on the app's), an app's tabs, settings and cards, a domain's tabs, "+ New", project settings
+and team settings. What is about one app goes on that app's page, not on a project tab with a choice of app (ADR 0024).
+The Visitors and log cards on Overview are about the main app, so they say its name when there are more. A plugin's manifest says what it adds to which place. The panel asks `/meta/capabilities` which items are on and
 draws only those, so a plugin that is off leaves no trace.
 
 To add something to a plugin:
@@ -103,6 +104,16 @@ Forms and settings don't.
 
 A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
 A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
+
+### How a service is, and its buttons
+
+The backend decides how a service is, and sends its `state`, what it is `busy` with and its `problems`.
+`src/components/project/service-state.ts` turns them into a dot and words, for the list, the map, Projects and the
+service's own page. A screen never works that out by itself.
+
+`service-actions.ts`, beside it, says which buttons a service has, for whom and when they are off. `ServiceMenu` is that
+menu in a list, and `ServiceActions` the menu and one button on the service's page. After a new state or button, change
+`src/sample/backend.ts` too, and add the state to `WAYS` in `src/sample/hard-case.ts`, where the browser tests see them all.
 
 ### Services on Overview
 

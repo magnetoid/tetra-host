@@ -120,6 +120,11 @@ jobs:
         run: pytest -q -s tests/test_real_volumes.py
         env:
           TETRA_REAL_DOCKER: "1"
+      - name: How an app is, its buttons, and variables that wait
+        if: always()
+        run: pytest -q -s tests/test_real_state.py
+        env:
+          TETRA_REAL_DOCKER: "1"
       - name: Read a private repository from a real Git server
         if: always()
         run: |

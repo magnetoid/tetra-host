@@ -286,6 +286,16 @@ Migration `0021_backups` adds the tables.
   --build-time`) are given to the build too: `--build-arg` for a Dockerfile, which has to name them with
   `ARG`, `--env` for Nixpacks. They stay readable in the image, so secret variables and those with a
   `${{service.field}}` reference are left out, which the deployment's log says.
+- **A changed variable waits for a deployment.** Start and Restart use the container that is there, which keeps the
+  variables it was made with. "Apply changes" on the Variables tab, or `tetra deploys redeploy APP --commit COMMIT`,
+  builds the commit that is live again, so no newer code comes along. `tetra deploys env list` says whether changes wait.
+- Whether they do is known from `deployments.variables_seen` (migration `0033_variables_seen`): two hashes made with
+  `APP_SECRET`, of what the app got and of what its build got. A version from before that migration, or from before
+  `APP_SECRET` changed, has none that can be compared. The panel then says that it doesn't know.
+- A variable that can't be read or filled in stops a deployment before it builds, and the log names it. Enter it again.
+- When a new version of an app with volumes fails after it took over, the old one comes back with the variables it had,
+  read from its own container. If the panel was stopped just then and that container is gone, it gets the ones that are
+  saved now, and the log says so.
 - For a moment both versions run, so a server needs memory for one more app than it hosts.
 - Changes of the database schema must work with the version before, which keeps running meanwhile.
 - Stopping the panel doesn't wait for a deployment. At the next start, one that was already replacing
@@ -384,12 +394,27 @@ own, which the panel only lists.
   volume of that name with another label, or one that the panel doesn't know. Look with `docker volume inspect` before
   you delete or rename anything.
 
+## How an app is
+
+One place decides it for the console, `tetra` and AI apps: `app/modules/console/state.py`. It takes what
+`docker compose ls` says, the newest deployment, and whether a backup or a restore is at work.
+
+- **"Keeps crashing"**: nothing of the app runs, and Docker starts it again and again. Look at its log.
+- **"setup stopped with an error"**: the app runs, but one of its parts ended with an error. A part that ended without
+  one is finished and counts for nothing. The parts are asked for with one `docker ps` for the whole server, and only
+  when an app has some that run and some that don't.
+- **"Stands still since its backup"**: its containers are paused and no backup is at work. Press Restart.
+- **"Build failed 29 Dec, 14:05"** stays until a later deployment or rollback succeeds, also when the app is stopped.
+- **"Can't be checked now"**: Docker didn't answer in time. The page opens anyway.
+- Start, Stop and Restart answer 409 from the moment a deployment waits until it has ended. A version that takes over
+  waits for a button that is still at work (`app/services/app_turns.py`).
+
 ## A project's map
 
 Overview, once "Map" is chosen, shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page
 is, from the database and Docker:
 
-- A red card is an app whose newest deployment failed, or a service whose container keeps restarting.
+- A red card is a service with a problem, in the words of "How an app is" above.
 - The strips under a card are the volumes that its containers have mounted.
 - An arrow means that an app's variables hold a `${{service.field}}` reference to the other service. A database address
   that was typed in by hand draws none.
@@ -575,6 +600,7 @@ install.
 - `None` is unknown and never shown as 0. An app that didn't run used 0, and one
   that was just added is unknown until its first round.
 - Numbers start with the first round after the update; there is none from before. Hours and days are in UTC.
+- A project's Overview and an app's show the last 24 hours of the same numbers, in every environment except previews.
 - CLI: `tetra usage [--period 24h|7d|30d]`, and `--account <slug>` for platform admins.
 
 ## AI apps (MCP)
