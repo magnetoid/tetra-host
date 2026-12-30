@@ -8,7 +8,7 @@ app is gone while its data is still there, because Docker would hand that data o
 
 from __future__ import annotations
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Deployment, ImportRun, ManagedDatabase, PreviewEnv, TenantResource
@@ -132,8 +132,9 @@ async def another_waits(session: AsyncSession, tenant_id: str | None, project: s
     """Whether another team has an app of this name that never went live. It holds nothing on the
     server, but it is still in its project, with its history, addresses and backups, and can be
     deployed again. Of several teams with one, from before this was asked, the first may."""
+    went_live = func.count(case((Deployment.status == STATUS_READY, 1)))
     rows = await session.execute(
-        select(Deployment.tenant_id, func.min(Deployment.created_at), func.count().filter(Deployment.status == STATUS_READY))
+        select(Deployment.tenant_id, func.min(Deployment.created_at), went_live)
         .where(Deployment.project == project, Deployment.removed_at.is_(None))
         .group_by(Deployment.tenant_id)
     )
