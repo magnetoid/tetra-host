@@ -12,12 +12,12 @@ export const mailServices: ServiceSource<ProjectMail> = {
   onMap: true,
   path: ({ slug }) => `/console/projects/${encodeURIComponent(slug)}/mail`,
   none: ({ slug }) => (
-    <>No mail yet. <Link href={projectLink(slug, "mail")} className="text-link hover:underline">Open Mail</Link></>
+    <>No mail yet. <Link href={projectLink(slug, "mail")} className="text-link underline">Open Mail</Link></>
   ),
-  rows: ({ domains }) => domains.map((d) => ({
+  rows: ({ domains }, { slug }) => domains.map((d) => ({
     name: d.name,
-    href: `/domains/${encodeURIComponent(d.name)}/mail`,
+    href: `${projectLink(slug, "mail")}?${new URLSearchParams({ mail: d.name })}`,
     detail: `${d.mailboxes} ${d.mailboxes === 1 ? "mailbox" : "mailboxes"}, ${d.aliases} ${d.aliases === 1 ? "forward" : "forwards"}`,
-    state: { good: d.active, label: d.active ? "On" : "Off" },
+    state: { tone: d.active ? "ok" : "off", words: [{ text: d.active ? "On" : "Off" }] },
   })),
 }

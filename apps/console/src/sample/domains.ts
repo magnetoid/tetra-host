@@ -295,7 +295,7 @@ export function domains(
   if (area === "dns") {
     if (id === "zones") {
       const zone = store.zones.find((z) => z.id === action)
-      return zone ? zoneCall(store, zone, method, parts.slice(3), data, now) : refuse(403, "Zone is not assigned to this tenant.")
+      return zone ? zoneCall(store, zone, method, parts.slice(3), data, now) : refuse(403, "Your team doesn't have this zone.")
     }
     const zone = store.zones.find((z) => z.id === query("zone"))
     return ok({

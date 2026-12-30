@@ -25,6 +25,8 @@ IMPORT_FAILED = "failed"
 IMPORT_FINALIZING = "finalizing"
 # The Coolify source was removed (volumes kept): the import can no longer be rolled back.
 IMPORT_FINALIZED = "finalized"
+# The app was removed after it was live. The import has nothing left to do or to go back from.
+IMPORT_ENDED = "ended"
 
 IMPORT_BUSY_STATES = {IMPORT_STAGING, IMPORT_CUTTING_OVER, IMPORT_ROLLING_BACK, IMPORT_FINALIZING}
 

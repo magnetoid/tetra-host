@@ -10,6 +10,8 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import AppEnvVar, Deployment, TenantResource
 from app.modules.apps.service import AppsService
+from app.modules.console.state import words_for
+from app.modules.console.view import FailureOut, failure_of
 from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.deploys.hooks import DeployHooks
@@ -58,6 +60,27 @@ def test_the_step_log_counts_time():
         {"name": "health", "state": "waiting", "seconds": None, "line": None},
         {"name": "live", "state": "waiting", "seconds": None, "line": None},
     ]
+
+
+def test_a_step_says_why_it_failed_when_its_name_does_not():
+    steps = StepLog()
+    steps.start("code")
+    steps.fail("variables")
+    assert steps.view()[0]["why"] == "variables"
+    assert all("why" not in step for step in steps.view()[1:])
+
+
+def test_a_variable_that_cannot_be_filled_in_is_told_apart(client, host):  # noqa: F811
+    async def scenario(team):
+        async with session_scope() as session:
+            session.add(AppEnvVar(
+                tenant_id=team, project="blog", key="DATABASE_URL", value=encrypt("${{gone.url}}"),
+            ))
+        row = await deployment(await first_deploy(team))
+        assert row.status == "error"
+        assert [(s["name"], s["why"]) for s in row.steps if s["state"] == "failed"] == [("code", "variables")]
+
+    run(client, scenario)
 
 
 def test_a_deployment_remembers_its_commit_and_steps(client, host):  # noqa: F811
@@ -390,12 +413,43 @@ def test_a_restart_of_the_panel_closes_what_was_running(client, host):  # noqa: 
         row = await deployment(left_id)
         assert (row.status, row.error) == ("error", "The panel restarted during this deployment.")
         assert ("health", "failed") in steps_of(row)
+        assert [s["why"] for s in row.steps if s["state"] == "failed"] == ["restart"]
         assert host.did == [("down", health_copy_name("blog", left_id))]
         assert (await deployment(ready)).status == "ready"
         await DeploysService(None).deploy_again(team, "blog")  # nothing stands in the way
         await settled()
 
     run(client, scenario)
+
+
+def test_a_restart_of_the_panel_is_told_of_what_still_waited(client, host):  # noqa: F811
+    """It had no steps yet: those are written down when it has its turn."""
+    async def scenario(team):
+        await first_deploy(team)
+        kinds = {"deployment": ("code", "build", "health", "live"), "rollback": ("health", "live")}
+        async with session_scope() as session:
+            rows = [Deployment(tenant_id=team, project="blog", git_url=GIT, status="queued", kind=kind) for kind in kinds]
+            session.add_all(rows)
+            await session.flush()
+            left = {row.kind: row.id for row in rows}
+        await close_interrupted_deployments()
+        for kind, names in kinds.items():
+            row = await deployment(left[kind])
+            assert steps_of(row) == [(names[0], "failed"), *((name, "waiting") for name in names[1:])]
+            assert words_for(row.steps, row.kind, took_over=False) == "Interrupted by a restart of the panel"
+
+    run(client, scenario)
+
+
+@pytest.mark.parametrize("at", ["code", "build", "health", "live"])
+def test_what_to_do_after_a_restart_of_the_panel(at):
+    """The app isn't to blame, so there is no word about how it is built or its port."""
+    steps = StepLog()
+    steps.start(at)
+    steps.fail("restart")
+    error = "The panel restarted during this deployment."
+    cut_off = Deployment(status="error", error=error, log=f"npm err! gone\n✗ {error}", steps=steps.view())
+    assert failure_of(cut_off) == FailureOut(title=error, advice="Try again, or look at the log.")
 
 
 def test_a_new_app_doesnt_inherit_the_history_of_a_removed_one(client, host):  # noqa: F811
@@ -589,3 +643,23 @@ def test_stopping_the_panel_is_not_cancelling(client, host):  # noqa: F811
 
 def _request():
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=None, http_client=None)))
+
+
+@pytest.mark.parametrize("label", ["tetra", "tetra_1", "tetra_1.reverse_proxy", "com.docker.compose.project"])
+def test_an_image_cant_say_how_it_is_reached(client, host, label):  # noqa: F811
+    """A container gets the labels of its image. The router and Compose go by some of them."""
+    async def scenario(team):
+        host.labels = {"maintainer": "Ada", "org.opencontainers.image.title": "Blog"}
+        first = await deployment(await first_deploy(team))
+        assert first.status == "ready"
+        host.next, host.did, host.labels = SECOND, [], host.labels | {label: "x"}
+        again = await DeploysService(None).deploy_again(team, "blog")
+        await settled()
+        row = await deployment(again)
+        assert row.status == "error" and f"'{label}'" in row.error
+        assert host.did == []
+        back = await DeploysService(None).rollback_for_tenant(team, first.id)
+        await settled()
+        assert (await deployment(back)).status == "error" and host.did == []
+
+    run(client, scenario)

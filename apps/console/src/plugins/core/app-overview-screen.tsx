@@ -15,7 +15,7 @@ import { LiveVersion } from "./live-version"
 import { VersionHistory } from "./version-history"
 
 /** What is live of one app, its last 30 days, what it is made of and what plugins say about it. */
-export async function AppOverviewScreen({ project, app, service, cards }: AppScreenProps) {
+export async function AppOverviewScreen({ project, app, service, cards, useCards }: AppScreenProps) {
   const { slug, environment } = project
   const env = environment.slug
   const path = `/console/projects/${encodeURIComponent(slug)}`
@@ -28,7 +28,7 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
   const coming = deployments.find(isRunning)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <StaysCurrent busy={coming !== undefined} />
+      <StaysCurrent busy={coming !== undefined || service.busy !== null} />
       {preview && (
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg bg-status-live-soft px-3.5 py-2.5">
           <p className="min-w-0 flex-[1_1_200px] wrap-anywhere">
@@ -49,6 +49,12 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
           </span>
         </p>
       )}
+      {!preview && detail.waiting && (
+        <p className="rounded-lg bg-status-live-soft px-3.5 py-2.5">
+          Its variables were changed. The app gets them with its next deployment, not with a restart.{" "}
+          <Link href={appLink(slug, app, "variables", { env })} className="text-link underline">See the variables</Link>
+        </p>
+      )}
       <LiveVersion project={slug} environment={environment} service={service} live={detail.live} last={fromGit ? deployments[0] : undefined} />
       {!preview && deployments.length > 0 && (
         <VersionHistory
@@ -56,6 +62,7 @@ export async function AppOverviewScreen({ project, app, service, cards }: AppScr
         />
       )}
       <AppParts parts={detail.parts} partsNote={detail.partsNote} />
+      {useCards}
       {!preview && cards}
     </div>
   )

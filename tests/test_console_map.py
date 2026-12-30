@@ -77,11 +77,11 @@ def _variables(**values: str) -> None:
     asyncio.run(add())
 
 
-def _deployed(status: str, *steps: tuple[str, str]) -> str:
+def _deployed(status: str, *steps: tuple[str, str], kind: str = "deployment") -> str:
     async def add() -> str:
         async with session_scope() as session:
             row = Deployment(
-                tenant_id=await team_id("acme"), project="shop", status=status, builder="dockerfile", port=3000,
+                tenant_id=await team_id("acme"), project="shop", status=status, builder="dockerfile", port=3000, kind=kind,
                 steps=[{"name": name, "state": state, "seconds": 1, "line": 0} for name, state in steps],
             )
             session.add(row)
@@ -155,8 +155,8 @@ def test_what_failed(shop, failed, words):  # noqa: F811
     ]
 
 
-@pytest.mark.parametrize("newer", ["ready", "cancelled", "building"])
-def test_only_the_newest_deployment_counts(shop, newer):  # noqa: F811
+@pytest.mark.parametrize("newer", ["ready", "building"])
+def test_a_failure_ends_with_the_next_deployment(shop, newer):  # noqa: F811
     _deployed("error", ("build", "failed"))
     _deployed(newer)
     assert shop.call("GET", "/map").json()["problems"] == []

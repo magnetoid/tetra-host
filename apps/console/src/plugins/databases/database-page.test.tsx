@@ -12,20 +12,21 @@ import { renderServer } from "@/test/render-server"
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
-const silent = vi.hoisted(() => ({ docker: false }))
+const told = vi.hoisted(() => ({ how: null as object | null }))
 const restored = vi.hoisted(() => ({ last: null as object | null }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
     ...real,
-    // Docker didn't answer: the panel still knows the database, not whether it runs.
     api: async (path: string, init?: object) => {
       const answer = await real.api(path, init)
       if (restored.last && path.endsWith("/backups")) {
         const [newest, ...older] = answer as object[]
         return [{ ...newest, ...restored.last }, ...older]
       }
-      return silent.docker && /^\/databases\/[^/]+$/.test(path) ? { ...(answer as object), status: "unknown" } : answer
+      if (!told.how || !/^\/console\/projects\/[^/]+$/.test(path)) return answer
+      const project = answer as { services: { kind: string }[] }
+      return { ...project, services: project.services.map((s) => (s.kind === "database" ? { ...s, ...told.how } : s)) }
     },
   }
 })
@@ -33,7 +34,7 @@ vi.mock("@/lib/api-server", async (original) => {
 beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
-  silent.docker = false
+  told.how = null
   restored.last = null
   resetSampleStore()
   api.mockImplementation(backend)
@@ -113,11 +114,49 @@ it("backs up now", async () => {
   expect(router.refresh).toHaveBeenCalled()
 })
 
-it("says Unknown when Docker doesn't answer", async () => {
-  silent.docker = true
+it.each([
+  [{ state: "unknown" }, "Can't be checked now"],
+  [{ state: "unknown", busy: "starting" }, "Starting"],
+  [{ state: "stopped" }, "Stopped"],
+  [{ state: "stopped", crashing: true, problems: [{ what: "Keeps crashing", at: null, deployment: "", still: null }] }, "Keeps crashing"],
+])("says how it is, as the list does: %j", async (how, words) => {
+  told.how = how
   await open("harbor-cafe", "db-harbor")
-  expect(screen.getByText("Unknown")).toBeInTheDocument()
+  expect(screen.getByText(words)).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Show connection details" })).toBeInTheDocument()
+})
+
+it("restarts it, and asks before it stops it", async () => {
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Restart" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/restart", { method: "POST" })
+  await userEvent.click(screen.getByRole("button", { name: "Actions for database" }))
+  await userEvent.click(screen.getByRole("menuitem", { name: "Stop" }))
+  const question = screen.getByRole("alertdialog", { name: "Stop database?" })
+  expect(question).toHaveAccessibleDescription("Apps that use it stop working until it is started again.")
+  expect(api).not.toHaveBeenCalledWith("/databases/db-harbor/stop", { method: "POST" })
+  await userEvent.click(within(question).getByRole("button", { name: "Stop" }))
+  expect(api).toHaveBeenCalledWith("/databases/db-harbor/stop", { method: "POST" })
+})
+
+it("only starts one that is stopped, and nothing while it is restored", async () => {
+  told.how = { state: "stopped" }
+  const { unmount } = await open("harbor-cafe", "db-harbor")
+  expect(screen.getByRole("button", { name: "Start" })).toBeEnabled()
+  expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument()
+  unmount()
+  told.how = { busy: "restoring" }
+  await open("harbor-cafe", "db-harbor")
+  expect(screen.getByRole("button", { name: "Restart" })).toBeDisabled()
+})
+
+it("leads to where the time of its backups is set", async () => {
+  await backend("/databases", { method: "POST", body: { name: "fresh", engine: "postgres", version: "17", environment_id: "harbor-cafe:production" } })
+  const made = (await backend<{ id: string; name: string }[]>("/databases")).find((d) => d.name === "fresh")!
+  await open("harbor-cafe", made.id)
+  expect(within(screen.getByText(/^No backups yet/)).getByRole("link", { name: "project's settings" }))
+    .toHaveAttribute("href", "/projects/harbor-cafe/settings/schedule")
 })
 
 it("connects an app of the environment", async () => {

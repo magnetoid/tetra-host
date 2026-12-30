@@ -33,6 +33,16 @@ export type Deployment = {
 /** `id` places a new service there. */
 export type Environment = { id: string; slug: string; name: string; kind: "production" | "staging" | "preview" }
 
+/** What is wrong with a service, in a few words. */
+export type Problem = {
+  what: string
+  /** Which deployment failed and when. Null and empty when it isn't about a deployment. */
+  at: string | null
+  deployment: string
+  /** When the version was deployed that runs all the same. */
+  still: string | null
+}
+
 export type Service = {
   id: string
   kind: "app" | "database"
@@ -50,17 +60,31 @@ export type Service = {
   everRan: boolean
   /** A new version of the app is on its way. False for databases. */
   deploying: boolean
-  /** Docker starts it again and again, because it keeps stopping. */
+  /** The deployment that waits or works. It can be cancelled until its image is built. */
+  coming: { deployment: string; canCancel: boolean } | null
+  /** Nothing of it runs: Docker starts it again and again, because it keeps stopping. */
   crashing: boolean
   /** Since when visitors see the version that is live. Null for databases, and for an app that never was. */
   liveSince: string | null
+  /** What is being done with it. Nothing is wrong meanwhile. */
+  busy: "restoring" | "starting" | "deploying" | null
+  /** The first is how it is now, a failed deployment comes after that. */
+  problems: Problem[]
 }
 
 /** One of the containers an app is made of. */
-export type Part = { name: string; image: string; state: Service["state"] }
+export type Part = {
+  name: string
+  image: string
+  /** `finished` did its work and ended, `failed` ended with an error, `paused` stands still since a backup. */
+  state: Service["state"] | "crashing" | "paused" | "failed" | "finished"
+}
 
-/** `GET /console/projects/{slug}/apps/{app}`. `partsNote` says why the parts can't be told now. */
-export type AppDetail = { service: Service; live: Deployment | null; parts: Part[]; partsNote: string }
+/**
+ * `GET /console/projects/{slug}/apps/{app}`. `partsNote` says why the parts can't be told now, `waiting` whether its
+ * variables were changed since it was deployed, null when nobody knows.
+ */
+export type AppDetail = { service: Service; live: Deployment | null; parts: Part[]; partsNote: string; waiting: boolean | null }
 
 export type ProjectSummary = {
   slug: string
@@ -69,7 +93,15 @@ export type ProjectSummary = {
   /** Unknown when the server couldn't be asked. */
   state: "live" | "stopped" | "unknown" | "empty"
   deployments: Deployment[]
+  mainApp: string | null
+  /** What is being done with its main app. */
+  busy: Service["busy"]
+  /** Of all services in production, those of the main app first. */
+  problems: ProjectProblem[]
 }
+
+/** `ref` finds the service's own page. */
+export type ProjectProblem = Problem & { service: string; kind: Service["kind"]; ref: string; main: boolean }
 
 export type ProjectDetail = {
   slug: string
@@ -113,6 +145,12 @@ export type Variables = {
   readOnly: boolean
   /** Services whose details a value can take over, written as ${{service.field}}. */
   references: { service: string; fields: string[] }[]
+  /** Whether the app runs with others than these. Null when nobody knows. */
+  waiting: boolean | null
+  /** The commit to deploy to apply them without newer code. Empty when there is none. */
+  applies: string
+  /** Those to enter again: they can't be read or filled in, and a deployment would fail. */
+  unreadable: string[]
 }
 
 /** `GET /console/projects/{slug}/cron-jobs`. `ok` is false when the last run failed; `detail` says how it went. */

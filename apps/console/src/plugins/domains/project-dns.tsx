@@ -54,7 +54,7 @@ export async function ProjectDnsTab({ project: { slug }, searchParams }: Project
           <h2 id="no-project-dns" className="text-base font-semibold">No domain in this project yet</h2>
           <p className="mt-1.5 text-muted-foreground">
             {"A domain shows here as soon as it opens one of this project's apps. "}
-            <Link href={`/projects/${encodeURIComponent(slug)}/domains`} className="text-link hover:underline">Add one</Link>
+            <Link href={`/projects/${encodeURIComponent(slug)}/domains`} className="text-link underline">Add one</Link>
           </p>
         </section>
       )}

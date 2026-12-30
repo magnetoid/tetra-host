@@ -32,6 +32,7 @@ class SafeHost(FakeHost):
     labels = {}
     attached = False
     valid_pgdata = True
+    full = False
     image_id = IMAGE
     kong_count = 1
     options = None
@@ -51,12 +52,14 @@ class SafeHost(FakeHost):
             return 0, 'attached' if self.attached else '', ''
         if args[:2] == ['run', '--rm'] and any(f'src={self.restore},dst=/pg,' in a for a in args):
             return (0, '', '') if self.valid_pgdata else (1, '', 'invalid PGDATA')
+        if self.full and args[:2] == ['run', '--rm'] and any(a.endswith(':/to') for a in args):
+            return 1, '', 'No space left on device'
         return await super().__call__(argv, stdin, env)
 
 
 @pytest.mark.parametrize('condition', [
     'missing', 'wrong_tenant', 'wrong_run', 'wrong_source', 'attached', 'bad_pgdata',
-    'image_drift', 'driver_alias', 'existing_target', 'valid',
+    'image_drift', 'driver_alias', 'existing_target', 'full_disk', 'valid',
 ])
 def test_safe_stage_and_cutover(actions_on, condition):
     fake = SafeHost()
@@ -80,6 +83,7 @@ def test_safe_stage_and_cutover(actions_on, condition):
                     'tetra.import.kind': 'verified-postgres-restore',
                 }
             fake.attached = condition == 'attached'
+            fake.full = condition == 'full_disk'
             fake.valid_pgdata = condition != 'bad_pgdata'
             if condition == 'image_drift':
                 fake.image_id = 'sha256:' + 'c' * 64
@@ -97,7 +101,14 @@ def test_safe_stage_and_cutover(actions_on, condition):
             else:
                 assert (await _run(run_id)).state == 'failed'
                 assert 'mtio-staging' not in fake.stacks
-                assert not any(a[:2] == ['volume', 'create'] for a in fake.calls)
+                made = any(a[:2] == ['volume', 'create'] for a in fake.calls)
+                assert made == (condition == 'full_disk')
+                # What a copy that failed left is the import's own, so it can be planned again. The
+                # trial then says what to clear.
+                if made:
+                    again = await _plan(importer, tenant)
+                    await _act(importer, tenant, again, 'stage')
+                    assert 'Remove old trial volumes' in (await _run(again)).error
             with pytest.raises(ImporterError, match='PostgreSQL cutover'):
                 await _act(importer, tenant, run_id, 'cutover')
             assert not any(a[:4] == ['compose', '-p', UUID, 'stop'] for a in fake.calls)

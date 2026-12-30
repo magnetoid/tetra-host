@@ -1,16 +1,7 @@
-import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 
+import { expectGood } from "./good"
 import { expect, test } from "./start"
-
-/** It fits, and people who can't see it can use it. */
-async function expectGood(page: Page) {
-  const [content, window_] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
-  expect(content).toBe(window_)
-  const { violations } = await new AxeBuilder({ page }).analyze()
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical")
-  expect(serious.map((v) => [v.id, v.nodes.map((n) => n.target.join(" "))])).toEqual([])
-}
 
 const services = (page: Page) => page.getByRole("region", { name: "Services" })
 const row = (page: Page, name: string) => services(page).getByRole("listitem").filter({ hasText: name })
@@ -76,6 +67,10 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
 
       await row(page, "cafe-blog").getByRole("button", { name: "Actions for cafe-blog" }).click()
       await page.getByRole("menuitem", { name: "Stop", exact: true }).click()
+      const stop = page.getByRole("alertdialog", { name: "Stop cafe-blog?" })
+      await expect(stop).toContainText("Nobody can open it until it is started again.")
+      await expectGood(page)
+      await stop.getByRole("button", { name: "Stop" }).click()
       await expect(page.getByRole("menu")).toHaveCount(0)
       await expect(row(page, "cafe-blog").getByText("Stopped")).toBeVisible()
       await row(page, "cafe-blog").getByRole("button", { name: "Actions for cafe-blog" }).click()

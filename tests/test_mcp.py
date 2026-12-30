@@ -506,6 +506,30 @@ def test_list_env_references_is_a_read_tool():
     assert "blog-db" in response["result"]["content"][0]["text"]
 
 
+WAITS = {"waiting": True, "applies": "abc123", "unreadable": []}
+
+
+def test_an_ai_app_learns_how_to_apply_variables_without_newer_code():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            assert request.url.path == "/api/v1/deploys/blog/env/waiting"
+            return httpx.Response(200, json=WAITS)
+        return httpx.Response(200, json=[])
+
+    ask = _rpc("tools/call", {"name": "variables_waiting", "arguments": {"project": "blog"}})
+    answer = MCPServer(make_client(handler)).handle_message(ask)["result"]  # read-only is enough
+    assert not answer.get("isError") and json.loads(answer["content"][0]["text"]) == WAITS
+
+    arguments = {"project": "blog", "key": "LOG", "value": "debug", "confirm": True}
+    saved = MCPServer(make_client(handler), allow_writes=True).handle_message(
+        _rpc("tools/call", {"name": "set_env_var", "arguments": arguments})
+    )["result"]
+    assert json.loads(saved["content"][0]["text"]) == {
+        "project": "blog", "key": "LOG", "saved": True, "applies": "on the next deploy, not on a restart",
+        "redeploy_app_with_commit": "abc123",
+    }
+
+
 def test_mcp_lists_plugins_but_cannot_switch_them():
     def handler(request: httpx.Request) -> httpx.Response:
         assert (request.method, request.url.path) == ("GET", "/api/v1/plugins")

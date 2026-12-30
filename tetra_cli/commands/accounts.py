@@ -7,6 +7,7 @@ from tetra_cli import panel
 from tetra_cli.client import TetraClient, TetraError
 from tetra_cli.commands.team import print_link
 from tetra_cli.output import c, die, print_table, status_color, utc_minute
+from tetra_cli.service_words import problem_line
 
 
 def cmd_plans_list(args: argparse.Namespace) -> int:
@@ -182,6 +183,9 @@ def cmd_accounts_show(args: argparse.Namespace) -> int:
         print_table(["PROJECT", "ADDRESS", "STATE"], [
             [p["name"], p["address"] or "", status_color(p["state"])] for p in account["project_list"]
         ])
+        for p in account["project_list"]:
+            for problem in p.get("problems", []):
+                print(c(f"  {p['name']}, {problem['service']}: {problem_line(problem)}", "31"))
     return 0
 
 

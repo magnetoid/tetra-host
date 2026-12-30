@@ -10,8 +10,21 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db.session import close_db, init_db, session_scope
 from app.models import Deployment, ImportRun, Tenant
-from app.models.import_run import IMPORT_LIVE, IMPORT_PLANNED, IMPORT_ROLLED_BACK, IMPORT_STAGED
-from app.modules.importers.compose import ComposeImportError, build_stack, detect_routes
+from app.models.import_run import (
+    IMPORT_ENDED,
+    IMPORT_LIVE,
+    IMPORT_PLANNED,
+    IMPORT_ROLLED_BACK,
+    IMPORT_STAGED,
+)
+from app.modules.importers.compose import (
+    MADE_BY,
+    ComposeImportError,
+    ImportPlan,
+    Route,
+    build_stack,
+    detect_routes,
+)
 from app.modules.importers.service import STAGE_PORT_OFFSET, CoolifyImporter
 from app.services.docker_engine import DockerEngine
 
@@ -85,6 +98,7 @@ class RoutedHost:
         self.running = {RUUID}
         self.images = {f"{RUUID}:8d1eea37"}
         self.probes: list[tuple[int, str | None]] = []
+        self.marks: dict[str, str] = {}
 
     async def __call__(self, argv, stdin, env):
         args = argv[1:]
@@ -97,10 +111,16 @@ class RoutedHost:
         if args[0] == "tag":
             self.images.add(args[2])
             return 0, "", ""
+        if args[0] == "ps":
+            return 0, "".join(f"{name}\t{mark}\n" for name, mark in self.marks.items()), ""
+        if args[:2] == ["volume", "ls"]:
+            return 0, "", ""
         if args[:3] == ["port", "coolify-proxy", "443/tcp"]:
             return 0, "127.0.0.1:8445\n", ""
         if args[0] == "compose":
             project, verb = args[2], args[3]
+            if verb == "-f":
+                self.marks[project] = yaml.safe_load(stdin)["services"][WEB]["labels"][MADE_BY]
             if verb in ("-f", "start"):
                 self.running.add(project)
             elif verb in ("stop", "down"):
@@ -168,11 +188,20 @@ def test_routed_app_plan_stage_cutover_rollback(monkeypatch, infer):
         async with session_scope() as session:
             dep = await session.scalar(select(Deployment).where(Deployment.project == "morpheus-direct"))
             dep_view = (dep.domain, dep.port)
+        # The operator's nginx leads the old address to the port, also after the app was removed.
+        async with session_scope() as session:
+            session.add(ImportRun(
+                tenant_id=tenant_id, source_ref="other00", project="gone", state=IMPORT_ENDED,
+                summary={"routes": [{"service": "web", "host_port": 9201, "hosts": ["gone.example"]}]},
+            ))
+            await session.flush()
+            detected = ImportPlan(routes=[Route(WEB, 3000, ("next.example",))])
+            [following] = await importer._allocate_routes(session, detected)
         rolled = await act(tenant_id, run_id, "rollback")
         await close_db()
-        return planned, staged, live, running_after_cutover, dep_view, rolled
+        return planned, staged, live, running_after_cutover, dep_view, rolled, following
 
-    planned, staged, live, running_after_cutover, dep_view, rolled = asyncio.run(main())
+    planned, staged, live, running_after_cutover, dep_view, rolled, following = asyncio.run(main())
 
     state, summary = planned
     assert state == IMPORT_PLANNED
@@ -194,6 +223,7 @@ def test_routed_app_plan_stage_cutover_rollback(monkeypatch, infer):
     )
     assert RUUID not in running_after_cutover and "morpheus-direct" in running_after_cutover
     assert dep_view == ("morpheus.direct", 9200)
+    assert following["host_port"] == 9202
 
     assert rolled[0] == IMPORT_ROLLED_BACK, rolled[1]
     assert RUUID in fake.running and "morpheus-direct" not in fake.running

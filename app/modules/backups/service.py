@@ -149,9 +149,10 @@ async def set_plan(
     """What exists keeps its own dates. The new ones count from the next backup on."""
     await environment(session, tenant_id, environment_id)
     known = set(await stacks_in(session, tenant_id, environment_id))
-    if unknown := sorted(set(paused_apps) - known):
-        raise Refused(f"There is no app called {unknown[0]} here.", 422)
     plan = await session.get(BackupPlan, environment_id)
+    # One that is in the plan already may be gone since, and that mustn't hold up a new time.
+    if unknown := sorted(set(paused_apps) - known - set(plan.paused if plan else [])):
+        raise Refused(f"There is no app called {unknown[0]} here.", 422)
     if plan is None:
         plan = BackupPlan.default(environment_id, tenant_id)
         session.add(plan)

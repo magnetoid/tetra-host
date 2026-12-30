@@ -1,25 +1,31 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { appTab } from "@/test/app-pages"
-import { now } from "@/test/deployments"
+import { now, ready } from "@/test/deployments"
+import { offered } from "@/test/menu"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
+import { app, project } from "@/test/services"
+
+import { LiveVersion } from "./live-version"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 const refused = vi.hoisted(() => ({ path: "", role: "", parts: "" }))
+const told = vi.hoisted(() => ({ busy: "" }))
 vi.mock("@/lib/api-server", async (original) => {
   const real = await original<typeof import("@/lib/api-server")>()
   return {
     ...real,
     api: async (path: string, init?: object) => {
       if (refused.path && path.includes(refused.path)) throw new ApiError(502, { detail: "Analytics is down" })
-      const body = await real.api<{ person?: object }>(path, init)
+      const body = await real.api<{ person?: object; services?: object[] }>(path, init)
+      if (told.busy && body.services) return { ...body, services: body.services.map((s) => ({ ...s, busy: told.busy })) }
       if (refused.parts && path.includes("/apps/")) return { ...body, parts: [], partsNote: refused.parts }
       return refused.role && path === "/meta/capabilities" ? { ...body, person: { ...body.person, role: refused.role } } : body
     },
@@ -31,6 +37,7 @@ beforeEach(() => {
   vi.stubEnv("TETRA_SAMPLE_DATA", "1")
   vi.clearAllMocks()
   Object.assign(refused, { path: "", role: "", parts: "" })
+  told.busy = ""
   resetSampleStore()
   api.mockImplementation(backend)
 })
@@ -59,7 +66,7 @@ it("shows what is live", async () => {
 it.each([
   ["running", "Live"],
   ["stopped", "Stopped"],
-  ["unknown", "The server can't say if this is running"],
+  ["unknown", "Can't be checked now"],
 ])("says so when the app is %s", async (state, heading) => {
   await open("harbor-cafe")
   cleanup()
@@ -105,6 +112,30 @@ it("offers nothing for a past version that is the same as the live one", async (
   await userEvent.click(screen.getByRole("button", { name: /^Allergy labels on the menu, live from/ }))
   expect(screen.getByText(/The same version is live now\./)).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /Roll back|Build this/ })).not.toBeInTheDocument()
+})
+
+it("says in the header what failed, while the card tells about the version that runs", async () => {
+  await open("field-notes")
+  const header = within(document.querySelector("header")!)
+  expect(document.querySelector("header")).toHaveTextContent("Build failed 15 Dec, 02:24. The version from 7 Dec still runs")
+  expect(header.getByRole("link", { name: "Build failed 15 Dec, 02:24" })).toHaveAttribute("href", expect.stringMatching(/apps\/web\/deployments\?id=d\d+$/))
+  expect(screen.getByRole("heading", { level: 2, name: "Live" })).toBeInTheDocument()
+})
+
+it("says that it keeps crashing, and leads to its log", async () => {
+  await open("harbor-cafe")
+  cleanup()
+  Object.assign(stored("harbor-cafe").services[0], { state: "stopped", wrong: "Keeps crashing" })
+  await open("harbor-cafe")
+  expect(screen.getByRole("heading", { level: 2, name: "Keeps crashing" })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Keeps crashing" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/logs")
+})
+
+it("says so also while the version that should end it is on its way", () => {
+  const crashing = app({ busy: "deploying", state: "stopped", crashing: true })
+  render(<LiveVersion project="shop" environment={project([]).environment} service={crashing} live={ready("abc", 2)} />)
+  const heading = screen.getByRole("heading", { level: 2, name: "Keeps crashing" })
+  expect(heading.querySelector("[aria-hidden]")).toHaveClass("bg-status-err")
 })
 
 it("explains a failure and leads to its log", async () => {
@@ -171,9 +202,9 @@ it("doesn't offer to make another app of a preview live: that is always the main
 it("leads to the log when the first deployment failed", async () => {
   const notes = stored("field-notes")
   notes.deployments = notes.deployments.filter((d) => d.outcome !== "ready")
-  notes.services[0].everRan = false
+  Object.assign(notes.services[0], { everRan: false, state: "stopped" })
   await open("field-notes")
-  expect(screen.getByText("Not live yet")).toBeInTheDocument()
+  expect(document.querySelector("header")).toHaveTextContent("Build failed 15 Dec, 02:24. Nothing is live yet")
   expect(screen.getByRole("heading", { name: "Nothing is live yet" })).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "See the last deployment" }))
     .toHaveAttribute("href", `/projects/field-notes/apps/web/deployments?id=${notes.deployments[0].id}`)
@@ -186,7 +217,7 @@ describe("the parts", () => {
   it("are listed with how each is", async () => {
     await open("old-journal")
     expect(parts()).toEqual([
-      "appweb:2Running", "dbpostgres:17Running", "mailerregistry.example/mailer:1Stopped",
+      "appweb:2Running", "dbpostgres:17Running", "migrateregistry.example/web:1Finished",
     ])
   })
 
@@ -211,33 +242,67 @@ it("shows this app's own errors", async () => {
   expect(await screen.findByText("None since the last deployment")).toBeInTheDocument()
 })
 
-describe("start, stop and restart", () => {
+describe("what can be done with it", () => {
   const actions = () => screen.queryByRole("button", { name: "Actions for web" })
-
-  it("are in the header of an app that isn't from Git", async () => {
-    await open("old-journal")
+  const inMenu = async () => {
     await userEvent.click(actions()!)
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Start", "Stop", "Restart"])
-    await userEvent.click(screen.getByRole("menuitem", { name: "Restart" }))
+    return offered()
+  }
+
+  it("is in the header: a button, and the rest beside it", async () => {
+    await open("harbor-cafe")
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument()
+    expect(await inMenu()).toEqual(["Restart", "Stop"])
+    cleanup()
+    await open("old-journal")
+    expect(await inMenu()).toEqual(["Stop"])
+    await userEvent.keyboard("{Escape}")
+    await userEvent.click(screen.getByRole("button", { name: "Restart" }))
     expect(api).toHaveBeenCalledWith("/apps/web/restart", { method: "POST" })
   })
 
-  it("aren't for one from Git, nor for members", async () => {
-    await open("harbor-cafe")
+  it("is only Deploy for members and in a preview", async () => {
+    await open("harbor-cafe", { env: "new-menu" })
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument()
     expect(actions()).not.toBeInTheDocument()
     cleanup()
     refused.role = "member"
-    await open("old-journal")
+    await open("harbor-cafe")
+    expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument()
     expect(actions()).not.toBeInTheDocument()
+    cleanup()
+    await open("old-journal")
+    expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument()
     expect(within(screen.getByRole("navigation", { name: "App" })).getAllByRole("link")).toHaveLength(5)
   })
 })
 
-it("stays current", async () => {
+it("says that changes to its variables wait", async () => {
+  await open("harbor-cafe")
+  expect(screen.queryByText(/Its variables were changed/)).not.toBeInTheDocument()
+  cleanup()
+  await backend("/console/projects/harbor-cafe/variables?env=production&app=web", {
+    method: "PUT", body: { variables: [{ key: "SITE_NAME", value: "Cafe", secret: false }] },
+  })
+  await open("harbor-cafe")
+  expect(screen.getByText(/Its variables were changed. The app gets them with its next deployment/)).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "See the variables" })).toHaveAttribute("href", "/projects/harbor-cafe/apps/web/variables")
+  cleanup()
+  // A preview follows the variables of its app, and nothing is done about that here.
+  await open("harbor-cafe", { env: "new-menu" })
+  expect(screen.queryByText(/Its variables were changed/)).not.toBeInTheDocument()
+})
+
+it.each([
+  ["every half minute", "", 30],
+  ["every few seconds while a backup is restored", "restoring", 3],
+  ["every few seconds while a template is installed", "deploying", 3],
+])("stays current, %s", async (_, busy, seconds) => {
   vi.useRealTimers() // Only the date is made up in this file.
   vi.useFakeTimers({ now })
+  told.busy = busy
   await open("harbor-cafe")
-  await act(() => vi.advanceTimersByTimeAsync(29_000))
+  await act(() => vi.advanceTimersByTimeAsync((seconds - 1) * 1000))
   expect(router.refresh).not.toHaveBeenCalled()
   await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(router.refresh).toHaveBeenCalledTimes(1)

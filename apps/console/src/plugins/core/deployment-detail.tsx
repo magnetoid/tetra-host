@@ -84,7 +84,8 @@ export function DeploymentDetail({
 
   const live = d.id === liveId || (d !== deployment && d.status === "ready")
   const build = d.steps.find((s) => s.name === "build")
-  const canCancel = running && !gone && (build?.state === "waiting" || build?.state === "running")
+  // Until its image is built. One that waits for its turn has no steps yet, and a rollback builds nothing.
+  const canCancel = running && !gone && d.kind !== "rollback" && (!build || build.state === "waiting" || build.state === "running")
   const from = [d.branch && `${d.branch} branch`, d.commit && `commit ${shortCommit(d.commit)}`, d.author && `by ${d.author}`]
   return (
     <section ref={ref} aria-label="Chosen deployment" className="min-w-0 scroll-mt-4">

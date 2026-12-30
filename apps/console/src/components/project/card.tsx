@@ -13,6 +13,7 @@ export async function Card<T>({
   project,
   segment,
   app,
+  ofMainApp = false,
   children,
 }: {
   title: string
@@ -20,6 +21,8 @@ export async function Card<T>({
   segment: string
   /** For a card about one app. */
   app?: string
+  /** For a card about the main app, which has to say so when there are more. */
+  ofMainApp?: boolean
   children: (data: T) => ReactNode
 }) {
   let body: ReactNode
@@ -35,7 +38,12 @@ export async function Card<T>({
   }
   return (
     <Frame>
-      <h3 className="mb-1.5 text-base font-semibold">{title}</h3>
+      <div className="mb-1.5 flex items-baseline gap-2">
+        <h3 className="text-base font-semibold">{title}</h3>
+        {ofMainApp && project.services.filter((s) => s.kind === "app").length > 1 && (
+          <span className="min-w-0 truncate text-[13px] text-muted-foreground">{project.mainApp}</span>
+        )}
+      </div>
       {body}
     </Frame>
   )

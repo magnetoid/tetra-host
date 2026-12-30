@@ -28,6 +28,14 @@ const SAID: Record<string, string> = {
   unknown: "Couldn't be checked",
 }
 
+/** One that couldn't be asked for may well be there. */
+const TONE: Record<string, string> = {
+  ok: "text-status-ok",
+  missing: "text-status-err",
+  different: "text-status-err",
+  unknown: "text-status-warn",
+}
+
 /** The records mail needs in DNS, and how each stands. */
 export function MailRecords({
   detail, keptHere, canChange, send,
@@ -77,7 +85,7 @@ export function MailRecords({
               <div className="flex flex-wrap items-baseline gap-x-3">
                 <span className="font-medium">{kindOf(r)}</span>
                 <span className="text-[13px] text-muted-foreground">{WHY[kindOf(r)]}.</span>
-                <span className={`ml-auto text-[13px] font-medium ${state === "ok" ? "text-status-ok" : "text-status-err"}`}>{SAID[state]}</span>
+                <span className={`ml-auto text-[13px] font-medium ${TONE[state]}`}>{SAID[state]}</span>
               </div>
               <Line label="Type" text={r.type === "MX" ? "MX, priority 10" : r.type} />
               <Line label="Name" text={r.name} copy={!keptHere && state !== "ok" ? `name of the ${r.type} record ${r.name}` : ""} />

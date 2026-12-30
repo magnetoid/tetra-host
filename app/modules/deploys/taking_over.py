@@ -14,16 +14,20 @@ from app.models.deployment import STATUS_READY, Deployment, utc_now
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppConfig
-from app.modules.deploys.records import history
+from app.modules.deploys.records import history, was_live
 from app.modules.deploys.steps import StepLog
 from app.modules.deploys.tools import Tools
+from app.modules.deploys.variables_seen import started_with
 from app.modules.deploys.version import Version
+from app.services.app_turns import no_button_works
 from app.services.app_volumes import AppVolumes
 from app.services.docker_engine import DockerEngineError
 from app.services.edge import app_hostname, edge_enabled
 from app.services.edge_status import edge_status
 from app.services.health import HealthCheckFailed, HealthCheckStopped
+from app.services.placement import ensure_nothing_there
 from app.services.registry import is_registry_qualified
+from app.services.stack_names import STARTING
 from app.services.tenant_network import tenant_network_name
 from app.services.volume_filling import VolumeFilling, room_for_volumes
 
@@ -33,10 +37,13 @@ WENT_BACK = (
     "The new version didn't answer after it took over, so the last working version is back. "
     "The files stay as the new version left them."
 )
+LOST = "! the variables that version had aren't known any more, so it gets the ones that are saved"
 STAYS_UP = (
     "The new version didn't answer after it took over. There is no earlier version to go back to, "
     "so it stays up."
 )
+
+PANELS_LABELS = ("tetra", "com.docker.compose")
 
 
 class StaysUp(DockerEngineError):
@@ -46,7 +53,7 @@ class StaysUp(DockerEngineError):
 def health_copy_name(project: str, deployment_id: str) -> str:
     """The stack that a new version is tried in. Known by the deployment, so that one left behind
     by a restart of the panel can be found."""
-    return f"{project}_next-{deployment_id[:8]}"
+    return f"{project}{STARTING}{deployment_id[:8]}"
 
 
 class TakingOver:
@@ -64,8 +71,12 @@ class TakingOver:
             await say("→ joining the private network shared with this team's databases")
         if running.is_removed(deployment_id):
             raise running.AppRemoved
+        await self._refuse_labels(image)
         steps.start("health")
         await self._try_beside(deployment_id, version, config, say)
+        # What fails now isn't the check's fault.
+        steps.finish()
+        await self._refuse_strangers(tenant_id, project, settings_of)
         steps.start("live")
         if warning := await self.prepare_edge():
             await say(warning)
@@ -75,6 +86,27 @@ class TakingOver:
             await say(warning)
         steps.finish()
         return address
+
+    async def _refuse_labels(self, image: str) -> None:
+        """A container gets the labels of its image too. The router and Compose go by theirs, which
+        only the panel sets."""
+        label = next((key for key in await self.tools.engine.labels_of(image) if key.startswith(PANELS_LABELS)), None)
+        if label:
+            raise DockerEngineError(
+                message=f"The app's image has the label '{label}'. Labels that begin with "
+                f"{' or '.join(PANELS_LABELS)} are the panel's own. Remove it from the Dockerfile, "
+                "or use another base image.",
+                code=422,
+            )
+
+    async def _refuse_strangers(self, tenant_id: str | None, project: str, settings_of: str) -> None:
+        """What runs under the name of an app that never was live must be its own. That was asked when
+        the app got its name, but a build takes minutes. From here on this version may be removed
+        again when it can't be started, so nothing else may be there."""
+        async with session_scope() as session:
+            if await was_live(session, tenant_id, project):
+                return
+        await ensure_nothing_there(self.tools.engine, tenant_id, project, volumes_of=settings_of)
 
     async def _try_beside(
         self, deployment_id: str, version: Version, config: AppConfig,
@@ -144,8 +176,10 @@ class TakingOver:
             await filling.new_ones(version.project, version.image, version.volumes, say=say, check=check)
             await self._start(deployment_id, version)
         else:
+            ran = None
             try:
                 async with self._with_files(tenant_id, version, say, check) as fresh:
+                    ran = await self._what_runs(version.project)
                     await self._start(deployment_id, version, fresh)
                     if any(v.attached for v in version.volumes):
                         await say("→ checking the new version with the app's files")
@@ -158,12 +192,14 @@ class TakingOver:
                 raise running.AppRemoved from None
             except HealthCheckFailed as exc:
                 await say(f"✗ {exc}")
-                await self._go_back(deployment_id, tenant_id, version, say, check)
+                await self._go_back(deployment_id, tenant_id, version, ran, say, check)
         return f"{version.project}.{self.tools.base_domain}" if self.tools.base_domain else ""
 
     async def _start(
         self, deployment_id: str, version: Version, fresh: dict[str, str] | None = None
     ) -> None:
+        """After a Stop that is still working: it would stop this version."""
+        await no_button_works(version.project)
         check = running.ends_with_app(deployment_id)
         check()
         await self.tools.engine.deploy_public_stack(version.project, version.compose(public=True, fresh=fresh), {})
@@ -189,11 +225,31 @@ class TakingOver:
         ) as fresh:
             yield fresh
 
+    async def _what_runs(self, project: str) -> tuple[str, dict[str, str]] | None:
+        """The image and the variables of the version that is about to be replaced, in case it has to
+        come back. Once its container is gone, nobody knows them."""
+        try:
+            return await self.tools.engine.started_with(project)
+        except DockerEngineError as exc:
+            logger.warning("what '%s' was started with couldn't be read: %s", project, exc)
+            return None
+
+    async def _stays(self, version: Version) -> bool:
+        """Whether the new version is what is there after the last one couldn't be started. When Docker
+        is silent it was the last that was seen to run."""
+        try:
+            now = await self.tools.engine.started_with(version.project)
+        except DockerEngineError:
+            return True
+        return now is not None and now[0] == version.image
+
     async def _go_back(
         self, deployment_id: str, tenant_id: str | None, version: Version,
-        say: Callable[[str], Awaitable[None]], check: Callable[[], None],
+        ran: tuple[str, dict[str, str]] | None, say: Callable[[str], Awaitable[None]],
+        check: Callable[[], None],
     ) -> None:
-        """Always raises: this deployment has failed, whatever runs in the end."""
+        """Always raises: this deployment has failed, whatever runs in the end. The last version gets
+        the variables that it ``ran`` with: the new ones may be what broke this one."""
         last = await self._last_working(tenant_id, version.project, but=deployment_id)
         check()
         if last is None:
@@ -201,17 +257,26 @@ class TakingOver:
             raise StaysUp(message=STAYS_UP, code=502)
         await say(f"→ putting the last working version back ({last.commit[:7] or last.image})")
         older = replace(version, image=last.image, port=last.port)
+        # After a restart of the panel the container may have been that of the new version already.
+        its_own = ran is not None and ran[0] == last.image
+        if ran is not None and its_own:
+            older = replace(older, env=ran[1])
+        else:
+            await say(LOST)
         try:
             async with self._with_files(tenant_id, older, say, check) as fresh:
                 await self._start(deployment_id, older, fresh)
         except DockerEngineError as exc:
-            raise DockerEngineError(
+            failed = StaysUp if await self._stays(version) else DockerEngineError
+            raise failed(
                 message="The new version didn't answer after it took over, and the last working "
                 f"version couldn't be started: {exc}", code=502,
             ) from exc
         async with session_scope() as session:
             if (row := await session.get(Deployment, last.id)) is not None:
                 row.live_at = utc_now()
+            if not its_own:
+                await started_with(session, last.id, older.env)
         await self.connect_domains(tenant_id, version.project)
         raise DockerEngineError(message=WENT_BACK, code=502)
 

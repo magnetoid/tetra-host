@@ -3,23 +3,23 @@ import { cookies } from "next/headers"
 import { AddApp } from "@/components/project/add-app"
 import { ServiceGroup, ServiceRows, type ServiceRow } from "@/components/project/service-group"
 import { ServiceMenu } from "@/components/project/service-menu"
-import { isWell, labelOf } from "@/components/project/service-state"
+import { pageOf } from "@/components/project/service-page"
+import { stateOf } from "@/components/project/service-state"
 import { StaysCurrent } from "@/components/project/use-refresh-while"
 import { Card } from "@/components/ui/card"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
-import { canChangeServices, getCapabilities, newServices } from "@/lib/capabilities"
+import { getCapabilities, newServices, rightsIn } from "@/lib/capabilities"
 import { overviewView, VIEW_COOKIE } from "@/lib/overview-view"
 
 import type { ProjectScreenProps } from "../registry"
 import { KeptDataGroup } from "./kept-data"
 import { MapScreen } from "./map-screen"
 import { OverviewSwitch } from "./overview-switch"
-import { pageOf } from "./service-page"
 
 /** All the project's services and how each is doing, as a list or a map, then what plugins say about the project. */
 export async function OverviewScreen(props: ProjectScreenProps) {
-  const { project, searchParams, cards, pluginServices } = props
+  const { project, searchParams, cards, useCards, pluginServices } = props
   const { slug, environment, services, mainApp, keptData } = project
   const [capabilities, remembered] = await Promise.all([getCapabilities(), cookies()])
   const production = environment.kind === "production"
@@ -34,6 +34,7 @@ export async function OverviewScreen(props: ProjectScreenProps) {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
           {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
           {kept && <Card className="pt-2">{kept}</Card>}
+          {useCards}
           {production && mainApp && cards}
         </div>
       </div>
@@ -44,7 +45,7 @@ export async function OverviewScreen(props: ProjectScreenProps) {
   const [apps, databases] = [rows("app"), rows("database")]
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <StaysCurrent busy={services.some((s) => s.deploying)} />
+      <StaysCurrent busy={services.some((s) => s.busy)} />
       {!mainApp && <AddApp project={project} newItems={newServices(capabilities, project)} />}
       {(services.length > 0 || keptData.length > 0 || production) && (
         <Card aria-labelledby="services" role="region">
@@ -61,6 +62,7 @@ export async function OverviewScreen(props: ProjectScreenProps) {
           </div>
         </Card>
       )}
+      {useCards}
       {production && mainApp && cards}
     </div>
   )
@@ -81,10 +83,7 @@ function rowOf(project: ProjectDetail, service: Service, capabilities: Capabilit
         </a>
       </>
     ) : detail,
-    state: { good: isWell(service), busy: service.deploying, label: labelOf(service) },
-    // A database's actions are the Databases plugin's, so they go with it.
-    menu: canChangeServices(capabilities, project) && (service.kind === "app" || capabilities.plugins.includes("databases"))
-      ? <ServiceMenu project={project.slug} env={project.environment.slug} service={service} />
-      : null,
+    state: stateOf(project, service, capabilities.items.service_pages),
+    menu: <ServiceMenu project={project.slug} env={project.environment.slug} service={service} rights={rightsIn(capabilities, project)} />,
   }
 }

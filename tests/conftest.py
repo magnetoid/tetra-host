@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,23 @@ def _no_dns(monkeypatch):
     monkeypatch.setattr(git_web, "public_addresses", one)
 
 
+@pytest.fixture(autouse=True)
+def _empty_server(request, monkeypatch):
+    """Nothing runs on the server that the panel didn't start, no image has labels, and nobody asks a
+    real Docker about it. Tests of these questions, and those with a real Docker, use the real ones."""
+    if request.node.path.name.startswith("test_real_"):
+        return
+
+    async def nothing(self) -> set[str]:
+        return set()
+
+    async def none(self, image: str) -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.names_in_use", nothing)
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.labels_of", none)
+
+
 @pytest.fixture
 def client() -> TestClient:
     with TestClient(app) as test_client:
@@ -111,21 +129,44 @@ def authenticated_client(client: TestClient) -> TestClient:
 
 
 # NULLS FIRST and LAST came with SQLite 3.30, an answer from UPDATE and DELETE with 3.35.
-_TOO_NEW = re.compile(r"\bNULLS (FIRST|LAST)\b|^\s*(UPDATE|DELETE)\b.*\bRETURNING\b", re.IGNORECASE | re.DOTALL)
+_TOO_NEW = re.compile(r"\bNULLS (FIRST|LAST)\b|\)\s*FILTER\s*\(", re.IGNORECASE)
+_RETURNING = re.compile(r"^\s*(UPDATE|DELETE)\b.*\bRETURNING\b", re.IGNORECASE | re.DOTALL)
 
 
-@pytest.fixture
-def older_sqlite():
-    """Refuses what the SQLite of enterprise Linux 8 (3.26) wouldn't take. The whole suite also runs on
-    such a system on GitHub; this finds the same on any computer."""
+@contextmanager
+def _refusing(check):
     from sqlalchemy import event
     from sqlalchemy.engine import Engine
 
     def refuse(conn, cursor, statement, parameters, context, executemany):
+        check(statement, parameters, executemany)
+
+    event.listen(Engine, "before_cursor_execute", refuse)
+    try:
+        yield
+    finally:
+        event.remove(Engine, "before_cursor_execute", refuse)
+
+
+@pytest.fixture(autouse=True)
+def no_newer_sql():
+    """Refuses, in every test, what the SQLite of enterprise Linux 8 (3.26) wouldn't take. The whole suite
+    also runs on such a system on GitHub; this finds the same on any computer."""
+    def check(statement, parameters, executemany):
         assert not _TOO_NEW.search(statement), f"SQLite 3.26 doesn't understand: {statement}"
+
+    with _refusing(check):
+        yield
+
+
+@pytest.fixture
+def older_sqlite():
+    """Refuses more, for code that asks for it itself. SQLAlchemy uses RETURNING by its own choice where
+    the SQLite is newer, so not every test can have this."""
+    def check(statement, parameters, executemany):
+        assert not _RETURNING.search(statement), f"SQLite 3.26 doesn't understand: {statement}"
         # Up to 999 values in one statement; 32,766 since 3.32.
         assert executemany or len(parameters or ()) <= 999, f"SQLite 3.26 doesn't take {len(parameters)} values"
 
-    event.listen(Engine, "before_cursor_execute", refuse)
-    yield
-    event.remove(Engine, "before_cursor_execute", refuse)
+    with _refusing(check):
+        yield

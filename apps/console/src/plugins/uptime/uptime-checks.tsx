@@ -65,7 +65,7 @@ export function UptimeChecks({ project, initial }: { project: string; initial: U
         ) : (
           <>the team's webhooks hear of it, but none listens yet. </>
         )}
-        <Link href="/settings/notifications" className="text-link hover:underline">Notifications</Link>
+        <Link href="/settings/notifications" className="text-link underline">Notifications</Link>
       </p>
 
       {checks.length === 0 ? (

@@ -972,6 +972,17 @@
     "request": null,
     "response": "UptimeCardOut"
   },
+  "GET /api/v1/console/projects/{slug}/cards/usage": {
+    "operationId": "api_console_usage_card_api_v1_console_projects__slug__cards_usage_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "UseCardOut"
+  },
   "GET /api/v1/console/projects/{slug}/cards/visitors": {
     "operationId": "api_console_visitors_card_api_v1_console_projects__slug__cards_visitors_get",
     "parameters": [
@@ -1295,6 +1306,15 @@
     ],
     "request": null,
     "response": "list[AppEnvVarSummary]"
+  },
+  "GET /api/v1/deploys/{project}/env/waiting": {
+    "operationId": "api_deploy_env_waiting_api_v1_deploys__project__env_waiting_get",
+    "parameters": [
+      "header:authorization",
+      "path:project!"
+    ],
+    "request": null,
+    "response": "EnvWaitingOut"
   },
   "GET /api/v1/deploys/{project}/references": {
     "operationId": "api_deploy_references_api_v1_deploys__project__references_get",

@@ -28,6 +28,7 @@ from app.modules.apps.unfinished import take_back_unfinished, unfinished_install
 from app.modules.auth.service import AuthService
 from app.modules.databases.service import DatabasesService, run_scheduled_backups
 from app.services import db_engines
+from app.services.app_turns import is_being_installed
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.secrets import decrypt
 from app.services.tenant_network import apply_tenant_network, tenant_network_name
@@ -370,12 +371,41 @@ def test_a_database_that_doesnt_start_leaves_nothing(client, engine_fakes, monke
     assert project.startswith("tdb-") and volumes
 
 
+def test_a_database_docker_cant_clear_stays_on_record(client, engine_fakes, monkeypatch):
+    clear, tries = DockerEngine.remove_stack, []
+
+    async def deploy_stack(self, project, compose, env=None):
+        raise DockerEngineError("no such image", 502)
+
+    async def no_docker(self, project, *, volumes=False):
+        tries.append(project)
+        raise DockerEngineError("Docker is not available", 503)
+
+    async def go():
+        tenant_id = await _seed("acme")
+        with pytest.raises(DockerEngineError, match="no such image"):
+            await _create(tenant_id, await _environment(tenant_id))
+        assert await _left() == (1, 1)
+        while len(tries) < 3:
+            await asyncio.sleep(0.01)
+        monkeypatch.setattr(DockerEngine, "remove_stack", clear)
+        async with asyncio.timeout(5):
+            while is_being_installed(tries[0]):
+                await asyncio.sleep(0.01)
+        return await _left()
+
+    monkeypatch.setattr(DockerEngine, "deploy_stack", deploy_stack)
+    monkeypatch.setattr(DockerEngine, "remove_stack", no_docker)
+    monkeypatch.setattr("app.services.undo.AGAIN_SECONDS", 0.01)
+    assert asyncio.run(go()) == (0, 0)
+
+
 def test_a_database_cut_off_by_a_restart_is_taken_back(client, engine_fakes, monkeypatch):
     async def deploy_stack(self, project, compose, env=None):
         raise asyncio.CancelledError
 
-    async def killed(work):
-        work.close()
+    async def killed(*_):
+        pass
 
     async def go():
         tenant_id = await _seed("acme")

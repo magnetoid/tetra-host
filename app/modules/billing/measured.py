@@ -7,13 +7,13 @@ from collections import defaultdict
 from datetime import datetime
 from time import time
 
-from sqlalchemy import BigInteger, cast, extract, func, select
+from sqlalchemy import BigInteger, cast, extract, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import AiUsageEvent, AnalyticsSite, AppRequests, RemovedTraffic, UsageDay, UsageHour
 from app.models.usage import ALL
-from app.models.workspace import KIND_APP
+from app.models.workspace import KIND_APP, WorkspaceApp
 from app.modules.analytics.service import Span
 from app.modules.console.view import Out
 from app.modules.workspaces.service import WorkspaceService
@@ -77,6 +77,21 @@ class ProjectUseOut(Out):
     disk: int | None = None
     traffic: int | None = None
     services: list[ServiceUseOut] = []
+
+
+class UseSumOut(Out):
+    """Unknown as soon as it isn't known of one of them: a sum of the rest would say too little."""
+
+    memory: int | None
+    cpu: int | None
+    disk: int | None
+    traffic: int | None
+
+
+class UseCardOut(Out):
+    services: list[ServiceUseOut]
+    # ``None`` for a single service.
+    total: UseSumOut | None
 
 
 class RemovedUseOut(Out):
@@ -148,13 +163,31 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
     cpu: dict[str, int] = defaultdict(int)
     memory: dict[str, int] = defaultdict(int)
     most: dict[str, int] = defaultdict(int)
+    own: dict[tuple[str, int], int] = {}
+    first_seen: dict[str, int] = {}
     for row in rows:
         cpu[row.stack] += row.cpu
         memory[row.stack] += row.memory
         most[row.stack] = max(most[row.stack], row.memory_most)
+        if row.samples:
+            own[row.stack, row.at] = row.samples
+            first_seen[row.stack] = min(first_seen.get(row.stack, row.at), row.at)
+    # Hours aren't kept as long as days, and a day can have begun before the first hour that is asked for.
+    ran_before = set(await session.scalars(union(
+        select(table.stack).where(table.tenant_id == team, table.samples > 0, table.at < span.first),
+        select(UsageDay.stack).where(UsageDay.tenant_id == team, UsageDay.samples > 0, UsageDay.at < span.start // _DAY),
+    )))
 
-    def average(sums: dict[str, int], stack: str) -> int | None:
-        return round(sums.get(stack, 0) / samples) if samples else None
+    def average(sums: dict[str, int], stack: str, of: int = samples) -> int | None:
+        return round(sums.get(stack, 0) / (of or 1)) if samples else None
+
+    def rounds_since(stack: str) -> int:
+        """The team's rounds since the service first ran. Before that it didn't stand still: it wasn't
+        there. In its first hour or day only its own count, because the others can be from before it."""
+        began = first_seen.get(stack)
+        if began is None or stack in ran_before:
+            return samples
+        return own[stack, began] + sum(row.samples for at, row in rounds.items() if at > began)
 
     # Traffic, which the router's log says.
     rows_of_sites = select(AnalyticsSite.id, AnalyticsSite.project).where(AnalyticsSite.tenant_id == team)
@@ -213,12 +246,13 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         stack = row.app.external_id
         # One that was added since the last round isn't known yet, unlike one that stands still.
         known = stack in memory or _moment(row.app.created_at) < time() - _NEW
+        since = rounds_since(stack)
         project = projects.setdefault(row.project.id, ProjectUseOut(slug=row.project.slug, name=row.project.name))
         project.services.append(ServiceUseOut(
             name=row.app.name, ref=stack, kind=row.app.kind, environment=row.environment.name,
-            memory=average(memory, stack) if known else None,
+            memory=average(memory, stack, since) if known else None,
             memory_most=most.get(stack, 0) if samples and known else None,
-            cpu=average(cpu, stack) if known else None, disk=disk[stack][-1] if stack in disk else None,
+            cpu=average(cpu, stack, since) if known else None, disk=disk[stack][-1] if stack in disk else None,
             traffic=traffic.get(stack) if row.app.kind == KIND_APP else None,
         ))
     for project in projects.values():
@@ -256,3 +290,18 @@ async def measured_use(session: AsyncSession, team: str, period: str) -> Measure
         ai=SumOut(total=sum(ai_by), by=ai_by) if ai_by is not None else SumOut(total=None, by=unknown),
         projects=sorted(projects.values(), key=lambda p: -(p.memory or 0)), removed=removed,
     )
+
+
+async def use_of(session: AsyncSession, team: str, services: list[WorkspaceApp]) -> UseCardOut:
+    """What these services of a team used in the last 24 hours, in their order."""
+    measured = {s.ref: s for p in (await measured_use(session, team, "24h")).projects for s in p.services}
+    found = [measured[s.external_id] for s in services if s.external_id in measured]
+
+    def total(what: str, of: list[ServiceUseOut]) -> int | None:
+        used = [getattr(s, what) for s in of]
+        return sum(used) if used and None not in used else None
+
+    apps = [s for s in found if s.kind == KIND_APP]
+    return UseCardOut(services=found, total=UseSumOut(
+        memory=total("memory", found), cpu=total("cpu", found), disk=total("disk", found), traffic=total("traffic", apps),
+    ) if len(found) > 1 else None)

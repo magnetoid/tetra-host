@@ -22,7 +22,7 @@ from app.services.app_turns import (
 )
 from app.services.app_volumes import AppVolumes, Volume, VolumeProblem, clean_name, clean_path
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngine, DockerEngineError
-from app.services.stack_names import name_holder
+from app.services.stack_names import name_holder, stack_owner
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -72,8 +72,10 @@ class VolumesOfApp:
         from_git = await self._from_git()
         preview = await preview_of(self.session, self.tenant_id, self.project)
         rows = await self.rows.all(self.tenant_id, preview.project if preview else self.project)
+        # What Docker has under the name of an app that never went live isn't the app's.
+        runs = await stack_owner(self.session, self.project) is not None
         try:
-            mounts = await asyncio.wait_for(self.engine.stack_mounts(self.project), LIST_STACKS_SECONDS)
+            mounts = await asyncio.wait_for(self.engine.stack_mounts(self.project), LIST_STACKS_SECONDS) if runs else []
             owners = await self._owners(rows) if rows else {}
         except TimeoutError:
             logger.info("volumes of '%s' not read: Docker is slow", self.project)
@@ -105,8 +107,8 @@ class VolumesOfApp:
         if not mine and not await TenantResourceFilter(self.session, self.tenant_id).is_resource_accessible(
             provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=self.project
         ):
-            raise _refuse("App is not assigned to this tenant.", 403)
-        return origin == "git"
+            raise _refuse("Your team has no app of this name.", 403)
+        return mine and origin == "git"
 
     async def _to_change(self) -> None:
         if not self.actions_enabled:

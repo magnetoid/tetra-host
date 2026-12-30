@@ -18,6 +18,8 @@ class Server:
         self.image, self.user, self.declared = {}, (0, 0), set()
         self.did, self.broken, self.size, self.free = [], {}, 10, 500 * GB
         self.unnamed = 0
+        # What each stack was started with: its image, and its variables.
+        self.started = {}
 
     @property
     def old(self):
@@ -34,6 +36,9 @@ class Server:
 
     async def newest_container(self, stack):
         return self.containers.get(stack)
+
+    async def started_with(self, stack):
+        return self.started.get(stack)
 
     async def _all_volumes(self):
         return dict(self.owner)

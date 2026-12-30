@@ -11,6 +11,10 @@ from app.services.docker_engine import (
     sanitize_project_name,
 )
 
+# Before ``_empty_server`` puts its own in place.
+NAMES_IN_USE = DockerEngine.names_in_use
+LABELS_OF = DockerEngine.labels_of
+
 
 def _engine(runner):
     return DockerEngine(runner=runner)
@@ -83,12 +87,12 @@ def test_removing_an_app_with_its_data_takes_unnamed_volumes_along(volumes, in_u
             return 0, json.dumps([{"ID": "c1"}]), ""
         if "inspect" in argv:
             return 0, json.dumps([{"Mounts": mounts}]), ""
-        if in_use and argv[1] == "volume":
+        if in_use and argv[1:3] == ["volume", "rm"]:
             return 1, "", "volume is in use"
         return 0, "", ""
 
     assert asyncio.run(_engine(runner).remove_stack("blog", volumes=volumes))["ok"]
-    asked = [c for c in calls if c[1] == "volume"]
+    asked = [c for c in calls if c[1:3] == ["volume", "rm"]]
     assert asked == ([["docker", "volume", "rm", UNNAMED]] if removed else [])
     if removed:
         assert calls.index(asked[0]) > next(i for i, c in enumerate(calls) if "down" in c)
@@ -696,10 +700,106 @@ def test_one_that_never_started_is_none():
     assert asyncio.run(docker.engine().newest_container("shop")) is None
 
 
+def test_what_an_app_was_started_with_leaves_out_what_its_image_has():
+    old, new = _container("a", "exited", "2026-12-27T10:00:00Z"), _container("b", "running", "2026-12-27T11:00:00Z")
+    old |= {"Config": {"Image": "shop:1", "Env": ["MODE=old"]}, "Image": "sha256:1"}
+    new |= {
+        "Config": {"Image": "shop:2", "Env": ["PATH=/bin", "NODE_ENV=test", "MODE=a=b", "EMPTY=", "ODD"]},
+        "Image": "sha256:2",
+    }
+    docker = Docker(
+        compose=json.dumps([{"ID": "a"}, {"ID": "b"}]), inspect=json.dumps([old, new]),
+        image_inspect=json.dumps({"Env": ["PATH=/bin", "NODE_ENV=production"]}),
+    )
+    found = asyncio.run(docker.engine().started_with("shop"))
+    assert found == ("shop:2", {"NODE_ENV": "test", "MODE": "a=b", "EMPTY": ""})
+    assert docker.lines("image inspect")[0].endswith("sha256:2"), "the name may mean another image by now"
+    assert asyncio.run(Docker(compose="[]").engine().started_with("shop")) is None
+
+
 def test_removing_a_stack_with_its_volumes_ends_a_copy_into_them():
-    docker = Docker(ps="tetra-fill-shop_uploads\ntetra-fill-shop_uploads-image\n")
+    docker = Docker(
+        ps="tetra-fill-shop_uploads\ntetra-fill-shop_uploads-size\ntetra-fill-shop_x_data\n",
+        volume_ls="shop_uploads\tshop\nshop_x_data\tshop_x\n",
+    )
     asyncio.run(docker.engine().remove_stack("shop", volumes=True))
-    removed = docker.lines("rm --force tetra-fill-shop_uploads")
-    assert removed
+    # Not the one of another app, whose name begins the same.
+    (removed,) = docker.lines("rm --force tetra-fill-")
+    assert removed == "rm --force tetra-fill-shop_uploads tetra-fill-shop_uploads-size"
     down = next(i for i, argv in enumerate(docker.asked) if "down" in argv)
-    assert docker.asked.index(removed[0].split()) < down
+    assert docker.asked.index(removed.split()) < down
+
+
+def test_parts_of_every_stack_with_one_question():
+    asked: list[list[str]] = []
+
+    async def runner(argv, stdin, env):
+        asked.append(argv)
+        lines = [
+            {"stack": "shop", "name": "app", "state": "running", "said": "Up 3 days", "once": "False"},
+            {"stack": "shop", "name": "migrate", "state": "exited", "said": "Exited (0) 3 days ago", "once": "False"},
+            {"stack": "shop", "name": "mailer", "state": "exited", "said": "Exited (137) 2 hours ago", "once": "False"},
+            {"stack": "shop", "name": "app", "state": "exited", "said": "Exited (1) 1 hour ago", "once": "True"},
+            {"stack": "blog", "name": "app", "state": "restarting", "said": "Restarting (1) 4 seconds ago", "once": ""},
+        ]
+        return 0, "\n".join(json.dumps(line) for line in lines), ""
+
+    found = asyncio.run(_engine(runner).parts_of_stacks())
+    assert len(asked) == 1 and "--all" in asked[0]
+    assert [(p.name, p.state, p.exit_code) for p in found["shop"]] == [
+        ("app", "running", None), ("migrate", "exited", 0), ("mailer", "exited", 137),
+    ]
+    assert [(p.name, p.state, p.exit_code) for p in found["blog"]] == [("app", "restarting", 1)]
+
+
+def _server(containers: str, volumes: str, answers: dict[str, str] | None = None):
+    """What `docker ps` and `docker volume ls` say, and what other commands do by their first word."""
+    async def runner(argv, stdin, env):
+        if argv[1] == "ps":
+            return (0, containers, "")
+        if argv[1:3] == ["volume", "ls"]:
+            return (0, volumes, "")
+        return (0, (answers or {}).get(argv[1], ""), "")
+
+    return _engine(runner)
+
+
+def test_names_in_use_are_those_of_containers_and_of_volumes():
+    """A stack that was stopped or taken down by hand is still somebody's."""
+    engine = _server("mailserver\nmailserver\n\nblog_next-12345678\n", "data\t\nwiki_db\twiki\n")
+    assert asyncio.run(NAMES_IN_USE(engine)) == {"mailserver", "blog_next-12345678", "wiki"}
+
+
+@pytest.mark.parametrize("silent", ["ps", "volume"])
+def test_a_docker_that_says_nothing_never_means_that_a_name_is_free(silent, monkeypatch):
+    monkeypatch.setattr("app.services.docker_engine.LIST_STACKS_SECONDS", 0.05)
+
+    async def runner(argv, stdin, env):
+        if argv[1] == silent:
+            await asyncio.sleep(5)
+        return (0, "", "")
+
+    with pytest.raises(DockerEngineError) as exc:
+        asyncio.run(NAMES_IN_USE(_engine(runner)))
+    assert exc.value.code == 504
+
+    async def broken(argv, stdin, env):
+        return (1, "", "no") if argv[1] == silent else (0, "", "")
+
+    with pytest.raises(DockerEngineError):
+        asyncio.run(NAMES_IN_USE(_engine(broken)))
+
+
+def test_what_is_left_under_a_name_is_told_by_its_images_and_volumes():
+    engine = _server(
+        "aaa\nbbb\n", "blog_uploads\tblog\nwiki_db\twiki\n", {"inspect": "tetra-blog:1\ntetra-blog:2\n"}
+    )
+    assert asyncio.run(engine.left_under("blog")) == ({"tetra-blog:1", "tetra-blog:2"}, {"blog_uploads"})
+    # No containers: nothing is inspected, which Docker would call an error.
+    assert asyncio.run(_server("", "", {"inspect": "x"}).left_under("blog")) == (set(), set())
+
+
+def test_the_labels_of_an_image_are_read_from_its_configuration():
+    said = _server("", "", {"image": '{"Labels":{"tetra_1":"http://other.example"}}\n'})
+    assert asyncio.run(LABELS_OF(said, "blog:1")) == {"tetra_1": "http://other.example"}
+    assert asyncio.run(LABELS_OF(_server("", "", {"image": '{"Labels":null}'}), "blog:1")) == {}

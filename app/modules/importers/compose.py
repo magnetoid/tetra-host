@@ -33,6 +33,10 @@ from typing import Any
 
 import yaml
 
+# The label that says which run made a container or a volume. Names don't: the app can be removed, and
+# somebody else have its name. It can't begin with "tetra", which the router reads routes from.
+MADE_BY = "com.cloud-industry.tetra.import"
+
 _COOLIFY_LABEL_PREFIXES = ("coolify.", "traefik.", "caddy")
 _VAR_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 
@@ -430,8 +434,10 @@ def build_stack(
     image_ports: dict[str, int] | None = None,
     local_only_images: tuple[str, ...] | list[str] = (),
     publish: dict[str, int] | None = None,
+    made_by: str = "",
 ) -> tuple[str, ImportPlan]:
-    """Return ``(compose_yaml, plan)`` for running the source app as ``project``.
+    """Return ``(compose_yaml, plan)`` for running the source app as ``project``, its containers marked
+    with the run they are ``made_by``.
 
     ``publish`` maps routed services (see ``detect_routes``) to the loopback host port
     they get on the engine; the port is shifted by ``port_offset`` like any other.
@@ -719,6 +725,10 @@ def build_stack(
     else:
         doc.pop("networks", None)
 
+    if made_by:
+        for svc in services.values():
+            labels = svc.get("labels")
+            svc["labels"] = {**(labels if isinstance(labels, dict) else _labels_dict(labels)), MADE_BY: made_by}
     plan.services = sorted(services)
     doc = _map_strings(doc, lambda s: s.replace("$", "$$"))
     return yaml.safe_dump(doc, sort_keys=False, default_flow_style=False, width=4096), plan

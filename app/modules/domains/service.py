@@ -101,7 +101,7 @@ class DomainsService:
             )
         )
         if owned is None:
-            raise DockerEngineError(message="App is not assigned to this tenant.", code=403)
+            raise DockerEngineError(message="Your team has no app of this name.", code=403)
 
     async def add_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, *, project: str, hostname: str

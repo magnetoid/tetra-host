@@ -15,7 +15,7 @@ import logging
 import os
 import re
 import tarfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import IO, Any
@@ -49,6 +49,12 @@ _EDGE_LINE = (
     '"state":{{json .State}},"sites":{{json (.Label "tetra")}},'
     '"proxy":{{json (.Label "tetra.reverse_proxy")}},"log":{{json (.Label "tetra.log.format")}}}'
 )
+# What `docker compose run` starts beside a stack isn't a part of it.
+_PART_LINE = (
+    '{"stack":{{json (.Label "com.docker.compose.project")}},"name":{{json (.Label "com.docker.compose.service")}},'
+    '"state":{{json .State}},"said":{{json .Status}},"once":{{json (.Label "com.docker.compose.oneoff")}}}'
+)
+_ENDED_WITH = re.compile(r"\((\d+)\)")
 _LOOK = '{"status":{{json .State.Status}},"networks":{{json .NetworkSettings.Networks}},"log":{{json .HostConfig.LogConfig}}}'
 _UNNAMED_VOLUME = re.compile(r"[0-9a-f]{64}")
 
@@ -75,6 +81,17 @@ class StackContainer:
     id: str
     state: str  # Docker's word, as in ContainerState
     mounts: dict[str, str]  # folder -> the volume that is there
+
+
+@dataclass(frozen=True, slots=True)
+class StackPart:
+    """One container of a stack, by the name of its service."""
+
+    stack: str
+    name: str
+    state: str  # Docker's word, as in ContainerState
+    # What it last ended with. None while it runs, and when Docker doesn't say.
+    exit_code: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,15 +435,46 @@ class DockerEngine:
             return False
         return True
 
-    async def list_stacks(self) -> list[dict[str, Any]]:
+    async def _docker_in_time(self, *args: str) -> str:
+        """For a page that waits for the answer."""
         try:
-            out = await asyncio.wait_for(
-                self._docker("compose", "ls", "--all", "--format", "json"), LIST_STACKS_SECONDS
-            )
+            return await asyncio.wait_for(self._docker(*args), LIST_STACKS_SECONDS)
         except TimeoutError as exc:
-            logger.warning("docker compose ls didn't answer within %ss", LIST_STACKS_SECONDS)
+            logger.warning("docker %s didn't answer within %ss", args[0], LIST_STACKS_SECONDS)
             raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
-        return _parse_json_objects(out)
+
+    async def names_in_use(self) -> set[str]:
+        """Every stack that has a container or a volume on this server, running or not, also those
+        that the panel knows nothing of. One of which only an empty network is left doesn't count:
+        nothing in the panel could remove that, and the name would be lost."""
+        async def ask() -> set[str]:
+            containers = await self._docker(
+                "ps", "--all", "--format", '{{.Label "com.docker.compose.project"}}'
+            )
+            found = {line.strip() for line in containers.splitlines()}
+            return (found | set((await self._all_volumes()).values())) - {""}
+
+        try:
+            return await asyncio.wait_for(ask(), LIST_STACKS_SECONDS)
+        except TimeoutError as exc:
+            logger.warning("docker didn't say within %ss which names are in use", LIST_STACKS_SECONDS)
+            raise DockerEngineError(message="Docker didn't answer in time.", code=504) from exc
+
+    async def left_under(self, stack: str) -> tuple[set[str], set[str]]:
+        """What a stack's containers were made from, and its volumes: that says whose it is."""
+        ids = (await self._docker(
+            "ps", "--all", "--no-trunc", "--quiet", "--filter", f"label=com.docker.compose.project={stack}"
+        )).split()
+        images = await self._docker(
+            "inspect", "--type", "container", "--format", "{{.Config.Image}}", *ids
+        ) if ids else ""
+        volumes = {name for name, owner in (await self._all_volumes()).items() if owner == stack}
+        return {line.strip() for line in images.splitlines() if line.strip()}, volumes
+
+    async def list_stacks(self) -> list[dict[str, Any]]:
+        return _parse_json_objects(
+            await self._docker_in_time("compose", "ls", "--all", "--format", "json")
+        )
 
     async def stack_ps(self, project: str) -> list[dict[str, Any]]:
         project = sanitize_project_name(project)
@@ -464,6 +512,24 @@ class DockerEngine:
         ones too: they count again as soon as somebody starts them."""
         out = await self._docker("ps", "--all", "--filter", "label=tetra", "--format", _EDGE_LINE)
         return [EdgeContainer.read(line) for line in _parse_json_objects(out)]
+
+    async def parts_of_stacks(self) -> dict[str, list[StackPart]]:
+        """The containers of every stack on the server, with one question."""
+        out = await self._docker_in_time(
+            "ps", "--all", "--filter", "label=com.docker.compose.project", "--format", _PART_LINE
+        )
+        found: dict[str, list[StackPart]] = {}
+        for line in _parse_json_objects(out):
+            if str(line.get("once")).lower() == "true":
+                continue
+            state = str(line.get("state") or "")
+            ended = None if state == "running" else _ENDED_WITH.search(str(line.get("said") or ""))
+            part = StackPart(
+                str(line.get("stack") or ""), str(line.get("name") or ""), state,
+                int(ended.group(1)) if ended else None,
+            )
+            found.setdefault(part.stack, []).append(part)
+        return found
 
     async def public_container(self, project: str) -> tuple[str, str] | None:
         """Name and port of the app's container that answers visitors."""
@@ -681,16 +747,10 @@ class DockerEngine:
     # ── Filling a volume before a version starts ─────────────────────────
 
     async def newest_container(self, stack: str) -> StackContainer | None:
-        """The app's container, whatever it is doing. Of several the one that was started last; one
-        that never started holds nothing of the app."""
-        never = "0001-01-01"
-        found = [
-            c for c in await self.inspect_stack(stack)
-            if not str((c.get("State") or {}).get("StartedAt") or never).startswith(never)
-        ]
-        if not found:
+        """The app's container, whatever it is doing."""
+        newest = await self._newest(stack)
+        if newest is None:
             return None
-        newest = max(found, key=lambda c: str(c["State"]["StartedAt"]))
         return StackContainer(
             id=str(newest.get("Id") or ""), state=str(newest["State"].get("Status") or ""),
             mounts={
@@ -698,6 +758,29 @@ class DockerEngine:
                 for m in newest.get("Mounts") or [] if m.get("Type") == "volume" and m.get("Name")
             },
         )
+
+    async def started_with(self, stack: str) -> tuple[str, dict[str, str]] | None:
+        """The image of the app's container, and the variables it was given, without those that the
+        image has itself. They hold passwords: never log them."""
+        newest = await self._newest(stack)
+        if newest is None:
+            return None
+        config = newest.get("Config") or {}
+        image = str(config.get("Image") or "")
+        # By its own id: the name may mean another image by now.
+        of_the_image = (await self._config_of(str(newest.get("Image") or image))).get("Env") or []
+        given = [one for one in config.get("Env") or [] if "=" in one and one not in of_the_image]
+        return image, dict(one.split("=", 1) for one in given)
+
+    async def _newest(self, stack: str) -> dict[str, Any] | None:
+        """Of several containers the one that was started last. One that never started holds nothing
+        of the app."""
+        never = "0001-01-01"
+        found = [
+            c for c in await self.inspect_stack(stack)
+            if not str((c.get("State") or {}).get("StartedAt") or never).startswith(never)
+        ]
+        return max(found, key=lambda c: str(c["State"]["StartedAt"]), default=None)
 
     async def make_volume(self, stack: str, name: str) -> str:
         """As Compose would make it, or the one that is there already. Two stacks can come to the
@@ -726,6 +809,8 @@ class DockerEngine:
 
     async def owners_of(self, volumes: list[str]) -> dict[str, str]:
         """The stack of each volume that is there, "" for one that Compose didn't make."""
+        if not volumes:
+            return {}
         there = await self._all_volumes()
         return {name: there[name] for name in volumes if name in there}
 
@@ -766,6 +851,9 @@ class DockerEngine:
             await self._docker("image", "inspect", "--format", "{{json .Config}}", image)
         )
         return found[0] if found else {}
+
+    async def labels_of(self, image: str) -> dict[str, str]:
+        return (await self._config_of(image)).get("Labels") or {}
 
     async def declared_folders(self, image: str) -> set[str]:
         """Those its Dockerfile names with VOLUME."""
@@ -898,8 +986,9 @@ class DockerEngine:
                 await self._docker("rm", "--force", f"{MEASURER}{project}")
             except DockerEngineError:  # There is none.
                 pass
-            # So would one that fills them.
-            await self.remove_named(f"{FILLER}{project}_")
+            # So would one that fills them. By their whole names: "blog_x" may be another app.
+            own = await self.stack_volumes(project)
+            await self.remove_named(FILLER, only={f"{FILLER}{v}{end}" for v in own for end in ("", "-size")})
             # A volume that an image declares gets a random name. Each new version takes it over
             # under that name, and Compose then keeps it as if it were somebody else's.
             names = {mount["name"] for mount in await self.stack_mounts(project)}
@@ -1061,10 +1150,10 @@ class DockerEngine:
         if numbers is None or (int(numbers[1]), int(numbers[2])) < (1, 45):
             raise DockerTooOld(message="This needs Docker 26 or newer on the server.", code=503)
 
-    async def remove_named(self, prefix: str) -> int:
-        """Remove every container whose name starts like this, running or not."""
+    async def remove_named(self, prefix: str, *, only: Collection[str] | None = None) -> int:
+        """Remove every container whose name starts like this, or ``only`` those of them, running or not."""
         out = await self._docker("ps", "--all", "--filter", f"name=^/?{prefix}", "--format", "{{.Names}}")
-        names = [name for name in out.split() if name.startswith(prefix)]
+        names = [n for n in out.split() if n.startswith(prefix) and (only is None or n in only)]
         if names:
             await self._docker("rm", "--force", *names)
         return len(names)

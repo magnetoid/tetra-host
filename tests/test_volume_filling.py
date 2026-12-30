@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.db import session_scope
 from app.modules.apps.service import AppsService
 from app.services.app_turns import refuse_while_filled, standing_still
 from app.services.app_volumes import Volume
@@ -338,11 +339,12 @@ def test_a_restart_that_is_under_way_is_waited_for_before_the_app_is_stopped(ser
     monkeypatch.setattr(DockerEngine, "restart_stack", restart)
 
     async def work():
-        pressed = asyncio.create_task(apps.control_for_tenant(None, "t", "shop", "restart"))
-        while not server.did:
-            await asyncio.sleep(0)
-        await Try(server, UPLOADS).go()
-        await pressed
+        async with session_scope() as session:
+            pressed = asyncio.create_task(apps.control_for_tenant(session, "t", "shop", "restart"))
+            while not server.did:
+                await asyncio.sleep(0)
+            await Try(server, UPLOADS).go()
+            await pressed
 
     asyncio.run(work())
     assert server.did == ["restarting", "restarted", "stop", "copy", "swap"]

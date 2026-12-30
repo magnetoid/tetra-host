@@ -32,22 +32,30 @@ it("has a row for each project with its address and last change", () => {
   expect(row("Harbor Cafe")).toHaveTextContent("Live since 13 Dec")
 })
 
-it("says when the last deployment failed", () => {
+it("says when the last deployment failed, and what still runs", () => {
   open()
-  expect(row("Field Notes")).toHaveTextContent("Failed 15 Dec, old version still live")
+  expect(row("Field Notes")).toHaveTextContent(/Import notes from a fileBuild failed 15 Dec, 02:24\. The version from 7 Dec still runs$/)
+  expect(row("Field Notes").querySelector("[aria-hidden]")).toHaveClass("bg-status-err")
 })
 
 it("says when the version that failed is the one that is live", () => {
-  open(projects.map((p) => ({ ...p, deployments: p.deployments.map((d) => (d.status === "error" ? { ...d, liveAt: d.createdAt } : d)) })))
-  expect(row("Field Notes")).toHaveTextContent("Failed 15 Dec, still live")
-  expect(row("Field Notes")).not.toHaveTextContent("old version")
+  open(projects.map((p) => ({ ...p, problems: p.problems.map((one) => ({ ...one, what: "Didn't answer after it went live", still: null })) })))
+  expect(row("Field Notes")).toHaveTextContent(/Didn't answer after it went live 15 Dec, 02:24$/)
 })
 
 it("doesn't say live when the server couldn't be asked", () => {
-  open(projects.map((p) => ({ ...p, state: "unknown" })))
-  expect(row("Harbor Cafe")).toHaveTextContent("Deployed 13 Dec")
-  expect(row("Field Notes")).toHaveTextContent(/Failed 15 Dec$/)
-  expect(screen.queryByText(/[Ll]ive since|still live/)).not.toBeInTheDocument()
+  open(projects.map((p) => ({ ...p, state: "unknown", problems: p.problems.map((one) => ({ ...one, still: null })) })))
+  expect(row("Harbor Cafe")).toHaveTextContent("Can't be checked now")
+  expect(row("Field Notes")).toHaveTextContent(/Can't be checked now\. Build failed 15 Dec, 02:24$/)
+  expect(screen.queryByText(/[Ll]ive since|still runs/)).not.toBeInTheDocument()
+})
+
+it("names another service that has a problem, and keeps the dot of the app that visitors see", () => {
+  const crashes = { what: "Keeps crashing", at: null, deployment: "", still: null, service: "main-db", kind: "database" as const, ref: "db-1", main: false }
+  const failed = { ...crashes, service: "worker", kind: "app" as const, ref: "worker", what: "Build failed", at: "2026-10-02T14:05:00Z", deployment: "d0" }
+  open(projects.map((p) => (p.slug === "harbor-cafe" ? { ...p, problems: [crashes, failed] } : p)))
+  expect(row("Harbor Cafe")).toHaveTextContent(/Live since 13 Dec.*main-db: keeps crashingworker: build failed 2 Oct, 14:05$/)
+  expect(row("Harbor Cafe").querySelector("[aria-hidden]")).toHaveClass("bg-status-ok")
 })
 
 it("shows what is known about an imported project", () => {
@@ -58,6 +66,7 @@ it("shows what is known about an imported project", () => {
 
 it("says when nothing was deployed or something is on its way", () => {
   projects[0].deployments.unshift({ ...projects[0].deployments[0], id: "new", status: "building", liveAt: null })
+  projects[0].busy = "deploying"
   open()
   expect(within(row("Spring Campaign")).getByText("Nothing deployed yet")).toBeInTheDocument()
   expect(row("Harbor Cafe")).toHaveTextContent("Deploying now")

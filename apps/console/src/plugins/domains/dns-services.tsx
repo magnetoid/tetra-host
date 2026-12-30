@@ -18,7 +18,7 @@ export const dnsServices: ServiceSource<ProjectDns> = {
   onMap: false,
   path: ({ slug }) => `/console/projects/${encodeURIComponent(slug)}/dns`,
   none: ({ slug }) => (
-    <>No domain yet. <Link href={`/new/domain?${new URLSearchParams({ project: slug })}`} className="text-link hover:underline">Add one</Link></>
+    <>No domain yet. <Link href={`/new/domain?${new URLSearchParams({ project: slug })}`} className="text-link underline">Add one</Link></>
   ),
   rows: ({ domains }, { slug }) => domains.map(({ name, kept }) => ({
     name,

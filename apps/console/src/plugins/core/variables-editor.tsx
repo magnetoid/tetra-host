@@ -1,5 +1,6 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
@@ -13,16 +14,38 @@ import type { Variable, Variables } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 import { parseVariables, VARIABLE_NAME } from "@/lib/parse-variables"
 
+import { ApplyChanges } from "./apply-changes"
+
 type Change = { key: string; value: string; secret: boolean }
 /** What is open: a new variable, many at once, or the one with this name. */
 type Open = { what: "new" } | { what: "many" } | { what: "edit"; variable: Variable } | null
 
 /** The variables of one app. Secret values never come back from the server, so they can only be replaced. */
-export function VariablesEditor({ base, query, initial }: { base: string; query: string; initial: Variables }) {
-  const [{ variables, readOnly, references }, setData] = useState(initial)
+export function VariablesEditor({ project, env, app, base, query, initial }: {
+  project: string
+  env: string
+  app: string
+  base: string
+  query: string
+  initial: Variables
+}) {
+  const router = useRouter()
+  const [data, setData] = useState(initial)
+  // What the page brings when it is read again counts. What is typed into an open form is the form's own, and stays.
+  const [read, setRead] = useState(initial)
+  if (read !== initial) {
+    setRead(initial)
+    setData(initial)
+  }
+  const { variables, readOnly, references, unreadable } = data
   const [open, setOpen] = useState<Open>(null)
   const [removing, setRemoving] = useState<string | null>(null)
+  const edited = open?.what === "edit" ? open.variable : null
+  // Somebody else may have deleted the one that is being edited. Its form stays, with what was typed.
+  const gone = edited && !variables.some((v) => v.key === edited.key)
+  const shown = gone ? [...variables, edited].sort((a, b) => (a.key < b.key ? -1 : 1)) : variables
   const sending = useRef(false)
+  const heading = useRef<HTMLHeadingElement>(null)
 
   /** Null when it worked, else the reason why it didn't. */
   async function send(method: "PUT" | "DELETE", path: string, done: string, body?: object): Promise<string | null> {
@@ -32,6 +55,8 @@ export function VariablesEditor({ base, query, initial }: { base: string; query:
       setData(await api<Variables>(base + path + query, { method, body }))
       setOpen(null)
       toast(`${done} It counts from the next deployment.`)
+      // A reading of the page that began before this brings what was there then, so another one follows it.
+      router.refresh()
       return null
     } catch (error) {
       return reasonOf(error)
@@ -39,6 +64,13 @@ export function VariablesEditor({ base, query, initial }: { base: string; query:
       sending.current = false
     }
   }
+
+  async function readAgain(): Promise<Variables> {
+    const now = await api<Variables>(base + query)
+    setData(now)
+    return now
+  }
+
   const save = (changes: Change[]) =>
     send("PUT", "", changes.length === 1 ? `${changes[0].key} is saved.` : `${changes.length} variables are saved.`, {
       variables: changes,
@@ -54,7 +86,7 @@ export function VariablesEditor({ base, query, initial }: { base: string; query:
   return (
     <section aria-labelledby="variables">
       <div className="mb-3.5 flex flex-wrap items-center gap-2">
-        <h2 id="variables" className="mr-auto text-base font-semibold">Variables</h2>
+        <h2 id="variables" ref={heading} tabIndex={-1} className="mr-auto text-base font-semibold outline-none">Variables</h2>
         {!readOnly && (
           <>
             <Button onClick={() => setOpen({ what: "many" })}>Paste many</Button>
@@ -64,33 +96,38 @@ export function VariablesEditor({ base, query, initial }: { base: string; query:
       </div>
       <p className="mb-4 text-muted-foreground">
         {readOnly
-          ? "A preview uses the variables of its app. Change them in Production."
+          ? "A preview uses the variables of its app. Change them in Production. The preview gets changes with its next deployment."
           : "Your app reads these when it starts. Changes count from the next deployment."}
       </p>
+      <ApplyChanges project={project} env={env} app={app} variables={data} readAgain={readAgain} onGone={() => heading.current?.focus()} />
       {open?.what === "new" && (
         <VariableForm references={references} taken={variables.map((v) => v.key)} onSave={save} onClose={() => setOpen(null)} />
       )}
       {open?.what === "many" && <PasteForm onSave={save} onClose={() => setOpen(null)} />}
       {variables.length === 0 && !open && <p>No variables yet.</p>}
-      {variables.length > 0 && (
+      {shown.length > 0 && (
         <ul aria-labelledby="variables" className="border-t border-border">
-          {variables.map((v) => (
+          {shown.map((v) => (
             <li key={v.key} className="border-b border-border py-3">
-              {open?.what === "edit" && open.variable.key === v.key ? (
+              {edited?.key === v.key ? (
                 <VariableForm variable={v} references={references} onSave={save} onClose={() => setOpen(null)} />
               ) : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <div className="min-w-0 flex-[1_1_220px]">
                     <div className="font-mono text-[13px] font-medium wrap-anywhere">{v.key}</div>
-                    <div className="line-clamp-3 font-mono text-[13px] wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-                      {v.secret ? "Secret, not shown" : v.value || "Empty"}
-                    </div>
+                    {unreadable.includes(v.key) && !v.value ? (
+                      <div className="text-[13px] text-status-err">Can't be read. Enter it again.</div>
+                    ) : (
+                      <div className="line-clamp-3 font-mono text-[13px] wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                        {v.secret ? "Secret, not shown" : v.value || "Empty"}
+                      </div>
+                    )}
                   </div>
                   {!readOnly && (
-                    <>
+                    <div className="flex gap-3">
                       <Button aria-label={`Edit ${v.key}`} onClick={() => setOpen({ what: "edit", variable: v })}>Edit</Button>
                       <Button variant="danger" aria-label={`Delete ${v.key}`} onClick={() => setRemoving(v.key)}>Delete</Button>
-                    </>
+                    </div>
                   )}
                 </div>
               )}

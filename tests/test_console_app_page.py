@@ -51,7 +51,7 @@ def test_an_app_from_git(shop, containers):  # noqa: F811
     assert seen.status_code == 200, seen.text
     body, project = seen.json(), shop.call("GET").json()
     assert body == {
-        "service": project["services"][0], "live": project["live"], "partsNote": "",
+        "service": project["services"][0], "live": project["live"], "partsNote": "", "waiting": False,
         "parts": [{"name": "app", "image": f"tetra-shop:{FIRST[:12]}", "state": "running"}],
     }
 
@@ -87,7 +87,7 @@ def test_the_parts_of_an_app(client, shop, containers):  # noqa: F811
     seen = client.get(f"{API}/wiki/apps/wiki", headers=shop.people.owner)
     assert seen.status_code == 200, seen.text
     assert seen.json()["parts"] == [
-        {"name": "cache", "image": "redis@sha256:0123", "state": "stopped"},
+        {"name": "cache", "image": "redis@sha256:0123", "state": "crashing"},
         {"name": "db", "image": "postgres:17", "state": "stopped"},
         {"name": "odd", "image": "", "state": "unknown"},
         {"name": "web", "image": "registry.example/wiki:2", "state": "running"},
@@ -168,3 +168,14 @@ def test_a_version_that_failed_after_it_took_over_is_what_visitors_see(client, s
     assert asyncio.run(the_only_one()) == 4000
     [seen] = client.get("/api/v1/console/projects", headers=shop.people.owner).json()
     assert (seen["state"], seen["address"]) == ("live", "shop.apps.example")
+
+
+def test_its_parts_run_while_a_backup_reads_their_files(shop, containers, monkeypatch):  # noqa: F811
+    containers["shop"] = [{"Service": "app", "State": "paused"}, {"Service": "db", "State": "running"}]
+
+    def parts() -> list[str]:
+        return [p["state"] for p in shop.call("GET", "/apps/shop").json()["parts"]]
+
+    assert parts() == ["paused", "running"]
+    monkeypatch.setattr("app.modules.console.service.all_standing_still", lambda: {"shop"})
+    assert parts() == ["running", "running"]

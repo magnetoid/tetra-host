@@ -5,7 +5,8 @@ import { Box, Database, HardDrive, Package } from "lucide-react"
 import Link from "next/link"
 import { createContext, memo, useContext, type ReactNode } from "react"
 
-import type { ServiceRow } from "@/components/project/service-group"
+import { Said, type ServiceRow } from "@/components/project/service-group"
+import { small } from "@/components/project/service-state"
 import { StatusDot } from "@/components/project/status-dot"
 import type { Service } from "@/contract/projects"
 import { cn } from "@/lib/cn"
@@ -21,8 +22,6 @@ export type MapCard = {
   /** Where a click leads: beside the map for a service, elsewhere for the rest. */
   href: string | null
   state?: ServiceRow["state"]
-  /** What failed, and where that is told. */
-  problem?: { what: string; href: string }
   data: string[]
   /** The app or database it is. Without one for what a plugin adds. */
   service?: Service
@@ -31,6 +30,8 @@ export type MapCard = {
 }
 
 const CARD = 96
+/** For a second sentence, such as which version still runs. */
+const MORE = 20
 const STRIP = 32
 const STRIPS = 3
 
@@ -38,17 +39,22 @@ const STRIPS = 3
 const strips = (data: string[]) =>
   data.length > STRIPS ? [...data.slice(0, STRIPS - 1), `${data.length - STRIPS + 1} more`] : data
 
-export const heightOf = (card: MapCard) => CARD + STRIP * strips(card.data).length
+/** There is room for two sentences. */
+const sentences = ({ state }: MapCard) => state?.words.slice(0, 2) ?? []
+const boxOf = (card: MapCard) => CARD + (sentences(card).length > 1 ? MORE : 0)
 
-const small = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+export const heightOf = (card: MapCard) => boxOf(card) + STRIP * strips(card.data).length
 
 /** What a screen reader says for a card. */
-export function spoken({ name, what, problem, state, data }: MapCard, uses: string[]): string {
+export function spoken({ name, what, state, data }: MapCard, uses: string[]): string {
   return [
-    name, small(what), problem && small(problem.what), state && small(state.label),
+    name, small(what), ...(state?.words ?? []).map((w) => small(w.text)),
     data.length > 0 && `keeps ${data.join(" and ")}`, uses.length > 0 && `uses ${uses.join(" and ")}`,
   ].filter(Boolean).join(", ")
 }
+
+/** The id in the page of what has the keyboard when it is on a card. */
+export const elementOf = ({ id }: MapCard) => `card-${id}`
 
 export type CardNode = Node<{ card: MapCard; label: string; open: boolean; moving: boolean }, "card">
 
@@ -61,10 +67,10 @@ export const MapDoings = createContext<Doings>({ menu: () => {}, point: () => {}
 
 export const CardOnMap = memo(function CardOnMap({ data: { card, label, open, moving } }: NodeProps<CardNode>) {
   const { menu, point } = useContext(MapDoings)
-  const { id, name, detail, state, problem, service, href } = card
+  const { id, name, detail, state, service, href } = card
   const Icon = service?.kind === "database" ? Database : service?.origin === "git" ? Box : Package
   const about = {
-    "data-card": id, "aria-label": label, draggable: false,
+    id: elementOf(card), "data-card": id, "aria-label": label, draggable: false,
     onFocus: () => point(id), onBlur: () => point(null),
     className: "absolute inset-0 rounded-2xl",
   }
@@ -86,11 +92,12 @@ export const CardOnMap = memo(function CardOnMap({ data: { card, label, open, mo
       <Handle type="source" position={Position.Right} isConnectable={false} className="opacity-0" />
       <div
         className={cn(
-          "relative flex h-24 flex-col justify-between rounded-2xl border bg-card px-3.5 py-3 text-card-foreground shadow-xs transition-[border-color,box-shadow] group-hover:border-past",
-          problem ? "border-status-err/50" : "border-border",
+          "relative flex flex-col justify-between rounded-2xl border bg-card px-3.5 py-3 text-card-foreground shadow-xs transition-[border-color,box-shadow] group-hover:border-past",
+          state?.tone === "error" ? "border-status-err/50" : "border-border",
           (open || moving) && "border-primary ring-1 ring-primary",
           moving && "border-dashed",
         )}
+        style={{ height: boxOf(card) }}
       >
         {href ? <Link href={href} scroll={false} prefetch={false} aria-current={open || undefined} {...about} /> : <span role="group" tabIndex={0} {...about} />}
         <div aria-hidden className="flex items-start gap-2.5 pr-7">
@@ -100,20 +107,16 @@ export const CardOnMap = memo(function CardOnMap({ data: { card, label, open, mo
             <span className="block truncate leading-5 text-muted-foreground">{service?.address ?? detail}</span>
           </span>
         </div>
-        {(state || problem) && (
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <StatusDot tone={state?.busy ? "live" : problem || !state ? "error" : state.good ? "ok" : "off"} busy={state?.busy} />
-            <span className="min-w-0 truncate">
-              {problem && !state?.busy && (
-                <>
-                  <Link href={problem.href} scroll={false} prefetch={false} draggable={false} className="nodrag nopan relative text-status-err underline">
-                    {problem.what}
-                  </Link>
-                  {state?.good && <span aria-hidden> · {small(state.label)}</span>}
-                </>
-              )}
-              {state && (!problem || state.busy) && <span aria-hidden>{state.label}</span>}
-            </span>
+        {state && (
+          <div className="flex items-start gap-2 text-muted-foreground">
+            <StatusDot tone={state.tone} busy={state.tone === "live"} className="mt-1.5" />
+            <div className="min-w-0 leading-5">
+              {sentences(card).map((said) => (
+                <div key={said.text} aria-hidden={!said.href || undefined} className="truncate">
+                  <Said {...said} scroll={false} prefetch={false} draggable={false} className="nodrag nopan relative" />
+                </div>
+              ))}
+            </div>
           </div>
         )}
         <button

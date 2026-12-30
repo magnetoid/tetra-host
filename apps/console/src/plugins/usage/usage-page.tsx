@@ -17,7 +17,7 @@ export async function UsagePage({ searchParams }: MenuScreenProps) {
         <PeriodNav href="/usage" period={period} periods={USAGE_PERIODS} />
       </PageHeader>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-9">
-        <MeasuredUse use={use} />
+        <MeasuredUse use={use} linked />
         <YourPlan plan={plan} />
       </div>
     </>

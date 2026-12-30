@@ -4,13 +4,14 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 import { createPortal } from "react-dom"
 
-import { useServiceActions } from "@/components/project/service-menu"
+import type { Rights } from "@/components/project/service-actions"
+import { ActionItems, useServiceActions } from "@/components/project/service-menu"
 import { hasNewItems, NewMenuItems } from "@/components/shell/new-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { Item } from "@/contract/plugins"
 import type { Service } from "@/contract/projects"
 
-import type { MapCard } from "./map-card"
+import { elementOf, type MapCard } from "./map-card"
 
 type At = { x: number; y: number }
 type MenuProps = {
@@ -21,8 +22,12 @@ type MenuProps = {
   onLeft: () => void
 }
 
-/** A menu that opens at a point of the window. */
-function MenuAt({ at, open, onClose, onLeft, label, children }: MenuProps & { label: string; children: ReactNode }) {
+/** A menu that opens at a point of the window. `opener` is the id of what a question that it asks goes back to. */
+function MenuAt({ at, open, onClose, onLeft, label, opener, children }: MenuProps & {
+  label: string
+  opener?: string
+  children: ReactNode
+}) {
   return (
     <DropdownMenu key={`${at.x} ${at.y}`} open={open} onOpenChange={(now) => !now && onClose()}>
       {/* On the body: inside a page that is moved by a transform, "fixed" doesn't count from the window. */}
@@ -33,7 +38,7 @@ function MenuAt({ at, open, onClose, onLeft, label, children }: MenuProps & { la
         document.body,
       )}
       <DropdownMenuContent
-        align="start" sideOffset={2} className="w-[230px]" aria-label={label} aria-labelledby={undefined}
+        align="start" sideOffset={2} className="w-[230px]" aria-label={label} aria-labelledby={undefined} data-opener={opener}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           onLeft()
@@ -48,29 +53,34 @@ function MenuAt({ at, open, onClose, onLeft, label, children }: MenuProps & { la
 type CardMenuProps = MenuProps & { card: MapCard; onMove: (() => void) | null }
 
 /** What can be done with a card. */
-export function CardMenu({ project, env, canChange, leadsTo, ...menu }: CardMenuProps & {
+export function CardMenu({ project, env, rights, leadsTo, ...menu }: CardMenuProps & {
   project: string
   env: string
-  canChange: boolean
+  rights: Rights
   /** The address to open once the service is removed, when its own pages are open. */
   leadsTo?: string
 }) {
   const { service } = menu.card
-  if (service && canChange) return <WithActions {...menu} project={project} env={env} service={service} leadsTo={leadsTo} />
+  if (service) return <WithActions {...menu} project={project} env={env} service={service} rights={rights} leadsTo={leadsTo} />
   return <MenuOf {...menu} />
 }
 
-function WithActions({ project, env, service, leadsTo, ...menu }: CardMenuProps & { project: string; env: string; service: Service; leadsTo?: string }) {
-  const { busy, deploy, run, remove, question } = useServiceActions(project, env, service, leadsTo)
+function WithActions({ project, env, service, rights, leadsTo, ...menu }: CardMenuProps & {
+  project: string
+  env: string
+  service: Service
+  rights: Rights
+  leadsTo?: string
+}) {
+  const doing = useServiceActions({ project, env, service, rights, leadsTo })
+  const of = { project, env, service, doing }
+  const isLast = (action: string) => action === "remove"
   return (
     <>
-      <MenuOf {...menu} last={<DropdownMenuItem onSelect={remove}>Remove</DropdownMenuItem>}>
-        {deploy && <DropdownMenuItem disabled={busy} onSelect={deploy}>Deploy</DropdownMenuItem>}
-        {run && service.state !== "stopped" && <DropdownMenuItem onSelect={() => run("restart")}>Restart</DropdownMenuItem>}
-        {run && service.state !== "running" && <DropdownMenuItem onSelect={() => run("start")}>Start</DropdownMenuItem>}
-        {run && service.state !== "stopped" && <DropdownMenuItem onSelect={() => run("stop")}>Stop</DropdownMenuItem>}
+      <MenuOf {...menu} last={<ActionItems {...of} shown={doing.actions.filter(isLast)} />}>
+        <ActionItems {...of} shown={doing.actions.filter((action) => !isLast(action))} />
       </MenuOf>
-      {question}
+      {doing.question}
     </>
   )
 }
@@ -78,7 +88,7 @@ function WithActions({ project, env, service, leadsTo, ...menu }: CardMenuProps 
 function MenuOf({ card, onMove, children, last, ...menu }: CardMenuProps & { children?: ReactNode; last?: ReactNode }) {
   const address = card.service?.address
   return (
-    <MenuAt {...menu} label={`Actions for ${card.name}`}>
+    <MenuAt {...menu} label={`Actions for ${card.name}`} opener={elementOf(card)}>
       {card.href && <DropdownMenuItem asChild><Link href={card.href} scroll={false}>Open</Link></DropdownMenuItem>}
       {address && (
         <DropdownMenuItem asChild>

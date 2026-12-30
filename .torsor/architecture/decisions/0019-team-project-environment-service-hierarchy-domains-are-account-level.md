@@ -34,7 +34,10 @@ everything else lives inside a project.
 2. **Service kinds:** `app` (git deploy, template install, import, preview) and `database` (managed
    database). Docker-image and worker/cron services come later as new kinds. `apps.kind` records it.
 3. A service's **stack name is its runtime identity** and is globally unique on the host; deploy and
-   install refuse a name another tenant already uses (409).
+   install refuse a name another tenant already uses (409). Since 2026-12-29 Docker is asked too
+   (`placement.ensure_nothing_there`): a name is taken as well when the server has something under it
+   that the panel has no record of. What is there when an app that never was live is removed is asked
+   about the same way.
 4. **Deployments belong to a service**: they are its version history, not a sibling menu.
 5. Creation paths (git deploy, template install, database create) take an optional `environment_id`;
    when given, the service row is recorded there immediately. Without it `sync()` places it as before

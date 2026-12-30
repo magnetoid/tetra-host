@@ -31,6 +31,8 @@ export type ProjectScreenProps = {
   searchParams: Record<string, string | undefined>
   /** What plugins add to Overview. Passed in because a plugin can't reach other plugins. */
   cards?: ReactNode
+  /** What services use, which is also there where the other cards aren't. */
+  useCards?: ReactNode
   /** On Overview: the groups of services that plugins add. */
   pluginServices?: ReactNode
   /** Reads the same as cards of the map, one promise for each plugin. */
@@ -39,8 +41,11 @@ export type ProjectScreenProps = {
   panel?: ReactNode
 }
 
-/** Anything on the page of one app. `cards` is for its Overview only. */
+/** Anything on the page of one app. `cards` and `useCards` are for its Overview only. */
 export type AppScreenProps = ProjectScreenProps & { app: string; service: Service }
+
+/** What services use: all of an environment, or `app` alone. */
+export type UseCardProps = { project: ProjectDetail; app?: string }
 
 /** A screen of the menu on the left. */
 export type MenuScreenProps = { searchParams: Record<string, string | undefined> }
@@ -91,6 +96,7 @@ export type Screens = {
   app_tabs?: Record<string, ComponentType<AppScreenProps>>
   app_settings?: Record<string, ComponentType<AppScreenProps>>
   app_cards?: Record<string, ComponentType<AppScreenProps>>
+  use_cards?: Record<string, ComponentType<UseCardProps>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
   service_pages?: Record<string, ComponentType<ServicePageProps>>
 }

@@ -1,5 +1,6 @@
 import { cache } from "react"
 
+import type { Rights } from "@/components/project/service-actions"
 import { PLACES, segmentOf, type Capabilities, type Item, type Place } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 
@@ -26,10 +27,16 @@ export function findItem(capabilities: Capabilities, place: Place, segment: stri
 /** Some screens only make sense for an app that is deployed from Git. */
 export const fitsApp = (item: Item, app: Pick<Service, "origin">) => !item.for_git_apps || app.origin === "git"
 
-/** Owners and admins add, restart and remove services. A preview follows its branch, so nobody does there. */
-export const canChangeServices = ({ person }: Capabilities, { environment }: Pick<ProjectDetail, "environment">) =>
+/** Owners and admins add services. A preview follows its branch, so nobody does there. */
+const canAddServices = ({ person }: Capabilities, { environment }: Pick<ProjectDetail, "environment">) =>
   person.role !== "member" && environment.kind !== "preview"
+
+/** For `actionsFor`: what may be done with the services here. */
+export const rightsIn = ({ person, plugins }: Capabilities, { environment }: Pick<ProjectDetail, "environment">): Rights => ({
+  preview: environment.kind === "preview", mayChange: person.role !== "member",
+  databases: plugins.includes("databases"),
+})
 
 /** What this person can add to the project here. */
 export const newServices = (capabilities: Capabilities, project: Pick<ProjectDetail, "environment">): Item[] =>
-  canChangeServices(capabilities, project) ? capabilities.items.new_items : []
+  canAddServices(capabilities, project) ? capabilities.items.new_items : []

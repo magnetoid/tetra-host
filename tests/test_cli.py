@@ -214,12 +214,12 @@ def test_client_rollback_deploy_posts():
 
 def test_client_raises_on_error_with_detail():
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, json={"detail": "Zone is not assigned to this tenant."})
+        return httpx.Response(403, json={"detail": "Your team doesn't have this zone."})
 
     with pytest.raises(TetraError) as exc:
         make_client(handler).dns_rm("z1", "r1")
     assert exc.value.status == 403
-    assert "not assigned" in str(exc.value)
+    assert "doesn't have this zone" in str(exc.value)
 
 
 def test_client_stream_deploy_logs_parses_sse():
@@ -1250,7 +1250,9 @@ def test_accounts_show(monkeypatch, capsys):
         "team": [person, {**person, "name": "Max", "role": "member", "second_step": False}],
         "invites": [{"id": "i-1", "email": "eva@harbor.example", "role": "owner", "expires_at": "2027-01-08T10:00:00Z"}],
         "use": {"apps": 1, "apps_limit": 5, "domains": 2, "domains_limit": None, "mailboxes": None, "mailboxes_limit": 20},
-        "project_list": [{"slug": "shop", "name": "Shop", "address": "shop.harbor.example", "state": "live", "deployments": []}],
+        "project_list": [{"slug": "shop", "name": "Shop", "address": "shop.harbor.example", "state": "live", "deployments": [], "problems": [
+            {"service": "worker", "kind": "app", "ref": "worker", "main": False, "what": "Build failed",
+             "at": "2026-12-29T14:05:00Z", "deployment": "d1", "still": None}]}],
     }, asked)
     assert main(["accounts", "show", "harbor"]) == 0
     assert asked == [("GET", "/api/v1/admin/accounts/harbor", None)]
@@ -1258,6 +1260,7 @@ def test_accounts_show(monkeypatch, capsys):
     for text in (
         "second step on", "second step off", "apps 1 of 5", "domains 2", "mailboxes unknown",
         "eva@harbor.example", "until 2027-01-08", "Shop", "shop.harbor.example", "live",
+        "Shop, worker: Build failed 29 Dec, 14:05",
     ):
         assert text in out
     assert "domains 2 of" not in out
@@ -1672,6 +1675,30 @@ def test_main_env_refs_prints_placeholders(monkeypatch, capsys):
     assert main(["deploys", "env", "refs", "blog"]) == 0
     out = capsys.readouterr().out
     assert "${{blog-db.url}}" in out and "${{blog-db.host}}" in out
+
+
+@pytest.mark.parametrize(("answer", "said"), [
+    ({"waiting": False, "applies": "", "unreadable": []}, ""),
+    ({"waiting": None, "applies": "abc123", "unreadable": []}, ""),
+    ({"waiting": True, "applies": "abc123", "unreadable": []},
+     "Changes wait. The app gets them with its next deployment, not with a restart.\n"
+     "Apply them without newer code: tetra deploys redeploy blog --commit abc123\n"),
+    ({"waiting": True, "applies": "", "unreadable": []},
+     "Changes wait. The app gets them with its next deployment, not with a restart.\n"
+     "Deploy its newest code: tetra deploys redeploy blog\n"),
+    ({"waiting": None, "applies": "", "unreadable": ["KEY", "URL"]},
+     "Enter again: KEY, URL. The panel can't read or fill them in, and a deployment would fail.\n"),
+    (None, ""),  # a panel from before this
+])
+def test_env_list_says_whether_changes_wait(monkeypatch, capsys, answer, said):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/env/waiting"):
+            return httpx.Response(200, json=answer) if answer else httpx.Response(405, json={"detail": "Method Not Allowed"})
+        return httpx.Response(200, json=[{"key": "KEY", "value": "v"}])
+
+    monkeypatch.setattr(cli_panel, "client", lambda: make_client(handler))
+    assert main(["deploys", "env", "list", "blog"]) == 0
+    assert capsys.readouterr().out == "KEY=v\n" + said
 
 
 def test_main_env_list_shows_references(monkeypatch, capsys):
@@ -2364,7 +2391,7 @@ def test_project_show_lists_every_kind_of_service(monkeypatch, capsys):
     monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["project", "show", "shop"]) == 0
     out = capsys.readouterr().out
-    assert "shop  running  App from Git, shop.example" in out
+    assert "shop  live  App from Git, shop.example" in out
     assert "data  stopped  Postgres 17" in out
     assert "shop.example  kept elsewhere" in out
     assert "can't be read right now" in out

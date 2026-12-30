@@ -1,4 +1,11 @@
-import type { Store, StoredDeployment } from "./store"
+import { CRASHES } from "./problems"
+import type { Store, StoredDeployment, StoredService } from "./store"
+
+/** Each way that a service can be, besides those that its deployments bring. */
+const WAYS: Partial<StoredService>[] = [
+  { state: "stopped", wrong: CRASHES }, { state: "stopped", wrong: "Stands still since its backup" }, { wrong: "mailer stopped with an error" },
+  { busy: "restoring" }, { state: "stopped", everRan: false }, { state: "stopped" }, { state: "unknown" }, {},
+]
 
 /** What is hard to show, for the browser tests: long names, a busy first hour, many DNS records, and a domain that fails. */
 export function addHardCase(store: Store, now: Date): void {
@@ -14,6 +21,7 @@ export function addHardCase(store: Store, now: Date): void {
     commit: `${minutes}`.padStart(9, "0"),
     startedAt: new Date(now.getTime() - minutes * 60_000),
     outcome,
+    got: null,
   })
   store.projects.push({
     ...structuredClone(model),
@@ -23,14 +31,18 @@ export function addHardCase(store: Store, now: Date): void {
       ...["web", long].map((name) => ({ ...model.services[0], id: name, name })),
       ...Array.from({ length: 90 }, (_, i) => ({
         ...model.services[0], id: `part-${i}`, name: `part-${i}`, detail: "App from a template", origin: "template" as const,
-        ...(i === 0 && { state: "stopped" as const, crashing: true }),
+        ...WAYS[i],
       })),
       ...Array.from({ length: 10 }, (_, i) => ({
         ...model.services[0], id: `store-${i}`, name: `store-${i}`, kind: "database" as const, detail: "Postgres 17", origin: null,
+        ...(i === 0 ? { busy: "starting" as const, state: "unknown" as const } : i === 1 && WAYS[0]),
       })),
     ],
     variables: {
-      web: Array.from({ length: 10 }, (_, i) => ({ key: `STORE_${i}_URL`, value: `\${{store-${i}.url}}`, secret: false })),
+      web: [
+        ...Array.from({ length: 10 }, (_, i) => ({ key: `STORE_${i}_URL`, value: `\${{store-${i}.url}}`, secret: false })),
+        { key: "WRITTEN_WITH_ANOTHER_SECRET", value: "", secret: true, lost: true },
+      ],
     },
     mainApp: long,
     deployments: [

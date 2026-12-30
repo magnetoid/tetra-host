@@ -6,6 +6,7 @@ import TabPage from "@/app/(console)/projects/[project]/[tab]/page"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { now } from "@/test/deployments"
+import { offered } from "@/test/menu"
 import { router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
@@ -63,7 +64,7 @@ it("lists mail, DNS and storage beside apps and databases, each leading to its o
   // A group is replaced once its services are read, so it is looked up again each time.
   const row = (group: string) => waitFor(() => within(within(screen.getByRole("region", { name: group })).getByRole("list")))
   const mail = await row("Mail")
-  expect(mail.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/domains\/[^/]+\/mail$/))
+  expect(mail.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/projects\/[^/]+\/mail\?mail=[^&]+$/))
   expect(mail.getAllByRole("listitem")[0]).toHaveTextContent(/\d+ mailbox(es)?, \d+ forwards?On$/)
   const dns = await row("DNS")
   expect(dns.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringMatching(/^\/projects\/harbor-cafe\/dns\?domain=/))
@@ -146,11 +147,29 @@ it("says in its row what an app is up to", async () => {
   web.state = "stopped"
   expect(await row()).toHaveTextContent("Stopped")
   web.state = "unknown"
-  expect(await row()).toHaveTextContent("Unknown")
+  expect(await row()).toHaveTextContent("Can't be checked now")
   Object.assign(web, { state: "running", origin: "template" })
   expect(await row()).toHaveTextContent("Running")
   Object.assign(web, { origin: "git", everRan: false })
-  expect(await row()).toHaveTextContent("Not live yet")
+  web.state = "stopped"
+  expect(await row()).toHaveTextContent("Nothing is live yet")
+})
+
+it("says what failed and what still runs, and leads to that deployment", async () => {
+  await open("field-notes")
+  const [failed] = await backend<{ id: string }[]>("/console/projects/field-notes/deployments?env=production&app=web")
+  const web = within(within(screen.getByRole("region", { name: "Apps" })).getAllByRole("listitem")[0])
+  expect(web.getByText("The version from 7 Dec still runs")).toBeInTheDocument()
+  expect(web.getByRole("link", { name: "Build failed 15 Dec, 02:24" })).toHaveAttribute("href", `/projects/field-notes/apps/web/deployments?id=${failed.id}`)
+})
+
+it("says under the project's name how it is, on every tab", async () => {
+  await open("harbor-cafe")
+  const header = () => document.querySelector("header")!
+  expect(header()).toHaveTextContent("Live. “Christmas opening hours”, since 13 Dec by Sam Reed.")
+  cleanup()
+  await renderServer(await TabPage({ params: Promise.resolve({ project: "field-notes", tab: "activity" }), searchParams: Promise.resolve({}) }))
+  expect(header()).toHaveTextContent("Live. “Photos in notes”, since 7 Dec by Sam Reed. web: build failed")
 })
 
 describe("+ New service", () => {
@@ -239,10 +258,10 @@ describe("a service's menu", () => {
     expect(api).toHaveBeenCalledWith("/apps/web/restart", { method: "POST" })
   })
 
-  it("deploys a Git app, which is how it is started", async () => {
+  it("deploys a Git app", async () => {
     await open("harbor-cafe")
     await menu("web")
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Deploy", "Remove"])
+    expect(offered()).toEqual(["Deploy", "Restart", "Stop", "Remove"])
     await userEvent.click(screen.getByRole("menuitem", { name: "Deploy" }))
     expect(api).toHaveBeenCalledWith("/console/projects/harbor-cafe/deploy", { method: "POST", body: { env: "production", app: "web" } })
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/apps\/web\/deployments\?id=/)))
@@ -259,7 +278,39 @@ describe("a service's menu", () => {
     await backend("/plugins/templates", { method: "PUT", body: { enabled: false } })
     await open("old-journal")
     await menu("web")
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Start", "Stop", "Restart", "Remove"])
+    expect(offered()).toEqual(["Restart", "Stop", "Remove"])
+  })
+
+  it("only deploys for a member and in a preview", async () => {
+    refused.role = "member"
+    await open("harbor-cafe")
+    await menu("web")
+    expect(offered()).toEqual(["Deploy"])
+    await userEvent.keyboard("{Escape}")
+    expect(services().queryByRole("button", { name: "Actions for database" })).not.toBeInTheDocument()
+    cleanup()
+    refused.role = ""
+    await open("harbor-cafe", { env: "new-menu" })
+    await menu("web")
+    expect(offered()).toEqual(["Deploy"])
+  })
+
+  it("starts what was stopped, after which it has Stop again", async () => {
+    await open("harbor-cafe")
+    await menu("web")
+    await userEvent.click(screen.getByRole("menuitem", { name: "Stop" }))
+    await userEvent.click(within(screen.getByRole("alertdialog", { name: "Stop web?" })).getByRole("button", { name: "Stop" }))
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled())
+    cleanup()
+    await open("harbor-cafe")
+    expect(services().getByText("Stopped")).toBeInTheDocument()
+    await menu("web")
+    expect(offered()).toEqual(["Deploy", "Start", "Remove"])
+    await userEvent.click(screen.getByRole("menuitem", { name: "Start" }))
+    cleanup()
+    await open("harbor-cafe")
+    await menu("web")
+    expect(offered()).toEqual(["Deploy", "Restart", "Stop", "Remove"])
   })
 })
 
@@ -271,4 +322,16 @@ it("stays current", async () => {
   expect(router.refresh).not.toHaveBeenCalled()
   await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(router.refresh).toHaveBeenCalledTimes(1)
+})
+
+it("leads from what a card says to where it is settled", async () => {
+  await open("harbor-cafe")
+  expect(screen.getByRole("link", { name: "See analytics" })).toHaveAttribute("href", "/projects/harbor-cafe/analytics")
+  cleanup()
+  for (const check of await backend<{ checks: { id: string }[] }>("/console/projects/harbor-cafe/uptime").then((u) => u.checks)) {
+    await backend(`/console/projects/harbor-cafe/uptime/${check.id}`, { method: "DELETE" })
+  }
+  await open("harbor-cafe")
+  expect(within(screen.getByText(/^No checks yet/)).getByRole("link", { name: "project's settings" }))
+    .toHaveAttribute("href", "/projects/harbor-cafe/settings/alerts")
 })

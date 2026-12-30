@@ -40,7 +40,7 @@ export function SetUpMail({
       {!setup.allowed ? (
         <p className="mt-1.5">
           {setup.reason}{" "}
-          {setup.reason.includes("Domains") && <Link href="/domains" className="text-link hover:underline">Go to Domains</Link>}
+          {setup.reason.includes("Domains") && <Link href="/domains" className="text-link underline">Go to Domains</Link>}
         </p>
       ) : (
         <>

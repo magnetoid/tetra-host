@@ -22,11 +22,17 @@ from app.models.deployment import (
 from app.modules.deploys import running
 from app.modules.deploys.app_settings import AppSettingsService, without_password
 from app.modules.deploys.old_images import drop_old_images
-from app.modules.deploys.records import give_place_back, place_stays, preview_of
-from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog
+from app.modules.deploys.records import (
+    give_place_back,
+    place_stays,
+    preview_of,
+    started_something,
+)
+from app.modules.deploys.steps import ROLLBACK_STEPS, StepLog, Why
 from app.modules.deploys.taking_over import StaysUp, TakingOver
 from app.modules.deploys.tools import Tools
-from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables import AppVariables, VariablesProblem
+from app.modules.deploys.variables_seen import seen, started_with
 from app.services import kept_data
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
@@ -34,10 +40,15 @@ from app.services.builder import BuildError, Source
 from app.services.deploy_keys import DeployKeys, KeyProblem
 from app.services.docker_engine import DockerEngineError
 from app.services.notifications import DEPLOY_FAILED, DEPLOY_SUCCEEDED, NotificationService
+from app.services.placement import strangers_there
 from app.services.registry import is_registry_qualified
 from app.services.volume_filling import VolumeFilling
 
 logger = logging.getLogger(__name__)
+
+
+def _why(exc: Exception) -> Why:
+    return "variables" if isinstance(exc, VariablesProblem) else ""
 
 
 def _failed(exc: Exception) -> dict[str, object]:
@@ -60,7 +71,7 @@ class DeploymentWork:
         steps = StepLog(log=log)
 
         async def save(**fields) -> None:
-            await self._set(deployment_id, log, steps=steps.view(), **fields)
+            await running.to_the_end(self._set(deployment_id, log, steps=steps.view(), **fields))
 
         async def say(line: str) -> None:
             log.append(line)
@@ -69,24 +80,14 @@ class DeploymentWork:
         try:
             # Builds share a folder, and the last push must win.
             async with one_at_a_time(project):
+                await running.to_the_end(running.refuse_removed(deployment_id))
                 steps.start("code")
                 await save(status=STATUS_BUILDING)
                 # Resolve variables (and their service references) first, so a broken
                 # reference fails the deploy before a build is spent on it.
-                async with session_scope() as session:
-                    own = AppVariables(session, tenant_id, env_project or project)
-                    env = await own.filled_in()
-                    variables, left_out = await own.for_build(env)
-                    settings = AppSettingsService(session)
-                    config = await settings.get(tenant_id, env_project or project)
-                    # A push only knows the port its hook was made with, so the app's own is first.
-                    live_port = await settings.live_port(tenant_id, env_project or project)
-                    # Whose app it is counts, not who started it: its team reads what is built.
-                    owner = await session.get(Tenant, tenant_id) if tenant_id else None
-                    platform = owner is not None and owner.is_platform_scope
-                    # The team's own key for this repository, if it has one, and then nothing else.
-                    access = await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
-                    volumes = await AppVolumes(session).all(tenant_id, env_project or project)
+                env, variables, left_out, config, live_port, platform, access, volumes = await running.to_the_end(
+                    self._read(tenant_id, env_project or project, git_url)
+                )
                 if volumes and env_project is None:
                     await VolumeFilling(self.tools.engine, free=lambda: 0).refuse_strangers(project, volumes)
                 if variables:
@@ -130,6 +131,10 @@ class DeploymentWork:
                 running.too_late_to_cancel(deployment_id)
                 effective_port = build.port or port
                 log.append(f"✓ built {build.image} via {build.builder}")
+                # Cancel is offered while the build runs, and a push can take minutes. No step runs
+                # until the check begins, so what fails in between isn't blamed on build or app.
+                steps.finish()
+                await save()
 
                 # Push non-preview builds to the registry so rollback survives local
                 # eviction; record the registry-qualified ref so compose can re-pull it.
@@ -145,7 +150,8 @@ class DeploymentWork:
                 # Persist the ref NOW (row still BUILDING): retention's in-flight guard and
                 # failed-deploy cleanup both need to see which image this build owns.
                 await save(
-                    image=image_ref, builder=build.builder, commit=build.commit, port=effective_port
+                    image=image_ref, builder=build.builder, commit=build.commit, port=effective_port,
+                    variables_seen=seen(env, variables),
                 )
                 if env:
                     await say(f"→ injecting {len(env)} environment variable(s)")
@@ -171,7 +177,7 @@ class DeploymentWork:
             steps.fail()
             log.append("✗ cancelled — the running version was left as it was")
             await save(status=STATUS_CANCELLED, error="Cancelled by user.")
-            await self._release_reservation(tenant_id, project)
+            await self._release_reservation(deployment_id, tenant_id, project, steps)
             raise
         except running.AppRemoved:
             steps.fail()
@@ -179,10 +185,10 @@ class DeploymentWork:
             await save(status=STATUS_CANCELLED, error="The app was removed.")
         except (BuildError, DockerEngineError, KeyProblem) as exc:
             logger.warning("deployment %s failed for project '%s': %s", deployment_id, project, exc)
-            steps.fail()
+            steps.fail(_why(exc))
             log.append(f"✗ {exc}")
             await save(**_failed(exc))
-            await self._release_reservation(tenant_id, project)
+            await self._release_reservation(deployment_id, tenant_id, project, steps)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
@@ -195,12 +201,30 @@ class DeploymentWork:
             steps.fail()
             log.append(f"✗ unexpected: {exc}")
             await save(status=STATUS_ERROR, error=str(exc)[:500])
-            await self._release_reservation(tenant_id, project)
+            await self._release_reservation(deployment_id, tenant_id, project, steps)
             if env_project is None:
                 await self._notify_deploy(
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
                     {"status": STATUS_ERROR, "error": str(exc)[:500]},
                 )
+
+    async def _read(self, tenant_id: str | None, app: str, git_url: str):
+        """What a build and its app are made with."""
+        async with session_scope() as session:
+            own = AppVariables(session, tenant_id, app)
+            env = await own.filled_in()
+            variables, left_out = await own.for_build(env)
+            settings = AppSettingsService(session)
+            config = await settings.get(tenant_id, app)
+            # A push only knows the port its hook was made with, so the app's own is first.
+            live_port = await settings.live_port(tenant_id, app)
+            # Whose app it is counts, not who started it: its team reads what is built.
+            owner = await session.get(Tenant, tenant_id) if tenant_id else None
+            platform = owner is not None and owner.is_platform_scope
+            # The team's own key for this repository, if it has one, and then nothing else.
+            access = await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
+            volumes = await AppVolumes(session).all(tenant_id, app)
+        return env, variables, left_out, config, live_port, platform, access, volumes
 
     async def roll_back(
         self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int
@@ -217,6 +241,7 @@ class DeploymentWork:
 
         try:
             async with one_at_a_time(project):
+                await running.refuse_removed(deployment_id)
                 # Only while it waits: there is no build to cancel.
                 running.too_late_to_cancel(deployment_id)
                 await self._start_image(
@@ -228,7 +253,7 @@ class DeploymentWork:
             log.append("✗ the app was removed")
             await save(status=STATUS_CANCELLED, error="The app was removed.")
         except (BuildError, DockerEngineError) as exc:
-            steps.fail()
+            steps.fail(_why(exc))
             log.append(f"✗ {exc}")
             await save(**_failed(exc))
         except Exception as exc:  # never leave a deployment stuck in "building"
@@ -270,6 +295,7 @@ class DeploymentWork:
                 )
         async with session_scope() as session:
             env = await AppVariables(session, tenant_id, project).filled_in()
+            await started_with(session, deployment_id, env)
         async with session_scope() as session:
             config = await AppSettingsService(session).get(tenant_id, project)
         domain = await self.taking_over.go_live(
@@ -299,8 +325,10 @@ class DeploymentWork:
 
         try:
             async with one_at_a_time(project), self._awake_after_all(tenant_id, project):
+                await running.refuse_removed(deployment_id)
                 async with session_scope() as session:
                     env = await AppVariables(session, tenant_id, env_project).filled_in()
+                    await started_with(session, deployment_id, env)
                 version = await self.taking_over.version(tenant_id, project, image, port, env, env_project)
                 if warning := await self.taking_over.prepare_edge():
                     log.append(warning)
@@ -315,13 +343,13 @@ class DeploymentWork:
                 )
         except Exception as exc:  # never leave a deployment stuck in "building"
             logger.warning("deployment %s could not go on after a restart: %s", deployment_id, exc)
-            steps.fail()
+            steps.fail(_why(exc))
             removed = isinstance(exc, running.AppRemoved)
             error = "The app was removed." if removed else str(exc)[:500]
             log.append(f"✗ {error}")
             ended = {"status": STATUS_CANCELLED, "error": error} if removed else _failed(exc)
             await self._set(deployment_id, log, steps=steps.view(), **ended)
-            await self._release_reservation(tenant_id, project)
+            await self._release_reservation(deployment_id, tenant_id, project, steps)
 
     @asynccontextmanager
     async def _awake_after_all(self, tenant_id: str | None, project: str) -> AsyncIterator[None]:
@@ -372,8 +400,15 @@ class DeploymentWork:
         except Exception:  # noqa: BLE001 — notifications must never break a deploy
             logger.warning("deploy notification dispatch failed for %s", deployment_id, exc_info=True)
 
-    async def _release_reservation(self, tenant_id: str | None, project: str) -> None:
-        if running.panel_stops():
+    async def _release_reservation(
+        self, deployment_id: str, tenant_id: str | None, project: str, steps: StepLog
+    ) -> None:
+        """A deployment failed. An app that never was live gives its place and its name back, once
+        nothing of it is on the server. While Docker keeps it there the app keeps both, and can be
+        deployed again or removed. Whoever removes it gives them back too."""
+        if running.panel_stops() or running.is_removed(deployment_id):
+            return
+        if not await self._off_the_server(tenant_id, project, started=steps.began("live")):
             return
         left = await self._volumes_left(tenant_id, project)
         # The session of the request is closed by now.
@@ -385,7 +420,31 @@ class DeploymentWork:
                     )
                 )
                 await kept_data.keep(session, tenant_id, project, environment or "", left)
-            await give_place_back(session, tenant_id, project)
+            await give_place_back(session, tenant_id, project, cleared=True)
+
+    async def _off_the_server(self, tenant_id: str | None, project: str, *, started: bool) -> bool:
+        """Whether nothing of an app that never was live is there. ``started``: by the version that
+        fails now. Nobody else has anything under the name then. One before it may have left
+        something too, but that can have been cleared by hand, and the name used."""
+        async with session_scope() as session:
+            if await place_stays(session, tenant_id, project):
+                return False  # The one that is still to come looks after it.
+            if not started and not await started_something(session, tenant_id, project):
+                return True
+        async with one_at_a_time(project):
+            async with session_scope() as session:
+                if await place_stays(session, tenant_id, project):
+                    return False
+                preview = await preview_of(session, tenant_id, project)
+            try:
+                if not started and await strangers_there(self.tools.engine, tenant_id, project):
+                    return True
+                # What a preview keeps was made for it. Its app's volumes are the ones on record.
+                await self.tools.engine.remove_stack(project, volumes=preview is not None)
+            except DockerEngineError as exc:
+                logger.warning("what a failed first version of '%s' left couldn't be removed: %s", project, exc)
+                return False
+        return True
 
     async def _volumes_left(self, tenant_id: str | None, project: str) -> list[str]:
         """Before the name of an app that never was live is given back: its volumes, or another

@@ -24,6 +24,7 @@ from app.modules.deploys.app_settings import (
 )
 from app.modules.deploys.hooks import DeployHooks
 from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables_seen import waiting
 from app.modules.workspaces.references import ServiceReferences
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services import app_logs
@@ -168,6 +169,8 @@ class AppPage:
         )
 
     async def _read_logs(self, app: WorkspaceApp, period: str | None, lines: int) -> view.LogsOut:
+        if app.external_id not in await self.console.own_stacks():
+            return view.LogsOut(lines=[], more=False)  # Another team's app may have the name by now.
         found = app_logs.read(
             await self.console.deploys.tools.engine.logs(app.external_id, tail=lines, since=period or "", timestamps=True)
         )
@@ -185,6 +188,7 @@ class AppPage:
         preview = await self.console.preview_of(app.external_id)
         stack = preview.project if preview else app.external_id
         rows = await AppVariables(self.session, self.team, stack).all()
+        found = await waiting(self.session, self.team, app.external_id)
         references = [] if preview else await ServiceReferences(self.session).available(self.team, stack)
         return view.VariablesOut(
             variables=[
@@ -195,6 +199,7 @@ class AppPage:
             ],
             read_only=preview is not None,
             references=[view.ReferenceOut(service=r.service, fields=list(r.fields)) for r in references],
+            waiting=found.changes, applies=found.applies, unreadable=found.unreadable,
         )
 
     async def set_variables(

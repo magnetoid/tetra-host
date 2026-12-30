@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -18,6 +19,7 @@ from app.db import session_scope
 from app.models import (
     AdminUser,
     AppEnvVar,
+    DatabaseBackup,
     Deployment,
     Domain,
     Environment,
@@ -27,26 +29,32 @@ from app.models import (
     WorkspaceApp,
     WorkspaceProject,
 )
+from app.models.database import BACKUP_RUNNING
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, STATUS_READY, went_live
 from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import ENV_PREVIEW, ENV_PRODUCTION, ENV_STAGING, KIND_APP, KIND_DATABASE
 from app.modules.console import view
+from app.modules.console.state import Busy, History, Judged, judge, mixed, read_histories
 from app.modules.deploys.app_settings import (
     DEFAULT_PORT,
     clean_setting,
 )
-from app.modules.deploys.records import previews_of
 from app.modules.deploys.service import DeploysService
+from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.volumes import VolumesOfApp, may_change
 from app.modules.workspaces.references import Reference, find_references
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
 from app.services import kept_data
 from app.services.app_origin import app_origin, origin_from
-from app.services.app_turns import is_being_installed, one_at_a_time
+from app.services.app_turns import (
+    all_standing_still,
+    is_being_installed,
+    is_being_restored,
+    one_at_a_time,
+)
 from app.services.audit import record
-from app.services.deployment_history import remove_app_data
-from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError
+from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError, StackPart
 from app.services.plugin_state import PluginStateService
 from app.services.secrets import decrypt
 from app.services.stack_names import name_holder
@@ -61,6 +69,37 @@ _ENGINES = {"postgres": "Postgres", "mysql": "MySQL", "mariadb": "MariaDB", "red
 _APP_DETAIL = {
     "git": "App from Git", "imported": "Imported app", "template": "App from a template", None: "App",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class _Docker:
+    """Its words for each stack of the team, ``None`` when it didn't answer. The parts only when they
+    matter."""
+
+    stacks: dict[str, str] | None
+    parts: dict[str, list[StackPart]] | None
+    # Those that a backup reads the files of.
+    pausing: set[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _Seen:
+    """A service, how it is and what its deployments say."""
+
+    app: WorkspaceApp
+    # For databases. ``None`` for an app.
+    database: ManagedDatabase | None
+    history: History
+    judged: Judged
+
+    @property
+    def name(self) -> str:
+        return self.database.name if self.database else self.app.external_id
+
+    @property
+    def ref(self) -> str:
+        return self.database.id if self.database else self.app.external_id
+
 
 class ProjectNotEmpty(Exception):
     def __init__(self, left: list[str]) -> None:
@@ -131,6 +170,14 @@ class ConsoleService:
     async def find_environment(self, slug: str, env_slug: str) -> Environment:
         return await self._environment(await self._project(slug), env_slug)
 
+    async def find_services(self, slug: str, env_slug: str, name: str | None) -> list[WorkspaceApp]:
+        """For plugins that show something about a project's services: those its page lists, or one app of them."""
+        await self.refresh_index()
+        if name is not None:
+            return [await self.app_of(slug, env_slug, name)]
+        env = await self._environment(await self._project(slug), env_slug)
+        return await self.visible_services(env)
+
     async def visible_services(self, env: Environment) -> list[WorkspaceApp]:
         """Without databases when their plugin is off."""
         services = await self._services([env.id])
@@ -200,6 +247,78 @@ class ConsoleService:
             logger.info("console: Docker didn't answer: %s", exc)
             return None
         return {str(s.get("Name") or ""): str(s.get("Status") or "") for s in stacks}
+
+    async def _ask_docker(self, mine: set[str]) -> _Docker:
+        """It answers for the whole server. Only what it says about ``mine`` is kept. Which backups
+        run is looked at before and after: one that ends in between left the word "paused" behind."""
+        pausing = all_standing_still()
+        stacks, parts = await self._stacks(), None
+        if stacks is not None:
+            stacks = {stack: said for stack, said in stacks.items() if stack in mine}
+        if any(mixed(said) for said in (stacks or {}).values()):
+            try:
+                found = await self.deploys.tools.engine.parts_of_stacks()
+                parts = {stack: of for stack, of in found.items() if stack in mine}
+            except DockerEngineError as exc:
+                logger.info("console: parts of apps not read: %s", exc)
+        return _Docker(stacks, parts, pausing | all_standing_still())
+
+    async def own_stacks(self) -> set[str]:
+        """The names on the server that are the team's. An app whose first deployment failed gave its
+        name back: nothing of it is there, and what Docker has under the name may be another team's."""
+        records = select(TenantResource.external_id).where(
+            TenantResource.tenant_id == self.team,
+            TenantResource.provider == PROVIDER_DOCKER,
+            TenantResource.resource_type == RESOURCE_TYPE_APP,
+        )
+        previews = select(PreviewEnv.preview_project).where(PreviewEnv.tenant_id == self.team)
+        databases = select(ManagedDatabase.project).where(ManagedDatabase.tenant_id == self.team)
+        return set(await self.session.scalars(union_all(records, previews, databases)))
+
+    async def _databases(self) -> dict[str, ManagedDatabase]:
+        """By stack. None of them when their plugin is off."""
+        if not await PluginStateService(self.session, get_settings()).is_on("databases", self.team):
+            return {}
+        found = await self.session.scalars(
+            select(ManagedDatabase).where(ManagedDatabase.tenant_id == self.team)
+        )
+        return {db.project: db for db in found}
+
+    async def _look_at(self, services: list[WorkspaceApp]) -> list[_Seen]:
+        """How each of them is. Databases are left out when their plugin is off."""
+        with_data = any(s.kind == KIND_DATABASE for s in services)
+        databases = await self._databases() if with_data else {}
+        services = [s for s in services if s.kind != KIND_DATABASE or s.external_id in databases]
+        histories = await read_histories(
+            self.session, self.team, [s.external_id for s in services if s.kind != KIND_DATABASE]
+        )
+        restored = set(
+            await self.session.scalars(
+                select(DatabaseBackup.database_id).where(
+                    DatabaseBackup.tenant_id == self.team, DatabaseBackup.restore_status == BACKUP_RUNNING
+                )
+            )
+        ) if databases else set()
+        ours = await self.own_stacks() & {s.external_id for s in services}
+        docker = await self._ask_docker(ours)
+        found = []
+        for s in services:
+            stack, db = s.external_id, databases.get(s.external_id) if s.kind == KIND_DATABASE else None
+            history, new = histories.get(stack, History()), stack in ours and is_being_installed(stack)
+            busy: Busy | None = None
+            if (stack in ours and is_being_restored(stack)) or (db and db.id in restored):
+                busy = "restoring"
+            elif new and db:
+                busy = "starting"
+            elif new or history.coming:
+                busy = "deploying"
+            # What Docker says of a database that is being made means nothing yet.
+            silent = docker.stacks is None or (new and db is not None)
+            found.append(_Seen(s, db, history, judge(
+                None if silent else (docker.stacks or {}).get(stack, ""), (docker.parts or {}).get(stack),
+                history, pausing=stack in docker.pausing, busy=busy,
+            )))
+        return found
 
     async def _addresses(self, apps: list[WorkspaceApp]) -> dict[str, str]:
         """Where people find each app: its own domain, else the one it got from the panel."""
@@ -354,7 +473,10 @@ class ConsoleService:
             if (app := self._main_app(env, services)) is not None
         }
         recent = await self._recent([a.external_id for a in main.values()])
-        stacks = await self._stacks()
+        in_production = {env.id for env in production.values()}
+        seen: dict[str, list[_Seen]] = defaultdict(list)
+        for found in await self._look_at([s for s in services if s.environment_id in in_production]):
+            seen[project_of[found.app.environment_id]].append(found)
         addresses = await self._addresses(list(main.values()))
 
         out = []
@@ -362,13 +484,13 @@ class ConsoleService:
             app = main.get(project.id)
             rows = recent.get(app.external_id, []) if app else []
             deployed = view.live_version(rows) is not None
+            its = next((s.judged for s in seen[project.id] if app and s.app.id == app.id), None)
             if project.id not in filled:
                 state = "empty"
-            elif app and deployed and stacks is None:
+            elif its and deployed and its.state == "unknown":
                 state = "unknown"
             else:
-                running = app and stacks and stacks.get(app.external_id, "").startswith("running")
-                state = "live" if deployed and running else "stopped"
+                state = "live" if its and deployed and its.state == "running" else "stopped"
             out.append(
                 view.ProjectSummaryOut(
                     slug=project.slug,
@@ -376,9 +498,24 @@ class ConsoleService:
                     address=(addresses[app.external_id] or None) if app and deployed else None,
                     state=state,
                     deployments=[view.view_deployment(d, can_roll_back=False) for d in rows],
+                    main_app=app.external_id if app else None,
+                    busy=its.busy if its else None,
+                    problems=self._problems_of(seen[project.id], app),
                 )
             )
         return out
+
+    @staticmethod
+    def _problems_of(services: list[_Seen], main: WorkspaceApp | None) -> list[view.ProjectProblemOut]:
+        """Those of the main app first."""
+        found = [
+            view.ProjectProblemOut(
+                service=s.name, kind=s.app.kind, ref=s.ref, main=main is not None and s.app.id == main.id,
+                what=p.what, at=p.at, deployment=p.deployment, still=p.still,
+            )
+            for s in services for p in s.judged.problems
+        ]
+        return sorted(found, key=lambda p: not p.main)
 
     async def _recent(self, stacks: list[str]) -> dict[str, list[Deployment]]:
         since = datetime.now(UTC) - WINDOW
@@ -444,83 +581,44 @@ class ConsoleService:
         app = await self.app_of(slug, env, name)
         [service] = await self._view_services([app])
         parts, note = [], ""
-        if service.ever_ran:
+        if app.external_id in await self.own_stacks():
             try:
                 if service.state == "unknown":  # Docker has just kept silent.
                     raise TimeoutError
                 parts = view.view_parts(await asyncio.wait_for(
                     self.deploys.tools.engine.stack_ps(app.external_id), LIST_STACKS_SECONDS
-                ))
+                ), runs=service.state == "running", pausing=app.external_id in all_standing_still())
             except (DockerEngineError, TimeoutError) as exc:
                 logger.info("console: parts of '%s' not read: %s", app.external_id, exc)
                 note = "The server couldn't be asked for the parts just now."
         return view.AppDetailOut(
-            service=service, live=await self.live_of(app.external_id), parts=parts, parts_note=note
+            service=service, live=await self.live_of(app.external_id), parts=parts, parts_note=note,
+            waiting=(await waiting(self.session, self.team, app.external_id)).changes,
         )
-
-    async def _versions(self, stacks: list[str]) -> tuple[set[str], dict[str, datetime]]:
-        """The apps that are being deployed, and since when each one is live."""
-        rows = await self.session.execute(
-            select(
-                Deployment.project, Deployment.status,
-                func.max(func.coalesce(Deployment.live_at, Deployment.updated_at)),
-            )
-            .where(
-                Deployment.tenant_id == self.team, Deployment.project.in_(stacks),
-                Deployment.removed_at.is_(None),
-                or_(Deployment.status.in_([STATUS_QUEUED, STATUS_BUILDING]), went_live()),
-            )
-            .group_by(Deployment.project, Deployment.status)
-        )
-        deploying, live = set(), {}
-        for stack, status, when in rows:
-            if status in (STATUS_QUEUED, STATUS_BUILDING):
-                deploying.add(stack)
-            else:
-                live[stack] = max(aware(when), live.get(stack, aware(when)))
-        return deploying, live
 
     @staticmethod
     def _view_environment(env: Environment) -> view.EnvironmentOut:
         return view.EnvironmentOut(id=env.id, slug=env.slug, name=env.name, kind=env.kind)
 
     async def _view_services(self, services: list[WorkspaceApp]) -> list[view.ServiceOut]:
-        stacks = await self._stacks()
-        databases: dict[str, ManagedDatabase] = {}
-        if any(s.kind == KIND_DATABASE for s in services):
-            if await PluginStateService(self.session, get_settings()).is_on("databases", self.team):
-                databases = {
-                    db.project: db
-                    for db in await self.session.scalars(
-                        select(ManagedDatabase).where(ManagedDatabase.tenant_id == self.team)
-                    )
-                }
-        apps = [s for s in services if s.kind != KIND_DATABASE]
-        addresses = await self._addresses(apps)
-        deploying, live = await self._versions([a.external_id for a in apps])
+        addresses = await self._addresses([s for s in services if s.kind != KIND_DATABASE])
         out = []
-        for s in services:
-            if s.kind == KIND_DATABASE:
-                db = databases.get(s.external_id)
-                if db is None:
-                    continue
-                name, origin, ref = db.name, None, db.id
-                detail = f"{_ENGINES.get(db.engine, db.engine)} {db.version}".strip()
-            else:
-                origin = await app_origin(self.session, self.team, s.external_id)
-                name, detail = s.external_id, _APP_DETAIL[origin]
-                ref = s.external_id
-            status = "" if stacks is None else stacks.get(s.external_id, "")
-            running = "running" if status.startswith("running") else "stopped"
-            new = is_being_installed(s.external_id)
-            state = "unknown" if stacks is None or (new and s.kind == KIND_DATABASE) else running
+        for seen in await self._look_at(services):
+            s, db, judged = seen.app, seen.database, seen.judged
+            origin = None if db else await app_origin(self.session, self.team, s.external_id)
+            detail = f"{_ENGINES.get(db.engine, db.engine)} {db.version}".strip() if db else _APP_DETAIL[origin]
             ever_ran = not await self.never_ran(s)
+            # Of a preview that never went live too, nothing answers at its address.
+            nowhere = not ever_ran or (
+                origin == "git" and judged.state != "running" and seen.history.live_since is None and seen.history.coming is None
+            )
             out.append(
                 view.ServiceOut(
-                    id=s.id, kind=s.kind, name=name, ref=ref, detail=detail, state=state, origin=origin,
-                    address=(addresses.get(s.external_id) or None) if ever_ran else None, ever_ran=ever_ran,
-                    deploying=s.external_id in deploying or (new and s.kind == KIND_APP), crashing="restarting" in status,
-                    live_since=live.get(s.external_id),
+                    id=s.id, kind=s.kind, name=seen.name, ref=seen.ref, detail=detail, state=judged.state,
+                    origin=origin, address=None if nowhere else addresses.get(s.external_id) or None,
+                    ever_ran=ever_ran, deploying=s.kind == KIND_APP and judged.busy == "deploying",
+                    coming=seen.history.coming, crashing=judged.crashing, live_since=seen.history.live_since, busy=judged.busy,
+                    problems=[view.ServiceProblemOut.model_validate(p) for p in judged.problems],
                 )
             )
         return out
@@ -593,11 +691,16 @@ class ConsoleService:
         return view.AppAddedOut(slug=slug, app=app, deployment_id=deployment_id)
 
     async def _free_name(self, wanted: str) -> str:
-        """An app's name is also its name on the server, where every team's apps are."""
+        """An app's name is also its name on the server, where every team's apps are, and maybe more
+        than the panel has on record."""
         wanted = wanted[:40].strip("-")
+        try:
+            there = await self.deploys.tools.engine.names_in_use()
+        except DockerEngineError:
+            there = set()  # It is asked again before the name is given.
         for number in range(1, 100):
             name = wanted if number == 1 else f"{wanted}-{number}"
-            taken = await name_holder(self.session, name) is not None or await self.session.scalar(
+            taken = name in there or await name_holder(self.session, name) is not None or await self.session.scalar(
                 select(WorkspaceApp.id).where(WorkspaceApp.external_id == name).limit(1)
             )
             if not taken:
@@ -700,11 +803,7 @@ class ConsoleService:
             await DatabasesService().delete_for_tenant(self.session, self.team, db.id)
             record(self.session, self.admin, "database.delete", name)
         elif service.kind == KIND_APP and await self.never_ran(service):
-            # Its first deployment failed and took its reservation along: only previews can be on
-            # the server.
-            previews = await previews_of(self.session, self.team, service.external_id)
-            await self.deploys.remove_previews(self.session, previews)
-            await remove_app_data(self.session, self.team, service.external_id)
+            await AppsService(self.request).forget_never_ran(self.session, self.team, service.external_id)
             record(self.session, self.admin, "app.remove", name)
         elif service.kind == KIND_APP:
             await AppsService(self.request).remove_for_tenant(
@@ -770,6 +869,8 @@ class ConsoleService:
         await self.session.commit()
 
     async def delete(self, slug: str) -> None:
+        from app.modules.apps.service import AppsService
+
         await self.refresh_index()
         project = await self._project(slug)
         WorkspaceService.ensure_can_write(self.admin)
@@ -790,9 +891,10 @@ class ConsoleService:
         if left:
             raise ProjectNotEmpty(left)
         for service in never_ran:
-            await remove_app_data(self.session, self.team, service.external_id)
+            await AppsService(self.request).forget_never_ran(self.session, self.team, service.external_id)
+            record(self.session, self.admin, "app.remove", service.external_id)
             await self.session.delete(service)
-        await self.session.flush()
+            await self.session.commit()  # The next one may still refuse, and Docker works in between.
         await self.workspaces.delete_project(project, actor=self.admin.email)
 
     async def never_ran(self, service: WorkspaceApp) -> bool:

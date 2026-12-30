@@ -27,7 +27,7 @@ from app.models.backup import BackupPlan, BackupStorage
 from app.models.plugin_state import PluginSwitch
 from app.modules.backups import runner as runner_module
 from app.modules.backups.runner import GB, NO_ROOM_HERE, STILL
-from app.services.app_turns import standing_still
+from app.services.app_turns import button_works, standing_still
 from app.services.docker_engine import DockerEngineError
 from app.services.restic import ResticError
 from app.times import aware
@@ -446,6 +446,99 @@ def test_an_app_that_doesnt_go_on_is_shown_and_tried_again(world):
     assert (stuck.status, stuck.step, stuck.error) == ("ok", "paused", STILL)
     assert still.step == "paused"
     assert (fine.step, fine.error) == ("", "")
+
+
+async def a_pausing_app_waits_for_its_backup(world):
+    await ready(storage=False)
+    tenant, environment = await a_team()
+    async with session_scope() as session:
+        plan = BackupPlan.default(environment, tenant)
+        plan.paused = ["shop"]
+        session.add(plan)
+    world.containers = [WEB]
+    await world.runner.enqueue(tenant, environment, "manual")
+
+
+async def press(world, button):
+    """What the panel answers when it refuses, else None."""
+    async def nobody_deploys():
+        return False
+
+    try:
+        async with button_works("shop", nobody_deploys):
+            world.said.append(button)
+    except DockerEngineError as exc:
+        return exc.code, exc.message
+    return None
+
+
+def test_no_button_wakes_an_app_while_a_backup_reads_its_files(world):
+    """Docker wakes a paused app to restart it, and the backup would hold half written files."""
+    answers = []
+
+    async def work():
+        await a_pausing_app_waits_for_its_backup(world)
+        read = world.backup
+
+        async def reads(*args, **more):
+            answers.append(await press(world, "restart"))
+            return await read(*args, **more)
+
+        world.backup = reads
+        await work_all(world)
+        answers.append(await press(world, "restart"))
+        return await one()
+
+    assert run(work).status == "ok"
+    assert answers == [(409, "A backup of shop is reading its files. Try again when that is done."), None]
+    assert world.said[-4:] == ["compose -p shop pause", "backup here shop_uploads", "compose -p shop unpause", "restart"]
+
+
+def test_an_app_that_doesnt_go_on_after_its_backup_can_be_restarted(world):
+    """Also at the moment when the panel tries once more to wake it."""
+    async def work():
+        await a_pausing_app_waits_for_its_backup(world)
+        world.broken["unpause"] = "fail"
+        await work_all(world)
+        stuck = await one()
+        async with standing_still("shop"):
+            return stuck, await press(world, "restart")
+
+    stuck, answer = run(work)
+    assert (stuck.step, stuck.error) == ("paused", STILL)
+    assert answer is None and world.said[-1] == "restart"
+
+
+def test_a_backup_waits_for_a_button_before_it_pauses_the_app(world):
+    """The second half of a restart would wake it."""
+    async def work():
+        await a_pausing_app_waits_for_its_backup(world)
+        reached, go = asyncio.Event(), asyncio.Event()
+
+        async def nobody_deploys():
+            return False
+
+        async def restart():
+            async with button_works("shop", nobody_deploys):
+                reached.set()
+                await go.wait()
+                world.said.append("restarted")
+
+        restarting = asyncio.create_task(restart())
+        await reached.wait()
+        backup = asyncio.create_task(work_all(world))
+        while "init here" not in world.said:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)
+        go.set()
+        async with asyncio.timeout(10):
+            await asyncio.gather(restarting, backup)
+        return await one()
+
+    assert run(work).status == "ok"
+    assert world.said[-4:] == [
+        "restarted", "compose -p shop pause", "backup here shop_uploads", "compose -p shop unpause",
+    ]
 
 
 def test_a_database_that_is_still_starting_is_waited_for(world, monkeypatch):

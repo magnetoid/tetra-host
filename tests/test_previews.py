@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Plan, PreviewEnv, Tenant
+from app.models import AdminUser, Plan, PreviewEnv, Tenant, TenantResource
 from app.modules.auth.service import AuthService
 from app.modules.deploys.service import DeploysService, preview_project_name
 from app.modules.deploys.work import DeploymentWork
@@ -16,6 +16,7 @@ from app.services.github_webhook import sign
 
 
 async def _seed(*, slug: str, email: str) -> str:
+    """A team with one app, "blog"."""
     async with session_scope() as session:
         auth = AuthService(session)
         plan = Plan(key=f"plan_{slug}", name="P", max_apps=10)
@@ -28,6 +29,12 @@ async def _seed(*, slug: str, email: str) -> str:
             AdminUser(
                 tenant_id=tenant.id, email=email, full_name="Owner",
                 password_hash=auth.hash_password("prev-pass"), is_active=True,
+            )
+        )
+        session.add(
+            TenantResource(
+                tenant_id=tenant.id, provider="docker", resource_type="app",
+                external_id="blog", display_name="blog",
             )
         )
         return tenant.id
@@ -79,6 +86,14 @@ def test_a_long_branch_gets_an_address_that_can_exist():
     assert name != preview_project_name("shop-frontend", DEPENDABOT + "0")
     # The longest name that fits stays as it is.
     assert preview_project_name("blog", "b" * 54) == "blog-git-" + "b" * 54
+
+
+def test_no_branch_gives_a_preview_the_name_of_a_copy():
+    """The panel clears those away when it starts."""
+    assert preview_project_name("blog", "feature_next-gen") == "blog-git-feature-next-gen"
+    # Nor does the hash of one that is cut right there.
+    cut = preview_project_name("blog", "a" * 40 + "_nextbbbbbbbbbb")
+    assert "_next-" not in cut and len(cut) == 63
 
 
 def test_a_preview_keeps_the_name_it_has(client, monkeypatch):

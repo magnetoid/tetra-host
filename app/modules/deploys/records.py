@@ -6,8 +6,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.models import PreviewEnv, WorkspaceApp
-from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED, Deployment, went_live
+from app.models import PreviewEnv, TenantResource, WorkspaceApp
+from app.models.deployment import Deployment, went_live
+from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
+from app.modules.deploys.steps import StepLog
+from app.services.deployment_history import is_being_deployed
 from app.services.quota import QuotaService
 
 
@@ -23,25 +26,68 @@ async def was_live(session: AsyncSession, tenant_id: str | None, project: str) -
     ) is not None
 
 
-async def place_stays(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
-    still_to_come = await session.scalar(
-        select(Deployment.id)
+async def live_version(session: AsyncSession, tenant_id: str | None, project: str) -> Deployment | None:
+    """The one that visitors got last. It may be an old one that was put back."""
+    return await session.scalar(
+        select(Deployment)
+        .options(defer(Deployment.log))
         .where(
-            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
-            Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING)), Deployment.removed_at.is_(None),
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project, went_live(),
+            Deployment.removed_at.is_(None),
         )
+        # Those from before this was kept went live when they ended.
+        .order_by(func.coalesce(Deployment.live_at, Deployment.updated_at).desc())
         .limit(1)
     )
-    return still_to_come is not None or await was_live(session, tenant_id, project)
 
 
-async def give_place_back(session: AsyncSession, tenant_id: str | None, project: str) -> None:
+async def place_stays(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    return await is_being_deployed(session, tenant_id, project) or await was_live(session, tenant_id, project)
+
+
+async def _versions(session: AsyncSession, tenant_id: str | None, project: str) -> list[StepLog]:
+    """The app's deployments since it has its place in the plan. A failed one from before that says
+    nothing of what is on the server now."""
+    since = await session.scalar(
+        select(TenantResource.created_at).where(
+            TenantResource.tenant_id == (tenant_id or ""), TenantResource.provider == PROVIDER_DOCKER,
+            TenantResource.resource_type == RESOURCE_TYPE_APP, TenantResource.external_id == project,
+        ).limit(1)
+    )
+    if since is None:
+        return []
+    found = await session.scalars(
+        select(Deployment.steps).where(
+            Deployment.tenant_id == (tenant_id or ""), Deployment.project == project,
+            Deployment.removed_at.is_(None), Deployment.created_at >= since,
+        )
+    )
+    return [StepLog.saved(steps or []) for steps in found]
+
+
+async def was_deployed(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    """Not so for a stack that an admin gave to the team."""
+    return bool(await _versions(session, tenant_id, project))
+
+
+async def started_something(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+    """Whether a version of an app that never was live has been started. Its place goes once nothing is
+    left of that, so Docker may have kept something."""
+    return any(steps.began("live") for steps in await _versions(session, tenant_id, project))
+
+
+async def give_place_back(
+    session: AsyncSession, tenant_id: str | None, project: str, *, cleared: bool = False
+) -> None:
     """A deployment has ended without going live. The last one of an app that never was live gives
     the app's place in the plan back, and with it its record and its name. While another one is
-    still to come they stay: that one may go live."""
+    still to come they stay: that one may go live. They also stay when a version was started and
+    nobody has ``cleared`` what is left of it: the next deployment does, or the app's removal."""
     quota = QuotaService(session, tenant_id or "")
     await quota.wait_turn()
     if await place_stays(session, tenant_id, project):
+        return
+    if not cleared and await started_something(session, tenant_id, project):
         return
     # A preview has no place in the plan.
     if await preview_of(session, tenant_id, project) is None:

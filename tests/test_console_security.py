@@ -87,6 +87,21 @@ def test_an_app_on_the_shared_network_is_found(shop, monkeypatch):  # noqa: F811
     assert look(shop)["network"]["state"] == "ok"
 
 
+def test_the_network_of_another_teams_app_isnt_told(shop, monkeypatch):  # noqa: F811
+    """One of this team never went live, and what runs under its name is somebody else's."""
+    async def containers(self):
+        return [EdgeContainer.read({"name": "e", "stack": "errors", "state": "running", "proxy": "{{upstreams 80}}"})]
+
+    async def failed(session):
+        session.add(Deployment(tenant_id=await team_id("acme"), project="errors", status="error", git_url="https://github.com/a/b"))
+
+    run(failed)
+    monkeypatch.setattr("app.services.docker_engine.DockerEngine.edge_containers", containers)
+    shop.call_api("GET", "/console/projects")  # Puts it into a project.
+    checks = shop.call_api("GET", "/console/projects/errors/security").json()["checks"]
+    assert next(c["state"] for c in checks if c["id"] == "network") == "ok"
+
+
 def test_docker_silent_is_not_a_clean_bill(shop, monkeypatch):  # noqa: F811
     async def silent(self):
         raise DockerEngineError(message="no", code=503)

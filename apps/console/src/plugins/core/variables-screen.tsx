@@ -1,4 +1,5 @@
 import { OriginNote } from "@/components/project/origin-note"
+import { StaysCurrent } from "@/components/project/use-refresh-while"
 import type { Variables } from "@/contract/projects"
 import { api } from "@/lib/api-server"
 
@@ -14,8 +15,14 @@ export async function VariablesScreen({ project, service }: AppScreenProps) {
       </>
     )
   }
-  const base = `/console/projects/${encodeURIComponent(project.slug)}/variables`
-  const query = `?${new URLSearchParams({ env: project.environment.slug, app: service.name })}`
+  const at = { project: project.slug, env: project.environment.slug, app: service.name }
+  const base = `/console/projects/${encodeURIComponent(at.project)}/variables`
+  const query = `?${new URLSearchParams({ env: at.env, app: at.app })}`
   const data = await api<Variables>(base + query)
-  return <VariablesEditor key={base + query} base={base} query={query} initial={data} />
+  return (
+    <>
+      <StaysCurrent busy={service.busy !== null} />
+      <VariablesEditor key={base + query} {...at} base={base} query={query} initial={data} />
+    </>
+  )
 }

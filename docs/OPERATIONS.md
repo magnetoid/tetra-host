@@ -127,9 +127,10 @@ systemctl restart tetra-host
   them at each database's `backup_cron` (UTC, daily 03:00 by default) and keeps the newest
   `backup_keep` scheduled ones. Manual backups stay until deleted.
 - A template or database that is being installed is recorded before Docker is done (`unfinished_installs`,
-  migration `0026_unfinished_installs`). When the panel is killed meanwhile, the next start takes it back with its
-  volumes, and tries every minute until Docker answers. Nobody can use it until then. One that was cut off more than
-  a day before that start is kept, and shows in its project like any other.
+  migration `0026_unfinished_installs`). When it doesn't start, or the panel is killed meanwhile, it is taken back
+  with its volumes. That is tried every minute until Docker has done it, and nobody can use it or get its name
+  before. One that was cut off more than a day before the panel starts again is kept, and shows in its project like
+  any other.
 - Errors: since 26 December 2026 each app has a GlitchTip project of its own, named after the app and its team.
   An app that sent crashes before needs the new address from its Errors card. Older projects stay in GlitchTip.
 - A restore first makes a backup of what is there (`before_restore`, kept until deleted) and changes nothing
@@ -160,6 +161,37 @@ systemctl restart tetra-host
   volume in the way can be of an app with a shorter name: `wiki` with `db_data` and `wiki_db` with `data` are the
   same volume. Look at one with `docker volume inspect <name>`, and remove it by hand only when you know whose it
   was: `docker volume ls --filter label=com.docker.compose.project=<app>`.
+- **When a name is refused.** An app's name is one for the whole server: it names the app's containers, its volumes
+  and its address. A new app from Git, a template, a preview or an import gets "The name 'x' is taken" when
+  - an app, a preview or a database of any team has it, also one whose first deployment failed but which is still in
+    its project,
+  - data of a removed app is kept under it (above),
+  - an import from Coolify uses it at the moment: `x` during the switch and the way back, `x-staging` from the start of
+    the trial until the switch is done,
+  - Docker has containers or volumes under it that the panel has no record of, such as a stack somebody started by
+    hand. The panel's log then says how many. `docker ps --all --filter label=com.docker.compose.project=x` and
+    `docker volume ls --filter label=com.docker.compose.project=x` show them. Remove them only when you know whose they
+    are. A platform admin can also give the stack to its account, so that the panel has it
+    (`POST /api/v1/tenant-resources`).
+
+  An import marks its containers and volumes with the label `com.cloud-industry.tetra.import=<run>`. It replaces,
+  stops or removes only what runs of the same app made, and nothing of a run that is over (finalized or ended).
+  It is refused for `x` also when there is an `x-staging`, such as a trial copy that couldn't be removed, which the
+  import's log says. Its volumes have no label of Compose:
+  `docker volume ls --filter label=com.cloud-industry.tetra.import` shows them. What an import left before there were
+  marks counts as somebody else's: clear it by hand first. An app that was live then can still go back.
+
+  When Docker doesn't answer, the panel says so and starts nothing. An import asks at the plan, and again before the
+  trial and before the switch: a plan holds no name. A name is free again only once Docker has removed what was under
+  it, so an app that can't be removed stays in its project. Names that begin with `tetra-fill-`,
+  `tetra-size-`, `tetra-import-` or `tetra-backup-`, or have `_next-` in them, are the panel's own.
+- **An image's labels.** Containers get the labels of their image, and the router and the panel know a container by its
+  labels. A version whose image has one that begins with `tetra` or `com.docker.compose.` isn't started. Take the
+  `LABEL` line out of the Dockerfile, or use another base image.
+- **An imported app that is removed** ends its import (`ended` in `tetra import list`). Coolify's containers stay
+  stopped, and can be started in Coolify. Its port isn't given to another import, because nginx may still lead the
+  old address there: take that line out. Going back stops only what the import started itself, and can be tried again
+  when it failed.
 - The old addresses `/databases`, `/apps`, `/dashboard`, `/deploys` and `/logs` lead
   into the console; `/databases/<id>` finds the database's page through
   `/go/database/<id>`. An app's own pages (`/apps/<name>/…`) go through
@@ -286,6 +318,16 @@ Migration `0021_backups` adds the tables.
   --build-time`) are given to the build too: `--build-arg` for a Dockerfile, which has to name them with
   `ARG`, `--env` for Nixpacks. They stay readable in the image, so secret variables and those with a
   `${{service.field}}` reference are left out, which the deployment's log says.
+- **A changed variable waits for a deployment.** Start and Restart use the container that is there, which keeps the
+  variables it was made with. "Apply changes" on the Variables tab, or `tetra deploys redeploy APP --commit COMMIT`,
+  builds the commit that is live again, so no newer code comes along. `tetra deploys env list` says whether changes wait.
+- Whether they do is known from `deployments.variables_seen` (migration `0033_variables_seen`): two hashes made with
+  `APP_SECRET`, of what the app got and of what its build got. A version from before that migration, or from before
+  `APP_SECRET` changed, has none that can be compared. The panel then says that it doesn't know.
+- A variable that can't be read or filled in stops a deployment before it builds, and the log names it. Enter it again.
+- When a new version of an app with volumes fails after it took over, the old one comes back with the variables it had,
+  read from its own container. If the panel was stopped just then and that container is gone, it gets the ones that are
+  saved now, and the log says so.
 - For a moment both versions run, so a server needs memory for one more app than it hosts.
 - Changes of the database schema must work with the version before, which keeps running meanwhile.
 - Stopping the panel doesn't wait for a deployment. At the next start, one that was already replacing
@@ -384,12 +426,30 @@ own, which the panel only lists.
   volume of that name with another label, or one that the panel doesn't know. Look with `docker volume inspect` before
   you delete or rename anything.
 
+## How an app is
+
+One place decides it for the console, `tetra` and AI apps: `app/modules/console/state.py`. It takes what
+`docker compose ls` says, the newest deployment, and whether a backup or a restore is at work.
+
+- **"Keeps crashing"**: nothing of the app runs, and Docker starts it again and again. Look at its log.
+- **"setup stopped with an error"**: the app runs, but one of its parts ended with an error. A part that ended without
+  one is finished and counts for nothing. The parts are asked for with one `docker ps` for the whole server, and only
+  when an app has some that run and some that don't.
+- **"Stands still since its backup"**: its containers are paused and no backup is at work. Press Restart.
+- **"Build failed 29 Dec, 14:05"** stays until a later deployment or rollback succeeds, also when the app is stopped.
+- **"Can't be checked now"**: Docker didn't answer in time. The page opens anyway.
+- Start, Stop and Restart answer 409 from the moment a deployment waits until it has ended, while the app is restored,
+  and while a backup that pauses it reads its files. A version that takes over, a backup and a restore wait for a
+  button that is still at work (`app/services/app_turns.py`).
+- **A name stays with its team** as long as the app is in a project, also when its first deployment failed. Until an app
+  was live, what Docker has under its name isn't the app's: no state, volumes, logs or backups of it are shown.
+
 ## A project's map
 
 Overview, once "Map" is chosen, shows the services of a project as cards (`app/modules/console/map.py`). Everything on it is read when the page
 is, from the database and Docker:
 
-- A red card is an app whose newest deployment failed, or a service whose container keeps restarting.
+- A red card is a service with a problem, in the words of "How an app is" above.
 - The strips under a card are the volumes that its containers have mounted.
 - An arrow means that an app's variables hold a `${{service.field}}` reference to the other service. A database address
   that was typed in by hand draws none.
@@ -573,8 +633,9 @@ install.
 - **Traffic of removed apps** is copied to `usage_removed_traffic` when Analytics forgets an app, so the team's
   total stays. It goes as old counts do, with Analytics' own setting.
 - `None` is unknown and never shown as 0. An app that didn't run used 0, and one
-  that was just added is unknown until its first round.
+  that was just added is unknown until its first round. Its average counts from the hour or day in which it first ran.
 - Numbers start with the first round after the update; there is none from before. Hours and days are in UTC.
+- A project's Overview and an app's show the last 24 hours of the same numbers, in every environment except previews.
 - CLI: `tetra usage [--period 24h|7d|30d]`, and `--account <slug>` for platform admins.
 
 ## AI apps (MCP)

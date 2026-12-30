@@ -22,7 +22,7 @@ test("a project from Git: online, a broken version, back to an older one", async
   await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(4)
   await tab(page, "Overview").click()
   await expect(page.getByRole("definition").getByRole("link", { name: `${slug}.apps.example` })).toBeVisible()
-  await expect(page.getByText("Running", { exact: true })).toBeVisible()
+  await expect(page.getByText(/^Live since \d+ \w+$/)).toBeVisible()
 
   // It builds, but stops as soon as it starts. Visitors never get it.
   code.commit("Prices in euro", { add: ["broken"] })

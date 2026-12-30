@@ -8,6 +8,7 @@ import type {
 
 import { ok, refuse, type Answer } from "./answer"
 import type { Store } from "./store"
+import { rememberGiven } from "./waiting"
 
 export const ENGINES: (DatabaseEngine & { port: number; scheme: string })[] = [
   { key: "postgres", label: "PostgreSQL", versions: ["17", "16", "15"], default_version: "17", supports_backup: true, port: 5432, scheme: "postgresql" },
@@ -152,6 +153,8 @@ export function databases(
   }
   if (at("POST databases/*/*") && ["start", "stop", "restart"].includes(parts[2])) {
     db.running = parts[2] !== "stop"
+    const service = store.projects.flatMap((p) => p.services).find((s) => s.id === db.id)
+    if (service) service.state = db.running ? "running" : "stopped"
     const past = { start: "started", stop: "stopped", restart: "restarted" }[parts[2]]
     return ok({ message: `Database ${past}.` })
   }
@@ -169,6 +172,7 @@ function link(store: Store, db: StoredDatabase, data: Record<string, unknown>): 
     return refuse(422, `Only an app deployed from Git can be connected: ${app} ${came}.`)
   }
   const variables = (project.variables[app] ??= [])
+  rememberGiven(project, app)
   const value = `\${{${db.name}.url}}`
   const found = variables.find((v) => v.key === key)
   if (found) found.value = value

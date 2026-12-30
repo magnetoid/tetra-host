@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import DeployHook
 from app.modules.deploys.app_settings import require_git_address
 from app.services.app_origin import refuse_other_origins
+from app.services.docker_engine import sanitize_project_name
+from app.services.placement import refuse_another_teams
 from app.services.secrets import encrypt
 
 
@@ -20,7 +22,9 @@ class DeployHooks:
     ) -> tuple[DeployHook, str]:
         """The hook, and its secret for GitHub, which is shown only now."""
         require_git_address(git_url)
+        project = sanitize_project_name(project)  # as its app is called on the server
         await refuse_other_origins(self.session, self.tenant_id, project)
+        await refuse_another_teams(self.session, self.tenant_id, project)
         secret = token_hex(20)
         hook = DeployHook(
             tenant_id=self.tenant_id, project=project, git_url=git_url, ref=ref, port=port,

@@ -398,7 +398,7 @@ class WorkspaceService:
         stacks that no longer exist are pruned; where a row sits is the user's choice and
         is never changed here."""
         previews = (await self.session.scalars(select(PreviewEnv))).all()
-        preview_stacks = {p.preview_project for p in previews}
+        preview_stacks = {(p.tenant_id, p.preview_project) for p in previews}
 
         latest: dict[tuple[str, str], str] = {}
         resources = await self.session.execute(
@@ -428,7 +428,7 @@ class WorkspaceService:
 
         live: set[tuple[str, str]] = set()
         for (tenant_id, stack), domain in latest.items():
-            if stack in preview_stacks:
+            if (tenant_id, stack) in preview_stacks:
                 continue
             live.add((tenant_id, stack))
             app = await self._app(tenant_id, DRIVER_ENGINE, stack)

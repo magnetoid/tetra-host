@@ -53,11 +53,12 @@ from app.modules.backups.stores import (
     stores_of,
 )
 from app.services.app_databases import note_about
-from app.services.app_turns import standing_still
+from app.services.app_turns import being_read, no_button_works, standing_still
 from app.services.docker_engine import DockerEngine, DockerEngineError, Mount
 from app.services.notifications import BACKUP_COPY_LATE, BACKUP_FAILED, NotificationService
 from app.services.plugin_state import PluginStateService
 from app.services.restic import CONTAINER_PREFIX, SOURCE, Repo, Restic, ResticError, Snapshot
+from app.services.stack_names import stack_owner
 from app.times import aware
 
 logger = logging.getLogger("tetra.backups")
@@ -560,8 +561,12 @@ class BackupRunner:
         return stores.away, NO_ROOM_HERE
 
     async def item_of(self, backup: Backup) -> BackupItem:
-        """As the app is now. Docker would make a volume that is gone anew, and empty."""
-        for item in await items_of(self.engine, backup.stack):
+        """As the app is now. Docker would make a volume that is gone anew, and empty. The name may be
+        another team's since the backup was asked for or made."""
+        async with session_scope() as session:
+            owner = await stack_owner(session, backup.stack)
+        items = await items_of(self.engine, backup.stack) if owner == backup.tenant_id else []
+        for item in items:
             if item.key == backup.item:
                 return item
         raise BackupsNotReady("The app is gone, or no longer has this.")
@@ -607,14 +612,17 @@ class BackupRunner:
             yield
             return
         async with standing_still(backup.stack):
-            # Written down first: after a restart of the panel the app must go on.
-            await self.save(backup.id, step=PAUSED)
-            try:
-                await self.engine.pause_stack(backup.stack)
-                yield
-            finally:
-                if await self._unpause(backup.stack):
-                    await self.save(backup.id, step="")
+            with being_read(backup.stack):
+                # The second half of a restart would wake it.
+                await no_button_works(backup.stack)
+                # Written down first: after a restart of the panel the app must go on.
+                await self.save(backup.id, step=PAUSED)
+                try:
+                    await self.engine.pause_stack(backup.stack)
+                    yield
+                finally:
+                    if await self._unpause(backup.stack):
+                        await self.save(backup.id, step="")
 
     async def go_on(self, stack: str) -> bool:
         """Not while a deployment copies the app's files."""

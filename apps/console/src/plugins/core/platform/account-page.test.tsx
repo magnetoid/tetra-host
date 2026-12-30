@@ -68,7 +68,8 @@ it("lists its people with their second step, and its projects with how they are"
   expect(projects.getByText("Website")).toBeInTheDocument()
   expect(projects.getByText("harborcafe.example")).toBeInTheDocument()
   expect(projects.getByText("Live")).toBeInTheDocument()
-  expect(projects.getByText("Last deployment failed")).toBeInTheDocument()
+  expect(projects.getByText(/^site: build failed \d+ \w+, \d\d:\d\d\. The version from \d+ \w+ still runs$/)).toBeInTheDocument()
+  expect(projects.queryByRole("link")).not.toBeInTheDocument()
 })
 
 it("makes a link for the owner of an account that has none", async () => {

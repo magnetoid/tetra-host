@@ -13,7 +13,7 @@ import type { ProjectScreenProps } from "../registry"
 export async function LogsCard({ project }: ProjectScreenProps) {
   const logs = (level?: "error") => appLink(project.slug, project.mainApp ?? "", "logs", { env: project.environment.slug, level })
   return (
-    <Card<Newest> title="Latest log lines" project={project} segment="logs">
+    <Card<Newest> title="Latest log lines" project={project} segment="logs" ofMainApp>
       {({ note, lines, errors, checked }) => {
         if (lines.length === 0) return <p className="text-muted-foreground">{note}</p>
         return (

@@ -221,16 +221,34 @@ def cmd_deploys_cancel(args: argparse.Namespace) -> int:
 
 
 def cmd_deploys_env_list(args: argparse.Namespace) -> int:
-    rows = panel.client().deploy_env(args.project)
+    client = panel.client()
+    rows = client.deploy_env(args.project)
     if not isinstance(rows, list) or not rows:
         print(c("no environment variables", "90"))
-        return 0
+        rows = []
     for row in rows:
         lock = c(" 🔒", "33") if row.get("is_secret") else ""
         refs = row.get("references") or []
         arrow = c("  → " + ", ".join(refs), "90") if refs else ""
         print(f"{c(row.get('key', ''), '1;36')}={row.get('value', '')}{lock}{arrow}")
+    _say_what_waits(client, args.project)
     return 0
+
+
+def _say_what_waits(client: TetraClient, project: str) -> None:
+    found = client.variables_waiting(project)
+    if lost := found.get("unreadable"):
+        print(c(
+            f"Enter again: {', '.join(lost)}. The panel can't read or fill them in, and a deployment would fail.", "31"
+        ))
+    if not found.get("waiting"):
+        return
+    print(c("Changes wait. The app gets them with its next deployment, not with a restart.", "33"))
+    deploy = f"tetra deploys redeploy {project}"
+    print(
+        f"Apply them without newer code: {deploy} --commit {found['applies']}" if found.get("applies")
+        else f"Deploy its newest code: {deploy}"
+    )
 
 
 def cmd_deploys_env_refs(args: argparse.Namespace) -> int:
@@ -250,16 +268,20 @@ def cmd_deploys_env_refs(args: argparse.Namespace) -> int:
 
 
 def cmd_deploys_env_set(args: argparse.Namespace) -> int:
-    panel.client().deploy_env_set(
+    client = panel.client()
+    client.deploy_env_set(
         args.project, args.key, args.value, is_secret=args.secret, is_build_time=args.build_time
     )
     print(c("✓", "32") + f" set {args.key}" + (c(" (secret)", "90") if args.secret else ""))
+    _say_what_waits(client, args.project)
     return 0
 
 
 def cmd_deploys_env_rm(args: argparse.Namespace) -> int:
-    panel.client().deploy_env_rm(args.project, args.key)
+    client = panel.client()
+    client.deploy_env_rm(args.project, args.key)
     print(c("✓", "32") + f" removed {args.key}")
+    _say_what_waits(client, args.project)
     return 0
 
 
@@ -303,7 +325,7 @@ def add_to(commands: Any) -> None:
     sp.set_defaults(func=cmd_deploys_list)
     sp = deploys.add_parser("redeploy", help="deploy an app from Git again")
     sp.add_argument("project")
-    sp.add_argument("--commit", default="", help="an earlier commit (default: the newest of its branch)")
+    sp.add_argument("--commit", default="", help="an earlier commit, such as the live one to only apply variables (default: the newest of its branch)")
     sp.set_defaults(func=cmd_deploys_redeploy)
     sp = deploys.add_parser("settings", help="show or change how an app is fetched, built and checked")
     sp.add_argument("project")
@@ -346,11 +368,11 @@ def add_to(commands: Any) -> None:
     env = deploys.add_parser("env", help="manage a native app's environment variables").add_subparsers(
         dest="deploys_env_cmd", required=True
     )
-    sp = env.add_parser("list", help="list env vars (secrets masked)")
+    sp = env.add_parser("list", help="list env vars (secrets masked), and whether changes wait")
     sp.add_argument("project")
     sp.set_defaults(func=cmd_deploys_env_list)
     sp = env.add_parser(
-        "set", help="set an env var (redeploy to apply); a value may hold ${{service.field}}"
+        "set", help="set an env var (the next deployment brings it, not a restart); a value may hold ${{service.field}}"
     )
     sp.add_argument("project")
     sp.add_argument("key")

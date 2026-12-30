@@ -7,15 +7,15 @@ import re
 from collections import defaultdict
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Deployment, Environment, ManagedDatabase, MapPlace, WorkspaceApp
-from app.models.deployment import STATUS_ERROR
+from app.models import Environment, ManagedDatabase, MapPlace, WorkspaceApp
 from app.models.workspace import ENV_PREVIEW, KIND_APP, KIND_DATABASE
 from app.modules.console import view
 from app.modules.console.service import ConsoleService
+from app.modules.console.state import read_histories
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services.docker_engine import DockerEngineError
 from app.services.map_places import forget_places
@@ -25,10 +25,6 @@ logger = logging.getLogger(__name__)
 MOST_PLACES = 500
 SERVICE = "service:"
 
-_FAILED = {
-    "code": "Couldn't get the code", "build": "Build failed", "health": "Didn't start",
-    "live": "Couldn't go live",
-}
 # What Docker calls a volume that nobody named.
 _UNNAMED = re.compile(r"[0-9a-f]{64}")
 
@@ -55,35 +51,14 @@ async def read_map(console: ConsoleService, slug: str, env_slug: str) -> view.Ma
 
 
 async def _problems(console: ConsoleService, services: list[WorkspaceApp]) -> list[view.ProblemOut]:
-    """Apps whose newest deployment failed. The version before it may still be live."""
-    stacks = [s.external_id for s in services if s.kind == KIND_APP]
-    ranked = (
-        select(
-            Deployment.project, Deployment.id, Deployment.status, Deployment.steps,
-            func.row_number()
-            .over(partition_by=Deployment.project, order_by=Deployment.created_at.desc())
-            .label("place"),
-        )
-        .where(
-            Deployment.tenant_id == console.team, Deployment.project.in_(stacks),
-            Deployment.removed_at.is_(None),
-        )
-        .subquery()
-    )
-    rows = await console.session.execute(
-        select(ranked).where(ranked.c.place == 1, ranked.c.status == STATUS_ERROR)
-    )
-    failed = {row.project: row for row in rows}
+    """Apps whose newest deployment failed. The rest of what is wrong is with each service."""
+    apps = [s for s in services if s.kind == KIND_APP]
+    histories = await read_histories(console.session, console.team, [s.external_id for s in apps])
     return [
-        view.ProblemOut(service=s.id, what=_what_failed(row.steps), deployment=row.id)
-        for s in services
-        if s.kind == KIND_APP and (row := failed.get(s.external_id))
+        view.ProblemOut(service=s.id, what=failed.what, deployment=failed.id)
+        for s in apps
+        if (found := histories.get(s.external_id)) and not found.coming and (failed := found.failed)
     ]
-
-
-def _what_failed(steps: list[dict] | None) -> str:
-    step = next((s["name"] for s in steps or [] if s["state"] == "failed"), "")
-    return _FAILED.get(step, "Deployment failed")
 
 
 async def _data(
@@ -94,10 +69,11 @@ async def _data(
     except DockerEngineError as exc:
         logger.info("console: data for the map not read: %s", exc)
         return [], "The server couldn't be asked about data just now."
+    ours = await console.own_stacks()
     return [
         view.ServiceDataOut(service=s.id, names=[_name(v, s.external_id) for v in found])
         for s in services
-        if (found := volumes.get(s.external_id))
+        if s.external_id in ours and (found := volumes.get(s.external_id))
     ], ""
 
 

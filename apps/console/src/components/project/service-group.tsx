@@ -1,8 +1,10 @@
 import Link from "next/link"
-import { useId, type ReactNode } from "react"
+import { Fragment, useId, type ComponentProps, type ReactNode } from "react"
 
 import { Loading, Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/cn"
 
+import type { State, Words } from "./service-state"
 import { StatusDot } from "./status-dot"
 
 /** One service of a project, whatever its kind. Without `state` when nobody checks how it is. */
@@ -10,7 +12,7 @@ export type ServiceRow = {
   name: string
   href: string | null
   detail: ReactNode
-  state?: { good: boolean; label: string; /** Something is under way. */ busy?: boolean }
+  state?: State
   menu?: ReactNode
 }
 
@@ -28,20 +30,47 @@ export function ServiceGroup({ title, children }: { title: string; children: Rea
 export function ServiceRows({ rows }: { rows: (ServiceRow & { id: string })[] }) {
   return (
     <ul className="rows-arrive divide-y divide-border">
-      {rows.map(({ id, name, href, detail, state, menu }) => (
-        <li key={id} className="flex items-center gap-3 py-2.5">
-          {state ? <StatusDot tone={state.busy ? "live" : state.good ? "ok" : "off"} busy={state.busy} /> : <span className="w-2 shrink-0" />}
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">
-              {href ? <Link href={href} className="hover:underline">{name}</Link> : name}
+      {rows.map(({ id, name, href, detail, state, menu }) => {
+        // On a narrow screen there is no room for more than a word or two beside the name.
+        const long = state && (state.words.length > 1 || state.words.some((w) => w.href))
+        return (
+          <li key={id} className="flex items-center gap-3 py-2.5">
+            {state ? <StatusDot tone={state.tone} busy={state.tone === "live"} /> : <span className="w-2 shrink-0" />}
+            <div className={cn("flex min-w-0 flex-1 gap-x-3", long ? "flex-col wide:flex-row wide:items-center" : "items-center")}>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">
+                  {href ? <Link href={href} className="hover:underline">{name}</Link> : name}
+                </div>
+                <div className="text-[13px] wrap-anywhere text-muted-foreground">{detail}</div>
+              </div>
+              {state && (
+                <div className={cn("shrink-0 text-[13px] text-muted-foreground", long && "wide:max-w-[45%] wide:text-right")}>
+                  {state.words.map((said) => <div key={said.text} className="wrap-anywhere"><Said {...said} /></div>)}
+                </div>
+              )}
             </div>
-            <div className="text-[13px] wrap-anywhere text-muted-foreground">{detail}</div>
-          </div>
-          {state && <span className="shrink-0 text-[13px] text-muted-foreground">{state.label}</span>}
-          {menu}
-        </li>
-      ))}
+            {menu}
+          </li>
+        )
+      })}
     </ul>
+  )
+}
+
+/** One sentence about how something is. What is wrong is red, and leads to where more is told. */
+export function Said({ text, href, className, ...link }: Words & Omit<ComponentProps<typeof Link>, "href" | "children">) {
+  return href ? <Link href={href} {...link} className={cn("text-status-err underline", className)}>{text}</Link> : text
+}
+
+/** All of them in a line, with a dot in front. */
+export function StateLine({ tone, words }: State) {
+  return (
+    <span className="flex min-w-0 items-baseline gap-2">
+      <StatusDot tone={tone} busy={tone === "live"} />
+      <span className="min-w-0 wrap-anywhere">
+        {words.map((said, i) => <Fragment key={said.text}>{i > 0 && ". "}<Said {...said} /></Fragment>)}
+      </span>
+    </span>
   )
 }
 

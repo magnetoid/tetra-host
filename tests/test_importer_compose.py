@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from app.modules.importers.compose import (
+    MADE_BY,
     ComposeImportError,
     build_stack,
     detect_background,
@@ -173,6 +174,26 @@ def test_env_file_is_folded_into_environment_with_environment_winning():
     assert web_env["SMTP_HOST"] == "mail.example.com"  # from .env
     assert web_env["VITE_SUPABASE_URL"] == "https://supabase.example.com"
     assert "env_file" not in doc["services"]["mtio-web"]
+
+
+def test_containers_say_which_import_made_them(monkeypatch):
+    """Not under a name the router reads routes from. What the source says there doesn't count."""
+    monkeypatch.setitem(
+        globals(), "SOURCE", SOURCE.replace("com.example.keep=yes", f"com.example.keep=yes\n      - {MADE_BY}=another")
+    )
+    services = _build(made_by="run-1")[0]["services"]
+    assert services["mtio-web"]["labels"] == {"com.example.keep": "yes", MADE_BY: "run-1"}
+    assert {svc["labels"][MADE_BY] for svc in services.values()} == {"run-1"}
+    assert not MADE_BY.startswith("tetra")
+
+
+def test_the_mark_leaves_other_labels_as_they_are():
+    """Compose makes "true" of a boolean, and other tools look for exactly that."""
+    source = "services:\n  web:\n    image: shop:1\n    labels:\n      autoheal: true\n"
+    text, _ = build_stack(
+        source, "", source_project=UUID, source_dir=SRC, project="mtio", files_dir=FILES, made_by="run-1",
+    )
+    assert yaml.safe_load(text)["services"]["web"]["labels"] == {"autoheal": True, MADE_BY: "run-1"}
 
 
 def test_literal_dollar_is_escaped_for_compose():

@@ -34,10 +34,21 @@ export type StoredDeployment = {
   /** What happens once enough time has passed. */
   outcome: "ready" | "build_error" | "health_error" | "imported"
   timing: { code: number; build: number; health: number }
+  /** The variables that it gave the app. Null when nobody knows, and not there while none of them were changed. */
+  got?: string | null
+  /** The repository it came from. Not there while that is the one in the app's settings. */
+  repository?: string
 }
 
 /** The rest is worked out when it is read. */
-export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "crashing" | "liveSince"> & { env: string; crashing?: boolean }
+export type StoredService = Omit<Service, "ref" | "address" | "deploying" | "coming" | "crashing" | "liveSince" | "busy" | "problems"> & {
+  env: string
+  /** What is wrong with it now, such as that it keeps crashing. */
+  wrong?: string
+  busy?: Service["busy"]
+  /** Any version that goes live after this starts it again. */
+  stoppedAt?: Date
+}
 
 export type StoredProject = {
   slug: string
@@ -55,7 +66,7 @@ export type StoredProject = {
   /** Keyed by section, or `section:app` for settings that belong to one app. */
   settings: Record<string, Record<string, string>>
   /** Of each app in production. Previews and staging read them too. */
-  variables: Record<string, { key: string; value: string; secret: boolean }[]>
+  variables: Record<string, { key: string; value: string; secret: boolean; /** The panel can't read it. */ lost?: boolean }[]>
   /** The folders that an app from Git keeps, by the app's id. */
   volumes?: Record<string, StoredVolume[]>
 }
@@ -91,6 +102,8 @@ export type Store = {
   /** What the team set for its plugins, by plugin and setting. */
   pluginSettings: Record<string, Record<string, string>>
   projects: StoredProject[]
+  /** What was looked at last. Apps of these projects share names, which they can't on a server, and buttons only say the name. */
+  seen: { slug: string; env: string } | null
   /** Where cards are on the map, by `{project}/{environment}` and card. */
   places: Map<string, Map<string, { x: number; y: number }>>
   zones: StoredZone[]
@@ -141,6 +154,7 @@ export function createStore(now: Date): Store {
     off: new Set(STARTS_OFF),
     offEverywhere: new Set(),
     pluginSettings: {},
+    seen: null,
     projects: [],
     places: new Map(),
     ...sampleDomains(),

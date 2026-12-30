@@ -34,6 +34,7 @@ from app.services.app_turns import being_restored
 from app.services.docker_engine import Mount
 from app.services.refusals import Refused
 from app.services.restic import TARGET, Repo
+from app.services.stack_names import stack_owner
 
 logger = logging.getLogger("tetra.backups")
 
@@ -280,7 +281,10 @@ class Restores:
             async with session_scope() as session:
                 app = await app_of(session, backup)
                 before = await session.get(Backup, backup.restore_before_id or "-")
-            if before is None:
+                owner = await stack_owner(session, backup.stack)
+            if owner not in (None, backup.tenant_id):
+                await self._failed(backup, "This app was removed.")
+            elif before is None:
                 await self._failed(
                     backup, "The panel restarted before anything was changed. Start the restore again."
                 )

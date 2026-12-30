@@ -12,11 +12,15 @@ from app.modules.workspaces.references import (
     find_references,
 )
 from app.services.docker_engine import DockerEngineError
-from app.services.secrets import decrypt, encrypt
+from app.services.secrets import can_read, decrypt, encrypt
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Nixpacks runs on the server, would read the file this names and show it in its errors.
 _NOT_FOR_BUILDS = {"NIXPACKS_CONFIG_FILE"}
+
+
+class VariablesProblem(DockerEngineError):
+    """A version can't start, because one of its variables has no value."""
 
 
 class AppVariables:
@@ -57,11 +61,34 @@ class AppVariables:
     async def filled_in(self) -> dict[str, str]:
         """Their values as the app gets them: ``${{shop-db.url}}`` is what that service has now. One
         that doesn't resolve fails the deployment."""
-        env = {row.key: decrypt(row.value) for row in await self.all()}
+        rows = await self.all()
+        if lost := [row.key for row in rows if not can_read(row.value)]:
+            raise VariablesProblem(
+                message=f"The panel can't read the variable {lost[0]} any more. Enter it again, then deploy."
+                if len(lost) == 1 else
+                f"The panel can't read these variables any more: {', '.join(lost)}. Enter them again, then deploy.",
+                code=422,
+            )
+        env = {row.key: decrypt(row.value) for row in rows}
         try:
             return await ServiceReferences(self.session).resolve(self.tenant_id, self.project, env)
         except ServiceReferenceError as exc:
-            raise DockerEngineError(message=exc.message, code=422) from exc
+            raise VariablesProblem(message=exc.message, code=422) from exc
+
+    async def unreadable(self) -> list[str]:
+        """The names of those to enter again: the panel can't read them, or they name a service that
+        isn't there. A deployment would fail."""
+        names = []
+        for row in await self.all():
+            try:
+                await ServiceReferences(self.session).resolve(
+                    self.tenant_id, self.project, {row.key: decrypt(row.value)}
+                )
+            except ServiceReferenceError:
+                names.append(row.key)
+            else:
+                names += [] if can_read(row.value) else [row.key]
+        return names
 
     async def for_build(self, env: dict[str, str]) -> tuple[dict[str, str], list[str]]:
         """Those of ``env`` that are marked for the build, and the names of the marked ones that it

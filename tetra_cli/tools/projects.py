@@ -61,7 +61,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "get_project_service",
         "description": (
             "How one app of a project is doing: what is live of it and since when, whether a new "
-            "version is on its way, its address and the parts it is made of. Changes nothing."
+            "version is on its way, what is wrong with it (service.problems: it keeps crashing, a part "
+            "stopped, its newest deployment failed), its address and the parts it is made of. Changes nothing."
         ),
         "inputSchema": schema(
             {
@@ -77,7 +78,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "project_map",
         "description": (
-            "A project as a map: each app and database with its state, what failed in its newest deployment, "
+            "A project as a map: each app and database with its state and its problems (it keeps crashing, a "
+            "part stopped, its newest deployment failed and which version still runs), "
             "the names of its data, and which app uses which database through which variables (names only, "
             "never values). Changes nothing."
         ),

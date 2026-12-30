@@ -11,6 +11,7 @@ import { appLink } from "@/lib/project-link"
 import { AppCards } from "./app-cards"
 import { AppSettings } from "./app-settings"
 import { OriginNote } from "./origin-note"
+import { UseCards } from "./use-cards"
 
 type PanelProps = {
   project: ProjectDetail
@@ -42,7 +43,7 @@ async function AppPanel({ project, searchParams, capabilities, service }: PanelP
       const chosen = section ? findItem(capabilities, "app_settings", section) : allSections.find((i) => fitsApp(i, service))
       return chosen ? <AppSettings {...props} item={chosen} capabilities={capabilities} /> : <SwitchedOff />
     }
-    return openScreen(capabilities, "app_tabs", tab, { ...props, cards: <AppCards {...props} /> })
+    return openScreen(capabilities, "app_tabs", tab, { ...props, cards: <AppCards {...props} />, useCards: <UseCards project={project} app={service.name} /> })
   }
 
   return (

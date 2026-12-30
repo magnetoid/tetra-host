@@ -65,7 +65,7 @@ export function DeploymentList({
               <div className="flex items-center gap-2 font-medium">
                 <StatusDot
                   busy={isRunning(d)}
-                  tone={isRunning(d) || d === live ? "live" : d.status === "error" ? "error" : "off"}
+                  tone={isRunning(d) ? "live" : d.status === "error" ? "error" : d === live ? "ok" : "off"}
                 />
                 <span className="truncate">{versionName(d)}</span>
               </div>

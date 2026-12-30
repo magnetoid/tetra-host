@@ -1,26 +1,23 @@
 import { ChevronRight, Database, Globe } from "lucide-react"
+import Link from "next/link"
 
 import { Sparkline } from "@/components/ui/sparkline"
 import { USAGE_PERIODS, type MeasuredUse as Measured, type ProjectUse, type ServiceUse } from "@/contract/usage"
 import { cn } from "@/lib/cn"
-import { formatSize, formatUsd } from "@/lib/format"
+import { formatUsd } from "@/lib/format"
+import { projectLink } from "@/lib/project-link"
+
+import { cpus, size, Titles, Values, type What } from "./values"
 
 const SMALL = "text-[13px] text-muted-foreground"
 
-const size = (bytes: number) => (bytes === 0 ? "0 MB" : formatSize(bytes))
 const dollars = (millionths: number) => formatUsd(millionths / 1_000_000)
-/** "1.2 CPU". Small ones get another digit, so that what works isn't shown as nothing. */
-function cpus(thousandths: number): string {
-  if (thousandths === 0) return "0 CPU"
-  if (thousandths < 10) return "under 0.01 CPU"
-  return `${(thousandths / 1000).toFixed(thousandths < 100 ? 2 : 1)} CPU`
-}
 
 /**
  * What was really used: the five numbers, and then by project. The same for a team and on the page of an account.
- * `heading` is the level that "By project" has on the page.
+ * `heading` is the level that "By project" has on the page, `linked` whether this person can open the projects.
  */
-export function MeasuredUse({ use, heading = "h2" }: { use: Measured; heading?: "h2" | "h4" }) {
+export function MeasuredUse({ use, heading = "h2", linked = false }: { use: Measured; heading?: "h2" | "h4"; linked?: boolean }) {
   const each = `per ${use.period === "24h" ? "hour" : "day"}, ${USAGE_PERIODS.find((p) => p.value === use.period)?.label}`
   const { memory, cpu, disk, traffic, ai } = use
   return (
@@ -36,7 +33,7 @@ export function MeasuredUse({ use, heading = "h2" }: { use: Measured; heading?: 
           none="Not counted yet" note="sent to visitors" />
         {ai.total !== null && <Tile name="AI" value={ai.total} say={dollars} by={ai.by} each={`AI ${each}`} none="" note="charged" />}
       </ul>
-      <ByProject use={use} heading={heading} />
+      <ByProject use={use} heading={heading} linked={linked} />
     </div>
   )
 }
@@ -59,22 +56,9 @@ function Tile({ name, value, say, by, each, none, note }: {
 }
 
 const COLUMNS = "grid grid-cols-4 gap-x-3 gap-y-1.5 px-4 @2xl:grid-cols-[minmax(0,1fr)_repeat(4,104px)] @2xl:items-center @2xl:gap-x-4"
-const VALUES = [["memory", "Memory", size], ["cpu", "Processor", cpus], ["disk", "Disk", size], ["traffic", "Traffic", size]] as const
+const SHOWN: readonly What[] = ["memory", "cpu", "disk", "traffic"]
 
-function Values({ of }: { of: Pick<ProjectUse, "memory" | "cpu" | "disk" | "traffic"> }) {
-  return VALUES.map(([key, name, say]) => {
-    const value = of[key]
-    return (
-      <span key={key} className="min-w-0 tabular-nums @2xl:text-right">
-        {/* Where there is no room for the titles above, each number has its own. */}
-        <span className="block text-xs text-muted-foreground @2xl:sr-only">{name} </span>
-        {value === null ? <span className="text-muted-foreground"><span aria-hidden="true">-</span><span className="sr-only">unknown</span></span> : say(value)}
-      </span>
-    )
-  })
-}
-
-function ByProject({ use: { projects, removed }, heading: Heading }: { use: Measured; heading: "h2" | "h4" }) {
+function ByProject({ use: { projects, removed }, heading: Heading, linked }: { use: Measured; heading: "h2" | "h4"; linked: boolean }) {
   if (projects.length === 0 && !removed) return <p className="text-muted-foreground">There are no apps yet.</p>
   return (
     <section aria-labelledby="use-by-project">
@@ -82,14 +66,14 @@ function ByProject({ use: { projects, removed }, heading: Heading }: { use: Meas
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
         <div aria-hidden="true" className={cn(COLUMNS, SMALL, "hidden border-b border-border py-2.5 @2xl:grid")}>
           <span>Project</span>
-          {VALUES.map(([key, name]) => <span key={key} className="text-right">{name}</span>)}
+          <Titles shown={SHOWN} />
         </div>
         <div className="divide-y divide-border">
-          {projects.map((project, i) => <Project key={project.slug} project={project} open={i === 0} />)}
+          {projects.map((project, i) => <Project key={project.slug} project={project} open={i === 0} linked={linked} />)}
           {removed && (
             <div className={cn(COLUMNS, "py-3 text-muted-foreground")}>
               <span className="col-span-4 @2xl:col-span-1">Removed since</span>
-              <Values of={{ ...removed, disk: null }} />
+              <Values of={{ ...removed, disk: null }} shown={SHOWN} />
             </div>
           )}
         </div>
@@ -102,7 +86,7 @@ function ByProject({ use: { projects, removed }, heading: Heading }: { use: Meas
   )
 }
 
-function Project({ project, open }: { project: ProjectUse; open: boolean }) {
+function Project({ project, open, linked }: { project: ProjectUse; open: boolean; linked: boolean }) {
   return (
     <details open={open} className="group">
       <summary className={cn(COLUMNS, "cursor-pointer list-none py-3 hover:bg-sidebar [&::-webkit-details-marker]:hidden")}>
@@ -110,11 +94,16 @@ function Project({ project, open }: { project: ProjectUse; open: boolean }) {
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
           <span className="truncate">{project.name}</span>
         </span>
-        <Values of={project} />
+        <Values of={project} shown={SHOWN} />
       </summary>
       <ul aria-label={`Services of ${project.name}`} className="pb-2">
         {project.services.map((service) => <Service key={service.ref} service={service} />)}
       </ul>
+      {linked && (
+        <p className="px-4 pb-3 @2xl:pl-10">
+          <Link href={projectLink(project.slug, "overview")} className="text-link hover:underline">Open {project.name}</Link>
+        </p>
+      )}
     </details>
   )
 }
@@ -128,7 +117,7 @@ function Service({ service }: { service: ServiceUse }) {
         <span className="truncate">{service.name}</span>
         {service.environment !== "Production" && <span className={cn("shrink-0", SMALL)}>{service.environment}</span>}
       </span>
-      <Values of={service} />
+      <Values of={service} shown={SHOWN} />
     </li>
   )
 }

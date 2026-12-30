@@ -38,17 +38,26 @@ from app.services.app_turns import (
 )
 from app.services.compose_guard import why_refused
 from app.services.compute import ComputeSample, parse_compute_samples
-from app.services.deployment_history import forget_app, remove_app_data
+from app.services.deployment_history import forget_app, is_being_deployed, remove_app_data
 from app.services.docker_engine import DockerEngine, DockerEngineError, sanitize_project_name
 from app.services.edge import apply_edge
 from app.services.limits import apply_resource_limits
-from app.services.placement import ensure_stack_name_free, placement_environment, taken
+from app.services.placement import (
+    ensure_nothing_there,
+    ensure_stack_name_free,
+    placement_environment,
+    strangers_there,
+    taken,
+)
 from app.services.quota import QuotaService
 from app.services.removals import data_is_gone
+from app.services.stack_names import stack_owner
 from app.services.tenant_resources import TenantResourceFilter
 from app.services.undo import undo
 
 logger = logging.getLogger(__name__)
+
+NOT_FOUND = "App not found."
 
 
 class InstalledApp(BaseModel):
@@ -106,11 +115,16 @@ class AppsService:
     async def _ensure_app_access(
         self, session: AsyncSession, tenant_id: str | None, project: str
     ) -> None:
+        stack = sanitize_project_name(project)
         allowed = await TenantResourceFilter(session, tenant_id).is_resource_accessible(
-            provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=project
+            provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP, external_id=stack
         )
         if not allowed:
-            raise DockerEngineError(message="App is not assigned to this tenant.", code=403)
+            raise DockerEngineError(message="Your team has no app of this name.", code=403)
+        # The platform's own team may touch every team's apps, but the server also has stacks that
+        # aren't the panel's.
+        if await stack_owner(session, stack) is None:
+            raise DockerEngineError(message=NOT_FOUND, code=404)
 
     async def list_installed_for_tenant(
         self, session: AsyncSession, tenant_id: str | None
@@ -180,6 +194,7 @@ class AppsService:
         compose: str, *, domain: str | None, placement: Environment | None,
     ) -> dict:
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
+        await ensure_nothing_there(self.engine, tenant_id, project)
         # An app removed before the panel remembered what is left. Whose it was, nobody can say.
         if left := await self.engine.leftover_volumes(project, compose):
             logger.warning("'%s' is refused: volumes are left: %s", project, ", ".join(left))
@@ -232,7 +247,7 @@ class AppsService:
             # Release the reservation so a failed install leaves no orphan slot. Everything is
             # caught (not just DockerEngineError), also that the request was cancelled.
             logger.exception("app install failed for '%s' — releasing quota reservation", project)
-            await undo(self.take_back(tenant_id, project))
+            await undo(project, lambda: self.take_back(tenant_id, project))
             raise
 
         logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
@@ -265,8 +280,10 @@ class AppsService:
         await session.commit()
 
     async def take_back(self, tenant_id: str | None, project: str) -> None:
-        """Off the server first: the name is only free once nothing is left under it."""
-        await self._clear_failed_install(project)
+        """Off the server first: the name is only free once nothing is left under it. What it wrote was
+        made with passwords that nobody will see again, and would be in the way of a second try. The
+        name was free of volumes before, so all of them are its own."""
+        await self.engine.remove_stack(project, volumes=True)
         async with session_scope() as session:
             await session.execute(
                 delete(UnfinishedInstall).where(
@@ -285,28 +302,26 @@ class AppsService:
                 )
             )
 
-    async def _clear_failed_install(self, project: str) -> None:
-        """What it wrote was made with passwords that nobody will see again, and would be in the
-        way of a second try. The name was free of volumes before, so all of them are its own."""
-        try:
-            await self.engine.remove_stack(project, volumes=True)
-        except DockerEngineError as exc:
-            logger.warning("'%s' didn't start and wasn't cleared: %s", project, exc)
-
     async def control_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, action: str
     ) -> dict:
         self._require_actions()
         await self._ensure_app_access(session, tenant_id, project)
-        refuse_while_restored(sanitize_project_name(project))
-        refuse_while_installed(sanitize_project_name(project))
+        stack = sanitize_project_name(project)
+        refuse_while_installed(stack)
         work = {
             "start": self.engine.start_stack, "stop": self.engine.stop_stack,
             "restart": self.engine.restart_stack,
         }.get(action)
         if work is None:
             raise DockerEngineError(message=f"Unknown action '{action}'.", code=400)
-        async with button_works(sanitize_project_name(project)):
+
+        async def deployed() -> bool:
+            # The platform's own team may press the buttons of every team's apps.
+            owner = await stack_owner(session, stack)
+            return await is_being_deployed(session, tenant_id if owner is None else owner, stack)
+
+        async with button_works(stack, deployed):
             logger.info("'%s' requested for app stack '%s' (tenant %s)", action, project, tenant_id)
             return await work(project)
 
@@ -314,28 +329,115 @@ class AppsService:
         self, session: AsyncSession, tenant_id: str | None, project: str, *, volumes: bool = False
     ) -> dict:
         self._require_actions()
-        await self._ensure_app_access(session, tenant_id, project)
-        refuse_while_restored(sanitize_project_name(project))
-        refuse_while_installed(sanitize_project_name(project))
-        logger.info("removing app stack '%s' (volumes=%s, tenant %s)", project, volumes, tenant_id)
-        from app.modules.deploys.records import preview_of, previews_of
-        from app.modules.deploys.running import stop_deployments
+        from app.modules.deploys.records import preview_of
+        from app.modules.deploys.running import nothing_deploys
         from app.modules.deploys.service import DeploysService
 
         clean_project = sanitize_project_name(project)
-        await stop_deployments(tenant_id, clean_project)
-        # What a preview keeps is its own and was empty at its start. Left behind, it would hold its
-        # name back at the next push.
-        volumes = volumes or await preview_of(session, tenant_id, clean_project) is not None
+        preview = await preview_of(session, tenant_id, clean_project)
+        if preview is None and not await self._is_on_record(session, tenant_id, clean_project):
+            await self._ensure_app_access(session, tenant_id, clean_project)
+            # For another team, which only the platform's own may do. All that goes is that team's.
+            tenant_id = await stack_owner(session, clean_project)
+            preview = await preview_of(session, tenant_id, clean_project)
+        if preview is not None:
+            # What it keeps is its own and was empty at its start. Left behind, it would hold its name
+            # back at the next push.
+            await DeploysService().remove_previews(session, [preview])
+            return {"ok": True, "project": clean_project}
+        refuse_while_restored(clean_project)
+        refuse_while_installed(clean_project)
+        logger.info("removing app stack '%s' (volumes=%s, tenant %s)", clean_project, volumes, tenant_id)
+        async with nothing_deploys(tenant_id, clean_project):
+            if await self._is_on_record(session, tenant_id, clean_project):
+                result = await self._remove(session, tenant_id, clean_project, volumes=volumes)
+            elif await stack_owner(session, clean_project) is None:
+                # Its first deployment failed meanwhile and gave its place back.
+                await self._forget(session, tenant_id, clean_project)
+                result = {"ok": True, "project": clean_project}
+            else:  # Somebody has removed it, and the name is another team's by now.
+                raise DockerEngineError(message=NOT_FOUND, code=404)
+            await session.commit()
+        return result
+
+    async def forget_never_ran(
+        self, session: AsyncSession, tenant_id: str | None, project: str
+    ) -> None:
+        """An app without a place in the plan: its first deployment failed, and nothing of it is on the
+        server. Call with nothing written in ``session``, as a deployment that is stopped writes too.
+        It saves."""
+        from app.modules.deploys.running import nothing_deploys
+
+        # Before anything is stopped, and again with its turn.
+        await self._refuse_on_record(session, tenant_id, project)
+        async with nothing_deploys(tenant_id, project):
+            await self._refuse_on_record(session, tenant_id, project)
+            await self._forget(session, tenant_id, project)
+            await session.commit()
+
+    async def _refuse_on_record(self, session: AsyncSession, tenant_id: str | None, project: str) -> None:
+        if await self._is_on_record(session, tenant_id, project):
+            raise DockerEngineError(
+                message=f"{project} was deployed again meanwhile. Reload the page and look first.", code=409
+            )
+
+    async def _forget(self, session: AsyncSession, tenant_id: str | None, project: str) -> None:
+        """With the turn of the app. The addresses it got meanwhile have a route, which would lead to the
+        next app of this name."""
+        from app.modules.deploys.records import previews_of
+        from app.modules.deploys.service import DeploysService
+
+        await DeploysService().remove_previews(session, await previews_of(session, tenant_id, project))
+        await DomainsService.for_request(self.request).remove_app(session, tenant_id, project)
+        quota = QuotaService(session, tenant_id or "")
+        await quota.wait_turn()
+        while late := await previews_of(session, tenant_id, project):
+            await session.commit()
+            await DeploysService().remove_previews(session, late)
+            await quota.wait_turn()
+        # What was deployed while Docker worked waits for this, and ends. A template or an import that
+        # took the name doesn't.
+        if not await is_being_deployed(session, tenant_id, project):
+            await self._refuse_on_record(session, tenant_id, project)
+        await quota.release(project)
+        await remove_app_data(session, tenant_id, project)
+
+    @staticmethod
+    async def _is_on_record(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
+        return await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.tenant_id == (tenant_id or ""),
+                TenantResource.provider == PROVIDER_DOCKER,
+                TenantResource.resource_type == RESOURCE_TYPE_APP,
+                TenantResource.external_id == project,
+            ).limit(1)
+        ) is not None
+
+    async def _remove(
+        self, session: AsyncSession, tenant_id: str | None, clean_project: str, *, volumes: bool
+    ) -> dict:
+        from app.modules.deploys.records import previews_of
+        from app.modules.deploys.service import DeploysService
+
         previews = await previews_of(session, tenant_id, clean_project)
         await DeploysService().remove_previews(session, previews)
         environment_id = await self._environment_of(session, tenant_id, clean_project)
-        had = await self.engine.stack_volumes(clean_project)
-        result = await self.engine.remove_stack(project, volumes=volumes)
-        left = await self._volumes_left(had, remove=volumes)
+        result: dict = {"ok": True, "project": clean_project}
+        left: list[str] = []
+        if await self._may_be_its_own(session, tenant_id, clean_project):
+            had = await self.engine.stack_volumes(clean_project)
+            result = await self.engine.remove_stack(clean_project, volumes=volumes)
+            left = await self._volumes_left(had, remove=volumes)
         if left:
             await kept_data.keep(session, tenant_id, clean_project, environment_id, left)
         await DomainsService.for_request(self.request).remove_app(session, tenant_id, clean_project)
+        # A push that comes now either still finds the app, and goes with it, or finds that it is gone.
+        quota = QuotaService(session, tenant_id or "")
+        await quota.wait_turn()
+        while late := await previews_of(session, tenant_id, clean_project):
+            await session.commit()
+            await DeploysService().remove_previews(session, late)
+            await quota.wait_turn()
         await session.execute(
             delete(TenantResource).where(
                 TenantResource.tenant_id == (tenant_id or ""),
@@ -356,6 +458,19 @@ class AppsService:
         if volumes and not left:
             await data_is_gone(session, tenant_id, clean_project)
         return result
+
+    async def _may_be_its_own(
+        self, session: AsyncSession, tenant_id: str | None, project: str
+    ) -> bool:
+        """An app that never was live may have nothing on the server, and somebody else a stack of its
+        name. A stack that was given to the team is its own."""
+        from app.modules.deploys.records import was_deployed, was_live
+
+        return (
+            not await was_deployed(session, tenant_id, project)
+            or await was_live(session, tenant_id, project)
+            or not await strangers_there(self.engine, tenant_id, project)
+        )
 
     async def _volumes_left(self, had: list[str], *, remove: bool) -> list[str]:
         """When Docker can't say, they are taken to be there: a name that is free by mistake would

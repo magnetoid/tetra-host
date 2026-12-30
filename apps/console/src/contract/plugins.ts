@@ -14,6 +14,8 @@ export const PLACES = [
   "app_tabs",
   "app_settings",
   "app_cards",
+  /** What services use, on a project's Overview and an app's, in every environment except previews. */
+  "use_cards",
   "domain_tabs",
   "team_settings",
   "admin_sections",

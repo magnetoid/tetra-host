@@ -1,13 +1,14 @@
 import { unstable_rethrow } from "next/navigation"
 import { Suspense } from "react"
 
-import { isWell, labelOf } from "@/components/project/service-state"
+import { pageOf } from "@/components/project/service-page"
+import { stateOf } from "@/components/project/service-state"
 import { Loading, Skeleton } from "@/components/ui/skeleton"
 import type { ProjectMapData } from "@/contract/map"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
-import { canChangeServices, newServices } from "@/lib/capabilities"
+import { newServices, rightsIn } from "@/lib/capabilities"
 import { opened, pageAddress, panelAddress } from "@/lib/panel-address"
 import { appLink } from "@/lib/project-link"
 
@@ -15,12 +16,11 @@ import type { ProjectScreenProps } from "../registry"
 import type { MapCard } from "./map-card"
 import { OverviewSwitch } from "./overview-switch"
 import { ProjectMap } from "./project-map"
-import { pageOf } from "./service-page"
 
 type Read = Omit<ProjectMapData, "places"> & { places: ProjectMapData["places"] | null }
 
 const NOTHING: Read = {
-  problems: [], data: [], arrows: [], places: null, dataNote: "What failed and what uses what couldn't be read just now.",
+  problems: [], data: [], arrows: [], places: null, dataNote: "What uses what couldn't be read just now.",
 }
 
 /** The project's services as cards on a map, with what each uses. */
@@ -46,7 +46,7 @@ export async function MapScreen({ project, searchParams, pluginCards, panel, cap
       places={read.places}
       open={card ? key(card.id) : null}
       canArrange={capabilities.person.role !== "member"}
-      canChange={canChangeServices(capabilities, project)}
+      rights={rightsIn(capabilities, project)}
       newItems={newServices(capabilities, project)}
       note={read.dataNote}
       head={<OverviewSwitch project={slug} env={env} current="map" />}
@@ -76,14 +76,12 @@ function cardOf(project: ProjectDetail, service: Service, read: Read, capabiliti
   const { slug, environment: { slug: env } } = project
   const beside = (page: string) => panelAddress(page, slug) ?? page
   const page = pageOf(project, service, capabilities.items.service_pages)
-  const failed = read.problems.find((p) => p.service === service.id)
+  const { tone, words } = stateOf(project, service, capabilities.items.service_pages)
   const logs = appLink(slug, service.name, "logs", { env })
   return {
     id: `service:${service.id}`, name: service.name, what: service.kind, detail: service.detail, service,
     href: page && beside(page),
-    state: { good: isWell(service), busy: service.deploying, label: labelOf(service) },
-    problem: failed ? { what: failed.what, href: beside(appLink(slug, service.name, "deployments", { env, id: failed.deployment })) }
-      : service.crashing && service.kind === "app" ? { what: "Keeps crashing", href: beside(logs) } : undefined,
+    state: { tone, words: words.map(({ text, href }) => ({ text, href: href && beside(href) })) },
     data: read.data.find((d) => d.service === service.id)?.names ?? [],
     logs: service.kind === "app" && service.everRan ? beside(logs) : undefined,
   }

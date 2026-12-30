@@ -37,6 +37,7 @@ PLUGIN_ROUTES = [
     (r"\w+ /ai/(models|keys|status|usage)(/|$)", "ai", "team"),
     (r"\w+ /cloudflare/", "addons", "team"),
     (r"GET (/console)?/usage$", "usage", "team"),
+    (r"GET /console/projects/\{slug\}/cards/usage$", "usage", "team"),
     (r"GET /admin/usage/", "usage", "platform"),
     (r"GET /billing/(credits|charges)$", "usage", "team"),
     (r"GET /billing/quote/", "usage", "team"),

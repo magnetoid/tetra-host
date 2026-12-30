@@ -5,11 +5,11 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 
 from app.db import session_scope
-from app.models import PluginSwitch, UsageDay, UsageHour
+from app.models import PluginSwitch, TenantResource, UsageDay, UsageHour
 from app.modules.billing import measuring
 from app.services.docker_engine import DockerEngine, DockerEngineError, Use
 from tests.deploy_fakes import host  # noqa: F401
@@ -105,6 +105,22 @@ def test_others_can_save_while_docker_is_asked(docker):
 
     docker.meanwhile, docker.uses = somebody_saves, {"shop": Use(1, 1)}
     assert measure(docker) == 1
+
+
+def test_an_app_that_is_removed_while_docker_is_asked_leaves_nothing_under_its_name(docker):
+    """The next app of that name would get it."""
+    async def removed():
+        async with session_scope() as session:
+            await session.execute(delete(TenantResource).where(TenantResource.external_id == "shop"))
+
+    docker.uses, docker.meanwhile = {"shop": Use(10, 100)}, removed
+    measure(docker)
+
+    async def kept():
+        async with session_scope() as session:
+            return set(await session.scalars(select(UsageHour.stack)))
+
+    assert "shop" not in asyncio.run(kept())
 
 
 def test_nothing_is_kept_about_a_team_that_has_usage_off(docker):

@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AuditEvent, PreviewEnv
+from app.models import AuditEvent, PreviewEnv, Tenant
 from app.services.app_turns import being_filled, being_restored, one_at_a_time
 from app.services.app_volumes import AppVolumes
 from app.services.docker_engine import DockerEngine, DockerEngineError
@@ -100,13 +100,13 @@ def test_another_teams_app_is_refused(shop, server):  # noqa: F811
     assert shop.call_api("GET", AT).json()["volumes"][0]["attached"] is True
 
 
-def _left_from_a_failed_first_deploy(name="shop"):
+def _left_from_a_failed_first_deploy(name="shop", *, team="other"):
     """The other team had tried the same name first. Its rows stay, and the name was free again."""
     from app.models import Deployment
 
     async def make():
         async with session_scope() as session:
-            other = await team_id("other")
+            other = await team_id(team)
             session.add(Deployment(
                 tenant_id=other, project=name, builder="nixpacks", status="error",
                 git_url="https://github.com/a/b",
@@ -134,6 +134,27 @@ def test_who_had_the_name_before_neither_sees_nor_deletes_what_is_there_now(shop
     for method, path, body in [("GET", AT, None), *CHANGES]:
         assert shop.call_api(method, path, body, who=shop.people.other).status_code == 403
     assert server.removed == [] and server.there == {"shop_uploads": "shop"}
+
+
+def test_the_platforms_own_failed_app_isnt_mixed_up_with_a_teams_of_that_name(shop, server):  # noqa: F811
+    """Platform admins may open every team's apps, but the volume they delete here would be the team's."""
+    async def platform():
+        async with session_scope() as session:
+            return await session.scalar(select(Tenant.slug).where(Tenant.is_platform_scope.is_(True)))
+
+    _left_from_a_failed_first_deploy(team=asyncio.run(platform()))
+    _detached(shop, server)
+    refused = shop.call_api("DELETE", f"{AT}/uploads?confirm=uploads", who=shop.people.platform)
+    assert refused.status_code == 409
+    assert server.removed == [] and server.there == {"shop_uploads": "shop"}
+
+
+def test_an_app_that_never_ran_says_nothing_of_what_docker_has_under_its_name(shop, server):  # noqa: F811
+    """Something on the server that the panel has no record of, such as a part of the panel itself."""
+    _left_from_a_failed_first_deploy("errors")
+    server.running = {"errors_postgres": "/var/lib/postgresql/data"}
+    seen = shop.call_api("GET", "/apps/errors/volumes", who=shop.people.other).json()
+    assert "errors_postgres" not in str(seen) and seen["volumes"]
 
 
 def test_a_team_still_changes_an_app_whose_first_deploy_failed(shop, server):  # noqa: F811

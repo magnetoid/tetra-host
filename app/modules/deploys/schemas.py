@@ -56,6 +56,16 @@ class AppEnvVarSummary(BaseModel):
     references: list[str] = Field(default_factory=list)
 
 
+class EnvWaitingOut(BaseModel):
+    """Whether the app runs with other variables than those that are saved. ``waiting`` is null when
+    nobody knows. ``applies`` is the commit to deploy to apply them without newer code, empty when
+    there is none. ``unreadable`` are those to enter again."""
+
+    waiting: bool | None
+    applies: str
+    unreadable: list[str]
+
+
 class ServiceReferenceTarget(BaseModel):
     """A service in the app's environment whose details a variable can reference as
     ``${{service.field}}``."""
@@ -75,7 +85,7 @@ class AppMount(BaseModel):
 
 
 class DeployHookRequest(BaseModel):
-    project: str
+    project: str = Field(min_length=1, max_length=120)
     git_url: str
     ref: str = "main"
     port: int = 3000

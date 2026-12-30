@@ -24,11 +24,13 @@ from app.modules.deploys.schemas import (
     BuildDiagnosis,
     DeploymentStatus,
     DeployStartResponse,
+    EnvWaitingOut,
     GitDeployRequest,
     ServiceReferenceTarget,
 )
 from app.modules.deploys.service import DeploysService
 from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables_seen import waiting
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.services.app_origin import app_origin, refuse_other_origins
 from app.services.build_diagnostics import diagnose
@@ -280,6 +282,17 @@ async def api_list_deploy_env(
 ) -> list[AppEnvVarSummary]:
     rows = await AppVariables(session, current_admin.tenant_id, project).all()
     return paginate(response, [_env_summary(row) for row in rows], limit, offset)
+
+
+@router.get("/deploys/{project}/env/waiting", response_model=EnvWaitingOut)
+async def api_deploy_env_waiting(
+    project: str,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+) -> EnvWaitingOut:
+    """Whether changes to the variables wait for a deployment. A restart doesn't bring them."""
+    found = await waiting(session, current_admin.tenant_id, project)
+    return EnvWaitingOut(waiting=found.changes, applies=found.applies, unreadable=found.unreadable)
 
 
 @router.post("/deploys/{project}/env", response_model=list[AppEnvVarSummary])

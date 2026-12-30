@@ -12,7 +12,7 @@ export function StartProblem({ error, place }: { error: unknown; place: Place | 
       {place && isUnanswered(error) ? (
         <>
           No answer came yet. It may still be starting. Look in{" "}
-          <Link href={projectLink(place.project, "overview", { env: place.environment.slug })} className="text-link hover:underline">Overview</Link>
+          <Link href={projectLink(place.project, "overview", { env: place.environment.slug })} className="text-link underline">Overview</Link>
           {" "}before you try again.
         </>
       ) : reasonOf(error)}

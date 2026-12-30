@@ -2,25 +2,17 @@ import { MOST_PLACES, type CardPlace, type ProjectMapData } from "@/contract/map
 import type { Service } from "@/contract/projects"
 
 import { ok, refuse, type Answer } from "./answer"
-import { viewDeployment } from "./deployments"
 import type { Store, StoredProject } from "./store"
 
-const FAILED = { code: "Couldn't get the code", build: "Build failed", health: "Didn't start", live: "Couldn't go live" }
 const CARD = /^(service|[a-z_]+\.[a-z_]+):.+$/
 
 /** `services` are those that people see in this environment. */
-export function projectMap(store: Store, project: StoredProject, env: string, services: Service[], now: Date): Answer {
+export function projectMap(store: Store, project: StoredProject, env: string, services: Service[]): Answer {
   const preview = project.environments.find((e) => e.slug === env)?.kind === "preview"
   const shown = new Set(services.map((s) => `service:${s.id}`))
   return ok({
-    problems: services.flatMap((s) => {
-      const all = project.deployments.filter((d) => d.env === env && d.app === s.name)
-      const newest = all.reduce<(typeof all)[number] | null>((a, b) => (a && a.startedAt >= b.startedAt ? a : b), null)
-      if (s.kind !== "app" || !newest) return []
-      const { id, status, steps } = viewDeployment(newest, all, now)
-      const step = steps.find((one) => one.state === "failed")
-      return status === "error" ? [{ service: s.id, what: step ? FAILED[step.name] : "Deployment failed", deployment: id }] : []
-    }),
+    problems: services.flatMap((s) =>
+      s.problems.filter((p) => p.deployment).map(({ what, deployment }) => ({ service: s.id, what, deployment }))),
     data: services.flatMap((s) => {
       if (s.kind === "database") return [{ service: s.id, names: ["data"] }]
       return project.slug === "field-notes" ? [{ service: s.id, names: ["uploads"] }] : []
