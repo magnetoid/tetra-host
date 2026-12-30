@@ -1,5 +1,3 @@
-import Link from "next/link"
-
 import type { Search } from "@/lib/search"
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
@@ -40,8 +38,7 @@ export default async function DomainPage({ params, searchParams }: Props) {
       <header className="border-b border-border px-4 pt-4 wide:px-8 wide:pt-2">
         <title>{`${name}, ${current?.label ?? "Not available"} | Tetra`}</title>
         <div>
-          <Link href={BACK.href} className="text-[13px] text-link hover:underline">All domains</Link>
-          <h1 className="mt-0.5 mb-3.5 truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
+          <h1 className="mb-3.5 truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
           <Tabs
             label="Domain"
             tabs={items.domain_tabs.map((item) => ({

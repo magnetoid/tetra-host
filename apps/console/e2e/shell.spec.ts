@@ -36,6 +36,10 @@ test("the account is in the top right corner, on a desk and on a phone", async (
   }
 })
 
+test("an address without a page says so", async ({ page }) => {
+  for (const address of ["/nowhere/at/all", "/projects/atlas-docs/a/b/c/d"]) expect((await page.goto(address))?.status(), address).toBe(404)
+})
+
 test("a table without room for its columns stacks its rows, and is still a table", async ({ page }) => {
   for (const [width, columns] of [[1280, true], [390, false]] as const) {
     await page.setViewportSize({ width, height: 800 })

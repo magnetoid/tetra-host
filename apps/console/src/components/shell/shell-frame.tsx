@@ -10,13 +10,15 @@ import { rememberMenu } from "@/lib/menu-width"
 import { AccountMenu } from "./account-menu"
 import { Rail } from "./rail"
 
-/** The menu on the left, the row on top with the account, and the page. */
-export function ShellFrame({ capabilities, icons, narrow: before, children }: {
+/** The menu on the left, the row on top with the path and the account, and the page. */
+export function ShellFrame({ capabilities, icons, narrow: before, path, children }: {
   capabilities: Capabilities
   /** By item id. Made on the server, where the plugins are. */
   icons: Record<string, ReactNode>
   /** How the person left the menu. Read on the server, so nothing jumps when the page opens. */
   narrow: boolean
+  /** Where the open page is. */
+  path?: ReactNode
   children: ReactNode
 }) {
   const [narrow, setNarrow] = useState(before)
@@ -45,17 +47,18 @@ export function ShellFrame({ capabilities, icons, narrow: before, children }: {
         </a>
         <Rail capabilities={capabilities} icons={icons} narrow={narrow} />
         <div className="min-w-0">
-          {/* On a phone the menu is a bar on top, which has the account already. */}
-          <div className="hidden items-center justify-between px-4 pt-3 wide:flex">
+          {/* On a phone the menu is a bar on top, which has the account already, so only the path is left. */}
+          <div className="flex items-center gap-2 px-2.5 wide:px-4 wide:pt-3">
             <Tooltip label={label} side="bottom" align="start">
               <button
                 type="button" aria-label={label} aria-expanded={!narrow} aria-keyshortcuts="Meta+B Control+B" onClick={toggle}
-                className="grid size-9 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="hidden size-9 shrink-0 cursor-pointer place-items-center wide:grid rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <PanelLeft aria-hidden="true" className="size-4" />
               </button>
             </Tooltip>
-            <AccountMenu person={capabilities.person} team={capabilities.team} />
+            <div className="min-w-0 flex-1">{path}</div>
+            <div className="hidden shrink-0 wide:block"><AccountMenu person={capabilities.person} team={capabilities.team} /></div>
           </div>
           <main id="content" tabIndex={-1} className="outline-none">{children}</main>
         </div>
