@@ -22,6 +22,8 @@ from app.modules.console.view import failure_of
 from app.modules.deploys.recovery import close_interrupted_deployments
 from app.modules.deploys.service import DeploysService
 from app.modules.deploys.steps import StepLog
+from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.work import DeploymentWork
 from app.services.builder import BuildError, BuildResult, Source
 from app.services.docker_engine import DockerEngineError
 
@@ -147,6 +149,41 @@ def test_cancel_redeploy_keeps_the_running_app(client, engine_fakes):
 
         assert await service.cancel_for_tenant(tenant_id, dep_id) == STATUS_CANCELLED
         assert await _app_recorded(tenant_id)
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("busy_with", ["reading", "saving"])
+def test_cancelling_lets_the_database_finish(client, monkeypatch, engine_fakes, busy_with):
+    """A read that is broken off can keep SQLite locked, and then what says that it was cancelled can't be saved."""
+    seen = {"began": asyncio.Event(), "ended": False}
+
+    def slowly(real):
+        async def work(*args, **kwargs):
+            if seen["began"].is_set():
+                return await real(*args, **kwargs)
+            seen["began"].set()
+            await asyncio.sleep(0.2)
+            answer = await real(*args, **kwargs)
+            seen["ended"] = True
+            return answer
+
+        return work
+
+    if busy_with == "reading":
+        monkeypatch.setattr(AppVariables, "filled_in", slowly(AppVariables.filled_in))
+    else:
+        monkeypatch.setattr(DeploymentWork, "_set", slowly(DeploymentWork._set))
+
+    async def go():
+        engine_fakes["build_gate"] = asyncio.Event()
+        tenant_id = await _seed(with_app=True)
+        service = DeploysService(None)
+        dep_id = await service.redeploy_for_tenant(tenant_id, git_url=GIT, ref="main", project="blog", port=3000)
+        await asyncio.wait_for(seen["began"].wait(), 5)
+        assert await service.cancel_for_tenant(tenant_id, dep_id) == STATUS_CANCELLED
+        assert seen["ended"]
+        assert "the running version was left as it was" in (await _deployment(dep_id)).log
 
     asyncio.run(go())
 

@@ -153,7 +153,8 @@ async def building(host) -> str:  # noqa: F811
     deployment_id = await DeploysService(None).start_deploy_for_tenant(
         await team_id("acme"), git_url=GIT, ref="main", name="blog", port=3000
     )
-    while not host.built:
+    # What it builds is on record then, and nothing else is written until the build ends.
+    while not (await deployment(deployment_id)).commit:
         await asyncio.sleep(0)
     return deployment_id
 

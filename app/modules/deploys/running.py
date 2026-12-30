@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
+from typing import Any, TypeVar
 
 from sqlalchemy import select
 
@@ -17,6 +18,8 @@ from app.models.deployment import (
 )
 from app.services.app_turns import one_at_a_time, somebody_has_the_turn
 from app.services.docker_engine import DockerEngineError
+
+T = TypeVar("T")
 
 TERMINAL_STATES = {STATUS_READY, STATUS_ERROR, STATUS_CANCELLED}
 
@@ -94,6 +97,19 @@ def ends_with_app(deployment_id: str) -> Callable[[], None]:
             raise AppRemoved
 
     return check
+
+
+async def to_the_end(work: Coroutine[Any, Any, T]) -> T:
+    """For what a deployment does with the database. One that is cancelled meanwhile ends after it: a read that
+    is broken off can keep SQLite locked, and then not even the cancelling can be saved."""
+    task = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.wait({task})
+        if not task.cancelled():
+            task.exception()  # Looked at, so that nobody warns about it.
+        raise
 
 
 def mark_cancelled(deployment: Deployment, reason: str) -> None:
