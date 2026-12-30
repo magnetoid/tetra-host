@@ -71,7 +71,7 @@ class DeploymentWork:
         steps = StepLog(log=log)
 
         async def save(**fields) -> None:
-            await self._set(deployment_id, log, steps=steps.view(), **fields)
+            await running.to_the_end(self._set(deployment_id, log, steps=steps.view(), **fields))
 
         async def say(line: str) -> None:
             log.append(line)
@@ -80,25 +80,14 @@ class DeploymentWork:
         try:
             # Builds share a folder, and the last push must win.
             async with one_at_a_time(project):
-                await running.refuse_removed(deployment_id)
+                await running.to_the_end(running.refuse_removed(deployment_id))
                 steps.start("code")
                 await save(status=STATUS_BUILDING)
                 # Resolve variables (and their service references) first, so a broken
                 # reference fails the deploy before a build is spent on it.
-                async with session_scope() as session:
-                    own = AppVariables(session, tenant_id, env_project or project)
-                    env = await own.filled_in()
-                    variables, left_out = await own.for_build(env)
-                    settings = AppSettingsService(session)
-                    config = await settings.get(tenant_id, env_project or project)
-                    # A push only knows the port its hook was made with, so the app's own is first.
-                    live_port = await settings.live_port(tenant_id, env_project or project)
-                    # Whose app it is counts, not who started it: its team reads what is built.
-                    owner = await session.get(Tenant, tenant_id) if tenant_id else None
-                    platform = owner is not None and owner.is_platform_scope
-                    # The team's own key for this repository, if it has one, and then nothing else.
-                    access = await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
-                    volumes = await AppVolumes(session).all(tenant_id, env_project or project)
+                env, variables, left_out, config, live_port, platform, access, volumes = await running.to_the_end(
+                    self._read(tenant_id, env_project or project, git_url)
+                )
                 if volumes and env_project is None:
                     await VolumeFilling(self.tools.engine, free=lambda: 0).refuse_strangers(project, volumes)
                 if variables:
@@ -218,6 +207,24 @@ class DeploymentWork:
                     tenant_id, project, deployment_id, DEPLOY_FAILED,
                     {"status": STATUS_ERROR, "error": str(exc)[:500]},
                 )
+
+    async def _read(self, tenant_id: str | None, app: str, git_url: str):
+        """What a build and its app are made with."""
+        async with session_scope() as session:
+            own = AppVariables(session, tenant_id, app)
+            env = await own.filled_in()
+            variables, left_out = await own.for_build(env)
+            settings = AppSettingsService(session)
+            config = await settings.get(tenant_id, app)
+            # A push only knows the port its hook was made with, so the app's own is first.
+            live_port = await settings.live_port(tenant_id, app)
+            # Whose app it is counts, not who started it: its team reads what is built.
+            owner = await session.get(Tenant, tenant_id) if tenant_id else None
+            platform = owner is not None and owner.is_platform_scope
+            # The team's own key for this repository, if it has one, and then nothing else.
+            access = await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
+            volumes = await AppVolumes(session).all(tenant_id, app)
+        return env, variables, left_out, config, live_port, platform, access, volumes
 
     async def roll_back(
         self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int
