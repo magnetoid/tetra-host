@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 export type Jump = { label: string; href: string }
 
-/** Beside a name on top of a page: leads to others of the same kind. */
+/** Beside a name in the path on top of a page: leads to others of the same kind. */
 export function JumpMenu({ label, options, note, onOpen, children }: {
   label: string
   options: Jump[]
@@ -21,7 +21,7 @@ export function JumpMenu({ label, options, note, onOpen, children }: {
   return (
     <DropdownMenu onOpenChange={(open) => { if (open) onOpen?.() }}>
       <DropdownMenuTrigger asChild>
-        <Button aria-label={label} className="size-8 border-transparent px-0 text-muted-foreground">
+        <Button aria-label={label} className="-ml-1 h-7 w-6 shrink-0 border-transparent px-0 text-muted-foreground">
           <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="size-3.5 shrink-0">
             <path d="m3 4.5 3 3 3-3" />
           </svg>

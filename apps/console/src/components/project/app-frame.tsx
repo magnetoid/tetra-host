@@ -62,7 +62,6 @@ export async function AppFrame({
     <>
       <AppHeader
         project={project} service={service} tabs={tabs} tab={tab} rights={rightsIn(capabilities, project)}
-        pages={capabilities.items.service_pages}
       />
       <Page underTabs>
         {!item ? (

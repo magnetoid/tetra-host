@@ -7,7 +7,6 @@ import type { ProjectDetail } from "@/contract/projects"
 import { projectLink } from "@/lib/project-link"
 
 import { environmentOptions } from "./environment-options"
-import { OtherProjects } from "./other-projects"
 import { ProjectLine } from "./project-line"
 
 /** Name, environment and main actions, with the tabs below. The same on every tab. */
@@ -35,10 +34,7 @@ export function ProjectHeader({
       <title>{`${name}, ${tabs.find((t) => segmentOf(t) === tab)?.label ?? "Not available"} | Tetra`}</title>
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-3">
-          <div className="flex max-w-full min-w-0 items-center gap-1">
-            <h1 className="truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
-            <OtherProjects slug={slug} path={path} />
-          </div>
+          <h1 className="max-w-full truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
           <LinkMenu
             label="Environment"
             options={environmentOptions(project, (e) => projectLink(slug, path, { env: e }))}

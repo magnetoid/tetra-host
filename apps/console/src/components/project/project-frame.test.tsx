@@ -146,34 +146,3 @@ it("leads old links to the app they were about", async () => {
     params: Promise.resolve({ project: "atlas-docs", section: "build" }), searchParams: Promise.resolve({ app: "api" }),
   }).then(renderServer))).toBe("/projects/atlas-docs/apps/api/settings/build")
 })
-
-describe("the menu of other projects", () => {
-  const items = () => screen.getAllByRole("menuitem").map((l) => [l.textContent, l.getAttribute("href")])
-  const press = () => userEvent.click(screen.getByRole("button", { name: "Other projects" }))
-
-  it("is read when it is opened, and keeps the tab", async () => {
-    await open("harbor-cafe", "analytics")
-    expect(api).not.toHaveBeenCalled()
-    await press()
-    expect(api).toHaveBeenCalledExactlyOnceWith("/console/projects")
-    await screen.findByRole("menuitem", { name: "Atlas Docs" })
-    expect(items()).toContainEqual(["Atlas Docs", "/projects/atlas-docs/analytics"])
-    expect(items().map(([name]) => name)).not.toContain("Harbor Cafe")
-    expect(items().at(-1)).toEqual(["All projects", "/projects"])
-  })
-
-  it("says so when they can't be read", async () => {
-    api.mockRejectedValue(new Error("offline"))
-    await open("harbor-cafe", "overview")
-    await press()
-    expect(await screen.findByRole("menuitem", { name: "The projects couldn't be loaded." })).toHaveAttribute("aria-disabled", "true")
-    expect(items().slice(1)).toEqual([["All projects", "/projects"]])
-  })
-
-  it("says so when there are none", async () => {
-    api.mockResolvedValue([{ slug: "harbor-cafe", name: "Harbor Cafe" }])
-    await open("harbor-cafe", "overview")
-    await press()
-    expect(await screen.findByText("No other projects yet.")).toBeInTheDocument()
-  })
-})
