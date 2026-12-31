@@ -43,7 +43,7 @@ def _create(name: str, like: str = "template1") -> str:
     return f'CREATE DATABASE "{name}" TEMPLATE "{like}"'
 
 
-def _forget_engine() -> None:
+def forget_engine() -> None:
     """It is bound to the event loop of a test that has ended."""
     import app.db.session as session
 
@@ -52,7 +52,7 @@ def _forget_engine() -> None:
 
 
 def forget() -> None:
-    _forget_engine()
+    forget_engine()
     if ON_POSTGRES:
         _on_the_server(_drop(URL.database))
     else:
@@ -80,7 +80,7 @@ def new(folder: Path) -> None:
 
 
 def copy(folder: Path) -> None:
-    _forget_engine()
+    forget_engine()
     if ON_POSTGRES:
         _on_the_server(_drop(URL.database), _create(URL.database, _NEW))
     else:

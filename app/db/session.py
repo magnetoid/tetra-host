@@ -9,12 +9,22 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db.versions import _REPO_ROOT, ALEMBIC_INI  # noqa: F401
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+
+
+def _pool(settings: Settings) -> dict:
+    """PostgreSQL has a limit for all that connect to it. SQLite keeps SQLAlchemy's own."""
+    if settings.database_url.startswith("sqlite"):
+        return {}
+    if settings.database_pool_size == 0:
+        return {"poolclass": NullPool}
+    return {"pool_size": settings.database_pool_size, "max_overflow": 2 * settings.database_pool_size}
 
 
 def get_engine() -> AsyncEngine:
@@ -26,6 +36,7 @@ def get_engine() -> AsyncEngine:
             echo=settings.app_env == "development",
             future=True,
             pool_pre_ping=True,
+            **_pool(settings),
         )
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
