@@ -477,8 +477,10 @@ the map arranges itself.
   stopping them, and names them in its log.
 - A template may only ask for what stays inside its app. One that wants the Docker socket, full access, a
   folder or the network of the server is not in the list, and installing it is refused with the reason
-  (`app/services/compose_guard.py`). Folders written as `./data` become volumes of the app. Apps installed
-  before are not touched.
+  (`app/services/compose_guard.py`). Folders written as `./data` become volumes of the app. A variable
+  may stand only where it changes nothing about what the app reaches (image, environment, commands, health
+  check, ports, limits), and `volumes_from` and `network_mode` name only services of the same file. Apps
+  installed before are not touched.
 - The panel creates a missing network at the next deployment, but never starts the router. A deployment's
   log, the console's Domains page, `tetra domains list` and `scripts/check-production.sh` say when
   it doesn't run.
