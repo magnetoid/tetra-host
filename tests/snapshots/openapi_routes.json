@@ -678,6 +678,7 @@
     "operationId": "api_audit_log_api_v1_audit_get",
     "parameters": [
       "header:authorization",
+      "query:account",
       "query:action",
       "query:actor",
       "query:limit",
@@ -690,6 +691,7 @@
     "operationId": "api_audit_log_csv_api_v1_audit_export_csv_get",
     "parameters": [
       "header:authorization",
+      "query:account",
       "query:action",
       "query:actor"
     ],

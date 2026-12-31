@@ -5,7 +5,7 @@ import { ApiError, UnreachableError } from "@/lib/errors"
 export async function GET(request: Request): Promise<Response> {
   const asked = new URL(request.url).searchParams
   const filter = new URLSearchParams()
-  for (const name of ["action", "actor"]) {
+  for (const name of ["action", "actor", "account"]) {
     const value = asked.get(name)
     if (value) filter.set(name, value)
   }

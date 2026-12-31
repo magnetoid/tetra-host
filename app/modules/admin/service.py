@@ -4,7 +4,7 @@ import csv
 import io
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import TenantSummary, tenant_summary, when
@@ -35,9 +35,11 @@ class AuditLog:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def page(self, *, action: str, actor: str, limit: int, offset: int) -> AuditLogResponse:
+    async def page(
+        self, *, action: str, actor: str, account: str, limit: int, offset: int
+    ) -> AuditLogResponse:
         limit, offset = max(1, min(limit, 200)), max(0, offset)
-        wanted = self._wanted(action, actor)
+        wanted = self._wanted(action, actor, account)
         total = await self.session.scalar(select(func.count()).select_from(AuditEvent).where(*wanted)) or 0
         return AuditLogResponse(
             events=await self._events(wanted, limit, offset), total=int(total), limit=limit, offset=offset
@@ -46,22 +48,27 @@ class AuditLog:
     async def recent(self, count: int) -> list[AuditEventSummary]:
         return await self._events([], count)
 
-    async def as_csv(self, *, action: str, actor: str) -> str:
+    async def as_csv(self, *, action: str, actor: str, account: str) -> str:
         out = io.StringIO()
         writer = csv.writer(out)
         writer.writerow(_COLUMNS)
-        for event in await self._events(self._wanted(action, actor), MOST_EXPORTED):
+        for event in await self._events(self._wanted(action, actor, account), MOST_EXPORTED):
             writer.writerow([plain_cell(getattr(event, column)) for column in _COLUMNS])
         return out.getvalue()
 
     @staticmethod
-    def _wanted(action: str, actor: str) -> list[ColumnElement[bool]]:
-        """Events whose action and person's address have these words in them."""
+    def _wanted(action: str, actor: str, account: str) -> list[ColumnElement[bool]]:
+        """Events whose action, person's address, and account's name or address have these words in them."""
         found = []
         if action.strip():
             found.append(AuditEvent.action.ilike(f"%{action.strip()}%"))
         if actor.strip():
             found.append(AuditEvent.actor_email.ilike(f"%{actor.strip()}%"))
+        if account.strip():
+            words = f"%{account.strip()}%"
+            found.append(AuditEvent.tenant_id.in_(
+                select(Tenant.id).where(or_(Tenant.name.ilike(words), Tenant.slug.ilike(words)))
+            ))
         return found
 
     async def _events(

@@ -46,7 +46,15 @@ An account is one customer's: its people, projects, domains and mail. Its people
 - **An owner who can't get in**: make somebody else in the account an owner on its page, or send a link to another email with `owner-link`. An email that belongs to somebody in any account, also somebody who was removed, can't be used for a link.
 - **Owners** make other owners themselves under Settings, Members, or with `tetra team role ID owner`. An account always keeps at least one.
 
-Making an account, links for its owners and changed roles are recorded in the platform's audit log and in that account's own Activity. Approving, rejecting, suspending, reactivating and another plan are only in the audit log. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
+What a platform admin does to an account is recorded in the platform's audit log and in that account's own Activity. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
+
+## The audit log
+
+Every change leaves an event, whether it was made in the console, with `tetra`, through an AI app or on the old pages. An event says who, what, when and, for an AI app, through which one. Reading leaves none, and neither do a refused change, a trial message or the place of a card on a map. No event holds a password, a key or the value of a variable.
+
+- **Where to read it**: an account's people see their own events under Activity, and a project's page shows those about the project. Platform admins see everybody's in Platform admin, Audit log, or with `tetra audit [--account ACME] [--actor EMAIL] [--action deploy.]`; `--csv` and Download as CSV make a file.
+- **Sign-ins** (`auth.sign_in`, `auth.sign_out`, `auth.sign_in_blocked`, and changed passwords) are seen by owners and admins, and by the person themself. They say from which network address, and that part is deleted after 90 days.
+- **A new way to change something** goes into `LEAVES` or `LEAVES_NONE` in `tests/test_audit_complete.py`, and its event gets a sentence in `apps/console/src/plugins/core/activity-words.ts`. The tests fail until both are done.
 
 ## Database migrations (Alembic)
 

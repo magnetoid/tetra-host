@@ -101,3 +101,16 @@ def test_audit_csv_export_returns_downloadable_csv(client):
     page = client.get("/api/v1/audit?limit=2&offset=2", headers=headers).json()
     assert page["limit"] == 2 and page["offset"] == 2
     assert len(page["events"]) == 2
+
+
+def test_audit_of_one_account(client):
+    """By words of the account's name or address."""
+    asyncio.run(_seed(slug="ap", email="p@ap.test", role=ROLE_PLATFORM_ADMIN))
+    asyncio.run(_seed(slug="blue-harbor", email="o@blue.test", role=ROLE_OWNER))
+    headers = _login(client, "p@ap.test")
+    _login(client, "o@blue.test")
+    seen = client.get("/api/v1/audit", headers=headers, params={"account": "harbor"}).json()
+    assert (seen["total"], [e["team"] for e in seen["events"]]) == (1, ["blue-harbor"])
+    assert client.get("/api/v1/audit", headers=headers, params={"account": "nobody"}).json()["total"] == 0
+    file = client.get("/api/v1/audit/export.csv", headers=headers, params={"account": "harbor"}).text
+    assert file.count("auth.sign_in") == 1 and "p@ap.test" not in file
