@@ -87,7 +87,7 @@ def test_it_holds_a_dump_the_settings_and_the_files_of_apps(world, monkeypatch, 
     assert list((tmp_path / "work").iterdir()) == []
 
 
-SERVER = "postgresql+asyncpg://panel:s3cret@127.0.0.1:5433/tetra%27s"
+SERVER = "postgresql+asyncpg://panel:s3cret@127.0.0.1:5433/tetra's"
 
 
 def test_a_dump_is_read_back_and_no_command_holds_the_password(world, monkeypatch, tmp_path):
