@@ -151,7 +151,12 @@ systemctl restart tetra-host
 - Databases made before projects sit in the shared "Databases" project. Sort them with Move a
   service in a project's General settings (`tetra project move`); a move is refused, with the
   variables named, while a `${{service.field}}` reference ties the service to its environment.
-- Apps from a template are added with "+ New service", App from a template. Removing one keeps its
+- **Marketplace.** Ready-made apps are on the page Marketplace (plugin `templates`), where "+ New service" leads too.
+  `app/catalog/templates.json` is what comes from the source, `app/catalog/shelf.json` what we decide: names, the
+  fourteen categories, which templates are one app (its first kind is recommended), which are popular, and under
+  `not_yet` those that pass the safety check but can't start here, each with its reason. A new template has to be put
+  into one of the two, or `tests/test_shelf.py` fails. `tetra apps search` and `tetra apps show` tell the same.
+- Removing an app from the marketplace keeps its
   volumes unless "Also delete its data" is ticked (`tetra project rm-service --data`).
 - **Kept data.** Docker gives a volume to whatever is next started under the same name. So a removed app
   whose volumes are still there keeps its name: nobody can take it, on any way an app is made (table

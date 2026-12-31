@@ -32,6 +32,27 @@ TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.apps(),
     },
     {
+        "name": "search_marketplace",
+        "description": "Ready-made apps that can be installed, such as WordPress or n8n. Every word has to be in an "
+                       "app's name, tags or description, so use one or two. show_marketplace_app tells about one.",
+        "inputSchema": schema({
+            "words": {"type": "string", "description": "What it's called or what it does. Leave out for all apps"},
+            "category": {"type": "string", "description": "One of the categories in the answer, such as Websites"},
+        }),
+        "write": False,
+        "handler": lambda c, a: c.marketplace(a.get("words") or "", a.get("category") or ""),
+    },
+    {
+        "name": "show_marketplace_app",
+        "description": "One app of the marketplace: the kinds it can be installed as, the parts and versions of each, the "
+                       "most memory it may take and the ports of the server it opens. A person installs it in the console.",
+        "inputSchema": schema(
+            {"app_id": {"type": "string", "description": "Its id from search_marketplace, such as wordpress"}}, ["app_id"]
+        ),
+        "write": False,
+        "handler": lambda c, a: c.marketplace_app(a["app_id"]),
+    },
+    {
         "name": "list_deployments",
         "description": "Recent native deployments (builds) with status, ref, image and domain. "
                        "get_deployment has the build log of one.",

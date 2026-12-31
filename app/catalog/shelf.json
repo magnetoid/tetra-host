@@ -1,0 +1,1062 @@
+{
+ "categories": [
+  "Websites",
+  "Shops",
+  "AI",
+  "Automation",
+  "Files and media",
+  "Notes and office",
+  "Chat and email",
+  "Analytics",
+  "Monitoring",
+  "Developer tools",
+  "Databases and search",
+  "Sign-in and security",
+  "Business",
+  "Home and games"
+ ],
+ "apps": {
+  "9router": {
+   "name": "9Router",
+   "category": "AI"
+  },
+  "activepieces": {
+   "name": "Activepieces",
+   "category": "Automation"
+  },
+  "actualbudget": {
+   "name": "Actual Budget",
+   "category": "Home and games"
+  },
+  "alexandrie": {
+   "name": "Alexandrie",
+   "category": "Notes and office"
+  },
+  "appsmith": {
+   "name": "Appsmith",
+   "category": "Automation"
+  },
+  "argilla": {
+   "name": "Argilla",
+   "category": "AI"
+  },
+  "audiobookshelf": {
+   "name": "Audiobookshelf",
+   "category": "Files and media"
+  },
+  "babybuddy": {
+   "name": "Baby Buddy",
+   "category": "Home and games"
+  },
+  "bento-pdf": {
+   "name": "BentoPDF",
+   "category": "Files and media"
+  },
+  "bitcoin-core": {
+   "name": "Bitcoin Core",
+   "category": "Home and games"
+  },
+  "bluesky-pds": {
+   "name": "Bluesky PDS",
+   "category": "Chat and email"
+  },
+  "bookstack": {
+   "name": "BookStack",
+   "category": "Notes and office"
+  },
+  "browserless": {
+   "name": "Browserless",
+   "category": "Automation"
+  },
+  "budibase": {
+   "name": "Budibase",
+   "category": "Automation"
+  },
+  "calibre-web": {
+   "name": "Calibre-Web",
+   "category": "Files and media"
+  },
+  "calibre-web-automated-book-downloader": {
+   "name": "Calibre-Web Book Downloader",
+   "category": "Files and media"
+  },
+  "cap-captcha": {
+   "name": "Cap CAPTCHA",
+   "category": "Websites"
+  },
+  "castopod": {
+   "name": "Castopod",
+   "category": "Websites"
+  },
+  "chatwoot": {
+   "name": "Chatwoot",
+   "category": "Chat and email"
+  },
+  "checkmate": {
+   "name": "Checkmate",
+   "category": "Monitoring"
+  },
+  "chroma": {
+   "name": "Chroma",
+   "category": "AI"
+  },
+  "classicpress": {
+   "name": "ClassicPress",
+   "category": "Websites",
+   "kinds": {
+    "classicpress-with-mariadb": "With MariaDB",
+    "classicpress-with-mysql": "With MySQL",
+    "classicpress-without-database": "With a database of your own"
+   }
+  },
+  "cloudbeaver": {
+   "name": "CloudBeaver",
+   "category": "Databases and search"
+  },
+  "cloudreve": {
+   "name": "Cloudreve",
+   "category": "Files and media"
+  },
+  "cockpit": {
+   "name": "Cockpit CMS",
+   "category": "Websites"
+  },
+  "code-server": {
+   "name": "code-server",
+   "category": "Developer tools"
+  },
+  "codimd": {
+   "name": "CodiMD",
+   "category": "Notes and office"
+  },
+  "convertx": {
+   "name": "ConvertX",
+   "category": "Files and media"
+  },
+  "cryptgeon": {
+   "name": "Cryptgeon",
+   "category": "Sign-in and security"
+  },
+  "cyberchef": {
+   "name": "CyberChef",
+   "category": "Sign-in and security"
+  },
+  "dashy": {
+   "name": "Dashy",
+   "category": "Home and games"
+  },
+  "databasus": {
+   "name": "Databasus",
+   "category": "Developer tools"
+  },
+  "directus": {
+   "name": "Directus",
+   "category": "Websites",
+   "kinds": {
+    "directus-with-postgresql": "With PostgreSQL",
+    "directus": "Built-in database"
+   }
+  },
+  "docling": {
+   "name": "Docling",
+   "category": "AI"
+  },
+  "documenso": {
+   "name": "Documenso",
+   "category": "Business"
+  },
+  "docuseal": {
+   "name": "DocuSeal",
+   "category": "Business",
+   "kinds": {
+    "docuseal": "Built-in database",
+    "docuseal-with-postgres": "With PostgreSQL"
+   }
+  },
+  "dokuwiki": {
+   "name": "DokuWiki",
+   "category": "Notes and office"
+  },
+  "dolibarr": {
+   "name": "Dolibarr",
+   "category": "Business"
+  },
+  "drizzle-gateway": {
+   "name": "Drizzle Gateway",
+   "category": "Developer tools"
+  },
+  "duplicati": {
+   "name": "Duplicati",
+   "category": "Files and media"
+  },
+  "easyappointments": {
+   "name": "Easy!Appointments",
+   "category": "Business"
+  },
+  "elasticsearch": {
+   "name": "Elasticsearch",
+   "category": "Databases and search"
+  },
+  "emby": {
+   "name": "Emby",
+   "category": "Files and media"
+  },
+  "embystat": {
+   "name": "EmbyStat",
+   "category": "Files and media",
+   "description": "Statistics about the films and series on your Emby server."
+  },
+  "emqx-enterprise": {
+   "name": "EMQX Enterprise",
+   "category": "Developer tools"
+  },
+  "engram": {
+   "name": "Engram",
+   "category": "AI"
+  },
+  "espocrm": {
+   "name": "EspoCRM",
+   "category": "Business"
+  },
+  "evolution-api": {
+   "name": "Evolution API",
+   "category": "Chat and email"
+  },
+  "excalidraw": {
+   "name": "Excalidraw",
+   "category": "Notes and office"
+  },
+  "faraday": {
+   "name": "Faraday",
+   "category": "Sign-in and security"
+  },
+  "fider": {
+   "name": "Fider",
+   "category": "Websites"
+  },
+  "fileflows": {
+   "name": "FileFlows",
+   "category": "Files and media"
+  },
+  "firefox": {
+   "name": "Firefox",
+   "category": "Home and games"
+  },
+  "fizzy": {
+   "name": "Fizzy",
+   "category": "Business"
+  },
+  "flipt": {
+   "name": "Flipt",
+   "category": "Developer tools"
+  },
+  "flowise": {
+   "name": "Flowise",
+   "category": "AI",
+   "kinds": {
+    "flowise": "Built-in database",
+    "flowise-with-databases": "With PostgreSQL, Redis and Qdrant"
+   }
+  },
+  "forgejo": {
+   "name": "Forgejo",
+   "category": "Developer tools",
+   "kinds": {
+    "forgejo": "Built-in database",
+    "forgejo-with-postgresql": "With PostgreSQL",
+    "forgejo-with-mariadb": "With MariaDB",
+    "forgejo-with-mysql": "With MySQL"
+   }
+  },
+  "freescout": {
+   "name": "FreeScout",
+   "category": "Business"
+  },
+  "freshrss": {
+   "name": "FreshRSS",
+   "category": "Notes and office",
+   "kinds": {
+    "freshrss": "Built-in database",
+    "freshrss-with-postgresql": "With PostgreSQL",
+    "freshrss-with-mariadb": "With MariaDB",
+    "freshrss-with-mysql": "With MySQL"
+   }
+  },
+  "getoutline": {
+   "name": "Outline",
+   "category": "Notes and office",
+   "description": "A knowledge base for your team."
+  },
+  "ghost": {
+   "name": "Ghost",
+   "category": "Websites",
+   "popular": true
+  },
+  "gitea": {
+   "name": "Gitea",
+   "category": "Developer tools",
+   "popular": true,
+   "kinds": {
+    "gitea": "Built-in database",
+    "gitea-with-postgresql": "With PostgreSQL",
+    "gitea-with-mariadb": "With MariaDB",
+    "gitea-with-mysql": "With MySQL"
+   }
+  },
+  "gitlab": {
+   "name": "GitLab",
+   "category": "Developer tools"
+  },
+  "glitchtip": {
+   "name": "GlitchTip",
+   "category": "Monitoring"
+  },
+  "glpi": {
+   "name": "GLPI",
+   "category": "Business"
+  },
+  "goatcounter": {
+   "name": "GoatCounter",
+   "category": "Analytics"
+  },
+  "gotenberg": {
+   "name": "Gotenberg",
+   "category": "Developer tools"
+  },
+  "gotify": {
+   "name": "Gotify",
+   "category": "Chat and email"
+  },
+  "gowa": {
+   "name": "GOWA",
+   "category": "Chat and email"
+  },
+  "grafana": {
+   "name": "Grafana",
+   "category": "Monitoring",
+   "kinds": {
+    "grafana": "Built-in database",
+    "grafana-with-postgresql": "With PostgreSQL"
+   }
+  },
+  "gramps-web": {
+   "name": "Gramps Web",
+   "category": "Home and games"
+  },
+  "grimmory": {
+   "name": "Grimmory",
+   "category": "Files and media"
+  },
+  "grocy": {
+   "name": "Grocy",
+   "category": "Home and games"
+  },
+  "heimdall": {
+   "name": "Heimdall",
+   "category": "Home and games"
+  },
+  "hermes-agent": {
+   "name": "Hermes Agent",
+   "category": "AI",
+   "kinds": {
+    "hermes-agent-with-webui": "With a web page",
+    "hermes-agent": "Without a web page"
+   }
+  },
+  "heyform": {
+   "name": "HeyForm",
+   "category": "Business"
+  },
+  "hi-events": {
+   "name": "Hi.Events",
+   "category": "Shops"
+  },
+  "homebox": {
+   "name": "Homebox",
+   "category": "Home and games"
+  },
+  "honcho": {
+   "name": "Honcho",
+   "category": "AI"
+  },
+  "imgcompress": {
+   "name": "imgcompress",
+   "category": "Files and media"
+  },
+  "immich": {
+   "name": "Immich",
+   "category": "Files and media",
+   "popular": true
+  },
+  "infisical": {
+   "name": "Infisical",
+   "category": "Sign-in and security"
+  },
+  "influxdb": {
+   "name": "InfluxDB",
+   "category": "Databases and search"
+  },
+  "inngest": {
+   "name": "Inngest",
+   "category": "Automation"
+  },
+  "it-tools": {
+   "name": "IT Tools",
+   "category": "Developer tools"
+  },
+  "jean": {
+   "name": "Jean",
+   "category": "AI"
+  },
+  "jellyfin": {
+   "name": "Jellyfin",
+   "category": "Files and media",
+   "popular": true
+  },
+  "jitsi": {
+   "name": "Jitsi Meet",
+   "category": "Chat and email"
+  },
+  "joomla": {
+   "name": "Joomla",
+   "category": "Websites",
+   "kinds": {
+    "joomla-with-mariadb": "With MariaDB"
+   }
+  },
+  "joplin": {
+   "name": "Joplin",
+   "category": "Notes and office"
+  },
+  "karakeep": {
+   "name": "Karakeep",
+   "category": "Notes and office"
+  },
+  "keycloak": {
+   "name": "Keycloak",
+   "category": "Sign-in and security",
+   "kinds": {
+    "keycloak-with-postgres": "With PostgreSQL",
+    "keycloak": "Built-in database"
+   }
+  },
+  "kimai": {
+   "name": "Kimai",
+   "category": "Business"
+  },
+  "labelstudio": {
+   "name": "Label Studio",
+   "category": "AI"
+  },
+  "langflow": {
+   "name": "Langflow",
+   "category": "AI"
+  },
+  "leantime": {
+   "name": "Leantime",
+   "category": "Business"
+  },
+  "libreoffice": {
+   "name": "LibreOffice",
+   "category": "Notes and office"
+  },
+  "librespeed": {
+   "name": "LibreSpeed",
+   "category": "Monitoring"
+  },
+  "libretranslate": {
+   "name": "LibreTranslate",
+   "category": "AI"
+  },
+  "lidarr": {
+   "name": "Lidarr",
+   "category": "Files and media"
+  },
+  "limesurvey": {
+   "name": "LimeSurvey",
+   "category": "Business"
+  },
+  "linkding": {
+   "name": "linkding",
+   "category": "Notes and office",
+   "kinds": {
+    "linkding": "Standard",
+    "linkding-plus": "With saved copies of pages"
+   }
+  },
+  "linkwarden": {
+   "name": "Linkwarden",
+   "category": "Notes and office"
+  },
+  "listmonk": {
+   "name": "listmonk",
+   "category": "Chat and email"
+  },
+  "lobe-chat": {
+   "name": "LobeChat",
+   "category": "AI"
+  },
+  "logto": {
+   "name": "Logto",
+   "category": "Sign-in and security"
+  },
+  "lowcoder": {
+   "name": "Lowcoder",
+   "category": "Automation"
+  },
+  "mage-ai": {
+   "name": "Mage AI",
+   "category": "Automation"
+  },
+  "marimo": {
+   "name": "marimo",
+   "category": "Developer tools"
+  },
+  "martin": {
+   "name": "Martin",
+   "category": "Developer tools"
+  },
+  "mattermost": {
+   "name": "Mattermost",
+   "category": "Chat and email"
+  },
+  "mealie": {
+   "name": "Mealie",
+   "category": "Home and games"
+  },
+  "mediawiki": {
+   "name": "MediaWiki",
+   "category": "Notes and office"
+  },
+  "meilisearch": {
+   "name": "Meilisearch",
+   "category": "Databases and search"
+  },
+  "memos": {
+   "name": "Memos",
+   "category": "Notes and office"
+  },
+  "metabase": {
+   "name": "Metabase",
+   "category": "Analytics"
+  },
+  "metamcp": {
+   "name": "MetaMCP",
+   "category": "AI"
+  },
+  "metube": {
+   "name": "MeTube",
+   "category": "Files and media"
+  },
+  "mindsdb": {
+   "name": "MindsDB",
+   "category": "AI"
+  },
+  "minecraft": {
+   "name": "Minecraft server",
+   "category": "Home and games",
+   "description": "A game server for Minecraft."
+  },
+  "miniflux": {
+   "name": "Miniflux",
+   "category": "Notes and office"
+  },
+  "mosquitto": {
+   "name": "Mosquitto",
+   "category": "Developer tools"
+  },
+  "n8n": {
+   "name": "n8n",
+   "category": "Automation",
+   "popular": true,
+   "kinds": {
+    "n8n": "Built-in database",
+    "n8n-with-postgresql": "With PostgreSQL",
+    "n8n-with-postgres-and-worker": "With PostgreSQL and a worker"
+   }
+  },
+  "navidrome": {
+   "name": "Navidrome",
+   "category": "Files and media"
+  },
+  "neon-ws-proxy": {
+   "name": "Neon WebSocket Proxy",
+   "category": "Databases and search",
+   "description": "Lets apps that use Neon's driver reach a PostgreSQL database over WebSocket."
+  },
+  "newapi": {
+   "name": "New API",
+   "category": "AI"
+  },
+  "next-image-transformation": {
+   "name": "Next.js image optimizer",
+   "category": "Websites"
+  },
+  "nextcloud": {
+   "name": "Nextcloud",
+   "category": "Files and media",
+   "popular": true,
+   "kinds": {
+    "nextcloud-with-postgres": "With PostgreSQL",
+    "nextcloud-with-mariadb": "With MariaDB",
+    "nextcloud-with-mysql": "With MySQL",
+    "nextcloud": "Built-in database"
+   }
+  },
+  "nexus": {
+   "name": "Nexus Repository",
+   "category": "Developer tools",
+   "description": "Keeps packages and Docker images for your team. First sign-in: admin, admin123. Change it at once.",
+   "kinds": {
+    "nexus": "For x86 servers",
+    "nexus-arm": "For ARM servers"
+   }
+  },
+  "nitropage": {
+   "name": "Nitropage",
+   "category": "Websites",
+   "kinds": {
+    "nitropage": "Built-in database",
+    "nitropage-with-postgresql": "With PostgreSQL"
+   }
+  },
+  "nocobase": {
+   "name": "NocoBase",
+   "category": "Automation"
+  },
+  "nocodb": {
+   "name": "NocoDB",
+   "category": "Notes and office"
+  },
+  "nodebb": {
+   "name": "NodeBB",
+   "category": "Websites"
+  },
+  "ntfy": {
+   "name": "ntfy",
+   "category": "Chat and email"
+  },
+  "odoo": {
+   "name": "Odoo",
+   "category": "Shops",
+   "popular": true
+  },
+  "ollama-with-open-webui": {
+   "name": "Ollama with Open WebUI",
+   "category": "AI"
+  },
+  "once-campfire": {
+   "name": "Campfire",
+   "category": "Chat and email"
+  },
+  "onedev": {
+   "name": "OneDev",
+   "category": "Developer tools"
+  },
+  "onetimesecret": {
+   "name": "Onetime Secret",
+   "category": "Sign-in and security"
+  },
+  "open-archiver": {
+   "name": "Open Archiver",
+   "category": "Chat and email"
+  },
+  "open-webui": {
+   "name": "Open WebUI",
+   "category": "AI",
+   "popular": true
+  },
+  "openclaw": {
+   "name": "OpenClaw",
+   "category": "AI"
+  },
+  "openobserve": {
+   "name": "OpenObserve",
+   "category": "Monitoring"
+  },
+  "openwa": {
+   "name": "OpenWA",
+   "category": "Chat and email",
+   "kinds": {
+    "openwa": "Built-in database",
+    "openwa-with-postgresql-and-redis": "With PostgreSQL and Redis"
+   }
+  },
+  "orbit": {
+   "name": "Orbit",
+   "category": "Business"
+  },
+  "organizr": {
+   "name": "Organizr",
+   "category": "Home and games",
+   "description": "One page with tabs for all your apps."
+  },
+  "overseerr": {
+   "name": "Overseerr",
+   "category": "Files and media"
+  },
+  "pairdrop": {
+   "name": "PairDrop",
+   "category": "Files and media"
+  },
+  "paperless": {
+   "name": "Paperless-ngx",
+   "category": "Files and media"
+  },
+  "passbolt": {
+   "name": "Passbolt",
+   "category": "Sign-in and security"
+  },
+  "paymenter": {
+   "name": "Paymenter",
+   "category": "Shops"
+  },
+  "penpot": {
+   "name": "Penpot",
+   "category": "Developer tools"
+  },
+  "phpmyadmin": {
+   "name": "phpMyAdmin",
+   "category": "Databases and search"
+  },
+  "plane": {
+   "name": "Plane",
+   "category": "Business"
+  },
+  "plex": {
+   "name": "Plex",
+   "category": "Files and media"
+  },
+  "pocket-id": {
+   "name": "Pocket ID",
+   "category": "Sign-in and security",
+   "kinds": {
+    "pocket-id": "Built-in database",
+    "pocket-id-with-postgresql": "With PostgreSQL"
+   }
+  },
+  "pocketbase": {
+   "name": "PocketBase",
+   "category": "Developer tools"
+  },
+  "portabase": {
+   "name": "Portabase",
+   "category": "Developer tools"
+  },
+  "postiz": {
+   "name": "Postiz",
+   "category": "Automation"
+  },
+  "prefect": {
+   "name": "Prefect",
+   "category": "Automation"
+  },
+  "privatebin": {
+   "name": "PrivateBin",
+   "category": "Sign-in and security"
+  },
+  "prowlarr": {
+   "name": "Prowlarr",
+   "category": "Files and media",
+   "description": "Keeps the list of indexers for Sonarr, Radarr and Lidarr in one place."
+  },
+  "proxyscotch": {
+   "name": "Proxyscotch",
+   "category": "Developer tools"
+  },
+  "pydio-cells": {
+   "name": "Pydio Cells",
+   "category": "Files and media"
+  },
+  "qbittorrent": {
+   "name": "qBittorrent",
+   "category": "Files and media"
+  },
+  "qdrant": {
+   "name": "Qdrant",
+   "category": "AI"
+  },
+  "rabbitmq": {
+   "name": "RabbitMQ",
+   "category": "Developer tools"
+  },
+  "radarr": {
+   "name": "Radarr",
+   "category": "Files and media",
+   "description": "Finds, downloads and sorts films."
+  },
+  "reactive-resume": {
+   "name": "Reactive Resume",
+   "category": "Business"
+  },
+  "readeck": {
+   "name": "Readeck",
+   "category": "Notes and office"
+  },
+  "redis-insight": {
+   "name": "Redis Insight",
+   "category": "Databases and search"
+  },
+  "redlib": {
+   "name": "Redlib",
+   "category": "Home and games"
+  },
+  "redmine": {
+   "name": "Redmine",
+   "category": "Business"
+  },
+  "rivet-engine": {
+   "name": "Rivet",
+   "category": "Developer tools"
+  },
+  "rocketchat": {
+   "name": "Rocket.Chat",
+   "category": "Chat and email"
+  },
+  "ryot": {
+   "name": "Ryot",
+   "category": "Home and games"
+  },
+  "seafile": {
+   "name": "Seafile",
+   "category": "Files and media"
+  },
+  "sequin": {
+   "name": "Sequin",
+   "category": "Developer tools"
+  },
+  "sessy": {
+   "name": "Sessy",
+   "category": "Monitoring"
+  },
+  "sftpgo": {
+   "name": "SFTPGo",
+   "category": "Files and media"
+  },
+  "shlink": {
+   "name": "Shlink",
+   "category": "Websites"
+  },
+  "silverbullet": {
+   "name": "SilverBullet",
+   "category": "Notes and office"
+  },
+  "siyuan": {
+   "name": "SiYuan",
+   "category": "Notes and office"
+  },
+  "slash": {
+   "name": "Slash",
+   "category": "Websites"
+  },
+  "snipe-it": {
+   "name": "Snipe-IT",
+   "category": "Business"
+  },
+  "soketi": {
+   "name": "soketi",
+   "category": "Developer tools"
+  },
+  "sonarr": {
+   "name": "Sonarr",
+   "category": "Files and media",
+   "description": "Finds, downloads and sorts episodes of series that you follow."
+  },
+  "sparkyfitness": {
+   "name": "SparkyFitness",
+   "category": "Home and games"
+  },
+  "statusnook": {
+   "name": "Statusnook",
+   "category": "Monitoring"
+  },
+  "stirling-pdf": {
+   "name": "Stirling PDF",
+   "category": "Files and media"
+  },
+  "strapi": {
+   "name": "Strapi",
+   "category": "Websites"
+  },
+  "supertokens": {
+   "name": "SuperTokens",
+   "category": "Sign-in and security",
+   "kinds": {
+    "supertokens-with-postgresql": "With PostgreSQL",
+    "supertokens-with-mysql": "With MySQL"
+   }
+  },
+  "sure": {
+   "name": "Sure",
+   "category": "Home and games"
+  },
+  "syncthing": {
+   "name": "Syncthing",
+   "category": "Files and media"
+  },
+  "teable": {
+   "name": "Teable",
+   "category": "Notes and office"
+  },
+  "termix": {
+   "name": "Termix",
+   "category": "Developer tools"
+  },
+  "terraria-server": {
+   "name": "Terraria server",
+   "category": "Home and games",
+   "description": "A game server for Terraria."
+  },
+  "tolgee": {
+   "name": "Tolgee",
+   "category": "Developer tools"
+  },
+  "trailbase": {
+   "name": "TrailBase",
+   "category": "Developer tools"
+  },
+  "transmission": {
+   "name": "Transmission",
+   "category": "Files and media"
+  },
+  "triliumnext": {
+   "name": "TriliumNext Notes",
+   "category": "Notes and office"
+  },
+  "twenty": {
+   "name": "Twenty",
+   "category": "Business"
+  },
+  "umami": {
+   "name": "Umami",
+   "category": "Analytics",
+   "popular": true
+  },
+  "unleash": {
+   "name": "Unleash",
+   "category": "Developer tools",
+   "kinds": {
+    "unleash-with-postgresql": "With PostgreSQL"
+   }
+  },
+  "unstructured": {
+   "name": "Unstructured",
+   "category": "AI"
+  },
+  "uptime-kuma": {
+   "name": "Uptime Kuma",
+   "category": "Monitoring",
+   "popular": true,
+   "kinds": {
+    "uptime-kuma": "Built-in database",
+    "uptime-kuma-with-mariadb": "With MariaDB",
+    "uptime-kuma-with-mysql": "With MySQL"
+   }
+  },
+  "vault": {
+   "name": "HashiCorp Vault",
+   "category": "Sign-in and security"
+  },
+  "vaultwarden": {
+   "name": "Vaultwarden",
+   "category": "Sign-in and security",
+   "popular": true
+  },
+  "vert": {
+   "name": "VERT",
+   "category": "Files and media"
+  },
+  "vikunja": {
+   "name": "Vikunja",
+   "category": "Notes and office",
+   "kinds": {
+    "vikunja": "Built-in database",
+    "vikunja-with-postgresql": "With PostgreSQL"
+   }
+  },
+  "wakapi": {
+   "name": "Wakapi",
+   "category": "Analytics"
+  },
+  "weaviate": {
+   "name": "Weaviate",
+   "category": "AI"
+  },
+  "web-check": {
+   "name": "Web Check",
+   "category": "Monitoring"
+  },
+  "weblate": {
+   "name": "Weblate",
+   "category": "Developer tools"
+  },
+  "whoogle": {
+   "name": "Whoogle",
+   "category": "Databases and search"
+  },
+  "wikijs": {
+   "name": "Wiki.js",
+   "category": "Notes and office"
+  },
+  "wordpress": {
+   "name": "WordPress",
+   "category": "Websites",
+   "popular": true,
+   "kinds": {
+    "wordpress-with-mariadb": "With MariaDB",
+    "wordpress-with-mysql": "With MySQL",
+    "wordpress-without-database": "With a database of your own"
+   }
+  },
+  "yamtrack": {
+   "name": "Yamtrack",
+   "category": "Home and games",
+   "kinds": {
+    "yamtrack": "Built-in database",
+    "yamtrack-with-postgresql": "With PostgreSQL"
+   }
+  },
+  "zipline": {
+   "name": "Zipline",
+   "category": "Files and media"
+  }
+ },
+ "not_yet": {
+  "affine": "It has to be rewritten for this panel first.",
+  "bugsink": "It asks for settings that the panel can't take yet.",
+  "bulwark": "It asks for settings that the panel can't take yet.",
+  "buzz": "It has to be rewritten for this panel first.",
+  "cap": "It asks for settings that the panel can't take yet.",
+  "celld": "It asks for settings that the panel can't take yet.",
+  "convex": "It asks for settings that the panel can't take yet.",
+  "docmost": "It asks for settings that the panel can't take yet.",
+  "drupal-with-postgresql": "It has to be rewritten for this panel first.",
+  "elasticsearch-with-kibana": "It has to be rewritten for this panel first.",
+  "electricsql": "It asks for settings that the panel can't take yet.",
+  "ente-photos": "It asks for settings that the panel can't take yet.",
+  "ente-photos-with-s3": "It has to be rewritten for this panel first.",
+  "executor": "It has to be rewritten for this panel first.",
+  "formbricks": "It has to be rewritten for this panel first.",
+  "grist": "It asks for settings that the panel can't take yet.",
+  "hatchet": "It has to be rewritten for this panel first.",
+  "healthchecks": "It asks for settings that the panel can't take yet.",
+  "hoppscotch": "It has to be rewritten for this panel first.",
+  "langfuse": "It has to be rewritten for this panel first.",
+  "matrix-synapse-with-postgresql": "It asks for settings that the panel can't take yet.",
+  "matrix-synapse-with-sqlite": "It asks for settings that the panel can't take yet.",
+  "newt-pangolin": "It asks for settings that the panel can't take yet.",
+  "palworld": "It asks for settings that the panel can't take yet.",
+  "peertube": "It asks for settings that the panel can't take yet.",
+  "penpot-with-s3": "It has to be rewritten for this panel first.",
+  "pgadmin": "It asks for settings that the panel can't take yet.",
+  "pgbackweb": "It has to be rewritten for this panel first.",
+  "plunk": "It asks for settings that the panel can't take yet.",
+  "rallly": "It asks for settings that the panel can't take yet.",
+  "satisfactory": "It asks for settings that the panel can't take yet.",
+  "stalwart": "It needs the ports of the server's own mail.",
+  "typesense": "It asks for settings that the panel can't take yet.",
+  "unleash-without-database": "It asks for settings that the panel can't take yet.",
+  "usesend": "It asks for settings that the panel can't take yet.",
+  "zero": "It asks for settings that the panel can't take yet."
+ }
+}

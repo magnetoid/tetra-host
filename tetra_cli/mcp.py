@@ -34,8 +34,8 @@ _SERVER_INFO = {"name": "tetra-mcp", "version": "1.0.0"}
 # Everything else a tool is given becomes part of an address of the API, where a slash or a
 # question mark would lead somewhere the tool was never meant to go, such as a password.
 _FREE_TEXT = frozenset({
-    "address", "commit", "confirm", "description", "engine", "environment_id", "git_url", "goto",
-    "key", "name", "path", "period", "ref", "repository", "value", "version",
+    "address", "category", "commit", "confirm", "description", "engine", "environment_id", "git_url", "goto",
+    "key", "name", "path", "period", "ref", "repository", "value", "version", "words",
 })
 _IN_ADDRESS = re.compile(r"[A-Za-z0-9@][\w.@:+-]*", re.ASCII)
 

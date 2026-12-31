@@ -10,7 +10,8 @@ const MOVED: Record<string, string> = {
 const BEFORE: Record<string, string> = {
   "/ai/:path*": "/settings/ai-access",
   "/jobs/:path*": "/settings/cron-jobs",
-  "/marketplace/:path*": "/settings/add-ons",
+  // The page itself is where apps are now.
+  "/marketplace/:path+": "/settings/add-ons",
   "/monitors/:path*": "/settings/uptime",
   "/storage/:path*": "/settings/storage",
   "/team/:path*": "/settings/members",
@@ -20,7 +21,7 @@ const BEFORE: Record<string, string> = {
   "/databases": "/projects",
   // Looks up which project and environment the database is in.
   "/databases/:id": "/go/database/:id",
-  "/apps": "/new/template",
+  "/apps": "/marketplace",
   // Looks up which project and environment the app is in.
   "/apps/:name/:path*": "/go/app/:name/:path*",
   "/dashboard/:path*": "/projects",

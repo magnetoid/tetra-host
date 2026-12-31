@@ -51,6 +51,7 @@ from app.services.placement import (
 )
 from app.services.quota import QuotaService
 from app.services.removals import data_is_gone
+from app.services.shelf import not_yet
 from app.services.stack_names import stack_owner
 from app.services.tenant_resources import TenantResourceFilter
 from app.services.undo import undo
@@ -99,7 +100,7 @@ class AppsService:
     ) -> list[AppTemplate]:
         templates = await self.catalog.list_templates()
         refused = await asyncio.to_thread(refused_templates)
-        templates = [t for t in templates if t.slug not in refused]
+        templates = [t for t in templates if t.slug not in refused and t.slug not in not_yet()]
         if category:
             templates = [t for t in templates if t.category == category]
         if search:
@@ -180,6 +181,9 @@ class AppsService:
             raise DockerEngineError(
                 message=f"{template.name} can't be installed on a shared server: {reason}.", code=422
             )
+
+        if reason := not_yet().get(slug):
+            raise DockerEngineError(message=f"This app can't be installed yet. {reason}", code=422)
 
         project = sanitize_project_name(name or slug)
         if is_being_installed(project):

@@ -6,6 +6,7 @@ import type { MailBackups, MailboxBackups, MailboxChanged, MailboxRestoreStarted
 import type { Capabilities, PluginState } from "@/contract/plugins"
 import type { AuditPage, PlatformOverview, PlatformTeam } from "@/contract/platform"
 import type { AppDetail, Deployment, ProjectDetail, ProjectSummary, Variables } from "@/contract/projects"
+import type { MarketplaceApp, MarketplaceList } from "@/contract/templates"
 import type { MeasuredUse, Plan, PlanInput, TeamCredit, UseCard } from "@/contract/usage"
 
 import { handle } from "./backend"
@@ -491,9 +492,11 @@ describe("databases and templates", () => {
     expect(call("POST", "/console/projects/harbor-cafe/services/db-harbor/move", { environment: "harbor-cafe:new-menu" }).status).toBe(422)
   })
 
-  it("lists twelve templates in four categories and installs one", () => {
-    const catalog = call("GET", "/apps/catalog").body as { category: string }[]
-    expect([catalog.length, new Set(catalog.map((t) => t.category)).size]).toEqual([12, 4])
+  it("lists twelve apps in four categories, tells about one and installs it", () => {
+    const { apps, categories } = call("GET", "/marketplace").body as MarketplaceList
+    expect([apps.length, [...new Set(apps.map((a) => a.category))].sort()]).toEqual([12, [...categories].sort()])
+    expect((call("GET", "/marketplace/wordpress").body as MarketplaceApp).kinds.map((k) => k.recommended)).toEqual([true, false, false])
+    expect(call("GET", "/marketplace/nothing")).toMatchObject({ status: 404, body: { detail: "This app isn't in the marketplace." } })
     const installed = call("POST", "/apps/install", { slug: "ghost", name: "Docs Blog", environment_id: "atlas-docs:production" })
     expect(installed.body).toMatchObject({ project: "docs-blog" })
     expect(project("atlas-docs").services.find((s) => s.name === "docs-blog")?.origin).toBe("template")
@@ -504,7 +507,7 @@ describe("databases and templates", () => {
   it("answers neither while its plugin is off", () => {
     call("PUT", "/plugins/templates", { enabled: false })
     call("PUT", "/plugins/databases", { enabled: false })
-    expect([call("GET", "/apps/catalog").status, call("GET", "/databases").status]).toEqual([404, 404])
+    expect([call("GET", "/marketplace").status, call("GET", "/databases").status]).toEqual([404, 404])
   })
 
   it("says where each service of the team is", () => {

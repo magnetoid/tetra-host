@@ -1554,6 +1554,23 @@
     "request": null,
     "response": "MailUsageOut"
   },
+  "GET /api/v1/marketplace": {
+    "operationId": "api_marketplace_api_v1_marketplace_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "MarketplaceList"
+  },
+  "GET /api/v1/marketplace/{app_id}": {
+    "operationId": "api_marketplace_app_api_v1_marketplace__app_id__get",
+    "parameters": [
+      "header:authorization",
+      "path:app_id!"
+    ],
+    "request": null,
+    "response": "MarketplaceApp"
+  },
   "GET /api/v1/meta/capabilities": {
     "operationId": "api_capabilities_api_v1_meta_capabilities_get",
     "parameters": [

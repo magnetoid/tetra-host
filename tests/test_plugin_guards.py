@@ -33,6 +33,7 @@ PLUGIN_ROUTES = [
     (r"\w+ /jobs(/|$)", "cron", "team"),
     (r"GET /apps/catalog$", "templates", "team"),
     (r"POST /apps/install$", "templates", "team"),
+    (r"GET /marketplace(/|$)", "templates", "team"),
     (r"\w+ /storage/", "storage", "team"),
     (r"\w+ /ai/(models|keys|status|usage)(/|$)", "ai", "team"),
     (r"\w+ /cloudflare/", "addons", "team"),

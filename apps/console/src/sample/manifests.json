@@ -994,7 +994,7 @@
   },
   {
     "key": "templates",
-    "label": "Templates",
+    "label": "Marketplace",
     "description": "Ready-made apps such as WordPress and Ghost",
     "version": "1.0.0",
     "requires": [],
@@ -1002,7 +1002,18 @@
     "core": false,
     "pauses": "",
     "contributes": {
-      "menu": [],
+      "menu": [
+        {
+          "id": "templates.marketplace",
+          "label": "Marketplace",
+          "order": 15,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "project_tabs": [],
       "overview_services": [],
       "overview_cards": [],
@@ -1018,13 +1029,13 @@
       "new_items": [
         {
           "id": "templates.template",
-          "label": "App from a template",
+          "label": "App from the marketplace",
           "order": 50,
           "description": "WordPress, Ghost and others",
           "roles": [],
           "for_git_apps": false,
           "kind": "",
-          "in_project": "App from a template"
+          "in_project": "App from the marketplace"
         }
       ],
       "service_pages": []
