@@ -389,6 +389,27 @@ class AuthService:
             counter += 1
         return candidate
 
+    async def _add_pending_tenant(self, org_name: str, plan_id: str | None, signup_ip: str | None) -> Tenant:
+        """Somebody else may take the free slug before this one is saved. Then the next free one is asked for."""
+        for tries_left in range(4, -1, -1):
+            slug = await self._unique_slug(org_name)
+            tenant = Tenant(
+                name=org_name.strip() or slug,
+                slug=slug,
+                status=TENANT_PENDING,
+                is_platform_scope=False,
+                plan_id=plan_id,
+                signup_ip=signup_ip,
+            )
+            try:
+                async with self.session.begin_nested():
+                    self.session.add(tenant)
+                break
+            except IntegrityError:
+                if not tries_left:
+                    raise
+        return tenant
+
     async def signup(
         self,
         email: str,
@@ -407,7 +428,7 @@ class AuthService:
 
         normalized_email = self.normalize_email(email)
 
-        # The configured bootstrap identity is RESERVED. `_backfill_task14` runs
+        # The configured bootstrap identity is RESERVED. `first_rows.make_sure` runs
         # `UPDATE admin_users SET role='platform_admin' WHERE lower(email)=<bootstrap>`
         # on every start, and `admin_bootstrap_email` has a well-known default. Without
         # this guard, anyone could sign up as that address on a panel that has not seeded
@@ -422,6 +443,12 @@ class AuthService:
             logger.warning("signup refused: attempt to claim the reserved bootstrap admin email")
             return None
 
+        # Changes nothing. On SQLite it makes this one transaction, where a savepoint alone would be
+        # kept, and a team without a person with it.
+        await self.session.execute(
+            update(Tenant).where(Tenant.id.is_(None)).values(name=Tenant.name)
+            .execution_options(synchronize_session=False)
+        )
         existing = await self.get_admin_by_email(normalized_email)
         if existing is not None:
             # Duplicate email — return None (sentinel) without creating anything.
@@ -434,17 +461,7 @@ class AuthService:
         default_plan = await plan_service.get_default()
         plan_id = default_plan.id if default_plan is not None else None
 
-        slug = await self._unique_slug(org_name)
-        tenant = Tenant(
-            name=org_name.strip() or slug,
-            slug=slug,
-            status=TENANT_PENDING,
-            is_platform_scope=False,
-            plan_id=plan_id,
-            signup_ip=signup_ip,
-        )
-        self.session.add(tenant)
-        await self.session.flush()
+        tenant = await self._add_pending_tenant(org_name, plan_id, signup_ip)
 
         admin = AdminUser(
             tenant_id=tenant.id,
@@ -465,7 +482,7 @@ class AuthService:
             logger.warning("signup rolled back: concurrent duplicate email")
             return None
 
-        logger.info("tenant '%s' signed up (admin %s, plan %s)", slug, admin.id, plan_id or "none")
+        logger.info("tenant '%s' signed up (admin %s, plan %s)", tenant.slug, admin.id, plan_id or "none")
         # Reload with relationships populated.
         return await self.get_admin_by_id(admin.id)
 

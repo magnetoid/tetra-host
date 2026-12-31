@@ -1,7 +1,5 @@
-import asyncio
 import os
 import re
-import shutil
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,7 +15,13 @@ os.environ.setdefault("ADMIN_BOOTSTRAP_PASSWORD", "supersecurepassword")
 os.environ.setdefault("ADMIN_BOOTSTRAP_NAME", "Test Admin")
 os.environ.setdefault("SCHEDULER_ENABLED", "false")
 
-TEST_DB_PATH = Path("data/test_tetra_host.db")
+if os.environ["DATABASE_URL"].startswith("postgresql"):
+    # Every test has an event loop of its own, and a connection stays with the loop it was made in.
+    os.environ.setdefault("DATABASE_POOL_SIZE", "0")
+
+import databases  # noqa: E402
+
+TEST_DB_PATH = databases.SQLITE_FILE
 
 from app.config import get_settings  # noqa: E402
 
@@ -32,39 +36,30 @@ def extract_csrf_token(html: str) -> str:
     return match.group(1)
 
 
-def _forget_database() -> None:
-    """No file, and no engine that is bound to the event loop of a test that has ended."""
-    import app.db.session as _dbsession
-
-    TEST_DB_PATH.unlink(missing_ok=True)
-    _dbsession._engine = None
-    _dbsession._session_factory = None
-
-
 @pytest.fixture(scope="session")
 def _new_database(tmp_path_factory) -> Path:
-    """What ``init_db`` makes of nothing. Every test gets a copy, because making one takes seconds."""
-    from app.db.session import close_db, init_db
+    folder = tmp_path_factory.mktemp("database")
+    databases.new(folder)
+    return folder
 
-    async def make() -> None:
-        await init_db()
-        await close_db()
 
-    Path("data").mkdir(exist_ok=True)
-    _forget_database()
-    asyncio.run(make())
-    return Path(shutil.move(TEST_DB_PATH, tmp_path_factory.mktemp("database") / "new.db"))
+def pytest_collection_modifyitems(items) -> None:
+    other = "needs_sqlite" if databases.ON_POSTGRES else "needs_postgres"
+    for item in items:
+        if item.get_closest_marker(other) is not None:
+            item.add_marker(pytest.mark.skip(reason="about the other database"))
 
 
 @pytest.fixture(autouse=True)
 def _isolate_test_db(request, _new_database):
     """Give every test (not only those using ``client``) a database and an engine of its own.
     One marked ``empty_database`` starts with nothing, as a server does the first time."""
-    _forget_database()
     if request.node.get_closest_marker("empty_database") is None:
-        shutil.copyfile(_new_database, TEST_DB_PATH)
+        databases.copy(_new_database)
+    else:
+        databases.empty()
     yield
-    _forget_database()
+    databases.forget()
 
 
 @pytest.fixture(autouse=True)

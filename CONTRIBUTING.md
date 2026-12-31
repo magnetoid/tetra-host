@@ -16,6 +16,13 @@ pytest              # backend tests
 pnpm console:check  # console lint + typecheck + vitest
 ```
 
+CI runs the backend tests on PostgreSQL too. To do the same, name a server where the user may create databases, and a
+database whose name begins with `test_` (it is dropped and made again for every test):
+
+```bash
+DATABASE_URL=postgresql://me@localhost/test_panel pytest
+```
+
 ## Ground rules
 
 - **Thin handlers, fat services.** Route handlers stay thin; provider and domain logic lives in

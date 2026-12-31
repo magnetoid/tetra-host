@@ -387,7 +387,7 @@ class BackupRunner:
         host = f"{backup.stack}/{backup.item}"
         if backup.kind == PANEL:
             async with work_folder(backup.id) as folder:
-                await panel.copy_into(folder)
+                await panel.copy_into(folder, self.engine)
                 source, inside = Mount(str(folder), SOURCE, True), panel.folders_inside(SOURCE)
                 size = sum([await self.restic.size(m) for m in (source, *inside)])
                 store, note = await self._store_for(backup, stores, size, dumped=False)

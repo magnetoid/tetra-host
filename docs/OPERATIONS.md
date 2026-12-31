@@ -53,15 +53,15 @@ Making an account, links for its owners and changed roles are recorded in the pl
 Schema changes are versioned with Alembic (`alembic.ini` + `alembic/`). The
 adoption model is deliberate, because the platform has a live database:
 
-- **Fresh / test / dev databases** are materialised by `Base.metadata.create_all`
-  on first boot (the fast path) and then **stamped at the current script head** —
-  no migration DDL is replayed. See `app.db.session._stamp_alembic_head_if_absent`.
-- **Existing databases** (including production) that predate Alembic are stamped
-  at head automatically on their next boot — a one-time, no-op reconciliation.
-- **Every future schema change** gets its own revision layered on the baseline
-  and is applied with `alembic upgrade head` at deploy time. This replaces the
-  hand-rolled `_upgrade_existing_schema` ALTER hacks — do not add new columns
-  there; write a migration instead.
+- **On PostgreSQL only `alembic upgrade head` makes and changes tables.** An empty database gets the tables as they
+  were at `0033_variables_seen` (`app/db/tables_at_0033.py`, never edited) and then every later migration. The panel
+  itself makes no table: on a database that is empty or behind it doesn't start, and says which command to run.
+  One that is newer than the code starts with a warning, so that going back to the version before works.
+- **A new SQLite database** gets its tables from the models at the first start and is stamped at the newest
+  migration. One from before Alembic is brought up to date and stamped (`app/db/old_sqlite.py`).
+- **Every schema change** gets a migration of its own. Don't add columns to `old_sqlite.py`.
+- The rows that every start makes sure of (plans, the platform's team, a platform admin) are in
+  `app/db/first_rows.py`, for both databases.
 
 Day-to-day:
 
@@ -73,6 +73,8 @@ Day-to-day:
 .venv/bin/alembic current               # show the applied revision
 .venv/bin/alembic downgrade -1          # roll back one (if downgrade() is written)
 ```
+
+`.venv/bin/alembic check` compares the models with a PostgreSQL database that is up to date. The tests do it too.
 
 The database URL comes from the app `Settings` (same `DATABASE_URL` as the
 running app) — `env.py` reads it, so no URL is hard-coded in `alembic.ini`.

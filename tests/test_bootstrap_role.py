@@ -62,7 +62,9 @@ def test_a_start_makes_an_admin_where_none_can_sign_in(client):
 def test_the_script_makes_the_admin_it_was_asked_for_beside_another(client, tmp_path):
     """`scripts/bootstrap-admin.sh` is the way back in when nobody can sign in any more."""
     root = Path(__file__).parent.parent
-    (tmp_path / ".env").write_text(f"DATABASE_URL=sqlite+aiosqlite:///{root}/data/test_tetra_host.db\n")
+    # The script goes to a folder of its own, so the address of a file has to be a whole one.
+    url = os.environ["DATABASE_URL"].replace(":///./", f":///{root}/")
+    (tmp_path / ".env").write_text(f"DATABASE_URL={url}\n")
     ran = subprocess.run(
         ["bash", str(root / "scripts/bootstrap-admin.sh")], capture_output=True, text=True,
         env={**os.environ, "APP_DIR": str(tmp_path), "PYTHON": sys.executable, "PYTHONPATH": str(root),

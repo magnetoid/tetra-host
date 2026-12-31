@@ -493,7 +493,7 @@ class AppsService:
             WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
         )
         if (found := await session.scalar(where)) is None:
-            await WorkspaceService(session).sync()
+            await WorkspaceService(session).refresh()
             await session.commit()  # Docker comes next, and nobody else could save meanwhile.
             found = await session.scalar(where)
         return found or ""

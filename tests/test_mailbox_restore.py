@@ -99,7 +99,8 @@ async def a_backup(world, tenant="acme"):
         return world.made
     await ready()
     async with session_scope() as session:
-        session.add(Tenant(id=tenant, name=tenant, slug=tenant))
+        for team in (tenant, "later"):
+            session.add(Tenant(id=team, name=team, slug=team))
         session.add(Tenant(id="platform", name="Platform", slug="platform", is_platform_scope=True))
     await owns(tenant)
     world.now = NOON

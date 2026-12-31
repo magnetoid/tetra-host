@@ -36,6 +36,7 @@ from app.services.sign_in_limits import WrongSecret
 
 logger = logging.getLogger(__name__)
 
+INVITE_GONE = "This invite link is invalid or has expired."
 LAST_OWNER = "An account must keep at least one owner."
 # A team's invitations that the panel mails in an hour. More are made, and their links shown, unmailed.
 INVITES_MAILED_AN_HOUR = 20
@@ -213,10 +214,24 @@ class TeamService:
             raise TeamError("Invite not found.", status_code=404)
         if invite.status != INVITE_PENDING:
             raise TeamError("Invite is no longer pending.")
-        invite.status = INVITE_REVOKED
-        await self.session.flush()
+        if not await self._take(invite, INVITE_REVOKED):
+            raise TeamError("Invite is no longer pending.")
         logger.info("invite %s revoked (tenant %s)", invite_id, tenant_id)
         return invite
+
+    async def _take(self, invite: TenantInvite, status: str) -> bool:
+        """End a pending invitation. Of two who do it at the same moment only one gets ``True``. An
+        error later in the same transaction gives it back."""
+        taken = await self.session.execute(
+            update(TenantInvite)
+            .where(TenantInvite.id == invite.id, TenantInvite.status == INVITE_PENDING)
+            .values(status=status)
+            .execution_options(synchronize_session=False)
+        )
+        if not taken.rowcount:
+            return False
+        await self.session.refresh(invite)
+        return True
 
     async def peek_invite(self, raw_token: str) -> TenantInvite | None:
         """Resolve a redeemable invite by raw token (for the accept page's
@@ -240,7 +255,7 @@ class TeamService:
         )
         invite = result.scalar_one_or_none()
         if invite is None or not invite.is_redeemable():
-            raise InviteNotFound("This invite link is invalid or has expired.", status_code=404)
+            raise InviteNotFound(INVITE_GONE, status_code=404)
 
         # Reject if a login already exists for the email (unique constraint).
         admin = await self.auth.get_admin_by_email(invite.email)
@@ -259,6 +274,8 @@ class TeamService:
         except ValueError as exc:
             raise TeamError(str(exc), status_code=422) from exc
 
+        if not await self._take(invite, INVITE_ACCEPTED):
+            raise InviteNotFound(INVITE_GONE, status_code=404)
         if admin is None:
             admin = AdminUser(tenant_id=invite.tenant_id, email=invite.email)
             self.session.add(admin)
@@ -277,7 +294,6 @@ class TeamService:
             await self.session.rollback()
             raise TeamError("An account already exists for this email.", status_code=409) from exc
 
-        invite.status = INVITE_ACCEPTED
         invite.accepted_admin_id = admin.id
         invite.accepted_at = datetime.now(UTC)
         # Joining signs them in.
