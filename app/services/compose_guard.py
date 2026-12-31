@@ -24,6 +24,14 @@ _SERVICE_OPTIONS = frozenset(
         "network_mode", "volumes_from", "exclude_from_hc", "pull_policy",
     }
 )  # fmt: skip
+# Compose fills in a variable after the file was looked at. In these it changes nothing about what
+# the app reaches.
+_WITH_VARIABLES = frozenset(
+    {
+        "image", "environment", "command", "entrypoint", "healthcheck", "ports", "mem_limit",
+        "pids_limit",
+    }
+)  # fmt: skip
 _TOP_OPTIONS = frozenset({"services", "volumes", "networks", "version", "name"})
 # Docker gives most of these by itself. None of them reaches outside the container.
 _CAPABILITIES = frozenset(
@@ -39,6 +47,15 @@ _WITH_DEFAULT = re.compile(r"\$\{\w+:?-([^{}]*)\}")
 
 def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else [] if value is None else [value]
+
+
+def _has_variable(value: Any) -> bool:
+    """Whether Compose would fill something in here. It makes a plain dollar sign of two."""
+    if isinstance(value, dict):
+        return any(_has_variable(key) or _has_variable(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_variable(item) for item in value)
+    return "$" in str(value).replace("$$", "")
 
 
 def _filled(value: Any) -> str:
@@ -91,6 +108,9 @@ def _refuse_service(service: dict[str, Any]) -> str | None:
     for label in service.get("labels") or []:
         if str(label).lower().startswith("tetra"):
             return "it sets an address in the router by itself"
+    for option, value in service.items():
+        if option not in _WITH_VARIABLES and _has_variable(value):
+            return f"it uses a variable where none is allowed ({option})"
     return None
 
 
@@ -124,8 +144,12 @@ def why_refused(compose_yaml: str) -> str | None:
         items = doc.get(kind)
         if items is not None and not isinstance(items, dict):
             return "its compose file can't be read"
+        if _has_variable(list(items or {})):
+            return f"it uses a variable where none is allowed ({kind})"
         if reason := _refuse_shared(kind.removesuffix("s"), items):
             return reason
+    if _has_variable(list(services)):
+        return "it uses a variable where none is allowed (services)"
     for service in services.values():
         if not isinstance(service, dict):
             return "its compose file can't be read"

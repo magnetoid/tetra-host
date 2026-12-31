@@ -19,6 +19,11 @@ def compose(service: dict | None = None, **top) -> str:
         {"security_opt": ["no-new-privileges:true"], "read_only": True},
         {"network_mode": "service:db"},
         {"privileged": False},
+        {
+            "image": "nginx:${TAG:-1}", "environment": {"A": "${A:-1}"}, "ports": ["${P:-22}:22"],
+            "mem_limit": "${M:-1g}",
+        },
+        {"labels": {"price": "5$$"}},
     ],
 )
 def test_an_ordinary_app_may_run(service):
@@ -56,6 +61,12 @@ def test_an_ordinary_app_may_run(service):
         ({"labels": {"tetra": "http://bank.example"}}, "address"),
         ({"labels": ["tetra.reverse_proxy=evil:80"]}, "address"),
         ({"labels": ["tetra_1=http://bank.example"]}, "address"),
+        # Compose fills these in after the check.
+        ({"labels": ["${X:-tetra}=http://bank.example"]}, "variable"),
+        ({"labels": {"$X": "http://bank.example"}}, "variable"),
+        ({"volumes_from": ["${X:-container:other-db-1}"]}, "variable"),
+        ({"network_mode": "service:${X:-db}"}, "variable"),
+        ({"volumes": [{"type": "${T:-bind}", "source": "data", "target": "/x"}]}, "variable"),
         # What isn't known is refused, so a new option of Compose can't open the server by itself.
         ({"something_new": 1}, "something_new"),
     ],
@@ -74,6 +85,7 @@ def test_an_app_that_could_reach_the_server_is_refused(service, says):
         {"volumes": {"data": {"driver_opts": {"type": "none", "o": "bind", "device": "/"}}}},
         {"secrets": {"s": {"file": "/etc/shadow"}}},
         {"include": ["/x.yml"]},
+        {"volumes": {"${X:-data}": {}}},
     ],
 )
 def test_nothing_of_others_is_joined(top):
