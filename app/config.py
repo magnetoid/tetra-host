@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import computed_field, field_validator, model_validator
+from pydantic import Field, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     # connect by signing in.
     console_url: str = ""
     database_url: str = "sqlite+aiosqlite:///./data/tetra_host.db"
+    # Connections to PostgreSQL that stay open. At busy moments twice as many more may open, so the
+    # server has to allow three times this and some for migrations. 0: a new one for every use.
+    database_pool_size: int = Field(default=10, ge=0)
     redis_url: str = ""
     allowed_hosts_raw: str = "127.0.0.1,localhost,testserver"
     # Origin-based CSRF backstop for the browser (session-cookie) surface. On by

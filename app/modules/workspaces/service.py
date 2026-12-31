@@ -16,8 +16,10 @@ import logging
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.models import (
     AdminUser,
@@ -49,7 +51,8 @@ from app.services import kept_data
 from app.services.app_turns import is_being_installed
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.map_places import forget_places
-from app.services.project_links import unlink_project
+from app.services.project_links import unlink_gone_projects, unlink_project
+from app.services.quota import QuotaService
 from app.services.refusals import Refused
 
 # Where sync puts a database that was not created into an environment.
@@ -185,11 +188,12 @@ class WorkspaceService:
         self, tenant_id: str, *, name: str, slug: str | None, actor: str
     ) -> WorkspaceProject:
         slug = slugify(slug or name, fallback="project")
+        # Also what makes this one transaction on SQLite, where a savepoint alone would be kept.
+        await self._my_turn(tenant_id)
         if await self._project_by_slug(tenant_id, slug) is not None:
             raise WorkspaceError(f"A project named '{slug}' already exists.", 409)
         project = WorkspaceProject(tenant_id=tenant_id, slug=slug, name=name.strip())
-        self.session.add(project)
-        await self.session.flush()
+        await self._add(project, f"A project named '{slug}' already exists.")
         self.session.add(Environment(
             tenant_id=tenant_id, project_id=project.id, slug=ENV_PRODUCTION,
             name="Production", kind=ENV_PRODUCTION,
@@ -198,12 +202,25 @@ class WorkspaceService:
         await self.session.flush()
         return project
 
+    async def _add(self, row: WorkspaceProject | Environment, taken: str) -> None:
+        """The check for the name can't see what somebody else adds at the same moment. The database can."""
+        try:
+            async with self.session.begin_nested():
+                self.session.add(row)
+        except IntegrityError:
+            raise WorkspaceError(taken, 409) from None
+
+    async def _my_turn(self, tenant_id: str) -> None:
+        """Nobody puts anything into a project, or deletes one, until this is saved."""
+        await QuotaService(self.session, tenant_id).wait_turn()
+
     async def rename_project(self, project: WorkspaceProject, *, name: str, actor: str) -> None:
         project.name = name.strip()
         self._audit(actor, "project.rename", f"{project.tenant_id}/{project.slug}", name)
         await self.session.flush()
 
     async def delete_project(self, project: WorkspaceProject, *, actor: str) -> None:
+        await self._my_turn(project.tenant_id)
         apps = await self.session.scalar(
             select(func.count(WorkspaceApp.id))
             .join(Environment, WorkspaceApp.environment_id == Environment.id)
@@ -218,12 +235,20 @@ class WorkspaceService:
         if await kept_data.in_environments(self.session, [env.id for env in environments]):
             raise WorkspaceError("Delete the kept data of removed apps in this project first.", 409)
         await forget_places(self.session, [env.id for env in environments])
-        for env in environments:
-            await self.session.delete(env)
         await unlink_project(self.session, project.id)
-        await self.session.delete(project)
+        await self._delete(*environments, project)
         self._audit(actor, "project.delete", f"{project.tenant_id}/{project.slug}")
         await self.session.flush()
+
+    async def _delete(self, *rows: Environment | WorkspaceProject) -> None:
+        """One after the other: what is inside goes first."""
+        try:
+            async with self.session.begin_nested():
+                for row in rows:
+                    await self.session.delete(row)
+                    await self.session.flush()
+        except IntegrityError:  # A listing takes no turn, and may have filed something here just now.
+            raise WorkspaceError("Something was put into it just now. Try again.", 409) from None
 
     # ── Environments ──────────────────────────────────────────────
 
@@ -260,18 +285,21 @@ class WorkspaceService:
         if kind not in ENVIRONMENT_KINDS:
             raise WorkspaceError(f"kind must be one of {', '.join(ENVIRONMENT_KINDS)}.", 422)
         slug = slugify(slug or name, fallback=kind)
+        await self._my_turn(project.tenant_id)
+        await self.get_project(project.tenant_id, project.id)
         if await self._env_by_slug(project.id, slug) is not None:
             raise WorkspaceError(f"An environment named '{slug}' already exists.", 409)
         env = Environment(
             tenant_id=project.tenant_id, project_id=project.id, slug=slug,
             name=name.strip(), kind=kind,
         )
-        self.session.add(env)
+        await self._add(env, f"An environment named '{slug}' already exists.")
         self._audit(actor, "environment.create", f"{project.tenant_id}/{project.slug}/{slug}")
         await self.session.flush()
         return env
 
     async def delete_environment(self, env: Environment, *, actor: str) -> None:
+        await self._my_turn(env.tenant_id)
         apps = await self.session.scalar(
             select(func.count(WorkspaceApp.id)).where(WorkspaceApp.environment_id == env.id)
         )
@@ -280,7 +308,7 @@ class WorkspaceService:
         if await kept_data.in_environments(self.session, [env.id]):
             raise WorkspaceError("Delete the kept data of removed apps in this environment first.", 409)
         await forget_places(self.session, [env.id])
-        await self.session.delete(env)
+        await self._delete(env)
         self._audit(actor, "environment.delete", f"{env.tenant_id}/{env.project_id}/{env.slug}")
         await self.session.flush()
 
@@ -323,11 +351,8 @@ class WorkspaceService:
         )
         if app is None:
             raise WorkspaceError("App not found.", 404)
-        env = await self.session.scalar(
-            select(Environment).where(Environment.id == environment_id, Environment.tenant_id == tenant_id)
-        )
-        if env is None:
-            raise WorkspaceError("Environment not found.", 404)
+        await self._my_turn(tenant_id)
+        env = await self.require_environment(tenant_id, environment_id)
         app.environment_id = env.id
         if app.kind == KIND_DATABASE:
             db = await self.session.scalar(
@@ -376,6 +401,8 @@ class WorkspaceService:
         syncs keep it there."""
         if kind not in SERVICE_KINDS:
             raise WorkspaceError(f"kind must be one of {', '.join(SERVICE_KINDS)}.", 422)
+        await self._my_turn(env.tenant_id)
+        await self.require_environment(env.tenant_id, env.id)  # It may have been deleted since it was chosen.
         app = await self._app(env.tenant_id, DRIVER_ENGINE, external_id)
         if app is None:
             app = WorkspaceApp(
@@ -392,11 +419,34 @@ class WorkspaceService:
 
     # ── Index sync ────────────────────────────────────────────────
 
+    async def refresh(self) -> None:
+        """``sync``, for whoever is about to read the index: what somebody else changes at the same moment is no
+        error. They have written the rows, or the next refresh does."""
+        try:
+            async with self.session.begin_nested():
+                await self.sync()
+        except (IntegrityError, StaleDataError):
+            logger.info("the index was changed by another request at the same time")
+        except OperationalError as exc:
+            # SQLite refuses a second writer ("database is locked").
+            if "locked" not in str(exc).lower():
+                raise
+            logger.info("the index isn't refreshed: another request is writing")
+
     async def sync(self) -> None:
         """Index engine workloads: every git deploy, marketplace install and import
         (``TenantResource`` docker/app or a ``Deployment``), plus preview stacks. Rows for
         stacks that no longer exist are pruned; where a row sits is the user's choice and
         is never changed here."""
+        if self.session.get_bind().dialect.name == "postgresql":
+            # One at a time, until the caller's transaction ends.
+            await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('tetra-index'))"))
+        # Read before everything else: what is put somewhere from now on isn't in it, so it isn't taken for a leftover.
+        indexed = (
+            await self.session.execute(
+                select(WorkspaceApp.id, WorkspaceApp.tenant_id, WorkspaceApp.external_id)
+            )
+        ).all()
         previews = (await self.session.scalars(select(PreviewEnv))).all()
         preview_stacks = {(p.tenant_id, p.preview_project) for p in previews}
 
@@ -426,6 +476,7 @@ class WorkspaceService:
             if key not in removed:
                 latest[key] = domain or latest.get(key, "")
 
+        known = {(row.tenant_id, row.external_id) for row in indexed}
         live: set[tuple[str, str]] = set()
         for (tenant_id, stack), domain in latest.items():
             if (tenant_id, stack) in preview_stacks:
@@ -435,8 +486,8 @@ class WorkspaceService:
             if app is not None:
                 app.name, app.domain, app.kind = stack, domain or app.domain, KIND_APP
                 continue
-            if is_being_installed(stack):
-                continue  # When it fails, its project would stay.
+            if (tenant_id, stack) in known or is_being_installed(stack):
+                continue  # Removed since the first question, or not there yet: its project would stay.
             # Nobody has put it anywhere yet, so it gets a project of its own.
             project = await self._ensure_project(tenant_id, stack, stack)
             env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
@@ -444,6 +495,9 @@ class WorkspaceService:
 
         for preview in previews:
             live.add((preview.tenant_id, preview.preview_project))
+            parent = (preview.tenant_id, preview.project)
+            if parent in known and await self._app(preview.tenant_id, DRIVER_ENGINE, preview.project) is None:
+                continue  # Removed since the first question, and the preview with it.
             await self._file_preview(preview)
 
         databases = (await self.session.scalars(select(ManagedDatabase))).all()
@@ -469,11 +523,14 @@ class WorkspaceService:
             )
 
         # A removed app (or a rolled-back import) leaves no stack behind: drop its row.
-        for row in (await self.session.scalars(select(WorkspaceApp))).all():
-            if (row.tenant_id, row.external_id) not in live:
-                await self.session.delete(row)
         await self.session.flush()
+        gone = [row.id for row in indexed if (row.tenant_id, row.external_id) not in live]
+        for start in range(0, len(gone), 500):  # SQLite takes no more than 999 values at once.
+            await self.session.execute(
+                delete(WorkspaceApp).where(WorkspaceApp.id.in_(gone[start:start + 500]))
+            )
         await self._drop_empty_previews()
+        await unlink_gone_projects(self.session)
 
     async def _file_preview(self, preview: PreviewEnv) -> None:
         """A preview belongs to its app: it goes where the app goes."""

@@ -37,6 +37,19 @@ async def project_slugs(session: AsyncSession, tenant_id: str) -> dict[str, str]
     return {str(pid): slug for pid, slug in rows.all()}
 
 
+async def unlink_gone_projects(session: AsyncSession) -> None:
+    """What was put into a project in the moment it was deleted. A bucket's project is read before its
+    provider is asked, which takes seconds."""
+    for model in (ScheduledJob, UptimeMonitor, TenantResource):
+        gone = (await session.scalars(
+            select(model.project_id)
+            .where(model.project_id.is_not(None), model.project_id.not_in(select(WorkspaceProject.id)))
+            .distinct()
+        )).all()
+        for project_id in gone:  # Asked first: a listing mustn't write when there is nothing to do.
+            await unlink_project(session, project_id)
+
+
 async def unlink_project(session: AsyncSession, project_id: str) -> None:
     """A project is going: its jobs, checks, buckets, keys and mail keep working, in no project."""
     for model in (ScheduledJob, UptimeMonitor, TenantResource):

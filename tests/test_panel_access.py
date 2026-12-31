@@ -37,7 +37,8 @@ def test_the_platform_team_has_it(client, host):  # noqa: F811
     assert [build.panel_access for build in host.built] == [True] * 4
 
 
-@pytest.mark.parametrize("team", ["acme", None])
+# PostgreSQL holds no app without a team.
+@pytest.mark.parametrize("team", ["acme", pytest.param(None, marks=pytest.mark.needs_sqlite)])
 def test_nobody_else_has_it(client, host, team):  # noqa: F811
     seed_people(client)
 

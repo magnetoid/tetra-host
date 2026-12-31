@@ -79,3 +79,22 @@ def test_a_preview_stays_while_actions_are_off(shop, monkeypatch):  # noqa: F811
     kept = shop.call("DELETE", f"/environments/{slug}")
     assert kept.status_code == 403, kept.text
     assert slug in _slugs(shop) and "shop-git-new" in shop.host.images
+
+
+def test_nothing_waits_for_docker_while_an_app_is_moved(shop, monkeypatch):  # noqa: F811
+    """Whoever moves an app holds the turn of every deployment until it is saved."""
+    from app.modules.console.service import ConsoleService
+
+    shown = ConsoleService._view_services
+    open_while_asking = []
+
+    async def ask(self, services):
+        open_while_asking.append(self.session.in_transaction())
+        return await shown(self, services)
+
+    staging = shop.call("POST", "/environments", {"name": "Staging"}).json()["id"]
+    service = shop.call("GET").json()["services"][0]["id"]
+    monkeypatch.setattr(ConsoleService, "_view_services", ask)
+    moved = shop.call("POST", f"/services/{service}/move", {"environment": staging})
+    assert moved.status_code == 200, moved.text
+    assert open_while_asking == [False]

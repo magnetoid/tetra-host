@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import databases
 import pytest
 from fastapi import HTTPException
 from plugin_people import seed_people, team_id
@@ -366,8 +367,11 @@ def test_nobody_can_pretend_to_be_an_inner_call(client, people):
         assert client.get("/api/v1/auth/me", headers={name: made["id"]}).status_code == 401
 
 
-def test_many_questions_at_once_are_all_answered(client, people):
+def test_many_questions_at_once_are_all_answered(client, people, monkeypatch):
+    """With the connections of a real server: nobody who holds one waits for a second one for ever."""
     secret = connect(client, people.owner)["secret"]
+    monkeypatch.setattr(get_settings(), "database_pool_size", 10)
+    databases.forget_engine()
     with ThreadPoolExecutor(60) as pool:
         answers = list(pool.map(lambda _: call(client, secret, "list_teams"), range(120)))
     assert {worked for worked, _ in answers} == {True}

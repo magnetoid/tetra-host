@@ -16,6 +16,7 @@ from secrets import token_hex
 import idna
 from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -28,6 +29,7 @@ from app.modules.domains.state import cname_target
 from app.services.app_origin import app_origin
 from app.services.cloudflare import CloudflareClient
 from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.quota import QuotaService
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,7 @@ _HOSTNAME = re.compile(
     r"([a-z]{2,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$"
 )
 CHALLENGE_PREFIX = "_tetra-challenge"
+CLAIMED = "This domain is already claimed."
 IMPORTED = "This app was imported. Its addresses are still set up on the server."
 
 
@@ -107,18 +110,24 @@ class DomainsService:
         self, session: AsyncSession, tenant_id: str | None, *, project: str, hostname: str
     ) -> Domain:
         host = self.normalize_hostname(hostname)
+        # The app stays the team's until this is saved. It also makes this one transaction on SQLite, where a
+        # savepoint alone would be kept.
+        await QuotaService(session, tenant_id or "").wait_turn()
         await self._ensure_app_owned(session, tenant_id, project)
         if await app_origin(session, tenant_id, project) == "imported":
             raise DockerEngineError(message=IMPORTED, code=409)
         existing = await session.scalar(select(Domain).where(Domain.hostname == host))
         if existing is not None:
-            raise DockerEngineError(message="This domain is already claimed.", code=409)
+            raise DockerEngineError(message=CLAIMED, code=409)
         domain = Domain(
             tenant_id=tenant_id or "", project=project, hostname=host,
             status=DOMAIN_PENDING, token=token_hex(16),
         )
-        session.add(domain)
-        await session.flush()
+        try:
+            async with session.begin_nested():
+                session.add(domain)
+        except IntegrityError:  # Somebody else, since the question above.
+            raise DockerEngineError(message=CLAIMED, code=409) from None
         logger.info("domain %s claimed for project '%s' (tenant %s)", host, project, tenant_id)
         return domain
 

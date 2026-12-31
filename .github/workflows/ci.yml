@@ -28,6 +28,42 @@ jobs:
       - name: Test
         run: pytest -q
 
+  backend-postgres:
+    name: Backend on PostgreSQL 17 (part ${{ matrix.part }} of 4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tetra
+          POSTGRES_PASSWORD: only-for-tests
+          # Names sort as they do in SQLite.
+          POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tetra" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          pip install -e ".[dev]"
+      - name: Test
+        run: |
+          files="$(bash scripts/ci/part-of-tests.sh ${{ matrix.part }} 4)"
+          pytest -q $files
+        env:
+          DATABASE_URL: postgresql://tetra:only-for-tests@localhost:5432/test_panel
+
   backend-older-system:
     name: Backend on enterprise Linux 8 (Python 3.11, SQLite 3.26)
     runs-on: ubuntu-latest

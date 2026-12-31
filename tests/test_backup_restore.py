@@ -281,6 +281,14 @@ def test_a_deployment_waits_until_the_restore_is_done(world):
     assert "restore here snap-2" in world.said
 
 
+def is_being_restored(stack: str) -> bool:
+    try:
+        refuse_while_restored(stack)
+    except DockerEngineError:
+        return True
+    return False
+
+
 def test_buttons_a_restore_and_a_deployment_never_wait_for_each_other_forever(world):
     """The backup that a restore makes first pauses the app too."""
     ended = []
@@ -316,7 +324,10 @@ def test_buttons_a_restore_and_a_deployment_never_wait_for_each_other_forever(wo
         start = asyncio.create_task(press("started"))
         await asyncio.sleep(0)
         restoring = asyncio.create_task(restore(world, tenant, FILES_KEY))
-        await asyncio.sleep(0.3)
+        async with asyncio.timeout(10):
+            while not is_being_restored("shop"):
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)
         assert steps(world) == [], "nothing is touched before the button is done"
         deployment = asyncio.create_task(deploy())
         go.set()

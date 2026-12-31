@@ -188,6 +188,7 @@ def test_plain_name():
     assert plain_name("Müller & Söhne") == "Müller & Söhne"
 
 
+@pytest.mark.needs_sqlite
 def test_nothing_else_waits_for_the_database_while_a_message_is_handed_over(post, monkeypatch):  # noqa: F811
     import sqlite3
 

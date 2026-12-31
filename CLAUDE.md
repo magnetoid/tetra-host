@@ -135,11 +135,12 @@ installs, imports, previews; `database`: managed databases) and is kept current 
 `environment_id` and record the service there at once via `app/services/placement.py`, and stack names are
 unique across tenants (`app/services/stack_names.py`), also after an app is removed while its volumes stay
 (`app/services/kept_data.py`), and Docker is asked before a name is given, outside a transaction
-(`placement.ensure_nothing_there`)), re-exported from `app/models/__init__.py`. Schema today is a hybrid: `init_db()`
-runs `create_all` plus startup ALTERs/backfills in `app/db/session.py`, and Alembic (`alembic/versions/`)
-holds a no-op baseline plus later revisions. **New columns go in an Alembic migration, not the startup
-ALTERs** (see `docs/OPERATIONS.md`); roadmap phase 2 moves production to Postgres with migrations only.
-Production currently runs SQLite at `/opt/tetra-host/data/tetra_host.db`.
+(`placement.ensure_nothing_there`)), re-exported from `app/models/__init__.py`. **A schema change is an Alembic migration** (`alembic/versions/`, see `docs/OPERATIONS.md`). On PostgreSQL nothing else
+makes tables: an empty database starts from `app/db/tables_at_0033.py` (never edited), and `init_db()` refuses one that
+isn't up to date (`app/db/versions.py`). On SQLite `init_db()` also makes the tables of a new file and mends old ones
+(`app/db/old_sqlite.py`: add nothing there). The rows of every start are in `app/db/first_rows.py`. Two requests can write
+at once on PostgreSQL: what must happen once needs a constraint, a condition in the `UPDATE` or `QuotaService.wait_turn()`,
+and a test with `tests/two.py`. Production currently runs SQLite at `/opt/tetra-host/data/tetra_host.db`.
 
 **Multi-tenancy is a hard requirement, not a feature flag.** Data access, API responses, and admin behavior
 must isolate by tenant. The codebase is mid-migration from platform-global to tenant-aware — see
@@ -153,8 +154,9 @@ must isolate by tenant. The codebase is mid-migration from platform-global to te
 
 ## Tests
 
-`pytest` against FastAPI `TestClient` (`tests/conftest.py`). The fixture spins up a throwaway SQLite DB
-(`data/test_tetra_host.db`, deleted around each test) and sets test env vars before importing the app, so
+`pytest` against FastAPI `TestClient` (`tests/conftest.py`). The suite runs on SQLite, or on PostgreSQL with
+`DATABASE_URL=postgresql://USER@HOST/test_NAME pytest` (CI does both; `tests/databases.py`; markers `needs_postgres` and
+`needs_sqlite`). The fixture spins up a throwaway DB (on SQLite `data/test_tetra_host.db`, made anew for each test) and sets test env vars before importing the app, so
 tests run with no external providers. `extract_csrf_token(html)` helper exists for exercising CSRF-protected
 form flows.
 

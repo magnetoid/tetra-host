@@ -29,6 +29,8 @@ async def _seed() -> str:
             password_hash=auth.hash_password("s-password"), is_active=True,
         ))
         # A foreign bucket owned by nobody-in-this-tenant, to prove fail-closed delete.
+        session.add(Tenant(id="other-tenant", name="Other", slug="other-tenant"))
+        await session.flush()
         session.add(TenantResource(
             tenant_id="other-tenant", provider=PROVIDER_CLOUDFLARE,
             resource_type=RESOURCE_TYPE_BUCKET, external_id="foreign-bucket", display_name="foreign",

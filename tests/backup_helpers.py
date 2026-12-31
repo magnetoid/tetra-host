@@ -41,6 +41,7 @@ class World:
         self.bytes = 1000
         self.containers = [WEB, DATABASE]
         self.said = []
+        self.scripts = []
         self.broken = {}
         self.names = ["photo.jpg"]
         self.dumped = b"select 1;"
@@ -84,6 +85,7 @@ class World:
     async def _pipe(self, argv, source, target):
         what = "dump" if target else "load"
         self.said.append(what)
+        self.scripts.append(argv[-1])
         if target:
             with open(target, "wb") as file:
                 file.write(self.dumped)
