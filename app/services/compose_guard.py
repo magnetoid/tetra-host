@@ -42,6 +42,7 @@ _CAPABILITIES = frozenset(
     }
 )  # fmt: skip
 _HARMLESS_FILES = frozenset({"/etc/localtime", "/etc/timezone", "/dev/urandom"})
+_VOLUME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 _WITH_DEFAULT = re.compile(r"\$\{\w+:?-([^{}]*)\}")
 
 
@@ -63,39 +64,42 @@ def _filled(value: Any) -> str:
     return _WITH_DEFAULT.sub(r"\1", str(value))
 
 
-def _source_of(volume: Any) -> str:
-    """What is mounted, or "" when it is only a place inside the container."""
+def _refuse_mount(volume: Any) -> str | None:
     if isinstance(volume, dict):
-        return _filled(volume.get("source") or "")
-    source, separator, _ = _filled(volume).partition(":")
-    return source if separator else ""
-
-
-def _refuse_mount(source: str) -> str | None:
+        source, kind = _filled(volume.get("source") or ""), str(volume.get("type") or "volume")
+    else:
+        source, separator, _ = _filled(volume).partition(":")
+        if not separator:
+            return None  # Only a place inside the container.
+        # Compose takes one letter for a drive of Windows, and what follows for a folder.
+        kind = "bind" if len(source) == 1 else "volume"
     if "docker.sock" in source or "podman.sock" in source:
         return "it asks for control over Docker, and with it over every app on the server"
-    # One that starts with a dot would be beside the panel's own files.
-    if source.startswith(("/", "~", "$", ".")) or ".." in source.split("/"):
-        if posixpath.normpath(source) not in _HARMLESS_FILES:
-            return f"it asks for a folder of the server ({source})"
-    return None
+    if not source and kind in ("volume", "tmpfs"):
+        return None
+    if kind == "volume" and _VOLUME.fullmatch(source):
+        return None
+    if posixpath.normpath(source) in _HARMLESS_FILES:
+        return None
+    return f"it asks for a folder of the server ({source})"
 
 
-def _refuse_service(service: dict[str, Any]) -> str | None:
+def _refuse_service(service: dict[str, Any], names: set[str]) -> str | None:
+    """``names`` are the services of the same file."""
     if unknown := sorted(str(option) for option in service if option not in _SERVICE_OPTIONS):
         return f"it uses options that aren't allowed here ({', '.join(unknown)})"
     if service.get("privileged") not in (None, False):
         return "it asks for full access to the server"
     if mode := str(service.get("network_mode") or ""):
-        if mode not in ("none", "bridge") and not mode.startswith("service:"):
+        if mode not in ("none", "bridge", *(f"service:{name}" for name in names)):
             return "it asks for the server's own network"
     for name in _list(service.get("volumes_from")):
-        if str(name).startswith("container:"):
+        if re.sub(r":r[ow]$", "", str(name)) not in names:
             return "it uses volumes_from of another app"
     for volume in _list(service.get("volumes")):
         if isinstance(volume, dict) and "content" in volume:
             return "it brings a file of its own, which the panel can't place yet"
-        if reason := _refuse_mount(_source_of(volume)):
+        if reason := _refuse_mount(volume):
             return reason
     for name in _list(service.get("cap_add")):
         capability = str(name).upper().removeprefix("CAP_")
@@ -153,6 +157,6 @@ def why_refused(compose_yaml: str) -> str | None:
     for service in services.values():
         if not isinstance(service, dict):
             return "its compose file can't be read"
-        if reason := _refuse_service(service):
+        if reason := _refuse_service(service, {str(name) for name in services}):
             return reason
     return None

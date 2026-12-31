@@ -1,7 +1,9 @@
+import re
+
 import pytest
 import yaml
 
-from app.services.app_catalog import refused_templates
+from app.services.app_catalog import load_catalog, normalize_compose_for_engine, refused_templates
 from app.services.compose_guard import why_refused
 
 
@@ -17,7 +19,8 @@ def compose(service: dict | None = None, **top) -> str:
         {"volumes": [{"type": "tmpfs", "target": "/tmp"}, "/var/cache"]},
         {"cap_drop": ["ALL"], "cap_add": ["CHOWN", "CAP_SYS_NICE"]},
         {"security_opt": ["no-new-privileges:true"], "read_only": True},
-        {"network_mode": "service:db"},
+        {"volumes": [{"type": "volume", "source": "data", "target": "/x"}]},
+        {"volumes": [{"type": "bind", "source": "/etc/localtime", "target": "/etc/localtime"}]},
         {"privileged": False},
         {
             "image": "nginx:${TAG:-1}", "environment": {"A": "${A:-1}"}, "ports": ["${P:-22}:22"],
@@ -28,6 +31,12 @@ def compose(service: dict | None = None, **top) -> str:
 )
 def test_an_ordinary_app_may_run(service):
     assert why_refused(compose(service)) is None
+
+
+@pytest.mark.parametrize("service", [{"network_mode": "service:db"}, {"volumes_from": ["db:ro"]}])
+def test_a_service_may_lean_on_another_of_the_same_app(service):
+    services = {"app": {"image": "nginx", **service}, "db": {"image": "postgres"}}
+    assert why_refused(yaml.safe_dump({"services": services})) is None
 
 
 @pytest.mark.parametrize(
@@ -64,9 +73,17 @@ def test_an_ordinary_app_may_run(service):
         # Compose fills these in after the check.
         ({"labels": ["${X:-tetra}=http://bank.example"]}, "variable"),
         ({"labels": {"$X": "http://bank.example"}}, "variable"),
-        ({"volumes_from": ["${X:-container:other-db-1}"]}, "variable"),
-        ({"network_mode": "service:${X:-db}"}, "variable"),
-        ({"volumes": [{"type": "${T:-bind}", "source": "data", "target": "/x"}]}, "variable"),
+        ({"volumes_from": ["${X:-container:other-db-1}"]}, "another app"),
+        ({"network_mode": "service:${X:-db}"}, "network"),
+        ({"volumes": [{"type": "${T:-bind}", "source": "data", "target": "/x"}]}, "folder of the server"),
+        # Without a dot it is a folder too, when the type says so.
+        ({"volumes": [{"type": "bind", "source": "data", "target": "/x"}]}, "folder of the server"),
+        ({"volumes": ["da/ta:/x"]}, "folder of the server"),
+        ({"volumes": [{"type": "npipe", "source": "data", "target": "/x"}]}, "folder of the server"),
+        # One letter is a drive of Windows to Compose, and what follows is a folder.
+        ({"volumes": ["a:../../../etc:/x"]}, "folder of the server"),
+        ({"volumes_from": ["other-db-1"]}, "another app"),
+        ({"network_mode": "service:other"}, "network"),
         # What isn't known is refused, so a new option of Compose can't open the server by itself.
         ({"something_new": 1}, "something_new"),
     ],
@@ -119,3 +136,10 @@ BRINGS_A_FILE = {
 
 def test_the_catalog_has_no_other_templates_that_need_the_server():
     assert set(refused_templates()) == NEEDS_THE_SERVER | BRINGS_A_FILE
+
+
+def test_every_volume_of_an_offered_template_has_a_name_that_compose_takes():
+    for template in load_catalog():
+        if template.slug not in refused_templates():
+            volumes = yaml.safe_load(normalize_compose_for_engine(template.decoded_compose())).get("volumes")
+            assert all(re.fullmatch(r"[a-zA-Z0-9._-]+", name) for name in volumes or {}), template.slug

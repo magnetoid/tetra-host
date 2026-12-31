@@ -11,4 +11,6 @@ projects and are used only to identify them.
 Templates use `SERVICE_*` placeholders (`SERVICE_PASSWORD_DB`, `SERVICE_FQDN_APP`, …) that the
 engine fills in at install time; see `app/services/app_catalog.py`.
 
+Changed by us: `memos` names its volume without the slash at the end, which Compose refuses.
+
 Regenerate with `python scripts/catalog/build_catalog.py <export.json> --logos <dir>`.
