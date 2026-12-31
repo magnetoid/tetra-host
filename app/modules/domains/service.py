@@ -29,6 +29,7 @@ from app.modules.domains.state import cname_target
 from app.services.app_origin import app_origin
 from app.services.cloudflare import CloudflareClient
 from app.services.docker_engine import DockerEngine, DockerEngineError
+from app.services.quota import QuotaService
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,9 @@ class DomainsService:
         self, session: AsyncSession, tenant_id: str | None, *, project: str, hostname: str
     ) -> Domain:
         host = self.normalize_hostname(hostname)
+        # The app stays the team's until this is saved. It also makes this one transaction on SQLite, where a
+        # savepoint alone would be kept.
+        await QuotaService(session, tenant_id or "").wait_turn()
         await self._ensure_app_owned(session, tenant_id, project)
         if await app_origin(session, tenant_id, project) == "imported":
             raise DockerEngineError(message=IMPORTED, code=409)

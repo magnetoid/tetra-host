@@ -575,6 +575,23 @@ def test_a_project_that_fails_leaves_nothing(monkeypatch):
     assert run(work) == (0, 0)
 
 
+def test_a_domain_whose_request_fails_is_not_claimed():
+    async def work():
+        await teams()
+        async with session_scope() as session:
+            session.add(TenantResource(
+                tenant_id="t1", provider=PROVIDER_DOCKER, resource_type=RESOURCE_TYPE_APP,
+                external_id="shop", display_name="shop",
+            ))
+        with pytest.raises(RuntimeError):
+            async with session_scope() as session:
+                await DomainsService().add_for_tenant(session, "t1", project="shop", hostname="www.shop.example")
+                raise RuntimeError("the audit entry can't be saved")
+        return await count(Domain)
+
+    assert run(work) == 0
+
+
 def test_what_was_put_into_a_deleted_project_is_free_again():
     """A bucket's project is read, the provider asked, and only then the bucket saved."""
     async def work():
