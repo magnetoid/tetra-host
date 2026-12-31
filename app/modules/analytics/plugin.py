@@ -10,6 +10,7 @@ plugin = Plugin(
             menu=(Item("analytics.analytics", "Analytics", 25),),
             project_tabs=(Item("analytics.analytics", "Analytics", 40),),
             overview_cards=(Item("analytics.visitors", "Visitors", 10),),
+            project_numbers=(Item("analytics.visitors", "Visitors", 10),),
         ),
         settings=(
             Setting(

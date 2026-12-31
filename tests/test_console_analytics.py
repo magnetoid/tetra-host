@@ -17,6 +17,8 @@ from app.models import (
     WorkspaceApp,
 )
 from app.modules.analytics import service
+from app.modules.console.service import ConsoleService
+from app.services import slow_answers
 from app.services.cloudflare import CloudflareClient
 from app.services.http import ProviderAPIError
 from tests.deploy_fakes import host  # noqa: F401
@@ -171,10 +173,10 @@ def test_every_project_with_each_of_its_apps(client, shop):  # noqa: F811
     assert body == {
         "period": "7d", "requests": 18, "visitors": 3, "pageviews": 6,
         "projects": [
-            {"slug": "new", "name": "New", "requests": 0, "visitors": 0, "pageviews": 0, "days": [0] * 7, "apps": [
+            {"slug": "new", "name": "New", "requests": 0, "visitors": 0, "pageviews": 0, "days": [0] * 7, "requestsBy": [0] * 7, "apps": [
                 {"name": "new", "address": "", "requests": 0, "visitors": 0, "pageviews": 0, "counted": False},
             ]},
-            {"slug": "shop", "name": "Shop", "requests": 18, "visitors": 3, "pageviews": 6, "days": [0, 0, 0, 0, 0, 1, 3], "apps": [
+            {"slug": "shop", "name": "Shop", "requests": 18, "visitors": 3, "pageviews": 6, "days": [0, 0, 0, 0, 0, 1, 3], "requestsBy": [0, 0, 0, 0, 0, 3, 15], "apps": [
                 {"name": "blog", "address": "blog.apps.example", "requests": 3, "visitors": 1, "pageviews": 1, "counted": True},
                 {"name": "shop", "address": "shop.apps.example", "requests": 15, "visitors": 2, "pageviews": 5, "counted": True},
             ]},
@@ -182,6 +184,7 @@ def test_every_project_with_each_of_its_apps(client, shop):  # noqa: F811
     }
     day = shop.call_api("GET", f"{ALL}?period=24h").json()
     assert (day["period"], day["pageviews"], len(day["projects"][1]["days"])) == ("24h", 5, 24)
+    assert (len(day["projects"][1]["requestsBy"]), sum(day["projects"][1]["requestsBy"])) == (24, day["projects"][1]["requests"])
 
 
 def test_all_apps_shows_only_the_own_team(shop):  # noqa: F811
@@ -191,6 +194,33 @@ def test_all_apps_shows_only_the_own_team(shop):  # noqa: F811
     seen = shop.call_api("GET", ALL, who=shop.people.other).json()
     assert (seen["projects"], seen["visitors"], seen["pageviews"]) == ([], 0, 0)
     assert shop.call_api("GET", ALL).json()["pageviews"] == 5
+
+
+@pytest.mark.parametrize("path", [ALL, "/console/usage"])
+def test_a_kept_answer_is_only_for_the_team_that_asked(shop, monkeypatch, path):  # noqa: F811
+    monkeypatch.setattr(slow_answers, "SLOW", -1)
+    monkeypatch.setattr(slow_answers, "KEPT_FOR", 300)
+    ours = shop.call_api("GET", path).json()
+    assert [p["slug"] for p in ours["projects"]] == ["shop"]
+    assert shop.call_api("GET", path, who=shop.people.other).json()["projects"] == []
+    opened("shop", *VIEWS)
+    assert shop.call_api("GET", path).json() == ours
+    assert shop.call_api("GET", f"{path}?period=24h").json()["period"] == "24h"
+
+
+@pytest.mark.parametrize("path", [ALL, "/console/usage"])
+def test_waiting_for_the_database_isnt_slow_work(shop, monkeypatch, path):  # noqa: F811
+    now = [0.0]
+    monkeypatch.setattr(slow_answers, "monotonic", lambda: now[0])
+    monkeypatch.setattr(slow_answers, "KEPT_FOR", 300)
+    monkeypatch.setattr(slow_answers, "_kept", {})
+
+    async def waits(self):
+        now[0] += 5
+
+    monkeypatch.setattr(ConsoleService, "refresh_index", waits)
+    shop.call_api("GET", path)
+    assert not slow_answers._kept
 
 
 def test_all_apps_has_one_nobody_opened_a_project_for_yet(shop):  # noqa: F811

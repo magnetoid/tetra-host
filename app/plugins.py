@@ -62,6 +62,8 @@ class Contributes:
     # What services use: on a project's Overview about all of them, on an app's about that one, and
     # in every environment except previews. The other cards are only for production.
     use_cards: tuple[Item, ...] = ()
+    # Numbers on Projects: one column of the list, and up to two totals above it.
+    project_numbers: tuple[Item, ...] = ()
     # The tabs of one domain's page.
     domain_tabs: tuple[Item, ...] = ()
     team_settings: tuple[Item, ...] = ()

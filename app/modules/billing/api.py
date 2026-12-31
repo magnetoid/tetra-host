@@ -29,6 +29,7 @@ from app.modules.billing.service import BillingService, compute_resale_cents
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.services.audit import record
+from app.services.slow_answers import kept_when_slow
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -43,7 +44,9 @@ async def api_console_usage(
 ) -> MeasuredUseOut:
     """What the team's apps and databases really use, by project (24h, 7d or 30d; anything else is 7d)."""
     await console.refresh_index()
-    return await measured_use(session, console.team, period)
+    # Anything else is the usual period, so whatever is typed in the address can't fill the memory.
+    asked = period if period in ("24h", "30d") else "7d"
+    return await kept_when_slow(("usage", console.team, asked), lambda: measured_use(session, console.team, asked))
 
 
 @router.get("/console/projects/{slug}/cards/usage", response_model=UseCardOut, dependencies=_USAGE)

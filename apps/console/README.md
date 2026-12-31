@@ -122,6 +122,12 @@ A plugin whose things belong to a project, such as mail domains or buckets, name
 `overview_services`: where they are read, one row for each, and what to say when there are none. The list and the map
 show the same rows; `onMap` says whether each is a card too.
 
+### Numbers on Projects
+
+A plugin that counts something for each project names a source under `project_numbers`: where it is read, and what it
+says. Each is a column of the list, up to two totals above it, and a way to sort. They arrive after the list. A project
+the plugin knows nothing about has no row, which shows as a dash. 0 is shown as 0.
+
 ### The map
 
 `src/plugins/core/map-screen.tsx` puts the cards together on the server, `map-canvas.tsx` draws them in the browser, and

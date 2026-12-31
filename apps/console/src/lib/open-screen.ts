@@ -1,5 +1,6 @@
 import { createElement, type ComponentType, type ReactElement } from "react"
 
+import type { NumberSource } from "@/components/project/number-source"
 import type { Capabilities, Item, Place } from "@/contract/plugins"
 import {
   screenFor,
@@ -20,7 +21,7 @@ type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
 type AppPlace = "app_tabs" | "app_settings" | "app_cards"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services" | "use_cards">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services" | "use_cards" | "project_numbers">, segment: string): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "team_settings" | "admin_sections", segment: string, props: SettingsScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "menu", segment: string, props: MenuScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
@@ -39,6 +40,14 @@ export function openScreen(capabilities: Capabilities, place: Place, segment: st
 export function serviceSources(capabilities: Capabilities): { item: Item; source: ServiceSource<unknown> }[] {
   return capabilities.items.overview_services.flatMap((item) => {
     const source = screenFor("overview_services", item.id)
+    return source ? [{ item, source }] : []
+  })
+}
+
+/** What the switched-on plugins count for each project, in their order. */
+export function numberSources(capabilities: Capabilities): { item: Item; source: NumberSource<unknown> }[] {
+  return capabilities.items.project_numbers.flatMap((item) => {
+    const source = screenFor("project_numbers", item.id)
     return source ? [{ item, source }] : []
   })
 }

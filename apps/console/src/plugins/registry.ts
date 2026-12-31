@@ -1,6 +1,7 @@
 import { Blocks, type LucideIcon } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 
+import type { NumberSource } from "@/components/project/number-source"
 import type { PluginCards, ServiceRow } from "@/components/project/service-group"
 import type { DomainEntry } from "@/contract/domains"
 import type { Place, Role } from "@/contract/plugins"
@@ -97,6 +98,7 @@ export type Screens = {
   app_settings?: Record<string, ComponentType<AppScreenProps>>
   app_cards?: Record<string, ComponentType<AppScreenProps>>
   use_cards?: Record<string, ComponentType<UseCardProps>>
+  project_numbers?: Record<string, NumberSource<unknown>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
   service_pages?: Record<string, ComponentType<ServicePageProps>>
 }

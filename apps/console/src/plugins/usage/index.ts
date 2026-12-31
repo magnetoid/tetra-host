@@ -3,6 +3,7 @@ import { Gauge, Layers, Sparkles } from "lucide-react"
 import type { Screens } from "../registry"
 import { CreditsScreen } from "./credits-screen"
 import { PlansScreen } from "./plans-screen"
+import { projectNumbers } from "./project-numbers"
 import { UsagePage } from "./usage-page"
 import { UseCard } from "./use-card"
 
@@ -14,6 +15,9 @@ export const screens: Screens = {
   },
   use_cards: {
     "usage.usage": UseCard,
+  },
+  project_numbers: {
+    "usage.memory": projectNumbers,
   },
   admin_sections: {
     "usage.plans": PlansScreen,

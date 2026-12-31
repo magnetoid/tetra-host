@@ -2,10 +2,13 @@
 
 import { FolderKanban } from "lucide-react"
 import Link from "next/link"
-import { Fragment, useState } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
+import { Fragment, useState, type CSSProperties } from "react"
 
+import type { ArrivedColumn, NumberColumn } from "@/components/project/number-source"
 import { mainAppOf, problemOf, toneOf, wordsOf } from "@/components/project/service-state"
 import { StatusDot } from "@/components/project/status-dot"
+import { useNumbers } from "@/components/project/use-numbers"
 import { useStaysCurrent } from "@/components/project/use-refresh-while"
 import { BandDates, VersionBand } from "@/components/project/version-band"
 import { NewMenu } from "@/components/shell/new-menu"
@@ -13,20 +16,49 @@ import { PageHeader } from "@/components/shell/page-header"
 import { Button } from "@/components/ui/button"
 import { Empty } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { PeriodNav } from "@/components/ui/period-nav"
+import { Select } from "@/components/ui/select"
+import type { AnalyticsPeriod } from "@/contract/analytics"
 import type { Item } from "@/contract/plugins"
 import type { ProjectSummary } from "@/contract/projects"
+import { USAGE_PERIODS } from "@/contract/usage"
 import { bandStart } from "@/lib/band"
 import { isRunning, versionName } from "@/lib/format"
 
-const COLUMNS =
-  "wide:grid-cols-[minmax(170px,1.1fr)_minmax(160px,1.5fr)_minmax(150px,1.2fr)] wide:gap-7"
+import { inOrder, NumberCell, NumberLine, NumberTotals } from "./project-numbers"
 
-export function ProjectList({ projects, newItems, now }: { projects: ProjectSummary[]; newItems: Item[]; now: string }) {
+const COLUMNS = "wide:grid-cols-(--columns) wide:gap-4 lg:gap-6"
+/** Beside the open menu a window of 821 pixels leaves 529 for a row. */
+const widths = (numbers: number) => ({
+  "--columns": `minmax(120px,1.1fr) minmax(80px,1.5fr) ${"minmax(72px,.7fr) ".repeat(numbers)}minmax(110px,1.2fr)`,
+}) as CSSProperties
+
+export function ProjectList({ projects, newItems, now, columns: asked, period }: {
+  projects: ProjectSummary[]
+  newItems: Item[]
+  now: string
+  /** What plugins count for each project. */
+  columns: NumberColumn[]
+  period: AnalyticsPeriod
+}) {
   const [query, setQuery] = useState("")
+  const path = usePathname()
+  const search = useSearchParams()
+  const columns = useNumbers(asked, period)
+  const by = columns.find((column) => column.segment === search.get("sort"))
   useStaysCurrent(projects.some((p) => p.busy || p.deployments.some(isRunning)))
   const wanted = query.trim().toLowerCase()
   const shown = projects.filter((p) => `${p.name}\n${p.address ?? ""}`.toLowerCase().includes(wanted))
   const today = new Date(now)
+
+  /** The server isn't asked: everything to sort by is here. */
+  function sortBy(segment: string) {
+    const address = new URLSearchParams(search)
+    if (segment === "name") address.delete("sort")
+    else address.set("sort", segment)
+    window.history.replaceState(null, "", address.size > 0 ? `${path}?${address}` : path)
+  }
+
   return (
     <>
       <PageHeader title="Projects">
@@ -50,16 +82,30 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
           A project holds one site or app and everything it needs.
         </Empty>
       ) : (
-        <>
+        <div style={widths(columns.length)}>
+          {columns.length > 0 && (
+            <div className="mb-8">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <PeriodNav href={by ? `${path}?sort=${by.segment}` : path} period={period} periods={USAGE_PERIODS} />
+                <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                  Sort by
+                  <Select value={by?.segment ?? "name"} className="text-foreground" onChange={(event) => sortBy(event.target.value)}>
+                    <option value="name">Name</option>
+                    {columns.map((column) => <option key={column.segment} value={column.segment}>{column.label}</option>)}
+                  </Select>
+                </label>
+              </div>
+              <NumberTotals columns={columns} />
+            </div>
+          )}
           <div className={`hidden px-2 pb-2 text-[13px] text-muted-foreground wide:grid ${COLUMNS}`} aria-hidden="true">
             <div>Project</div>
             <BandDates from={bandStart(today)} />
+            {columns.map((column) => <div key={column.segment}>{column.label}</div>)}
             <div>Last change</div>
           </div>
           <ul className="rows-arrive border-t border-border">
-            {shown.map((project) => (
-              <Row key={project.slug} project={project} now={today} />
-            ))}
+            {inOrder(shown, by).map((project) => <Row key={project.slug} project={project} now={today} columns={columns} />)}
           </ul>
           {shown.length === 0 ? (
             <p className="px-2 py-6 text-muted-foreground">No project matches that name.</p>
@@ -68,13 +114,13 @@ export function ProjectList({ projects, newItems, now }: { projects: ProjectSumm
               Each band is one version and how long it was live. Blue is live now, red is a deployment that failed.
             </p>
           )}
-        </>
+        </div>
       )}
     </>
   )
 }
 
-function Row({ project, now }: { project: ProjectSummary; now: Date }) {
+function Row({ project, now, columns }: { project: ProjectSummary; now: Date; columns: ArrivedColumn[] }) {
   const main = mainAppOf(project)
   const latest = project.deployments.find((d) => d.status !== "cancelled")
   const empty = !latest && project.state === "empty"
@@ -93,6 +139,7 @@ function Row({ project, now }: { project: ProjectSummary; now: Date }) {
         {project.address && <div className="truncate pl-4 text-[13px] text-muted-foreground">{project.address}</div>}
       </div>
       <VersionBand deployments={project.deployments} now={now} size="small" />
+      {columns.map((column) => <NumberCell key={column.segment} column={column} project={project.slug} />)}
       <div className="min-w-0">
         {latest && <div className="truncate">{versionName(latest)}</div>}
         <div className="text-[13px] wrap-anywhere text-muted-foreground">
@@ -103,6 +150,7 @@ function Row({ project, now }: { project: ProjectSummary; now: Date }) {
         {project.problems.filter((p) => !p.main).map((p) => (
           <div key={`${p.ref} ${p.what}`} className="text-[13px] wrap-anywhere text-status-err">{problemOf(p)}</div>
         ))}
+        {columns.length > 0 && <NumberLine columns={columns} project={project.slug} />}
       </div>
     </li>
   )
