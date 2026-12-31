@@ -17,6 +17,7 @@ from app.models import (
     WorkspaceApp,
 )
 from app.modules.analytics import service
+from app.services import slow_answers
 from app.services.cloudflare import CloudflareClient
 from app.services.http import ProviderAPIError
 from tests.deploy_fakes import host  # noqa: F401
@@ -192,6 +193,18 @@ def test_all_apps_shows_only_the_own_team(shop):  # noqa: F811
     seen = shop.call_api("GET", ALL, who=shop.people.other).json()
     assert (seen["projects"], seen["visitors"], seen["pageviews"]) == ([], 0, 0)
     assert shop.call_api("GET", ALL).json()["pageviews"] == 5
+
+
+@pytest.mark.parametrize("path", [ALL, "/console/usage"])
+def test_a_kept_answer_is_only_for_the_team_that_asked(shop, monkeypatch, path):  # noqa: F811
+    monkeypatch.setattr(slow_answers, "SLOW", -1)
+    monkeypatch.setattr(slow_answers, "KEPT_FOR", 300)
+    ours = shop.call_api("GET", path).json()
+    assert [p["slug"] for p in ours["projects"]] == ["shop"]
+    assert shop.call_api("GET", path, who=shop.people.other).json()["projects"] == []
+    opened("shop", *VIEWS)
+    assert shop.call_api("GET", path).json() == ours
+    assert shop.call_api("GET", f"{path}?period=24h").json()["period"] == "24h"
 
 
 def test_all_apps_has_one_nobody_opened_a_project_for_yet(shop):  # noqa: F811

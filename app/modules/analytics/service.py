@@ -129,38 +129,48 @@ class AnalyticsService:
         }
         if not sites:
             return found
+        # Read once: working out where visits start and end is most of the work.
         views = _views(sites, span)
-        totals = select(
-            views.c.site_id, func.count(), func.count(views.c.visitor.distinct()),
-            func.sum(_one(views.c.starts)), func.sum(_one(views.c.starts & views.c.ends)),
-            func.sum(case((views.c.starts, 0), else_=views.c.at - views.c.before)),
-        ).group_by(views.c.site_id)
-        for site, pages, visitors, visits, bounces, seconds in await self.session.execute(totals):
-            seen = found[site]
-            seen.pageviews, seen.visitors, seen.visits = pages, visitors, int(visits)
-            seen.bounces, seen.seconds = int(bounces), int(seconds)
         part = views.c.at // span.unit
         parts = select(
-            views.c.site_id, part, func.count(), func.sum(_one(views.c.starts))
+            views.c.site_id, part, func.count(),
+            func.sum(_one(views.c.starts)), func.sum(_one(views.c.starts & views.c.ends)),
+            func.sum(case((views.c.starts, 0), else_=views.c.at - views.c.before)),
         ).group_by(views.c.site_id, part)
-        for site, at, pages, visits in await self.session.execute(parts):
+        for site, at, pages, visits, bounces, seconds in await self.session.execute(parts):
+            seen = found[site]
+            seen.pageviews += pages
+            seen.visits += int(visits)
+            seen.bounces += int(bounces)
+            seen.seconds += int(seconds)
             # A view may be saved for the next hour while this one is read.
             if 0 <= (place := int(at) - span.first) < span.count:
-                found[site].pageviews_by[place] = pages
-                found[site].visits_by[place] = int(visits)
-        hours = await self.session.scalars(
-            select(AppRequests).where(
-                AppRequests.site_id.in_(sites), AppRequests.hour >= span.start // HOUR
-            )
+                seen.pageviews_by[place] = pages
+                seen.visits_by[place] = int(visits)
+        visitors = (
+            select(PageView.site_id, func.count(PageView.visitor.distinct()))
+            .where(PageView.site_id.in_(sites), PageView.at >= span.start)
+            .group_by(PageView.site_id)
         )
-        for row in hours:
-            seen = found[row.site_id]
-            seen.requests += row.requests
-            seen.robots += row.robots
-            seen.failed += row.failed
-            seen.bytes += row.bytes
-            if 0 <= (place := row.hour * HOUR // span.unit - span.first) < span.count:
-                seen.requests_by[place] += row.requests
+        for site, count in await self.session.execute(visitors):
+            found[site].visitors = count
+        part = AppRequests.hour * HOUR // span.unit
+        served = (
+            select(
+                AppRequests.site_id, part, func.sum(AppRequests.requests), func.sum(AppRequests.robots),
+                func.sum(AppRequests.failed), func.sum(AppRequests.bytes),
+            )
+            .where(AppRequests.site_id.in_(sites), AppRequests.hour >= span.start // HOUR)
+            .group_by(AppRequests.site_id, part)
+        )
+        for site, at, requests, robots, failed, size in await self.session.execute(served):
+            seen = found[site]
+            seen.requests += int(requests)
+            seen.robots += int(robots)
+            seen.failed += int(failed)
+            seen.bytes += int(size)
+            if 0 <= (place := int(at) - span.first) < span.count:
+                seen.requests_by[place] = int(requests)
         return found
 
     async def _top_pages(self, site: str, span: Span) -> list[dict[str, Any]]:

@@ -83,6 +83,14 @@ def _no_dns(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _nothing_is_slow(monkeypatch):
+    """On a busy computer everything takes long, and a test would read what an earlier question got."""
+    from app.services import slow_answers
+
+    monkeypatch.setattr(slow_answers, "KEPT_FOR", 0)
+
+
+@pytest.fixture(autouse=True)
 def _empty_server(request, monkeypatch):
     """Nothing runs on the server that the panel didn't start, no image has labels, and nobody asks a
     real Docker about it. Tests of these questions, and those with a real Docker, use the real ones."""
