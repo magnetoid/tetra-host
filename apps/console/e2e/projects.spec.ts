@@ -30,8 +30,7 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a tablet", 834,
       await page.reload()
       await expect(page.getByLabel("Sort by")).toHaveValue("memory")
       await expect(page.getByRole("link", { name: "30 days" })).toHaveAttribute("aria-current", "page")
-      // By name it would be Atlas Docs.
-      await expect(rows(page).getByRole("link").first()).toHaveText("Harbor Cafe")
+      await expect(rows(page).getByRole("link")).toHaveText(["Atlas Docs", "Harbor Cafe", "Old Journal", "Field Notes", "Spring Campaign"])
       await expectGood(page)
 
       await all(page).getByRole("link", { name: "Memory" }).click()
