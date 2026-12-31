@@ -1,7 +1,6 @@
 """What the check lets through, as Compose itself reads it. Nothing is started."""
 
 import json
-import os
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +13,7 @@ from app.services.app_catalog import (
     refused_templates,
     render_service_vars,
 )
+from app.services.child_env import child_env
 from app.services.compose_guard import _HARMLESS_FILES
 
 # Offered, and still Compose refuses them. The list may only get shorter.
@@ -31,7 +31,7 @@ WRITTEN_FOR_ANOTHER_PANEL = {
 def _compose(*args: str, text: str = "") -> subprocess.CompletedProcess:
     return subprocess.run(
         ["docker", "compose", *args], input=text, capture_output=True, text=True, timeout=60, check=False,
-        env={**os.environ, **render_service_vars(text, domain="app.example.com")},
+        env=child_env(render_service_vars(text, domain="app.example.com")),
     )
 
 
@@ -47,10 +47,15 @@ def outside(text: str) -> list[str] | None:
     found = []
     for service in json.loads(answer.stdout)["services"].values():
         for mount in service.get("volumes") or []:
-            if mount["type"] not in ("volume", "tmpfs") and mount["source"] not in _HARMLESS_FILES:
+            harmless = mount.get("source") in _HARMLESS_FILES and mount.get("read_only")
+            if mount["type"] not in ("volume", "tmpfs") and not harmless:
                 found.append(mount["source"])
         found += [name for name in service.get("volumes_from") or [] if name.startswith("container:")]
         found += [label for label in service.get("labels") or {} if label.lower().startswith("tetra")]
+        if (driver := (service.get("logging") or {}).get("driver")) not in (None, "json-file", "local", "none"):
+            found.append(driver)
+        if "devices" in json.dumps(service.get("deploy") or {}):
+            found.append("devices")
     return found
 
 
@@ -61,6 +66,9 @@ def outside(text: str) -> list[str] | None:
         'volumes: ["a:../../../etc:/x"]',
         'volumes_from: ["${X:-container:other-db-1}"]',
         'labels: ["${X:-tetra}=http://bank.example"]',
+        'volumes: [{target: /x, !!binary "dHlwZQ==": bind, !!binary "c291cmNl": /}]',
+        'volumes: ["/etc/localtime:/x"]',
+        "logging: {driver: syslog}",
     ],
 )
 def test_compose_shows_what_is_outside(option):

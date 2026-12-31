@@ -21,7 +21,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 
-from app.services.compose_guard import SafeLoader, why_refused
+from app.services.compose_guard import UNREADABLE, SafeLoader, why_refused
 
 CATALOG_PATH = Path(__file__).resolve().parents[1] / "catalog" / "templates.json"
 
@@ -159,7 +159,7 @@ def normalize_compose_for_engine(compose_yaml: str) -> str:
     """
     try:
         doc = yaml.load(compose_yaml, Loader=SafeLoader)  # noqa: S506
-    except yaml.YAMLError:
+    except UNREADABLE:
         return compose_yaml
     if not isinstance(doc, dict) or not isinstance(doc.get("services"), dict):
         return compose_yaml
@@ -174,10 +174,7 @@ def normalize_compose_for_engine(compose_yaml: str) -> str:
             service["restart"] = RESTART
         if isinstance(service.get("volumes"), list):
             service["volumes"] = [_as_volume(entry) for entry in service["volumes"]]
-        for entry in service.get("volumes") or []:
-            name = _referenced_volume_name(entry)
-            if name:
-                referenced.add(name)
+            referenced.update(name for entry in service["volumes"] if (name := _referenced_volume_name(entry)))
 
     if referenced:
         declared = doc.get("volumes")

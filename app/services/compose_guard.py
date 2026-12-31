@@ -28,10 +28,20 @@ _SERVICE_OPTIONS = frozenset(
 # the app reaches.
 _WITH_VARIABLES = frozenset(
     {
-        "image", "environment", "command", "entrypoint", "healthcheck", "ports", "mem_limit",
-        "pids_limit",
+        "image", "environment", "command", "entrypoint", "healthcheck", "ports", "expose", "user",
+        "restart", "cpus", "mem_limit", "pids_limit", "shm_size",
     }
 )  # fmt: skip
+_MOUNT_OPTIONS = frozenset({"type", "source", "target", "read_only", "volume", "tmpfs", "is_directory"})
+# The server's own daemon writes the log, and others than these connect to addresses or read files.
+_LOG_DRIVERS = frozenset({"json-file", "local", "none"})
+_LOG_OPTIONS = frozenset({"max-size", "max-file", "compress"})
+_DEPLOY_OPTIONS = frozenset(
+    {"mode", "replicas", "resources", "restart_policy", "update_config", "rollback_config"}
+)
+_RESOURCES = frozenset({"cpus", "memory", "pids"})
+# The largest template has fewer than a thousand.
+_LARGEST = 20_000
 _TOP_OPTIONS = frozenset({"services", "volumes", "networks", "version", "name"})
 # Docker gives most of these by itself. None of them reaches outside the container.
 _CAPABILITIES = frozenset(
@@ -44,6 +54,30 @@ _CAPABILITIES = frozenset(
 _HARMLESS_FILES = frozenset({"/etc/localtime", "/etc/timezone", "/dev/urandom"})
 _VOLUME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 _WITH_DEFAULT = re.compile(r"\$\{\w+:?-([^{}]*)\}")
+
+
+# What can't be read as YAML. A date that doesn't exist is a ValueError.
+UNREADABLE = (yaml.YAMLError, ValueError, RecursionError)
+
+
+def _is_plain(doc: Any) -> bool:
+    """Only text, numbers, lists and mappings, and not endless. Compose makes text of what YAML calls
+    binary, and a few lines that repeat each other can stand for millions."""
+    left, seen = [doc], 0
+    while left:
+        item = left.pop()
+        seen += 1
+        if seen + len(left) > _LARGEST:
+            return False
+        if isinstance(item, dict):
+            if not all(isinstance(key, (str, int, float)) for key in item):
+                return False
+            left.extend(item.values())
+        elif isinstance(item, list):
+            left.extend(item)
+        elif item is not None and not isinstance(item, (str, int, float)):
+            return False
+    return True
 
 
 def _list(value: Any) -> list[Any]:
@@ -66,11 +100,15 @@ def _filled(value: Any) -> str:
 
 def _refuse_mount(volume: Any) -> str | None:
     if isinstance(volume, dict):
+        if unknown := sorted(str(option) for option in volume if option not in _MOUNT_OPTIONS):
+            return f"it mounts a folder with options that aren't allowed here ({', '.join(unknown)})"
+        read_only = volume.get("read_only") is True
         source, kind = _filled(volume.get("source") or ""), str(volume.get("type") or "volume")
     else:
-        source, separator, _ = _filled(volume).partition(":")
+        source, separator, rest = _filled(volume).partition(":")
         if not separator:
             return None  # Only a place inside the container.
+        read_only = "ro" in rest.partition(":")[2].split(",")
         # Compose takes one letter for a drive of Windows, and what follows for a folder.
         kind = "bind" if len(source) == 1 else "volume"
     if "docker.sock" in source or "podman.sock" in source:
@@ -79,9 +117,34 @@ def _refuse_mount(volume: Any) -> str | None:
         return None
     if kind == "volume" and _VOLUME.fullmatch(source):
         return None
-    if posixpath.normpath(source) in _HARMLESS_FILES:
+    if posixpath.normpath(source) in _HARMLESS_FILES and read_only:
         return None
     return f"it asks for a folder of the server ({source})"
+
+
+def _refuse_logging(logging: Any) -> str | None:
+    if not isinstance(logging, dict) or not isinstance(logging.get("options") or {}, dict):
+        return "the way it writes its log can't be read"
+    driver = logging.get("driver") or "json-file"
+    if driver not in _LOG_DRIVERS or set(logging) - {"driver", "options"}:
+        return f"it sends its log in a way that isn't allowed here ({driver})"
+    if unknown := sorted(str(o) for o in logging.get("options") or {} if o not in _LOG_OPTIONS):
+        return f"it sets options of its log that aren't allowed here ({', '.join(unknown)})"
+    return None
+
+
+def _refuse_deploy(deploy: Any) -> str | None:
+    if not isinstance(deploy, dict) or not isinstance(deploy.get("resources") or {}, dict):
+        return "its deploy options can't be read"
+    unknown = {option for option in deploy if option not in _DEPLOY_OPTIONS}
+    for kind, resources in (deploy.get("resources") or {}).items():
+        if kind not in ("limits", "reservations") or not isinstance(resources or {}, dict):
+            unknown.add(kind)
+        else:
+            unknown |= {option for option in resources or {} if option not in _RESOURCES}
+    if unknown:
+        return f"it uses deploy options that aren't allowed here ({', '.join(sorted(map(str, unknown)))})"
+    return None
 
 
 def _refuse_service(service: dict[str, Any], names: set[str]) -> str | None:
@@ -94,9 +157,11 @@ def _refuse_service(service: dict[str, Any], names: set[str]) -> str | None:
         if mode not in ("none", "bridge", *(f"service:{name}" for name in names)):
             return "it asks for the server's own network"
     for name in _list(service.get("volumes_from")):
-        if re.sub(r":r[ow]$", "", str(name)) not in names:
+        if str(name).startswith("container:") or re.sub(r":r[ow]$", "", str(name)) not in names:
             return "it uses volumes_from of another app"
-    for volume in _list(service.get("volumes")):
+    if not isinstance(service.get("volumes") or [], list):
+        return "its volumes can't be read"
+    for volume in service.get("volumes") or []:
         if isinstance(volume, dict) and "content" in volume:
             return "it brings a file of its own, which the panel can't place yet"
         if reason := _refuse_mount(volume):
@@ -109,9 +174,16 @@ def _refuse_service(service: dict[str, Any], names: set[str]) -> str | None:
         if str(option).replace("=", ":") not in ("no-new-privileges", "no-new-privileges:true"):
             return f"it switches off a protection of the server ({option})"
     # The router reads its addresses from these.
-    for label in service.get("labels") or []:
-        if str(label).lower().startswith("tetra"):
+    labels = service.get("labels") or []
+    if not isinstance(labels, (dict, list)):
+        return "its labels can't be read"
+    for label in labels:
+        if str(label).strip().lower().startswith("tetra"):
             return "it sets an address in the router by itself"
+    if service.get("logging") is not None and (reason := _refuse_logging(service["logging"])):
+        return reason
+    if service.get("deploy") is not None and (reason := _refuse_deploy(service["deploy"])):
+        return reason
     for option, value in service.items():
         if option not in _WITH_VARIABLES and _has_variable(value):
             return f"it uses a variable where none is allowed ({option})"
@@ -121,6 +193,9 @@ def _refuse_service(service: dict[str, Any], names: set[str]) -> str | None:
 def _refuse_shared(kind: str, items: Any) -> str | None:
     """A volume or network with a name of its own can be somebody else's."""
     for name, options in (items or {}).items():
+        # That of the app "x" would be the main network of an app that is called "x_name".
+        if kind == "network" and str(name).endswith("_default"):
+            return f"its network {name} could be another app's"
         if options:
             return f"it sets options of the {kind} {name}, which could be another app's"
     return None
@@ -137,7 +212,9 @@ def why_refused(compose_yaml: str) -> str | None:
     before the panel adds its own networks and labels."""
     try:
         doc = yaml.load(compose_yaml, Loader=SafeLoader)  # noqa: S506
-    except yaml.YAMLError:
+    except UNREADABLE:
+        return "its compose file can't be read"
+    if not _is_plain(doc):
         return "its compose file can't be read"
     services = doc.get("services") if isinstance(doc, dict) else None
     if not isinstance(services, dict) or not services:
