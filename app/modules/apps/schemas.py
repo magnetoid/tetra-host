@@ -52,3 +52,54 @@ class AppComputeResponse(BaseModel):
     samples: list[AppComputeSample] = []
     cpu_percent: float = 0.0  # summed across the app's containers
     mem_used_mb: float = 0.0
+
+
+class MarketplaceEntry(BaseModel):
+    """One app, whatever number of kinds it comes in."""
+
+    id: str
+    name: str
+    description: str = ""
+    category: str
+    tags: list[str] = []
+    # A file name under the console's /catalog/logos/, or "".
+    logo: str = ""
+    popular: bool = False
+
+
+class MarketplaceList(BaseModel):
+    categories: list[str]
+    apps: list[MarketplaceEntry]
+
+
+class AppPart(BaseModel):
+    name: str
+    image: str
+    # Empty when it's whatever is newest on the day of the installation.
+    version: str = ""
+
+
+class AppPort(BaseModel):
+    """A port of the server that the app opens. ``server`` is null when Docker picks a free one."""
+
+    server: int | None
+    app: int
+    protocol: str = "tcp"
+
+
+class MarketplaceKind(BaseModel):
+    """``slug`` is what `POST /apps/install` takes."""
+
+    slug: str
+    label: str = ""
+    recommended: bool = False
+    parts: list[AppPart]
+    # The most that all parts together may take, by the team's plan.
+    memory_mb: int
+    ports: list[AppPort] = []
+
+
+class MarketplaceApp(MarketplaceEntry):
+    documentation: str = ""
+    source: str
+    kinds: list[MarketplaceKind]

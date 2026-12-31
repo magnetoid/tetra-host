@@ -95,7 +95,7 @@ def test_what_can_be_added_to_a_project():
     items = [i for p in registry.plugins() for i in p.meta.contributes.new_items]
     # Domains, mailboxes, storage and AI access aren't services with a page of their own.
     assert {i.id: i.in_project for i in items if i.in_project} == {
-        "core.project": "App from Git", "templates.template": "App from a template", "databases.database": "Database",
+        "core.project": "App from Git", "templates.template": "App from the marketplace", "databases.database": "Database",
     }
 
 
