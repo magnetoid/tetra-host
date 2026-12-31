@@ -42,6 +42,8 @@ _DEPLOY_OPTIONS = frozenset(
 _RESOURCES = frozenset({"cpus", "memory", "pids"})
 # The largest template has fewer than a thousand.
 _LARGEST = 20_000
+# Lists and mappings inside each other. How many Python itself takes depends on its version.
+_DEEPEST = 40
 _TOP_OPTIONS = frozenset({"services", "volumes", "networks", "version", "name"})
 # Docker gives most of these by itself. None of them reaches outside the container.
 _CAPABILITIES = frozenset(
@@ -63,18 +65,18 @@ UNREADABLE = (yaml.YAMLError, ValueError, RecursionError)
 def _is_plain(doc: Any) -> bool:
     """Only text, numbers, lists and mappings, and not endless. Compose makes text of what YAML calls
     binary, and a few lines that repeat each other can stand for millions."""
-    left, seen = [doc], 0
+    left, seen = [(doc, 0)], 0
     while left:
-        item = left.pop()
+        item, depth = left.pop()
         seen += 1
-        if seen + len(left) > _LARGEST:
+        if seen + len(left) > _LARGEST or depth > _DEEPEST:
             return False
         if isinstance(item, dict):
             if not all(isinstance(key, (str, int, float)) for key in item):
                 return False
-            left.extend(item.values())
+            left.extend((value, depth + 1) for value in item.values())
         elif isinstance(item, list):
-            left.extend(item)
+            left.extend((value, depth + 1) for value in item)
         elif item is not None and not isinstance(item, (str, int, float)):
             return False
     return True

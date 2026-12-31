@@ -183,7 +183,10 @@ def normalize_compose_for_engine(compose_yaml: str) -> str:
         for name in referenced:
             declared.setdefault(name, {})
         doc["volumes"] = declared
-    return yaml.dump(doc, Dumper=_SafeDumper, sort_keys=False, default_flow_style=False)
+    try:
+        return yaml.dump(doc, Dumper=_SafeDumper, sort_keys=False, default_flow_style=False)
+    except RecursionError:  # Far too deep: ``why_refused`` says so.
+        return compose_yaml
 
 
 def services_that_stay_up(compose_yaml: str) -> set[str]:

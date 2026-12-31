@@ -178,6 +178,8 @@ def test_every_volume_of_an_offered_template_has_a_name_that_compose_takes():
         "user: 2001-99-99",
         'user: !!int "abc"',
         "command: &a {x: [*a]}",
+        "command: " + "[" * 100 + "]" * 100,
+        "command: " + "[" * 500 + "]" * 500,
         "command: " + "[" * 3000 + "]" * 3000,
     ],
 )
