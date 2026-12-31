@@ -114,7 +114,7 @@ class TeamConsoleService:
                 kind("project", "environment", "uptime"),
                 or_(target.in_(itself), *(target.startswith(f"{t}/", autoescape=True) for t in itself)),
             ),
-            and_(kind("app", "import"), target.in_([*stacks, *(f"{self.team}/{s}" for s in stacks)])),
+            and_(kind("app", "deploy", "deploy_hook", "preview", "import"), target.in_([*stacks, *(f"{self.team}/{s}" for s in stacks)])),
             and_(kind("database"), target.in_(databases)),
             and_(kind("domain"), target.in_(hostnames)),
         )

@@ -11,7 +11,6 @@ from sqlalchemy import select
 
 from app.models import (
     AppEnvVar,
-    AuditEvent,
     DeployHook,
     WorkspaceApp,
 )
@@ -23,12 +22,13 @@ from app.modules.deploys.app_settings import (
     shown,
 )
 from app.modules.deploys.hooks import DeployHooks
-from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables import AppVariables, NewValue
 from app.modules.deploys.variables_seen import waiting
 from app.modules.workspaces.references import ServiceReferences
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services import app_logs
 from app.services.app_origin import app_origin
+from app.services.audit import record
 from app.services.docker_engine import DockerEngineError
 from app.services.github_webhook import hook_url
 from app.services.secrets import decrypt
@@ -80,10 +80,9 @@ class AppPage:
                 raise WorkspaceError("Change these settings in the app this preview was made from.", 409)
         known = {fields[key]: value for key, value in changes.items() if key in fields}
         config: AppConfig = (
-            await settings.update(self.team, stack, known) if known else await settings.get(self.team, stack)
+            await settings.update(self.team, stack, known, by=self.console.admin)
+            if known else await settings.get(self.team, stack)
         )
-        if known:
-            self._audit("app.settings", stack, ", ".join(sorted(known)))
         values = shown(config)
         out = {key: str(values[field]) for key, field in fields.items()}
         if section == "git":
@@ -104,7 +103,7 @@ class AppPage:
             stack, git_url=config.repository, ref=config.branch,
             port=await settings.port(self.team, stack), previews=previews,
         )
-        self._audit("app.pushes.on", stack, "previews" if previews else "branch only")
+        record(self.session, self.console.admin, "app.pushes.on", stack, "previews" if previews else "branch only")
         await self.session.commit()
         return await self._pushes(stack), secret
 
@@ -113,7 +112,7 @@ class AppPage:
         await AppSettingsService(self.session).keep_source(self.team, stack)
         for hook in await self._hooks(stack):
             await self.session.delete(hook)
-        self._audit("app.pushes.off", stack, "")
+        record(self.session, self.console.admin, "app.pushes.off", stack)
         await self.session.commit()
         return await self.settings("git", {})
 
@@ -221,22 +220,19 @@ class AppPage:
                 select(AppEnvVar).where(AppEnvVar.tenant_id == self.team, AppEnvVar.project == stack)
             )
         }
-        for v in variables:
-            await AppVariables(self.session, self.team, stack).set(
-                v.key, v.value, is_secret=v.secret, is_build_time=build_time.get(v.key, False)
-            )
-        if variables:
-            self._audit("app.variables.set", stack, ", ".join(v.key for v in variables))
-            await self.session.flush()
+        await AppVariables(self.session, self.team, stack).change(
+            [NewValue(v.key, v.value, v.secret, build_time.get(v.key, False)) for v in variables],
+            by=self.console.admin,
+        )
+        await self.session.flush()
         return await self.variables()
 
     async def delete_variable(
         self, key: str
     ) -> view.VariablesOut:
         stack = await self._own_variables()
-        if not await AppVariables(self.session, self.team, stack).delete(key):
+        if not await AppVariables(self.session, self.team, stack).delete(key, by=self.console.admin):
             raise WorkspaceError("Variable not found.", 404)
-        self._audit("app.variables.remove", stack, key)
         await self.session.flush()
         return await self.variables()
 
@@ -247,12 +243,3 @@ class AppPage:
         if await app_origin(self.session, self.team, app.external_id) in ("imported", "template"):
             raise WorkspaceError("The variables of this app can't be changed here yet.", 409)
         return app.external_id
-
-    def _audit(self, action: str, stack: str, details: str) -> None:
-        self.session.add(
-            AuditEvent(
-                tenant_id=self.team or None,
-                actor_email=self.console.admin.email, action=action, target=f"{self.team}/{stack}",
-                details=details[:500],
-            )
-        )

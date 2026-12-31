@@ -1,6 +1,7 @@
 """Deployments of apps from Git: what a person, a push or the API can ask for.
 
-Each request writes a queued ``Deployment`` and answers with its id at once. The rest happens in the
+Each request writes a queued ``Deployment`` and answers with its id at once. ``by`` is the person who
+asked, for the audit log; a push has nobody. The rest happens in the
 background: ``work.py`` builds the image, ``taking_over.py`` puts it in the place of the version
 that runs, and the row says how far it is. Needs ``ENABLE_PROVIDER_ACTIONS``.
 """
@@ -15,12 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import PreviewEnv, TenantResource, WorkspaceApp
+from app.models import AdminUser, PreviewEnv, TenantResource, WorkspaceApp
 from app.models.deployment import (
     KIND_DEPLOYMENT,
     KIND_MADE_LIVE,
     KIND_ROLLBACK,
     STATUS_CANCELLED,
+    STATUS_ERROR,
     STATUS_QUEUED,
     STATUS_READY,
     Deployment,
@@ -28,7 +30,11 @@ from app.models.deployment import (
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP
 from app.modules.deploys import running
-from app.modules.deploys.app_settings import AppSettingsService, require_git_address
+from app.modules.deploys.app_settings import (
+    AppSettingsService,
+    require_git_address,
+    without_password,
+)
 from app.modules.deploys.records import (
     deployment_of,
     give_place_back,
@@ -40,6 +46,7 @@ from app.modules.deploys.tools import Tools
 from app.modules.deploys.work import DeploymentWork
 from app.modules.workspaces.service import WorkspaceService
 from app.services.app_origin import refuse_other_origins
+from app.services.audit import record
 from app.services.deployment_history import drop_other_hooks, forget_app
 from app.services.docker_engine import DockerEngineError, sanitize_project_name
 from app.services.placement import (
@@ -64,6 +71,17 @@ def preview_project_name(project: str, branch: str) -> str:
     return f"{name[:LONGEST_NAME - len(end) - 1].rstrip('-_')}-{end}".replace(STARTING, "-next-")
 
 
+def _name(by: AdminUser | None) -> str:
+    return by.full_name if by else ""
+
+
+def _written_down(
+    session: AsyncSession, by: AdminUser | None, action: str, stack: str, ref: str = "", commit: str = ""
+) -> None:
+    if by is not None:
+        record(session, by, action, stack, ", ".join(filter(None, (ref, commit[:7]))))
+
+
 class DeploysService:
     def __init__(self, request: Request | None = None) -> None:
         self.tools = Tools()
@@ -84,7 +102,7 @@ class DeploysService:
         name: str,
         port: int,
         environment_id: str | None = None,
-        started_by: str = "",
+        by: AdminUser | None = None,
     ) -> str:
         """Create + commit a queued Deployment, kick off the background build, return its id.
 
@@ -113,9 +131,10 @@ class DeploysService:
 
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
-                status=STATUS_QUEUED, port=port, started_by=started_by,
+                status=STATUS_QUEUED, port=port, started_by=_name(by),
             )
             session.add(deployment)
+            _written_down(session, by, "deploy.start", project, f"{without_password(git_url)}, {ref}")
             await session.flush()
             deployment_id = deployment.id
             if placement is not None:
@@ -134,7 +153,8 @@ class DeploysService:
         return deployment_id
 
     async def cancel_for_tenant(
-        self, tenant_id: str | None, deployment_id: str, *, wait_seconds: float = 10.0
+        self, tenant_id: str | None, deployment_id: str, *, by: AdminUser | None = None,
+        wait_seconds: float = 10.0,
     ) -> str:
         """Cancel a queued or building deploy and return its status afterwards.
 
@@ -158,6 +178,7 @@ class DeploysService:
                 running.mark_cancelled(
                     deployment, "no build was running (the panel restarted mid-deploy)"
                 )
+                _written_down(session, by, "deploy.cancel", deployment.project, deployment.ref)
                 await give_place_back(session, tenant_id, deployment.project)
                 return STATUS_CANCELLED
         if not running.may_be_cancelled(deployment_id):
@@ -177,11 +198,13 @@ class DeploysService:
                 # Cancelled before its first step ran, so the work never saw it.
                 running.mark_cancelled(deployment, "before the build started")
                 await give_place_back(session, tenant_id, deployment.project)
+            if deployment.status not in (STATUS_READY, STATUS_ERROR):  # It may have ended by itself.
+                _written_down(session, by, "deploy.cancel", deployment.project, deployment.ref)
             return deployment.status
 
     async def redeploy_for_tenant(
         self, tenant_id: str | None, *, git_url: str, ref: str, project: str, port: int,
-        commit: str = "", kind: str = KIND_DEPLOYMENT, started_by: str = "",
+        commit: str = "", kind: str = KIND_DEPLOYMENT, by: AdminUser | None = None,
     ) -> str:
         """Rebuild + redeploy an EXISTING app (webhook/manual redeploy).
 
@@ -197,9 +220,11 @@ class DeploysService:
             await refuse_other_origins(session, tenant_id, project, known=True)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,
-                status=STATUS_QUEUED, port=port, commit=commit, kind=kind, started_by=started_by,
+                status=STATUS_QUEUED, port=port, commit=commit, kind=kind, started_by=_name(by),
             )
             session.add(deployment)
+            action = "deploy.make_live" if kind == KIND_MADE_LIVE else "deploy.again"
+            _written_down(session, by, action, project, ref, commit)
             await session.flush()
             deployment_id = deployment.id
         running.start(
@@ -212,7 +237,7 @@ class DeploysService:
         return deployment_id
 
     async def deploy_again(
-        self, tenant_id: str | None, project: str, *, commit: str = "", started_by: str = ""
+        self, tenant_id: str | None, project: str, *, commit: str = "", by: AdminUser | None = None
     ) -> str:
         """Deploy an app that is already there, from its own Git settings. With ``commit`` one
         that was deployed before, else the newest of its branch. Also for an app whose first
@@ -242,21 +267,20 @@ class DeploysService:
         if preview is not None:
             deployment_id, _ = await self.deploy_preview_for_tenant(
                 tenant_id, git_url=config.repository, branch=preview.branch,
-                project=preview.project, port=port, commit=commit, started_by=started_by,
+                project=preview.project, port=port, commit=commit, by=by,
             )
             return deployment_id
         ref = earlier.ref if earlier else config.branch
         if reserved:
             return await self.redeploy_for_tenant(
                 tenant_id, git_url=config.repository, ref=ref, project=project, port=port,
-                commit=commit, started_by=started_by,
+                commit=commit, by=by,
             )
         return await self._first_deploy_again(
-            tenant_id, project, git_url=config.repository, ref=ref, port=port, commit=commit,
-            started_by=started_by,
+            tenant_id, project, git_url=config.repository, ref=ref, port=port, commit=commit, by=by,
         )
 
-    async def make_live(self, tenant_id: str | None, preview_project: str, *, started_by: str = "") -> str:
+    async def make_live(self, tenant_id: str | None, preview_project: str, *, by: AdminUser | None = None) -> str:
         """Build the commit of a preview again for its app. Not the preview's image: settings and
         variables can differ."""
         self._require_actions()
@@ -278,12 +302,12 @@ class DeploysService:
             port = await settings.port(tenant_id, project)
         return await self.redeploy_for_tenant(
             tenant_id, git_url=config.repository, ref=preview.branch, project=project, port=port,
-            commit=commit, kind=KIND_MADE_LIVE, started_by=started_by,
+            commit=commit, kind=KIND_MADE_LIVE, by=by,
         )
 
     async def _first_deploy_again(
         self, tenant_id: str | None, project: str, *, git_url: str, ref: str, port: int,
-        commit: str, started_by: str,
+        commit: str, by: AdminUser | None,
     ) -> str:
         """The first deployment failed and gave its place back, so take one again."""
         async with session_scope() as session:
@@ -296,9 +320,10 @@ class DeploysService:
                 raise DockerEngineError(message="App not found.", code=404)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref, commit=commit,
-                status=STATUS_QUEUED, port=port, started_by=started_by,
+                status=STATUS_QUEUED, port=port, started_by=_name(by),
             )
             session.add(deployment)
+            _written_down(session, by, "deploy.again", project, ref, commit)
             await session.flush()
             deployment_id = deployment.id
         running.start(
@@ -316,7 +341,7 @@ class DeploysService:
             raise DockerEngineError(message="A deployment is already running.", code=409)
 
     async def rollback_for_tenant(
-        self, tenant_id: str | None, deployment_id: str, *, started_by: str = ""
+        self, tenant_id: str | None, deployment_id: str, *, by: AdminUser | None = None
     ) -> str:
         """Instant rollback: redeploy a PRIOR successful deployment's image, no rebuild.
 
@@ -344,10 +369,11 @@ class DeploysService:
                 ref=target.ref, status=STATUS_QUEUED, port=target.port,
                 image=target.image, commit=target.commit, builder=target.builder,
                 kind=KIND_ROLLBACK, commit_message=target.commit_message,
-                commit_author=target.commit_author, started_by=started_by,
+                commit_author=target.commit_author, started_by=_name(by),
                 variables_seen=target.variables_seen,
             )
             session.add(new_deployment)
+            _written_down(session, by, "deploy.rollback", target.project, commit=target.commit)
             await session.flush()
             new_id = new_deployment.id
             project, image, port = target.project, target.image, target.port
@@ -361,7 +387,7 @@ class DeploysService:
     # ── Preview environments (per-branch ephemeral stacks) ─────────────────
     async def deploy_preview_for_tenant(
         self, tenant_id: str | None, *, git_url: str, branch: str, project: str, port: int,
-        commit: str = "", started_by: str = "",
+        commit: str = "", by: AdminUser | None = None,
     ) -> tuple[str, str]:
         """Deploy (or refresh) the preview environment for ``branch`` of ``project``.
 
@@ -417,9 +443,10 @@ class DeploysService:
                 session.add(preview)
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=stack, git_url=git_url, ref=branch,
-                status=STATUS_QUEUED, port=port, commit=commit, started_by=started_by,
+                status=STATUS_QUEUED, port=port, commit=commit, started_by=_name(by),
             )
             session.add(deployment)
+            _written_down(session, by, "deploy.again", stack, branch, commit)
             await session.flush()
             preview.last_deployment_id = deployment.id
             deployment_id = deployment.id
@@ -468,7 +495,9 @@ class DeploysService:
             return
         await self.tools.engine.remove_stack(stack, volumes=True)
 
-    async def remove_previews(self, session: AsyncSession, previews: list[PreviewEnv]) -> None:
+    async def remove_previews(
+        self, session: AsyncSession, previews: list[PreviewEnv], *, by: AdminUser | None = None
+    ) -> None:
         """Off the server and out of the project, each one saved at once: who removes an app goes on
         with Docker, and nobody else could save meanwhile. An app that is removed takes all of its own
         along: without its push hook nothing else would ever stop them. Call with nothing written in
@@ -493,6 +522,7 @@ class DeploysService:
                     )
                 )
                 await session.delete(preview)
+                _written_down(session, by, "preview.delete", stack)
                 await session.commit()
 
     async def teardown_preview_for_branch(
@@ -507,14 +537,16 @@ class DeploysService:
             preview_id = preview.id
         return await self.delete_preview_for_tenant(tenant_id, preview_id)
 
-    async def delete_preview_for_tenant(self, tenant_id: str | None, preview_id: str) -> bool:
+    async def delete_preview_for_tenant(
+        self, tenant_id: str | None, preview_id: str, *, by: AdminUser | None = None
+    ) -> bool:
         """Tear down a preview by id (console/CLI delete path), tenant-scoped."""
         self._require_actions()
         async with session_scope() as session:
             preview = await session.get(PreviewEnv, preview_id)
             if preview is None or preview.tenant_id != (tenant_id or ""):
                 return False
-            await self.remove_previews(session, [preview])
+            await self.remove_previews(session, [preview], by=by)
         return True
 
 

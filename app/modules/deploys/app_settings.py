@@ -9,9 +9,10 @@ from urllib.parse import urlsplit, urlunsplit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AppSettings, DeployHook, Deployment
+from app.models import AdminUser, AppSettings, DeployHook, Deployment
 from app.models.deployment import KIND_DEPLOYMENT
 from app.modules.deploys.records import live_version
+from app.services.audit import record
 from app.services.builder import BuildOptions, is_git_address
 from app.services.docker_engine import DockerEngineError
 from app.services.health import DEFAULT_SECONDS
@@ -124,8 +125,9 @@ class AppSettingsService:
         return AppConfig(**saved)
 
     async def update(
-        self, tenant_id: str | None, project: str, changes: dict[str, str | int]
+        self, tenant_id: str | None, project: str, changes: dict[str, str | int], *, by: AdminUser
     ) -> AppConfig:
+        before = await self.get(tenant_id, project)
         cleaned = {name: clean_setting(name, value) for name, value in changes.items()}
         row = await self._row(tenant_id, project)
         if row is None:
@@ -137,6 +139,8 @@ class AppSettingsService:
         config = await self.get(tenant_id, project)
         if {"repository", "branch"} & cleaned.keys():
             await self._move_hooks(tenant_id, project, config)
+        if changed := [name for name in sorted(cleaned) if getattr(before, name) != getattr(config, name)]:
+            record(self.session, by, "app.settings", project, ", ".join(changed))
         return config
 
     async def keep_source(self, tenant_id: str | None, project: str) -> AppConfig:

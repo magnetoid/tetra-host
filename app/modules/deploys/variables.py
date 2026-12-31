@@ -1,16 +1,18 @@
 """An app's environment variables. Their values are encrypted in the database."""
 
 import re
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AppEnvVar
+from app.models import AdminUser, AppEnvVar
 from app.modules.workspaces.references import (
     ServiceReferenceError,
     ServiceReferences,
     find_references,
 )
+from app.services.audit import record
 from app.services.docker_engine import DockerEngineError
 from app.services.secrets import can_read, decrypt, encrypt
 
@@ -21,6 +23,14 @@ _NOT_FOR_BUILDS = {"NIXPACKS_CONFIG_FILE"}
 
 class VariablesProblem(DockerEngineError):
     """A version can't start, because one of its variables has no value."""
+
+
+@dataclass(frozen=True, slots=True)
+class NewValue:
+    key: str
+    value: str
+    is_secret: bool = False
+    is_build_time: bool = False
 
 
 class AppVariables:
@@ -35,11 +45,20 @@ class AppVariables:
         )
         return list(rows.all())
 
+    async def change(self, variables: list[NewValue], *, by: AdminUser) -> None:
+        """Somebody saves these; the others stay. Only those that are different now count as a change."""
+        changed = [
+            v.key for v in variables
+            if await self.set(v.key, v.value, is_secret=v.is_secret, is_build_time=v.is_build_time)
+        ]
+        if changed:
+            record(self.session, by, "app.variables.set", self.project, ", ".join(changed))
+
     async def set(
         self, key: str, value: str, *, is_secret: bool = False, is_build_time: bool = False
-    ) -> None:
-        """Add it, or change the one with this name. It may name another service's value, which has
-        to exist."""
+    ) -> bool:
+        """Add it, or change the one with this name; whether that made a difference. It may name another
+        service's value, which has to exist."""
         existing = await self._one(key)
         try:
             await ServiceReferences(self.session).check(self.tenant_id, self.project, value)
@@ -48,14 +67,21 @@ class AppVariables:
         if existing is None:
             existing = AppEnvVar(tenant_id=self.tenant_id or "", project=self.project, key=key)
             self.session.add(existing)
+        elif (
+            can_read(existing.value) and decrypt(existing.value) == value
+            and (existing.is_secret, existing.is_build_time) == (is_secret, is_build_time)
+        ):
+            return False
         existing.value = encrypt(value)
         existing.is_secret, existing.is_build_time = is_secret, is_build_time
+        return True
 
-    async def delete(self, key: str) -> bool:
+    async def delete(self, key: str, *, by: AdminUser) -> bool:
         existing = await self._one(key)
         if existing is None:
             return False
         await self.session.delete(existing)
+        record(self.session, by, "app.variables.remove", self.project, key)
         return True
 
     async def filled_in(self) -> dict[str, str]:

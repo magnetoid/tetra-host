@@ -406,7 +406,7 @@ class ConsoleService:
 
     async def cancel(self, slug: str, deployment_id: str) -> view.DeploymentOut:
         await self._in_project(slug, deployment_id)
-        await self.deploys.cancel_for_tenant(self.team, deployment_id)
+        await self.deploys.cancel_for_tenant(self.team, deployment_id, by=self.admin)
         return await self._view_one(deployment_id)
 
     async def roll_back(self, slug: str, deployment_id: str) -> view.DeploymentOut:
@@ -416,7 +416,7 @@ class ConsoleService:
             raise WorkspaceError("This version is no longer kept.", 409)
         return await self._view_one(
             await self.deploys.rollback_for_tenant(
-                self.team, deployment_id, started_by=self.admin.full_name
+                self.team, deployment_id, by=self.admin
             )
         )
 
@@ -427,7 +427,7 @@ class ConsoleService:
         app = await self.app_of(slug, env, name)
         return await self._view_one(
             await self.deploys.deploy_again(
-                self.team, app.external_id, commit=commit, started_by=self.admin.full_name
+                self.team, app.external_id, commit=commit, by=self.admin
             )
         )
 
@@ -435,7 +435,7 @@ class ConsoleService:
         await self.refresh_index()
         app = await self.app_of(slug, env, None)
         return await self._view_one(
-            await self.deploys.make_live(self.team, app.external_id, started_by=self.admin.full_name)
+            await self.deploys.make_live(self.team, app.external_id, by=self.admin)
         )
 
     # ── Projects ──────────────────────────────────────────────────
@@ -677,7 +677,7 @@ class ConsoleService:
         await self.session.commit()
         deployment_id = await self.deploys.start_deploy_for_tenant(
             self.team, git_url=source[0], ref=source[1], name=app, port=DEFAULT_PORT,
-            environment_id=environment_id, started_by=self.admin.full_name,
+            environment_id=environment_id, by=self.admin,
         )
         return view.AppAddedOut(slug=slug, app=app, deployment_id=deployment_id)
 

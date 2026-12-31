@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import Tenant
 from app.modules.deploys.service import DeploysService
-from tests.deploy_fakes import GIT, first_deploy, host, settled  # noqa: F401
+from tests.deploy_fakes import GIT, OLIVE, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 
 
@@ -57,4 +57,4 @@ def test_not_even_when_a_platform_admin_starts_it(client, host):  # noqa: F811
 
 
 async def _started_by_admin() -> None:
-    await first_deploy(await team_id("acme"), started_by="admin@example.com")
+    await first_deploy(await team_id("acme"), by=OLIVE)

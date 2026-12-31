@@ -8,7 +8,7 @@ import yaml
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Deployment
+from app.models import AdminUser, Deployment
 from app.modules.deploys import running
 from app.modules.deploys.service import DeploysService
 from app.services.builder import BuildError, BuildResult, Source
@@ -23,6 +23,7 @@ from app.services.health import HealthCheck
 GIT = "https://github.com/example/blog.git"
 FIRST = "1" * 40
 SECOND = "2" * 40
+OLIVE = AdminUser(email="olive@acme.example", full_name="Olive Owner")
 
 
 @pytest.fixture
