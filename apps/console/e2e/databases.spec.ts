@@ -86,7 +86,9 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
       await expectGood(page)
       await question.getByLabel("Type cafe-blog to confirm").fill("cafe-blog")
       await question.getByRole("button", { name: "Remove" }).click()
-      await expect(row(page, "cafe-blog")).toHaveCount(0)
+      // While the question is open, nothing behind it can be found, so what is there now comes first.
+      await expect(page.getByRole("region", { name: "Removed, its data is kept" })).toContainText("cafe-blog")
+      await expect(page.getByRole("region", { name: "Apps", exact: true })).not.toContainText("cafe-blog")
     })
   })
 }
