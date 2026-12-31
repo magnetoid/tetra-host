@@ -1,6 +1,6 @@
 # Numbers and graphs on Projects
 
-Status: proposal of 31 December 2026, waits for the owner.
+Status: approved on 31 December 2026, built.
 
 ## Why
 
