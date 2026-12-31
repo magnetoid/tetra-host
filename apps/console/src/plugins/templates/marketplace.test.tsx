@@ -1,18 +1,19 @@
 import { existsSync } from "node:fs"
 
-import { cleanup, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import MenuPage from "@/app/(console)/[menu]/page"
 import NewPage from "@/app/(console)/new/[item]/page"
-import type { MarketplaceEntry } from "@/contract/templates"
+import type { MarketplaceEntry, MarketplaceList } from "@/contract/templates"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { place, Redirected, router } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 import { AppShelf } from "./app-shelf"
+import { InstallForm } from "./install-form"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
@@ -41,8 +42,12 @@ afterEach(() => {
   window.history.replaceState(null, "", "/")
 })
 
-const open = async (search: Record<string, string> = {}) => {
+const goTo = (search: Record<string, string>) => {
   place.search = new URLSearchParams(search).toString()
+  window.history.replaceState(null, "", `/marketplace?${place.search}`)
+}
+const open = async (search: Record<string, string> = {}) => {
+  goTo(search)
   await renderServer(await MenuPage({ params: Promise.resolve({ menu: "marketplace" }), searchParams: Promise.resolve(search) }))
 }
 const cards = (list = "All apps") => within(screen.getByRole("list", { name: list })).getAllByRole("link").map((a) => a.textContent)
@@ -77,6 +82,24 @@ it("opens the same list again after Back, and an app keeps where the person came
   cleanup()
   await open({ project: "atlas-docs", search: "blog", app: "ghost" })
   expect(screen.getByRole("link", { name: "Marketplace" })).toHaveAttribute("href", "/marketplace?project=atlas-docs&search=blog")
+})
+
+it("starts anew when Marketplace in the menu is clicked after a search", async () => {
+  const { categories, apps } = await backend<MarketplaceList>("/marketplace")
+  goTo({ project: "atlas-docs" })
+  const { rerender } = render(<AppShelf categories={categories} apps={apps} />)
+  await userEvent.type(screen.getByLabelText("Search apps"), "blog ")
+  await userEvent.click(screen.getByRole("button", { name: "Websites" }))
+  // The address that was written comes back. The space at the end stays.
+  goTo({ project: "atlas-docs", search: "blog", category: "Websites" })
+  rerender(<AppShelf categories={categories} apps={apps} />)
+  expect(screen.getByLabelText("Search apps")).toHaveValue("blog ")
+  // The page stays where it is when only what follows "?" changes.
+  goTo({})
+  rerender(<AppShelf categories={categories} apps={apps} />)
+  expect(screen.getByLabelText("Search apps")).toHaveValue("")
+  expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true")
+  expect(cards()).toHaveLength(12)
 })
 
 it("shows sixty at a time", async () => {
@@ -145,6 +168,13 @@ it("asks for a project when opened from outside one", async () => {
   await userEvent.selectOptions(screen.getByLabelText("Project"), "harbor-cafe")
   await waitFor(() => expect(screen.getByLabelText("Environment")).toHaveValue("harbor-cafe:production"))
   expect(screen.getByRole("button", { name: "Install" })).toBeEnabled()
+})
+
+it("leads to a first project when the team has none", async () => {
+  render(<InstallForm slug="ghost" startName="ghost" projects={[]} />)
+  expect(screen.getByText("An app belongs to a project, and your team has none yet.")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Add your first project" })).toHaveAttribute("href", "/new/project")
+  expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument()
 })
 
 it("doesn't call it failed when no answer came in time, since it may be starting", async () => {

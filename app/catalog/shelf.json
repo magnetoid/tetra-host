@@ -179,7 +179,7 @@
   },
   "dolibarr": {
    "name": "Dolibarr",
-   "category": "Shops"
+   "category": "Business"
   },
   "drizzle-gateway": {
    "name": "Drizzle Gateway",
@@ -203,7 +203,8 @@
   },
   "embystat": {
    "name": "EmbyStat",
-   "category": "Files and media"
+   "category": "Files and media",
+   "description": "Statistics about the films and series on your Emby server."
   },
   "emqx-enterprise": {
    "name": "EMQX Enterprise",
@@ -580,7 +581,8 @@
   },
   "neon-ws-proxy": {
    "name": "Neon WebSocket Proxy",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "description": "Lets apps that use Neon's driver reach a PostgreSQL database over WebSocket."
   },
   "newapi": {
    "name": "New API",
@@ -604,6 +606,7 @@
   "nexus": {
    "name": "Nexus Repository",
    "category": "Developer tools",
+   "description": "Keeps packages and Docker images for your team. First sign-in: admin, admin123. Change it at once.",
    "kinds": {
     "nexus": "For x86 servers",
     "nexus-arm": "For ARM servers"
@@ -933,8 +936,7 @@
    "name": "Unleash",
    "category": "Developer tools",
    "kinds": {
-    "unleash-with-postgresql": "With PostgreSQL",
-    "unleash-without-database": "With a database of your own"
+    "unleash-with-postgresql": "With PostgreSQL"
    }
   },
   "unstructured": {
@@ -1053,6 +1055,7 @@
   "satisfactory": "It asks for settings that the panel can't take yet.",
   "stalwart": "It needs the ports of the server's own mail.",
   "typesense": "It asks for settings that the panel can't take yet.",
+  "unleash-without-database": "It asks for settings that the panel can't take yet.",
   "usesend": "It asks for settings that the panel can't take yet.",
   "zero": "It asks for settings that the panel can't take yet."
  }

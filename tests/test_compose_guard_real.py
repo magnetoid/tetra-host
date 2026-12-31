@@ -74,5 +74,7 @@ def test_no_offered_template_reaches_outside():
     with ThreadPoolExecutor(8) as pool:
         found = dict(zip(offered, pool.map(outside, offered.values()), strict=True))
     assert {slug: what for slug, what in found.items() if what} == {}
-    # What Compose refuses isn't in the marketplace.
-    assert {slug for slug, what in found.items() if what is None} <= not_yet().keys()
+    # What Compose refuses isn't in the marketplace, and what it takes is, but for two with another reason.
+    assert {slug for slug, what in found.items() if what is None} == not_yet().keys() - {
+        "stalwart", "unleash-without-database",
+    }

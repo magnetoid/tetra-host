@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,6 +20,17 @@ export function AppShelf({ categories, apps }: { categories: string[]; apps: Mar
   const [words, setWords] = useState(params.get("search") ?? "")
   const [category, setCategory] = useState(() => categories.find((c) => c === params.get("category")) ?? null)
   const [most, setMost] = useState(AT_ONCE)
+  const address = params.toString()
+
+  // The menu and Back change the address while this stays on the page. Letters typed since then are in it already,
+  // which `params` may not know yet.
+  useEffect(() => {
+    const now = new URLSearchParams(window.location.search)
+    const wanted = now.get("search") ?? ""
+    setWords((typed) => (typed.trim() === wanted ? typed : wanted))
+    setCategory(categories.find((c) => c === now.get("category")) ?? null)
+  }, [address, categories])
+
   const from = { project: params.get("project"), env: params.get("env"), search: words.trim(), category }
   const looking = Boolean(from.search || category)
   const found = search(apps, words, category)

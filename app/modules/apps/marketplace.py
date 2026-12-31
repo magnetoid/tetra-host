@@ -2,7 +2,7 @@
 
 import re
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -31,9 +31,9 @@ def _filled_in(text: Any) -> str:
 
 
 def version_of(image: str) -> str:
-    """The version in an image's name. Empty when it's whatever is newest."""
+    """The version in an image's name. Empty for one that moves on, such as ``latest`` or ``alpine``."""
     tag = _filled_in(image).split("@", 1)[0].rsplit("/", 1)[-1].partition(":")[2]
-    return "" if tag == "latest" else tag
+    return tag if re.search(r"\d", tag) else ""
 
 
 def _part_of(app: ShelfApp, service: str, image: str) -> AppPart:
@@ -65,15 +65,20 @@ def ports_of(service: dict) -> list[tuple[int | None, int, str]]:
 
 def documentation(link: str) -> str:
     """The link without the marks that tell its site who sent the person."""
-    parts = urlsplit(link)
-    if parts.scheme not in ("https", "http"):
+    if urlsplit(link).scheme not in ("https", "http"):
         return ""
-    query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.startswith("utm_")])
-    return parts._replace(query=query).geturl()
+    # Some links have them behind a second "?" or behind "#", so they aren't always part of the query.
+    return re.sub(r"[?&]+(?=#|$)", "", re.sub(r"(?<=[?&])utm_[^&#]*&?", "", link))
+
+
+def megabytes(limit: Any) -> int:
+    """A ``mem_limit`` as Compose reads it, or 0 when there is none."""
+    found = re.fullmatch(r"(\d+)([bkmg]?)b?", _filled_in(limit).strip().lower())
+    return int(found[1]) * {"k": 1024, "m": 1024**2, "g": 1024**3}.get(found[2], 1) // 1024**2 if found else 0
 
 
 def page_of(app: ShelfApp, *, mem_mb: int) -> MarketplaceApp:
-    """``mem_mb`` is what the team's plan gives an app. Each part that stays up may take as much."""
+    """``mem_mb`` is what the team's plan gives an app. Each part that stays up may take as much, or its own limit."""
     templates = {template.slug: template for template in load_catalog()}
     kinds = []
     for kind in app.kinds:
@@ -83,7 +88,7 @@ def page_of(app: ShelfApp, *, mem_mb: int) -> MarketplaceApp:
             MarketplaceKind(
                 **kind.model_dump(),
                 parts=[_part_of(app, name, service.get("image")) for name, service in services.items()],
-                memory_mb=mem_mb * len(services_that_stay_up(compose)),
+                memory_mb=sum(megabytes(services[name].get("mem_limit")) or mem_mb for name in services_that_stay_up(compose)),
                 ports=[
                     AppPort(server=server, app=inside, protocol=protocol)
                     for service in services.values() for server, inside, protocol in ports_of(service)

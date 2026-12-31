@@ -94,4 +94,5 @@ def test_what_cannot_be_offered_yet_is_refused_with_its_reason(service, monkeypa
     assert refused.value.message == (
         "This app can't be installed yet. It asks for settings that the panel can't take yet."
     )
+    assert "unleash-without-database" in shelves.not_yet()
     assert shelves.not_yet()["stalwart"] == "It needs the ports of the server's own mail."

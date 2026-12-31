@@ -27,6 +27,19 @@ test("an app is found, looked at and installed, by keyboard alone", async ({ pag
   await expect(page.getByRole("link", { name: "cafe-site", exact: true })).toBeVisible()
 })
 
+test("Marketplace in the menu shows all apps again after a search", async ({ page }) => {
+  await page.goto("/marketplace")
+  const box = page.getByLabel("Search apps")
+  await box.pressSequentially("blog ")
+  await page.getByRole("button", { name: "Websites" }).click()
+  await expect(page).toHaveURL("/marketplace?search=blog&category=Websites")
+  await expect(box).toHaveValue("blog ")
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Marketplace" }).click()
+  await expect(page).toHaveURL("/marketplace")
+  await expect(box).toHaveValue("")
+  await expect(page.getByRole("list", { name: "All apps" })).toBeVisible()
+})
+
 for (const address of ["/marketplace", "/marketplace?app=wordpress"]) {
   test(`${address} fits a phone`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })

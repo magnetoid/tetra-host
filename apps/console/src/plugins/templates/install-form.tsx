@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useId, useRef, useState, type FormEvent } from "react"
 
@@ -51,6 +52,15 @@ export function InstallForm({
     }
     sending.current = false
     setBusy(false)
+  }
+
+  if (!projects.length) {
+    return (
+      <div className="grid max-w-[560px] justify-items-start gap-3">
+        <p className="text-muted-foreground">An app belongs to a project, and your team has none yet.</p>
+        <Button asChild variant="primary"><Link href="/new/project">Add your first project</Link></Button>
+      </div>
+    )
   }
 
   return (
