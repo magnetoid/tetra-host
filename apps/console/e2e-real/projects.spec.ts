@@ -167,7 +167,8 @@ test.describe("in a team that may have two apps", () => {
     // Every tab opens with the keyboard, and stays with this app.
     for (const [name, address] of [["Deployments", "deployments"], ["Logs", "logs"], ["Domains", "domains"], ["Variables", "variables"], ["Settings", "settings/git"], ["Overview", "overview"]]) {
       await tab(page, name).press("Enter")
-      await expect(page).toHaveURL(`/projects/${slug}/apps/${slug}-api/${address}`)
+      // Deployments adds the id of the chosen one.
+      await expect(page).toHaveURL(new RegExp(`/projects/${slug}/apps/${slug}-api/${address}(\\?id=[\\w-]+)?$`))
       await expect(tab(page, name)).toHaveAttribute("aria-current", "page")
     }
 
