@@ -10,7 +10,6 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
 from sqlalchemy import func, or_, select, union_all
-from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -133,15 +132,7 @@ class ConsoleService:
 
     async def refresh_index(self) -> None:
         """Place the apps and databases that no project has yet. Before anything lists them."""
-        try:
-            async with self.session.begin_nested():
-                await self.workspaces.sync()
-        except IntegrityError:
-            logger.info("console: another request indexed the same rows")
-        except OperationalError as exc:
-            if "locked" not in str(exc).lower():
-                raise
-            logger.info("console: index not refreshed, another request is writing")
+        await self.workspaces.refresh()
         # Deployments are started in a session of their own, which must not wait for this one.
         await self.session.commit()
 

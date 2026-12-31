@@ -81,7 +81,7 @@ class ServiceReferences:
             # A brand-new stack may not be indexed yet; sync places it.
             from app.modules.workspaces.service import WorkspaceService
 
-            await WorkspaceService(self.session).sync()
+            await WorkspaceService(self.session).refresh()
             row = await self._app_row(tenant_id, stack)
         return row.environment_id if row is not None else None
 

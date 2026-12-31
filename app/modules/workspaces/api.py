@@ -7,21 +7,17 @@ may address any team, everyone else only their own (others answer 404).
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_api_admin, require_platform_admin
 from app.db.session import DB_SESSION
 from app.models import AdminUser, Environment, Tenant, WorkspaceProject
 from app.modules.workspaces.service import AppRow, WorkspaceError, WorkspaceService
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -148,19 +144,7 @@ def _app_out(row: AppRow) -> WorkspaceAppOut:
 async def _synced(session: AsyncSession) -> WorkspaceService:
     """The service, with the hierarchy index refreshed."""
     service = WorkspaceService(session)
-    try:
-        async with session.begin_nested():
-            await service.sync()
-    except IntegrityError:
-        # A concurrent request indexed the same rows first; its result is just as good.
-        logger.info("workspaces: concurrent sync, using the rows already indexed")
-    except OperationalError as exc:
-        # SQLite refuses a second writer ("database is locked") when parallel listings
-        # each index the same new stacks. The other request writes them; this one
-        # answers from the rows already indexed rather than failing.
-        if "locked" not in str(exc).lower():
-            raise
-        logger.info("workspaces: sync skipped, another request is indexing")
+    await service.refresh()
     return service
 
 

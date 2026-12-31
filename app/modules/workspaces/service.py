@@ -16,8 +16,10 @@ import logging
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.models import (
     AdminUser,
@@ -392,11 +394,34 @@ class WorkspaceService:
 
     # ── Index sync ────────────────────────────────────────────────
 
+    async def refresh(self) -> None:
+        """``sync``, for whoever is about to read the index: what somebody else changes at the same moment is no
+        error. They have written the rows, or the next refresh does."""
+        try:
+            async with self.session.begin_nested():
+                await self.sync()
+        except (IntegrityError, StaleDataError):
+            logger.info("the index was changed by another request at the same time")
+        except OperationalError as exc:
+            # SQLite refuses a second writer ("database is locked").
+            if "locked" not in str(exc).lower():
+                raise
+            logger.info("the index isn't refreshed: another request is writing")
+
     async def sync(self) -> None:
         """Index engine workloads: every git deploy, marketplace install and import
         (``TenantResource`` docker/app or a ``Deployment``), plus preview stacks. Rows for
         stacks that no longer exist are pruned; where a row sits is the user's choice and
         is never changed here."""
+        if self.session.get_bind().dialect.name == "postgresql":
+            # One at a time, until the caller's transaction ends.
+            await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('tetra-index'))"))
+        # Read before everything else: what is put somewhere from now on isn't in it, so it isn't taken for a leftover.
+        indexed = (
+            await self.session.execute(
+                select(WorkspaceApp.id, WorkspaceApp.tenant_id, WorkspaceApp.external_id)
+            )
+        ).all()
         previews = (await self.session.scalars(select(PreviewEnv))).all()
         preview_stacks = {(p.tenant_id, p.preview_project) for p in previews}
 
@@ -469,10 +494,12 @@ class WorkspaceService:
             )
 
         # A removed app (or a rolled-back import) leaves no stack behind: drop its row.
-        for row in (await self.session.scalars(select(WorkspaceApp))).all():
-            if (row.tenant_id, row.external_id) not in live:
-                await self.session.delete(row)
         await self.session.flush()
+        gone = [row.id for row in indexed if (row.tenant_id, row.external_id) not in live]
+        for start in range(0, len(gone), 500):  # SQLite takes no more than 999 values at once.
+            await self.session.execute(
+                delete(WorkspaceApp).where(WorkspaceApp.id.in_(gone[start:start + 500]))
+            )
         await self._drop_empty_previews()
 
     async def _file_preview(self, preview: PreviewEnv) -> None:

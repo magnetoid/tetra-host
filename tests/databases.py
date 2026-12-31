@@ -52,10 +52,9 @@ def forget_engine() -> None:
 
 
 def forget() -> None:
+    """After a test. On a server the next one drops the database, together with making its own."""
     forget_engine()
-    if ON_POSTGRES:
-        _on_the_server(_drop(URL.database))
-    else:
+    if not ON_POSTGRES:
         SQLITE_FILE.unlink(missing_ok=True)
 
 
@@ -69,7 +68,7 @@ def new(folder: Path) -> None:
 
     forget()
     if ON_POSTGRES:
-        _on_the_server(_drop(_NEW), _create(URL.database))
+        _on_the_server(_drop(_NEW), _drop(URL.database), _create(URL.database))
         command.upgrade(Config("alembic.ini"), "head")
         asyncio.run(start())
         _on_the_server(f'ALTER DATABASE "{URL.database}" RENAME TO "{_NEW}"')
@@ -91,4 +90,4 @@ def empty() -> None:
     """Nothing in it, as on a server before the first start. SQLite makes the file itself."""
     forget()
     if ON_POSTGRES:
-        _on_the_server(_create(URL.database))
+        _on_the_server(_drop(URL.database), _create(URL.database))
