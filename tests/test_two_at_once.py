@@ -537,3 +537,59 @@ def test_a_job_that_still_runs_isnt_started_again():
 
     assert run(work) == ([0, 1], 1)
     assert asked == ["https://shop.example/tidy"]
+
+
+# ── Nothing is left half done ────────────────────────────────────
+# SQLite starts no transaction for a savepoint: one that is the first write would be kept.
+
+
+def test_a_sign_up_that_fails_leaves_no_team(monkeypatch):
+    async def work():
+        async with session_scope() as session:
+            await AuthService(session).signup("ana@acme.example", FIRST, "Acme")
+        # The other one was saved after this one had asked.
+        async def nobody(self, email):
+            return None
+
+        monkeypatch.setattr(AuthService, "get_admin_by_email", nobody)
+        async with session_scope() as session:
+            again = await AuthService(session).signup("ana@acme.example", FIRST, "Acme")
+        return again, await slugs()
+
+    assert run(work) == (None, ["acme"])
+
+
+def test_a_project_that_fails_leaves_nothing(monkeypatch):
+    async def work():
+        await teams()
+
+        def fails(*_):
+            raise RuntimeError("the server stops here")
+
+        monkeypatch.setattr(WorkspaceService, "_audit", fails)
+        with pytest.raises(RuntimeError):
+            async with session_scope() as session:
+                await WorkspaceService(session).create_project("t1", name="Shop", slug=None, actor="x")
+        return await count(WorkspaceProject), await count(Environment)
+
+    assert run(work) == (0, 0)
+
+
+def test_what_was_put_into_a_deleted_project_is_free_again():
+    """A bucket's project is read, the provider asked, and only then the bucket saved."""
+    async def work():
+        await teams()
+        await a_project()
+        async with session_scope() as session:
+            shop = await session.scalar(select(WorkspaceProject.id))
+            session.add_all(
+                ScheduledJob(tenant_id="t1", name=name, cron="* * * * *", url="https://shop.example", project_id=project)
+                for name, project in (("kept", shop), ("late", "a-deleted-one"), ("free", None))
+            )
+        async with session_scope() as session:
+            await WorkspaceService(session).refresh()
+        async with session_scope() as session:
+            rows = await session.execute(select(ScheduledJob.name, ScheduledJob.project_id))
+            return {name: project == shop if project else None for name, project in rows}
+
+    assert run(work) == {"kept": True, "late": None, "free": None}

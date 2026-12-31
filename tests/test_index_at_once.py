@@ -129,3 +129,26 @@ def test_two_listings_at_once_both_know_every_app():
         return await at_once(look, look, look)
 
     assert run(work) == [["old"]] * 3
+
+
+def test_an_app_removed_meanwhile_leaves_no_project(monkeypatch):
+    async def work():
+        environment = await seed()
+        async with session_scope() as session:
+            session.add(app("new"))
+            service = WorkspaceService(session)
+            await service.place(await service.require_environment("t1", environment), "new", kind="app", name="new")
+        await listing()
+
+        async def removed():
+            async with session_scope() as session:
+                await session.execute(delete(TenantResource).where(TenantResource.external_id == "new"))
+                await session.execute(delete(WorkspaceApp).where(WorkspaceApp.external_id == "new"))
+
+        meanwhile(monkeypatch, removed)
+        await listing()
+        await listing()
+        async with session_scope() as session:
+            return sorted(await session.scalars(select(WorkspaceProject.slug)))
+
+    assert run(work) == ["old", "shop"]

@@ -768,6 +768,7 @@ class ConsoleService:
             await self.workspaces.move_app(
                 self.team, service.id, environment_id=target.id, actor=self.admin.email
             )
+            await self.session.commit()  # Docker is asked next, and every deployment would wait for it.
         return (await self._view_services([service]))[0]
 
     async def remove_service(

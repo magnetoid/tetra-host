@@ -51,7 +51,7 @@ from app.services import kept_data
 from app.services.app_turns import is_being_installed
 from app.services.backup_schedule import adopt_environment_schedule
 from app.services.map_places import forget_places
-from app.services.project_links import unlink_project
+from app.services.project_links import unlink_gone_projects, unlink_project
 from app.services.quota import QuotaService
 from app.services.refusals import Refused
 
@@ -188,6 +188,8 @@ class WorkspaceService:
         self, tenant_id: str, *, name: str, slug: str | None, actor: str
     ) -> WorkspaceProject:
         slug = slugify(slug or name, fallback="project")
+        # Also what makes this one transaction on SQLite, where a savepoint alone would be kept.
+        await self._my_turn(tenant_id)
         if await self._project_by_slug(tenant_id, slug) is not None:
             raise WorkspaceError(f"A project named '{slug}' already exists.", 409)
         project = WorkspaceProject(tenant_id=tenant_id, slug=slug, name=name.strip())
@@ -474,6 +476,7 @@ class WorkspaceService:
             if key not in removed:
                 latest[key] = domain or latest.get(key, "")
 
+        known = {(row.tenant_id, row.external_id) for row in indexed}
         live: set[tuple[str, str]] = set()
         for (tenant_id, stack), domain in latest.items():
             if (tenant_id, stack) in preview_stacks:
@@ -483,8 +486,8 @@ class WorkspaceService:
             if app is not None:
                 app.name, app.domain, app.kind = stack, domain or app.domain, KIND_APP
                 continue
-            if is_being_installed(stack):
-                continue  # When it fails, its project would stay.
+            if (tenant_id, stack) in known or is_being_installed(stack):
+                continue  # Removed since the first question, or not there yet: its project would stay.
             # Nobody has put it anywhere yet, so it gets a project of its own.
             project = await self._ensure_project(tenant_id, stack, stack)
             env = await self._ensure_env(project, ENV_PRODUCTION, "Production", ENV_PRODUCTION)
@@ -492,6 +495,9 @@ class WorkspaceService:
 
         for preview in previews:
             live.add((preview.tenant_id, preview.preview_project))
+            parent = (preview.tenant_id, preview.project)
+            if parent in known and await self._app(preview.tenant_id, DRIVER_ENGINE, preview.project) is None:
+                continue  # Removed since the first question, and the preview with it.
             await self._file_preview(preview)
 
         databases = (await self.session.scalars(select(ManagedDatabase))).all()
@@ -524,6 +530,7 @@ class WorkspaceService:
                 delete(WorkspaceApp).where(WorkspaceApp.id.in_(gone[start:start + 500]))
             )
         await self._drop_empty_previews()
+        await unlink_gone_projects(self.session)
 
     async def _file_preview(self, preview: PreviewEnv) -> None:
         """A preview belongs to its app: it goes where the app goes."""

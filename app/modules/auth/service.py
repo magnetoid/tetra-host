@@ -428,7 +428,7 @@ class AuthService:
 
         normalized_email = self.normalize_email(email)
 
-        # The configured bootstrap identity is RESERVED. `_backfill_task14` runs
+        # The configured bootstrap identity is RESERVED. `first_rows.make_sure` runs
         # `UPDATE admin_users SET role='platform_admin' WHERE lower(email)=<bootstrap>`
         # on every start, and `admin_bootstrap_email` has a well-known default. Without
         # this guard, anyone could sign up as that address on a panel that has not seeded
@@ -443,6 +443,12 @@ class AuthService:
             logger.warning("signup refused: attempt to claim the reserved bootstrap admin email")
             return None
 
+        # Changes nothing. On SQLite it makes this one transaction, where a savepoint alone would be
+        # kept, and a team without a person with it.
+        await self.session.execute(
+            update(Tenant).where(Tenant.id.is_(None)).values(name=Tenant.name)
+            .execution_options(synchronize_session=False)
+        )
         existing = await self.get_admin_by_email(normalized_email)
         if existing is not None:
             # Duplicate email — return None (sentinel) without creating anything.
