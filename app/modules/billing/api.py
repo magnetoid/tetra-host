@@ -43,13 +43,10 @@ async def api_console_usage(
     session: AsyncSession = DB_SESSION,
 ) -> MeasuredUseOut:
     """What the team's apps and databases really use, by project (24h, 7d or 30d; anything else is 7d)."""
-    async def work() -> MeasuredUseOut:
-        await console.refresh_index()
-        return await measured_use(session, console.team, period)
-
+    await console.refresh_index()
     # Anything else is the usual period, so whatever is typed in the address can't fill the memory.
     asked = period if period in ("24h", "30d") else "7d"
-    return await kept_when_slow(("usage", console.team, asked), work)
+    return await kept_when_slow(("usage", console.team, asked), lambda: measured_use(session, console.team, asked))
 
 
 @router.get("/console/projects/{slug}/cards/usage", response_model=UseCardOut, dependencies=_USAGE)

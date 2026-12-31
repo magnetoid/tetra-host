@@ -17,6 +17,7 @@ from app.models import (
     WorkspaceApp,
 )
 from app.modules.analytics import service
+from app.modules.console.service import ConsoleService
 from app.services import slow_answers
 from app.services.cloudflare import CloudflareClient
 from app.services.http import ProviderAPIError
@@ -205,6 +206,21 @@ def test_a_kept_answer_is_only_for_the_team_that_asked(shop, monkeypatch, path):
     opened("shop", *VIEWS)
     assert shop.call_api("GET", path).json() == ours
     assert shop.call_api("GET", f"{path}?period=24h").json()["period"] == "24h"
+
+
+@pytest.mark.parametrize("path", [ALL, "/console/usage"])
+def test_waiting_for_the_database_isnt_slow_work(shop, monkeypatch, path):  # noqa: F811
+    now = [0.0]
+    monkeypatch.setattr(slow_answers, "monotonic", lambda: now[0])
+    monkeypatch.setattr(slow_answers, "KEPT_FOR", 300)
+    monkeypatch.setattr(slow_answers, "_kept", {})
+
+    async def waits(self):
+        now[0] += 5
+
+    monkeypatch.setattr(ConsoleService, "refresh_index", waits)
+    shop.call_api("GET", path)
+    assert not slow_answers._kept
 
 
 def test_all_apps_has_one_nobody_opened_a_project_for_yet(shop):  # noqa: F811

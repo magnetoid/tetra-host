@@ -175,6 +175,55 @@ it("shows the projects before their numbers, also when sorted by them", async ()
   expect(names().slice(0, 3)).toEqual(["Field Notes", "Harbor Cafe", "Atlas Docs"])
 })
 
+const never = () => new Promise<Numbers | null>(() => {})
+const list = (columns: NumberColumn[], period: "7d" | "30d", of = projects) => (
+  <ProjectList projects={of} newItems={[]} now={now.toISOString()} columns={columns} period={period} />
+)
+
+it("shows what is new with the projects at once, and the numbers it has until others come", async () => {
+  const { rerender } = await show(both())
+  const deploying = projects.map((p) => (p.slug === "harbor-cafe" ? { ...p, name: "Harbor Bistro" } : p))
+  await act(async () => rerender(list([column("visitors", "Visitors", never()), column("memory", "Memory", never())], "7d", deploying)))
+  expect(row("Harbor Bistro")).toHaveTextContent("Visitors: 36Memory: 820 MB")
+  expect(screen.getByText("2,140")).toBeInTheDocument()
+})
+
+it("doesn't call the numbers of one period those of another", async () => {
+  const { rerender } = await show(both())
+  await act(async () => rerender(list([column("visitors", "Visitors", never()), column("memory", "Memory", never())], "30d")))
+  expect(screen.getByRole("link", { name: "30 days" })).toHaveAttribute("aria-current", "page")
+  expect(screen.queryByText("2,140")).not.toBeInTheDocument()
+  expect(row("Harbor Cafe")).not.toHaveTextContent("36")
+})
+
+it("takes an answer that comes after the next question, but never an older one over a newer", async () => {
+  const arrive: ((numbers: Numbers) => void)[] = []
+  const later = () => column("visitors", "Visitors", new Promise((resolve) => { arrive.push(resolve) }))
+  const { rerender } = await show([later()])
+  await act(async () => rerender(list([later()], "7d")))
+  await act(async () => arrive[0](visitors))
+  expect(row("Harbor Cafe")).toHaveTextContent("Visitors: 36")
+  await act(async () => rerender(list([later()], "7d")))
+  const newest = { ...visitors, rows: { "harbor-cafe": { value: "40", sort: 40, phone: "40 visitors" } } }
+  await act(async () => arrive[2](newest))
+  await act(async () => arrive[1](visitors))
+  expect(row("Harbor Cafe")).toHaveTextContent("Visitors: 40")
+})
+
+it("says so when the answer breaks off", async () => {
+  await show([column("visitors", "Visitors", Promise.reject(new Error("gone")))])
+  expect(screen.getByText("Visitors couldn't be read now.")).toBeInTheDocument()
+})
+
+it("keeps the same rows when the order changes, so nothing arrives twice", async () => {
+  place.search = "sort=visitors"
+  let arrive: (numbers: Numbers) => void = () => {}
+  await show([column("visitors", "Visitors", new Promise((resolve) => { arrive = resolve }))])
+  const before = row("Harbor Cafe")
+  await act(async () => arrive(visitors))
+  expect(row("Harbor Cafe")).toBe(before)
+})
+
 it("sorts by a number, the unknown last and by name", async () => {
   place.search = "sort=visitors"
   await show(both())

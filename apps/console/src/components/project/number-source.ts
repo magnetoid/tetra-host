@@ -37,3 +37,6 @@ export type NumberSource<T> = {
 
 /** A column while it is on its way. It becomes null when it can't be read. */
 export type NumberColumn = { segment: string; label: string; numbers: Promise<Numbers | null> }
+
+/** The same in the browser. Undefined: still on its way. */
+export type ArrivedColumn = Omit<NumberColumn, "numbers"> & { numbers: Numbers | null | undefined }

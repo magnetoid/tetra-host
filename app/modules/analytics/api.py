@@ -174,13 +174,13 @@ async def api_console_all_analytics(
 ) -> AllVisitorsOut:
     """The visitors of all the team's apps in production, by project."""
     span = Span.of(period)
+    await console.refresh_index()
     return await kept_when_slow(
         ("analytics", console.team, span.period), lambda: _all_visitors(session, console, span)
     )
 
 
 async def _all_visitors(session: AsyncSession, console: ConsoleService, span: Span) -> AllVisitorsOut:
-    await console.refresh_index()
     analytics = AnalyticsService(session)
     sites = await analytics.sites_of(console.team)
     numbers = await analytics.numbers(list(sites.values()), span)

@@ -5,9 +5,10 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { Fragment, useState, type CSSProperties } from "react"
 
-import type { NumberColumn } from "@/components/project/number-source"
+import type { ArrivedColumn, NumberColumn } from "@/components/project/number-source"
 import { mainAppOf, problemOf, toneOf, wordsOf } from "@/components/project/service-state"
 import { StatusDot } from "@/components/project/status-dot"
+import { useNumbers } from "@/components/project/use-numbers"
 import { useStaysCurrent } from "@/components/project/use-refresh-while"
 import { BandDates, VersionBand } from "@/components/project/version-band"
 import { NewMenu } from "@/components/shell/new-menu"
@@ -24,15 +25,15 @@ import { USAGE_PERIODS } from "@/contract/usage"
 import { bandStart } from "@/lib/band"
 import { isRunning, versionName } from "@/lib/format"
 
-import { InOrder, NumberCell, NumberLine, NumberTotals } from "./project-numbers"
+import { inOrder, NumberCell, NumberLine, NumberTotals } from "./project-numbers"
 
-const COLUMNS = "wide:grid-cols-(--columns) wide:gap-6"
-/** The version band gives way first when plugins add columns. */
+const COLUMNS = "wide:grid-cols-(--columns) wide:gap-4 lg:gap-6"
+/** Beside the open menu a window of 821 pixels leaves 529 for a row. */
 const widths = (numbers: number) => ({
-  "--columns": `minmax(150px,1.1fr) minmax(120px,1.5fr) ${"minmax(84px,.7fr) ".repeat(numbers)}minmax(140px,1.2fr)`,
+  "--columns": `minmax(120px,1.1fr) minmax(80px,1.5fr) ${"minmax(72px,.7fr) ".repeat(numbers)}minmax(110px,1.2fr)`,
 }) as CSSProperties
 
-export function ProjectList({ projects, newItems, now, columns, period }: {
+export function ProjectList({ projects, newItems, now, columns: asked, period }: {
   projects: ProjectSummary[]
   newItems: Item[]
   now: string
@@ -43,6 +44,7 @@ export function ProjectList({ projects, newItems, now, columns, period }: {
   const [query, setQuery] = useState("")
   const path = usePathname()
   const search = useSearchParams()
+  const columns = useNumbers(asked, period)
   const by = columns.find((column) => column.segment === search.get("sort"))
   useStaysCurrent(projects.some((p) => p.busy || p.deployments.some(isRunning)))
   const wanted = query.trim().toLowerCase()
@@ -103,9 +105,7 @@ export function ProjectList({ projects, newItems, now, columns, period }: {
             <div>Last change</div>
           </div>
           <ul className="rows-arrive border-t border-border">
-            <InOrder by={by} projects={shown}>
-              {(ordered) => ordered.map((project) => <Row key={project.slug} project={project} now={today} columns={columns} />)}
-            </InOrder>
+            {inOrder(shown, by).map((project) => <Row key={project.slug} project={project} now={today} columns={columns} />)}
           </ul>
           {shown.length === 0 ? (
             <p className="px-2 py-6 text-muted-foreground">No project matches that name.</p>
@@ -120,7 +120,7 @@ export function ProjectList({ projects, newItems, now, columns, period }: {
   )
 }
 
-function Row({ project, now, columns }: { project: ProjectSummary; now: Date; columns: NumberColumn[] }) {
+function Row({ project, now, columns }: { project: ProjectSummary; now: Date; columns: ArrivedColumn[] }) {
   const main = mainAppOf(project)
   const latest = project.deployments.find((d) => d.status !== "cancelled")
   const empty = !latest && project.state === "empty"

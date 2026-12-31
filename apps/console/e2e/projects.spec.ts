@@ -6,7 +6,7 @@ import { expect, test } from "./start"
 const rows = (page: Page) => page.locator("ul.rows-arrive > li")
 const all = (page: Page) => page.getByRole("list", { name: "All projects" })
 
-for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the dark", 375, "dark"]] as const) {
+for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a tablet", 834, "light"], ["a phone in the dark", 375, "dark"]] as const) {
   test.describe(`on ${kind}`, () => {
     test.use({ viewport: { width, height: 900 } })
     test.beforeEach(async ({ context, baseURL }) => {
@@ -16,7 +16,7 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
     test("shows what all projects have, and sorts them by it", async ({ page }) => {
       await page.goto("/projects")
       await expect(all(page).getByRole("link")).toHaveText(["Visitors", "Requests", "Memory", "Disk"])
-      const phone = width < 800
+      const phone = width < 821
       const said = /[\d,]+ visitors?, [\d.]+ [MG]B of memory$/
       const harbor = rows(page).filter({ hasText: "Harbor Cafe" })
       await expect(harbor.getByText(said)).toBeVisible({ visible: phone })
@@ -30,8 +30,8 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
       await page.reload()
       await expect(page.getByLabel("Sort by")).toHaveValue("memory")
       await expect(page.getByRole("link", { name: "30 days" })).toHaveAttribute("aria-current", "page")
-      const order = rows(page).getByRole("link")
-      await expect(order.last()).toHaveText("Spring Campaign")
+      // By name it would be Atlas Docs.
+      await expect(rows(page).getByRole("link").first()).toHaveText("Harbor Cafe")
       await expectGood(page)
 
       await all(page).getByRole("link", { name: "Memory" }).click()
