@@ -6,7 +6,9 @@ import type { ProjectSummary } from "@/contract/projects"
 import { handle } from "@/sample/backend"
 import { createStore } from "@/sample/store"
 import { now } from "@/test/deployments"
-import { router } from "@/test/navigation"
+import { place, router } from "@/test/navigation"
+
+import type { NumberColumn, Numbers } from "@/components/project/number-source"
 
 import { ProjectList } from "./project-list"
 
@@ -19,8 +21,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  place.search = ""
 })
-const open = (list = projects) => render(<ProjectList projects={list} newItems={[]} now={now.toISOString()} />)
+const open = (list = projects) => render(<ProjectList projects={list} newItems={[]} now={now.toISOString()} columns={[]} period="7d" />)
 const row = (name: string) => screen.getByRole("link", { name }).closest("li")!
 
 it("has a row for each project with its address and last change", () => {
@@ -91,7 +94,7 @@ it("keeps what is typed when the page is read again", async () => {
   const { rerender } = open()
   const find = screen.getByRole("searchbox", { name: "Find a project" })
   await userEvent.type(find, "harb")
-  rerender(<ProjectList projects={structuredClone(projects)} newItems={[]} now={now.toISOString()} />)
+  rerender(<ProjectList projects={structuredClone(projects)} newItems={[]} now={now.toISOString()} columns={[]} period="7d" />)
   expect(find).toHaveValue("harb")
   expect(screen.getAllByRole("listitem")).toHaveLength(1)
 })
@@ -111,4 +114,102 @@ it("finds projects by name and address", async () => {
 it("helps with the first project", () => {
   open([])
   expect(screen.getByRole("link", { name: "Add your first project" })).toHaveAttribute("href", "/new/project")
+})
+
+const total = (name: string, value: string | null) => ({ name, value, line: [1, 2], label: `${name} per day`, href: "/analytics" })
+const visitors: Numbers = {
+  totals: [total("Visitors", "2,140"), total("Requests", "9,000")],
+  rows: {
+    "harbor-cafe": { value: "36", sort: 36, line: [6, 30], label: "Visits per day", phone: "36 visitors" },
+    "field-notes": { value: "2,104", sort: 2104, line: [4, 2100], label: "Visits per day", phone: "2,104 visitors" },
+    "atlas-docs": { value: "0", sort: 0, line: [0, 0], label: "Visits per day", phone: "0 visitors" },
+  },
+}
+const memory: Numbers = {
+  totals: [total("Memory", "1.2 GB"), total("Disk", null)],
+  rows: { "harbor-cafe": { value: "820 MB", note: "1.2 CPU", sort: 820, phone: "820 MB of memory" } },
+}
+const column = (segment: string, label: string, numbers: Promise<Numbers | null>): NumberColumn => ({ segment, label, numbers })
+const both = () => [column("visitors", "Visitors", Promise.resolve(visitors)), column("memory", "Memory", Promise.resolve(memory))]
+
+const show = (columns: NumberColumn[], list = projects) =>
+  act(async () => render(<ProjectList projects={list} newItems={[]} now={now.toISOString()} columns={columns} period="7d" />))
+const names = () => screen.getAllByRole("link").map((l) => l.textContent).filter((name) => projects.some((p) => p.name === name))
+
+it("says what plugins count, for all projects and for each", async () => {
+  await show(both())
+  expect(within(screen.getByRole("list", { name: "All projects" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+    "Visitors2,140", "Requests9,000", "Memory1.2 GB", "Disk-Unknown",
+  ])
+  expect(screen.getByRole("link", { name: "Requests" })).toHaveAttribute("href", "/analytics")
+  expect(row("Harbor Cafe")).toHaveTextContent("Visitors: 36Memory: 820 MB1.2 CPU")
+  expect(within(row("Harbor Cafe")).getByRole("img", { name: "Visits per day: 6, 30" })).toBeInTheDocument()
+  expect(row("Harbor Cafe")).toHaveTextContent(/36 visitors, 820 MB of memory$/)
+})
+
+it("shows none as 0 and what isn't known as a dash", async () => {
+  await show(both())
+  expect(row("Atlas Docs")).toHaveTextContent("Visitors: 0Memory: -Unknown")
+  expect(row("Atlas Docs")).toHaveTextContent(/0 visitors$/)
+  expect(row("Old Journal")).toHaveTextContent("Visitors: -UnknownMemory: -Unknown")
+})
+
+it("isn't confused by a project called after something every object has", async () => {
+  await show(both(), [{ ...projects[0], slug: "constructor", name: "Builder" }])
+  expect(row("Builder")).toHaveTextContent("Visitors: -UnknownMemory: -Unknown")
+})
+
+it("keeps the rest when one of them can't be read", async () => {
+  await show([column("visitors", "Visitors", Promise.resolve(null)), both()[1]])
+  expect(screen.getByText("Visitors couldn't be read now.")).toBeInTheDocument()
+  expect(screen.getByText("1.2 GB")).toBeInTheDocument()
+  expect(row("Harbor Cafe")).toHaveTextContent("Visitors: -UnknownMemory: 820 MB")
+})
+
+it("shows the projects before their numbers, also when sorted by them", async () => {
+  place.search = "sort=visitors"
+  let arrive: (numbers: Numbers) => void = () => {}
+  await show([column("visitors", "Visitors", new Promise((resolve) => { arrive = resolve }))])
+  expect(names()).toEqual(projects.map((p) => p.name))
+  await act(async () => arrive(visitors))
+  expect(names().slice(0, 3)).toEqual(["Field Notes", "Harbor Cafe", "Atlas Docs"])
+})
+
+it("sorts by a number, the unknown last and by name", async () => {
+  place.search = "sort=visitors"
+  await show(both())
+  expect(names()).toEqual(["Field Notes", "Harbor Cafe", "Atlas Docs", "Old Journal", "Spring Campaign"])
+  expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("visitors")
+  expect(screen.getByRole("link", { name: "30 days" })).toHaveAttribute("href", "/projects?sort=visitors&period=30d")
+})
+
+it("keeps the order in the address", async () => {
+  place.search = "period=30d"
+  await show(both())
+  const sort = screen.getByRole("combobox", { name: "Sort by" })
+  await userEvent.selectOptions(sort, "Memory")
+  expect(window.location.search).toBe("?period=30d&sort=memory")
+  await userEvent.selectOptions(sort, "Name")
+  expect(window.location.search).toBe("?period=30d")
+})
+
+it("sorts by name when the address asks for something else", async () => {
+  place.search = "sort=wisdom"
+  await show(both())
+  expect(names()).toEqual(projects.map((p) => p.name))
+  expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("name")
+})
+
+it("leaves the totals alone while searching", async () => {
+  await show(both())
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a project" }), "harb")
+  expect(names()).toEqual(["Harbor Cafe"])
+  expect(screen.getByText("2,140")).toBeInTheDocument()
+})
+
+it("is as before without plugins that count", () => {
+  open()
+  expect(screen.queryByRole("list", { name: "All projects" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("navigation", { name: "Period" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
 })
