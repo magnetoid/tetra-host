@@ -25,6 +25,8 @@ const SCREENS = {
   "App volumes": "/projects/field-notes/apps/web/settings/volumes",
   "Remove an app": "/projects/old-journal/apps/web/settings/remove",
   Domains: "/domains",
+  Marketplace: "/marketplace",
+  "An app in the marketplace": "/marketplace?app=wordpress",
   "All analytics": "/analytics",
   "DNS records": "/domains/harborcafe.example/dns",
   "DNS kept elsewhere": "/domains/oldshop.example/dns",

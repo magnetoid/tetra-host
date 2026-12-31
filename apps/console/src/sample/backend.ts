@@ -31,7 +31,7 @@ import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
 import { forgetPlaces, projectMap, savePlaces } from "./map"
 import { newcomers, team } from "./team"
-import { templates } from "./templates"
+import { install, marketplace } from "./templates"
 import { changeVolumes, volumesOf } from "./volumes"
 import { teamsUse, usedInProject } from "./usage"
 import { given, rememberGiven, rememberRepository, waitingOf } from "./waiting"
@@ -628,9 +628,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (["POST apps/*/volumes", "PATCH apps/*/volumes/*", "DELETE apps/*/volumes/*"].some(at)) {
     return changeVolumes(store, method, parts, query, data, now)
   }
-  if (parts[0] === "apps" && ["catalog", "install"].includes(parts[1] ?? "")) {
+  if (parts[0] === "marketplace" || (parts[0] === "apps" && parts[1] === "install")) {
     if (!isPluginOn(store, "templates")) return refuse(404, "plugin_disabled")
-    return templates(store, method, parts, data)
+    return parts[0] === "marketplace" ? marketplace(method, parts) : install(store, method, parts, data)
   }
   if (parts[0] === "backups") {
     if (!isPluginOn(store, "backups")) return refuse(404, "plugin_disabled")

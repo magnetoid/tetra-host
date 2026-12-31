@@ -34,11 +34,11 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe("main menu", () => {
-  it("links the six parts in order", () => {
+  it("links the seven parts in order", () => {
     render(<MainMenu items={capabilities.items.menu} pathname="/projects" />)
     const links = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link")
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Projects", "/projects"], ["Domains", "/domains"], ["Analytics", "/analytics"], ["Activity", "/activity"],
+      ["Projects", "/projects"], ["Marketplace", "/marketplace"], ["Domains", "/domains"], ["Analytics", "/analytics"], ["Activity", "/activity"],
       ["Usage", "/usage"], ["Settings", "/settings"],
     ])
   })
@@ -125,7 +125,7 @@ describe("+ New", () => {
     render(<NewMenu items={capabilities.items.new_items} project="harbor-cafe" env="staging" />)
     await userEvent.click(screen.getByRole("button", { name: "+ New service" }))
     // Only what a project can hold. A domain and a mailbox aren't services.
-    expect(screen.getAllByRole("menuitem").map((i) => i.firstChild!.textContent)).toEqual(["App from Git", "Database", "App from a template"])
+    expect(screen.getAllByRole("menuitem").map((i) => i.firstChild!.textContent)).toEqual(["App from Git", "Database", "App from the marketplace"])
     expect(screen.getByRole("menuitem", { name: /Database/ })).toHaveAttribute(
       "href", "/new/database?project=harbor-cafe&env=staging",
     )

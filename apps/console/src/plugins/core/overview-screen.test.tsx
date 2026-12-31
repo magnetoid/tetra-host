@@ -181,7 +181,7 @@ describe("+ New service", () => {
     expect(screen.getAllByRole("menuitem").map((i) => [i.firstChild!.textContent, i.getAttribute("href")])).toEqual([
       ["App from Git", "/new/project?project=atlas-docs&env=staging"],
       ["Database", "/new/database?project=atlas-docs&env=staging"],
-      ["App from a template", "/new/template?project=atlas-docs&env=staging"],
+      ["App from the marketplace", "/new/template?project=atlas-docs&env=staging"],
     ])
   })
 

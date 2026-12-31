@@ -58,10 +58,11 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
 
     test("installs a template, stops and starts it, and removes it keeping its data", async ({ page }) => {
       await page.goto("/new/template?project=harbor-cafe")
-      await page.getByLabel("Search templates").fill("blog")
+      await expect(page).toHaveURL("/marketplace?project=harbor-cafe")
+      await page.getByLabel("Search apps").fill("blog")
       await expectGood(page)
-      await page.getByRole("button", { name: "Ghost", exact: true }).click()
-      await page.getByLabel("Name").fill("cafe-blog")
+      await page.getByRole("link", { name: "Ghost", exact: true }).click()
+      await page.getByLabel("Name", { exact: true }).fill("cafe-blog")
       await page.getByRole("button", { name: "Install" }).click()
       await expect(page).toHaveURL("/projects/harbor-cafe/overview")
 
