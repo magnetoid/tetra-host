@@ -46,9 +46,12 @@ async def init_db() -> None:
 
 def _bring_up(connection: Connection) -> None:
     # They need the models, and the models need this package.
-    from app.db import first_rows, old_sqlite
+    from app.db import first_rows, old_sqlite, versions
 
-    old_sqlite.bring_up(connection)
+    if connection.dialect.name == "sqlite":
+        old_sqlite.bring_up(connection)
+    else:
+        versions.ready_to_start(connection)
     first_rows.make_sure(connection)
 
 

@@ -8,14 +8,14 @@ import os
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+from databases import SQLITE_FILE
 from fastapi.testclient import TestClient
 
 from app.main import app
 
-TEST_DB_PATH = Path("data/test_tetra_host.db")  # importing it would run conftest again
+pytestmark = pytest.mark.needs_sqlite
 
 # As the first version of the panel made it, with the columns that start-up added since.
 NUMBERED = """
@@ -33,7 +33,7 @@ COLUMNS = "created_at, status, is_platform_scope, plan_id, signup_ip"
 
 
 def rows(sql: str) -> list[tuple]:
-    with sqlite3.connect(TEST_DB_PATH) as db:
+    with sqlite3.connect(SQLITE_FILE) as db:
         return db.execute(sql).fetchall()
 
 
@@ -50,7 +50,7 @@ def numbered():
     """The panel's first start, put back to how an old database holds its teams."""
     with TestClient(app):
         pass
-    db = sqlite3.connect(TEST_DB_PATH)
+    db = sqlite3.connect(SQLITE_FILE)
     db.execute("ALTER TABLE tenants RENAME TO made")
     db.execute("DROP INDEX ix_tenants_slug")
     db.executescript(NUMBERED)
@@ -115,7 +115,7 @@ def test_the_table_is_the_same_as_in_a_new_database(numbered):
 
     upgrade()
     upgraded, indexes = layout(), rows("SELECT name FROM sqlite_master WHERE tbl_name = 'tenants' AND sql LIKE '%INDEX%'")
-    TEST_DB_PATH.unlink()
+    SQLITE_FILE.unlink()
     import app.db.session as db
 
     db._engine = db._session_factory = None
@@ -126,7 +126,7 @@ def test_the_table_is_the_same_as_in_a_new_database(numbered):
 
 
 def test_an_upgrade_that_stopped_halfway_is_done_again(numbered):
-    with sqlite3.connect(TEST_DB_PATH) as db:
+    with sqlite3.connect(SQLITE_FILE) as db:
         db.execute("CREATE TABLE tenants_as_text (id VARCHAR(36))")
     upgrade()
     assert rows("SELECT count(*) FROM tenants") == [(2,)]
@@ -134,7 +134,7 @@ def test_an_upgrade_that_stopped_halfway_is_done_again(numbered):
 
 
 def test_a_failed_upgrade_leaves_the_teams_alone(numbered):
-    with sqlite3.connect(TEST_DB_PATH) as db:
+    with sqlite3.connect(SQLITE_FILE) as db:
         db.execute("DROP INDEX ix_tenants_slug")
         db.execute("CREATE INDEX ix_tenants_slug ON plans (key)")  # the last step will fail
     before = rows("SELECT * FROM tenants")
@@ -148,7 +148,7 @@ def test_a_database_with_text_ids_stays_as_it_is():
     with TestClient(app):
         pass
     before = rows("SELECT * FROM tenants"), rows("SELECT sql FROM sqlite_master WHERE name = 'tenants'")
-    with sqlite3.connect(TEST_DB_PATH) as db:
+    with sqlite3.connect(SQLITE_FILE) as db:
         db.execute("UPDATE alembic_version SET version_num = '0011_audit_team'")
     upgrade()
     assert (rows("SELECT * FROM tenants"), rows("SELECT sql FROM sqlite_master WHERE name = 'tenants'")) == before

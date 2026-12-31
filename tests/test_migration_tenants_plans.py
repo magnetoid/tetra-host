@@ -77,7 +77,7 @@ def test_allocation_columns_backfilled_for_app_resources():
                 text(
                     "INSERT INTO tenants "
                     "(id, name, slug, status, is_platform_scope, created_at, updated_at) "
-                    "VALUES (:id, 'Test Tenant', 'test-alloc', 'active', 0, "
+                    "VALUES (:id, 'Test Tenant', 'test-alloc', 'active', false, "
                     "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                 ),
                 {"id": tenant_id},
@@ -140,12 +140,12 @@ def test_platform_admin_tenant_marked_platform_scope():
 
         tenant_id = "t-legacy-co-001"
         async with session_scope() as s:
-            # Legacy platform tenant: non-'default' slug, is_platform_scope=0.
+            # Legacy platform tenant: non-'default' slug, not marked as the platform's.
             await s.execute(
                 text(
                     "INSERT INTO tenants "
                     "(id, name, slug, status, is_platform_scope, created_at, updated_at) "
-                    "VALUES (:id, 'Legacy Co', 'legacy-co', 'active', 0, "
+                    "VALUES (:id, 'Legacy Co', 'legacy-co', 'active', false, "
                     "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                 ),
                 {"id": tenant_id},
@@ -155,7 +155,7 @@ def test_platform_admin_tenant_marked_platform_scope():
                     "INSERT INTO admin_users "
                     "(id, tenant_id, email, full_name, password_hash, is_active, role, "
                     "created_at, updated_at) "
-                    "VALUES (:id, :tid, 'ops@legacy.test', 'Ops', 'x', 1, 'platform_admin', "
+                    "VALUES (:id, :tid, 'ops@legacy.test', 'Ops', 'x', true, 'platform_admin', "
                     "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                 ),
                 {"id": "a-legacy-001", "tid": tenant_id},

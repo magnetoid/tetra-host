@@ -44,6 +44,7 @@ def test_alembic_ini_and_env_present() -> None:
     assert (_REPO_ROOT / "alembic" / "versions" / "0001_baseline.py").exists()
 
 
+@pytest.mark.needs_sqlite
 @pytest.mark.empty_database
 def test_init_db_stamps_current_head() -> None:
     """A fresh database is created by ``create_all`` and stamped at the script head."""
@@ -71,6 +72,7 @@ def test_init_db_stamps_current_head() -> None:
     assert "tenants" in tables and "tenant_resources" in tables
 
 
+@pytest.mark.needs_sqlite
 @pytest.mark.empty_database
 def test_init_db_is_idempotent() -> None:
     """Re-running init_db must not double-stamp or raise (every boot calls it)."""
@@ -150,6 +152,7 @@ def test_upgrade_from_0003_sets_aside_the_early_projects_table(tmp_path) -> None
     engine.dispose()
 
 
+@pytest.mark.needs_sqlite
 def test_a_migration_waits_for_the_panel_that_still_runs() -> None:
     """It writes for longer than the five seconds SQLite waits by itself."""
     from alembic import command
