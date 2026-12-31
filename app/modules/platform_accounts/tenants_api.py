@@ -35,9 +35,9 @@ def _tenant_resource_summary(resource: TenantResource) -> TenantResourceSummary:
 async def api_create_tenant(
     payload: TenantCreateRequest,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
-    return await TenantsService(session).create(payload.name, payload.slug)
+    return await TenantsService(session).create(payload.name, payload.slug, current_admin)
 
 
 @router.get("/tenants", response_model=list[TenantSummary])
@@ -55,18 +55,18 @@ async def api_list_tenants(
 async def api_activate_tenant(
     tenant_slug: str,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
-    return await TenantsService(session).set_active(tenant_slug, True)
+    return await TenantsService(session).set_active(tenant_slug, True, current_admin)
 
 
 @router.post("/tenants/{tenant_slug}/deactivate", response_model=TenantSummary)
 async def api_deactivate_tenant(
     tenant_slug: str,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantSummary:
-    return await TenantsService(session).set_active(tenant_slug, False)
+    return await TenantsService(session).set_active(tenant_slug, False, current_admin)
 
 
 @router.post("/tenants/{tenant_slug}/approve", response_model=TenantSummary)
@@ -109,15 +109,15 @@ async def api_reactivate_tenant(
 async def api_create_tenant_admin(
     payload: TenantAdminCreateRequest,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> AdminSummary:
-    return admin_summary(await TenantsService(session).add_admin(payload))
+    return admin_summary(await TenantsService(session).add_admin(payload, current_admin))
 
 
 @router.post("/tenant-resources", response_model=TenantResourceSummary)
 async def api_create_tenant_resource(
     payload: TenantResourceCreateRequest,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> TenantResourceSummary:
-    return _tenant_resource_summary(await TenantsService(session).give(payload))
+    return _tenant_resource_summary(await TenantsService(session).give(payload, current_admin))

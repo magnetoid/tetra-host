@@ -250,6 +250,7 @@ class PluginStateService:
             await self._write(changed.key, tenant_id, enabled, actor.email)
             self.session.add(
                 AuditEvent(
+                    tenant_id=actor.tenant_id if tenant_id == PLATFORM else tenant_id,
                     actor_email=actor.email,
                     action="plugin.switch_on" if enabled else "plugin.switch_off",
                     target=f"{scope}/{changed.key}",

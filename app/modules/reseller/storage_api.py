@@ -14,7 +14,8 @@ from app.modules.reseller.schemas import (
     StorageStatusResponse,
 )
 from app.modules.reseller.storage_service import StorageService
-from app.services.project_links import project_slugs
+from app.services.audit import record
+from app.services.project_links import place_of, project_slugs
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("storage"))])
 
@@ -69,6 +70,8 @@ async def api_provision_bucket(
     out = await service.provision_bucket_for_tenant(
         session, current_admin.tenant_id, name=payload.name, project_id=project_id
     )
+    place = await place_of(session, current_admin.tenant_id or "", project_id)
+    record(session, current_admin, "storage.create", place, payload.name.strip())
     return BucketCreated(**out)
 
 
@@ -80,5 +83,7 @@ async def api_delete_bucket(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = StorageService(request)
-    await service.delete_bucket_for_tenant(session, current_admin.tenant_id, name)
+    gone = await service.delete_bucket_for_tenant(session, current_admin.tenant_id, name)
+    place = await place_of(session, current_admin.tenant_id or "", gone.project_id if gone else None)
+    record(session, current_admin, "storage.delete", place, (gone.display_name if gone else "") or name)
     return {"ok": True}

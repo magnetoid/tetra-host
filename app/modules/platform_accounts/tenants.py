@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import TenantSummary, tenant_summary
 from app.models import AdminUser, Tenant, TenantResource
-from app.models.audit import AuditEvent
 from app.models.plan import Plan
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING, TENANT_REJECTED, TENANT_SUSPENDED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
@@ -15,6 +14,7 @@ from app.modules.platform_accounts.schemas import (
     TenantResourceCreateRequest,
 )
 from app.services.account_mail import account_was_approved, account_was_refused
+from app.services.audit import record
 from app.services.docker_engine import sanitize_project_name
 from app.services.placement import OF_THE_PANEL
 from app.services.quota import QuotaService
@@ -35,13 +35,14 @@ class TenantsService:
         self.session = session
         self.auth = AuthService(session)
 
-    async def create(self, name: str, slug: str) -> TenantSummary:
+    async def create(self, name: str, slug: str, by: AdminUser) -> TenantSummary:
         slug = self.auth.normalize_slug(slug)
         if await self.auth.get_tenant_by_slug(slug) is not None:
             raise Refused("Tenant slug already exists.", 409)
         tenant = Tenant(name=name.strip(), slug=slug, status=TENANT_ACTIVE)
         self.session.add(tenant)
         await self.session.flush()
+        record(self.session, by, "tenant.create", tenant.slug, tenant.name, account=tenant.id)
         return tenant_summary(tenant)
 
     async def all(self) -> list[TenantSummary]:
@@ -51,11 +52,15 @@ class TenantsService:
         )
         return [tenant_summary(tenant, plan) for tenant, plan in rows]
 
-    async def set_active(self, slug: str, active: bool) -> TenantSummary:
+    async def set_active(self, slug: str, active: bool, by: AdminUser) -> TenantSummary:
         """Whatever its state is now, and without a word to its people."""
         tenant = await self._tenant(slug)
-        tenant.status = TENANT_ACTIVE if active else TENANT_SUSPENDED
-        await self.session.flush()
+        status = TENANT_ACTIVE if active else TENANT_SUSPENDED
+        if tenant.status != status:
+            tenant.status = status
+            action = "tenant.activate" if active else "tenant.deactivate"
+            record(self.session, by, action, tenant.slug, account=tenant.id)
+            await self.session.flush()
         return tenant_summary(tenant)
 
     async def move(self, slug: str, action: str, admin: AdminUser) -> TenantSummary:
@@ -64,9 +69,7 @@ class TenantsService:
         if tenant.status != before:
             raise Refused(f"Cannot {action} a tenant in status '{tenant.status}'.", 409)
         tenant.status = after
-        self.session.add(
-            AuditEvent(actor_email=admin.email, action=f"tenant.{action}", target=slug, details="")
-        )
+        record(self.session, admin, f"tenant.{action}", tenant.slug, account=tenant.id)
         await self.session.flush()
         if action == "approve":
             await account_was_approved(self.session, tenant)
@@ -75,7 +78,7 @@ class TenantsService:
         plan = await self.session.get(Plan, tenant.plan_id) if tenant.plan_id else None
         return tenant_summary(tenant, plan.key if plan else "")
 
-    async def add_admin(self, wanted: TenantAdminCreateRequest) -> AdminUser:
+    async def add_admin(self, wanted: TenantAdminCreateRequest, by: AdminUser) -> AdminUser:
         tenant = await self._tenant(wanted.tenant_slug)
         email = self.auth.normalize_email(wanted.email)
         if await self.auth.get_admin_by_email(email) is not None:
@@ -89,11 +92,12 @@ class TenantsService:
         )
         self.session.add(admin)
         await self.session.flush()
+        record(self.session, by, "tenant.admin_add", admin.email, admin.role, account=tenant.id)
         made = await self.auth.get_admin_by_id(admin.id)
         assert made is not None
         return made
 
-    async def give(self, wanted: TenantResourceCreateRequest) -> TenantResource:
+    async def give(self, wanted: TenantResourceCreateRequest, by: AdminUser) -> TenantResource:
         """Something at a provider becomes this account's."""
         tenant = await self._tenant(wanted.tenant_slug)
         provider, kind = wanted.provider.strip().lower(), wanted.resource_type.strip().lower()
@@ -117,8 +121,24 @@ class TenantsService:
         )
         self.session.add(resource)
         await self.session.flush()
+        self._record_resource("tenant.resource_add", resource, by)
         await self.session.refresh(resource, attribute_names=["tenant"])
         return resource
+
+    async def take(self, resource_id: str, by: AdminUser) -> None:
+        """It isn't this account's any more. At the provider it stays."""
+        resource = await self.session.get(TenantResource, resource_id)
+        if resource is None:
+            raise Refused("Resource assignment not found.", 404)
+        self._record_resource("tenant.resource_remove", resource, by)
+        await self.session.delete(resource)
+        await self.session.flush()
+
+    def _record_resource(self, action: str, resource: TenantResource, by: AdminUser) -> None:
+        record(
+            self.session, by, action, resource.display_name or resource.external_id,
+            f"{resource.provider} {resource.resource_type}", account=resource.tenant_id,
+        )
 
     async def _app_to_give(self, tenant: Tenant, typed: str) -> str:
         """The name Docker has for it. It may be a stack that the panel didn't start, so Docker isn't

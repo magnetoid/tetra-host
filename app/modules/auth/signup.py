@@ -10,6 +10,7 @@ from app.modules.auth.schemas import SignupRequest
 from app.modules.auth.service import AuthService
 from app.rate_limit import InMemoryRateLimiter
 from app.services.account_mail import new_account_waits
+from app.services.audit import record
 from app.services.refusals import Refused
 
 _FULL = "Signup is temporarily unavailable. Please try again later."
@@ -37,6 +38,7 @@ async def sign_up(
     except ValueError as exc:
         raise Refused(str(exc), 422) from exc
     if owner is not None and (account := await session.get(Tenant, owner.tenant_id)):
+        record(session, owner, "account.create", account.slug, account.name)
         await new_account_waits(session, account, owner)
     return owner
 

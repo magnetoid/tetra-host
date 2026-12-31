@@ -91,12 +91,13 @@ class JobsService:
         logger.info("scheduled job %s updated (tenant %s)", job_id, tenant_id)
         return job
 
-    async def delete(self, tenant_id: str | None, job_id: str) -> None:
+    async def delete(self, tenant_id: str | None, job_id: str) -> ScheduledJob:
         job = await self._owned(tenant_id, job_id)
         await self.session.execute(delete(JobRun).where(JobRun.job_id == job.id))
         await self.session.delete(job)
         await self.session.flush()
         logger.info("scheduled job %s deleted (tenant %s)", job_id, tenant_id)
+        return job
 
     async def list_runs(self, tenant_id: str | None, job_id: str, *, limit: int = 20) -> list[JobRun]:
         await self._owned(tenant_id, job_id)

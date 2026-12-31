@@ -147,6 +147,14 @@ class ResellerService:
             })
         return zones
 
+    async def zone_name(self, zone_id: str) -> str:
+        """For the event about a change, which was made whether Cloudflare tells the name or not."""
+        try:
+            zones = await self.client.list_zones()
+        except ProviderAPIError:
+            return zone_id
+        return next((zone.name for zone in zones if zone.id == zone_id), zone_id)
+
     async def list_plans_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, zone_id: str
     ) -> list[dict]:

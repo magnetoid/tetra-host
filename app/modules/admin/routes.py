@@ -8,9 +8,10 @@ from sqlalchemy.orm import selectinload
 
 from app.db import DB_SESSION
 from app.models import AdminUser, Tenant, TenantResource
-from app.models.tenant import TENANT_ACTIVE, TENANT_SUSPENDED
-from app.modules.auth.service import AuthService
-from app.modules.platform_accounts.schemas import TenantResourceCreateRequest
+from app.modules.platform_accounts.schemas import (
+    TenantAdminCreateRequest,
+    TenantResourceCreateRequest,
+)
 from app.modules.platform_accounts.tenants import TenantsService
 from app.routes.deps import require_platform_admin, verify_csrf_token
 from app.services.refusals import Refused
@@ -24,9 +25,8 @@ def _redirect(location: str) -> RedirectResponse:
     return RedirectResponse(location, status_code=status.HTTP_303_SEE_OTHER)
 
 
-async def _load_tenant_by_slug(session: AsyncSession, slug: str) -> Tenant | None:
-    auth_service = AuthService(session)
-    return await auth_service.get_tenant_by_slug(slug)
+def _refused(why: Refused) -> RedirectResponse:
+    return _redirect(f"/admin?{urlencode({'error': str(why)})}")
 
 
 async def _load_admin_page_data(request: Request, session: AsyncSession, current_admin: AdminUser) -> dict[str, object]:
@@ -91,19 +91,14 @@ async def create_tenant(
     name: str = Form(...),
     slug: str = Form(...),
     csrf_token: str = Form(...),
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
-    auth_service = AuthService(session)
-    normalized_slug = auth_service.normalize_slug(slug)
-    existing = await auth_service.get_tenant_by_slug(normalized_slug)
-    if existing is not None:
-        return _redirect("/admin?error=Tenant+slug+already+exists")
-
-    tenant = Tenant(name=name.strip(), slug=normalized_slug, status=TENANT_ACTIVE)
-    session.add(tenant)
-    await session.flush()
+    try:
+        await TenantsService(session).create(name, slug, current_admin)
+    except Refused as exc:
+        return _refused(exc)
     return _redirect("/admin?success=Tenant+created")
 
 
@@ -112,15 +107,14 @@ async def activate_tenant(
     request: Request,
     tenant_slug: str,
     csrf_token: str = Form(...),
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
-    tenant = await _load_tenant_by_slug(session, tenant_slug)
-    if tenant is None:
-        return _redirect("/admin?error=Tenant+not+found")
-    tenant.status = TENANT_ACTIVE
-    await session.flush()
+    try:
+        await TenantsService(session).set_active(tenant_slug, True, current_admin)
+    except Refused as exc:
+        return _refused(exc)
     return _redirect("/admin?success=Tenant+activated")
 
 
@@ -129,15 +123,14 @@ async def deactivate_tenant(
     request: Request,
     tenant_slug: str,
     csrf_token: str = Form(...),
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
-    tenant = await _load_tenant_by_slug(session, tenant_slug)
-    if tenant is None:
-        return _redirect("/admin?error=Tenant+not+found")
-    tenant.status = TENANT_SUSPENDED
-    await session.flush()
+    try:
+        await TenantsService(session).set_active(tenant_slug, False, current_admin)
+    except Refused as exc:
+        return _refused(exc)
     return _redirect("/admin?success=Tenant+deactivated")
 
 
@@ -149,29 +142,17 @@ async def create_tenant_admin(
     full_name: str = Form(...),
     password: str = Form(...),
     csrf_token: str = Form(...),
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
-    auth_service = AuthService(session)
-    tenant = await auth_service.get_tenant_by_slug(tenant_slug)
-    if tenant is None:
-        return _redirect("/admin?error=Tenant+not+found")
-
-    normalized_email = auth_service.normalize_email(email)
-    existing_admin = await auth_service.get_admin_by_email(normalized_email)
-    if existing_admin is not None:
-        return _redirect("/admin?error=Admin+email+already+exists")
-
-    admin = AdminUser(
-        tenant_id=tenant.id,
-        email=normalized_email,
-        full_name=full_name.strip(),
-        password_hash=auth_service.hash_password(password),
-        is_active=True,
-    )
-    session.add(admin)
-    await session.flush()
+    try:
+        await TenantsService(session).add_admin(
+            TenantAdminCreateRequest(tenant_slug=tenant_slug, email=email, full_name=full_name, password=password),
+            current_admin,
+        )
+    except Refused as exc:
+        return _refused(exc)
     return _redirect("/admin?success=Tenant+admin+created")
 
 
@@ -184,7 +165,7 @@ async def create_tenant_resource(
     external_id: str = Form(...),
     display_name: str = Form(...),
     csrf_token: str = Form(...),
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
@@ -193,10 +174,11 @@ async def create_tenant_resource(
             TenantResourceCreateRequest(
                 tenant_slug=tenant_slug, provider=provider, resource_type=resource_type,
                 external_id=external_id, display_name=display_name,
-            )
+            ),
+            current_admin,
         )
     except Refused as exc:
-        return _redirect(f"/admin?{urlencode({'error': str(exc)})}")
+        return _refused(exc)
     return _redirect("/admin?success=Resource+assigned")
 
 
@@ -205,13 +187,12 @@ async def delete_tenant_resource(
     request: Request,
     resource_id: str,
     csrf_token: str = Form(...),
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
     session: AsyncSession = DB_SESSION,
 ):
     verify_csrf_token(request, csrf_token)
-    resource = await session.get(TenantResource, resource_id)
-    if resource is None:
-        return _redirect("/admin?error=Resource+assignment+not+found")
-    await session.delete(resource)
-    await session.flush()
+    try:
+        await TenantsService(session).take(resource_id, current_admin)
+    except Refused as exc:
+        return _refused(exc)
     return _redirect("/admin?success=Resource+assignment+removed")

@@ -509,11 +509,13 @@ async def api_list_mail_relayhosts(
 async def api_create_mail_relayhost(
     payload: MailRelayhostCreateRequest,
     request: Request,
-    _: AdminUser = Depends(require_platform_admin),
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> MailRelayhostCreateResponse:
     """ESP relay credentials are a platform secret — platform admins only."""
     service = MailService(request)
     relayhost_id = await service.create_relayhost(
         hostname=payload.hostname, username=payload.username, password=payload.password
     )
+    record(session, current_admin, "mail.relay_add", payload.hostname)
     return MailRelayhostCreateResponse(relayhost_id=relayhost_id)

@@ -38,6 +38,10 @@ logger = logging.getLogger(__name__)
 AI_USAGE_OFFERING = "ai.usage"
 
 
+def money(amount: float) -> str:
+    return f"${amount:.0f}" if amount == int(amount) else f"${amount:.2f}"
+
+
 class AiResellerService:
     def __init__(self, request: Request) -> None:
         self.request = request
@@ -274,9 +278,22 @@ class AiResellerService:
             key_hash, limit=limit, limit_reset=limit_reset, disabled=disabled
         )
 
+    @staticmethod
+    async def key_of_tenant(session: AsyncSession, tenant_id: str | None, key_hash: str) -> TenantResource | None:
+        """What the panel has about a key. Platform admins may change one that it has nothing about."""
+        return await session.scalar(
+            select(TenantResource).where(
+                TenantResource.tenant_id == tenant_id,
+                TenantResource.provider == PROVIDER_OPENROUTER,
+                TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
+                TenantResource.external_id == key_hash,
+            )
+        )
+
     async def revoke_key_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, key_hash: str
-    ) -> None:
+    ) -> TenantResource | None:
+        """What the panel had about it."""
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
         try:
@@ -285,14 +302,8 @@ class AiResellerService:
             if exc.status_code != 404:
                 raise
             logger.info("OpenRouter key %s was already gone", key_hash)
-        existing = await session.scalar(
-            select(TenantResource).where(
-                TenantResource.tenant_id == tenant_id,
-                TenantResource.provider == PROVIDER_OPENROUTER,
-                TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
-                TenantResource.external_id == key_hash,
-            )
-        )
+        existing = await self.key_of_tenant(session, tenant_id, key_hash)
         if existing is not None:
             await session.delete(existing)
             await session.flush()
+        return existing

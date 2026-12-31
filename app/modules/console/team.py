@@ -117,7 +117,7 @@ class TeamConsoleService:
         itself = [f"{self.team}/{known}" for known in (project.slug, project.id)]
         return or_(
             and_(
-                kind("project", "environment", "uptime"),
+                kind("project", "environment", "uptime", "cron", "storage", "ai", "dns", "mail"),
                 or_(target.in_(itself), *(target.startswith(f"{t}/", autoescape=True) for t in itself)),
             ),
             and_(kind("app", "deploy", "deploy_hook", "preview", "import"), target.in_([*stacks, *(f"{self.team}/{s}" for s in stacks)])),

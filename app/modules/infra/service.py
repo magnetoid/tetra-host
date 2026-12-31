@@ -1,19 +1,23 @@
 """The platform's own servers at Hetzner."""
 
 from fastapi import Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.models import AdminUser
 from app.modules.infra.schemas import (
     InfraServerCreated,
     InfraServerCreateRequest,
     InfraServerSummary,
 )
+from app.services.audit import record
 from app.services.hetzner import (
     DEFAULT_CLOUD_INIT,
     HetznerClient,
     mailcow_cloud_init,
     normalize_server,
 )
+from app.services.http import ProviderAPIError
 from app.services.refusals import Refused
 
 # Mailcow wants at least 6 GB of memory. This one has 8.
@@ -31,7 +35,9 @@ class InfraService:
             return []
         return [_out(server) for server in await self.client.list_servers()]
 
-    async def create(self, wanted: InfraServerCreateRequest) -> InfraServerCreated:
+    async def create(
+        self, wanted: InfraServerCreateRequest, session: AsyncSession, by: AdminUser
+    ) -> InfraServerCreated:
         """A new server, which costs money. It sets itself up after the start, and that isn't
         waited for: Mailcow takes about 15 minutes."""
         self._may_change()
@@ -54,19 +60,30 @@ class InfraService:
             user_data=user_data,
             labels={"managed-by": "tetra", "role": role},
         )
+        server = _out(normalize_server(made.get("server") or {}))
+        # It is there and costs money from now on, however the wait for it ends. The wait is long, so
+        # nothing is held open through it.
+        record(session, by, "server.create", server.name, f"{server.server_type}, {role}")
+        await session.commit()
         action = made.get("action") or {}
         state = str(action.get("status") or "")
         if action.get("id"):
             state = await self.client.wait_action(int(action["id"]), max_seconds=120.0)
         return InfraServerCreated(
-            server=_out(normalize_server(made.get("server") or {})),
+            server=server,
             action_status=state,
             root_password=str(made.get("root_password") or ""),
         )
 
-    async def delete(self, server_id: int) -> None:
+    async def delete(self, server_id: int) -> str:
+        """Its name, or its number when that can't be told any more."""
         self._may_change()
+        try:
+            names = {server.id: server.name for server in await self.client.list_servers()}
+        except ProviderAPIError:
+            names = {}
         await self.client.delete_server(server_id)
+        return names.get(server_id) or str(server_id)
 
     def _may_change(self) -> None:
         if not get_settings().enable_provider_actions:

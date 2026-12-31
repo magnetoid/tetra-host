@@ -37,6 +37,12 @@ async def project_slugs(session: AsyncSession, tenant_id: str) -> dict[str, str]
     return {str(pid): slug for pid, slug in rows.all()}
 
 
+async def place_of(session: AsyncSession, tenant_id: str, project_id: str | None) -> str:
+    """What an event about something of a project has as its target, so that the project's page shows it."""
+    slug = (await project_slugs(session, tenant_id)).get(project_id or "")
+    return f"{tenant_id}/{slug}" if slug else tenant_id
+
+
 async def unlink_gone_projects(session: AsyncSession) -> None:
     """What was put into a project in the moment it was deleted. A bucket's project is read before its
     provider is asked, which takes seconds."""

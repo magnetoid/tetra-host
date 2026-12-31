@@ -174,8 +174,8 @@ class StorageService:
 
     async def delete_bucket_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, name: str, *, with_files: bool = False
-    ) -> None:
-        """``with_files`` only when the person was told that the files go too. When that
+    ) -> TenantResource | None:
+        """What the panel had about it. ``with_files`` only when the person was told that the files go too. When that
         doesn't end well, the bucket stays in the panel, to be deleted again."""
         self._require_actions()
         await self._ensure_owned(session, tenant_id, name)
@@ -191,3 +191,4 @@ class StorageService:
         if existing is not None:
             await session.delete(existing)
             await session.flush()
+        return existing

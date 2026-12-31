@@ -18,7 +18,7 @@ from app.models.tenant_resource import PROVIDER_OPENROUTER, RESOURCE_TYPE_AI_KEY
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
-from app.modules.reseller.ai_service import AiResellerService
+from app.modules.reseller.ai_service import AiResellerService, money
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
 from app.services.http import ProviderAPIError
@@ -69,10 +69,6 @@ class KeyIn(BaseModel):
 class KeyChange(BaseModel):
     limit: float | None = None
     disabled: bool | None = None
-
-
-def _money(amount: float) -> str:
-    return f"${amount:.0f}" if amount == int(amount) else f"${amount:.2f}"
 
 
 def _used(data: dict) -> float:
@@ -178,7 +174,7 @@ class AiAccess:
         if not out["hash"] or not out["key"]:
             raise HTTPException(status_code=502, detail="OpenRouter made no key. Try again.")
         row = await self._owned(out["hash"])
-        self._record("ai.create", slug, f"{label}, {_money(payload.limit)} a month")
+        self._record("ai.create", slug, f"{label}, {money(payload.limit)} a month")
         key = KeyOut(hash=row.external_id, label=label, limit=payload.limit, used=0.0,
                      disabled=False, known=True)
         return KeyMade(key=key, secret=out["key"], base_url=OPENROUTER_API)
@@ -199,7 +195,7 @@ class AiAccess:
             self.session, self.team, key_hash, limit=payload.limit, disabled=payload.disabled
         )
         if payload.limit is not None:
-            self._record("ai.limit", slug, f"{row.display_name}, {_money(payload.limit)} a month")
+            self._record("ai.limit", slug, f"{row.display_name}, {money(payload.limit)} a month")
         if payload.disabled is not None:
             self._record("ai.pause" if payload.disabled else "ai.resume", slug, row.display_name)
         return await self._view(row, data or None)

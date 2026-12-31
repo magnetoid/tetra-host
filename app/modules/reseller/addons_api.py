@@ -17,6 +17,7 @@ from app.modules.reseller.schemas import (
     ZoneSubscriptionSummary,
 )
 from app.modules.reseller.service import ResellerService
+from app.services.audit import record
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("addons"))])
 
@@ -132,6 +133,7 @@ async def api_cf_activate_plan(
         session, current_admin.tenant_id, zone_id,
         payload.rate_plan_id, frequency=payload.frequency,
     )
+    record(session, current_admin, "cloudflare.plan", await service.zone_name(zone_id), payload.rate_plan_id)
     return _subscription_summary(result)
 
 
@@ -152,6 +154,7 @@ async def api_cf_activate_service(
     out = await service.activate_service_for_tenant(
         session, current_admin.tenant_id, zone_id, service_key
     )
+    record(session, current_admin, "cloudflare.service", await service.zone_name(zone_id), service_key)
     return ServiceActivateResponse(
         service=str(out.get("service") or service_key),
         note=str(out.get("note") or ""),
