@@ -5,6 +5,7 @@ CLI can be tested in-process against the FastAPI app without a live server.
 """
 
 import json
+import unicodedata
 from collections.abc import Iterator, Sequence
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -21,6 +22,11 @@ class TetraError(Exception):
 # How long a build log may be quiet. The panel says something every 15 seconds, an older one only
 # when there is news.
 _LOG_READ_TIMEOUT = 300.0
+
+
+def _plain(text: str) -> str:
+    """Without capitals and accents, so that "Résumé" is found by "resume"."""
+    return "".join(ch for ch in unicodedata.normalize("NFD", text) if not unicodedata.combining(ch)).lower()
 
 
 class TetraClient:
@@ -417,6 +423,29 @@ class TetraClient:
         if category:
             params["category"] = category
         return self._request("GET", "/apps/catalog", params=params or None)
+
+    def marketplace(self, words: str = "", category: str = "") -> Any:
+        """The apps that hold every word, those with the words in their name first, as the console finds them."""
+        found = self._request("GET", "/marketplace")
+        categories = {_plain(name): name for name in found["categories"]}
+        if category and _plain(category) not in categories:
+            raise TetraError(f"There is no category {category}. Choose from: {', '.join(found['categories'])}.", 404)
+        wanted = _plain(words).split()
+
+        def holds(*texts: str) -> bool:
+            return all(word in _plain(" ".join(texts)) for word in wanted)
+
+        apps = [
+            app for app in found["apps"]
+            if (not category or app["category"] == categories[_plain(category)])
+            and holds(app["name"], app["description"], app["category"], *app["tags"])
+        ]
+        if wanted:
+            apps.sort(key=lambda app: not holds(app["name"]))
+        return found | {"apps": apps}
+
+    def marketplace_app(self, app_id: str) -> Any:
+        return self._request("GET", f"/marketplace/{quote(app_id, safe='')}")
 
     def apps(self) -> Any:
         return self._request("GET", "/apps")

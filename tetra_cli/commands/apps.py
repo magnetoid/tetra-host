@@ -5,7 +5,7 @@ import sys
 from typing import Any
 
 from tetra_cli import panel
-from tetra_cli.output import c, die, print_table, status_color
+from tetra_cli.output import c, die, print_table, size_text, status_color
 
 
 def cmd_jobs_list(args: argparse.Namespace) -> int:
@@ -60,6 +60,36 @@ def cmd_apps_catalog(args: argparse.Namespace) -> int:
     ]
     print_table(["SLUG", "NAME", "CATEGORY", "TAGS"], rows)
     print(c(f"  {len(data)} apps", "90"))
+    return 0
+
+
+def cmd_apps_search(args: argparse.Namespace) -> int:
+    apps = panel.client().marketplace(" ".join(args.words), args.category or "")["apps"]
+    if apps:
+        print_table(["APP", "NAME", "CATEGORY"], [[app["id"], app["name"], app["category"]] for app in apps])
+    print(c(f"  {len(apps)} app{'' if len(apps) == 1 else 's'}", "90"))
+    return 0
+
+
+def _port(port: dict) -> str:
+    where = port["server"] or f"a free port for {port['app']}"
+    return f"{where}{' (UDP)' if port['protocol'] == 'udp' else ''}"
+
+
+def cmd_apps_show(args: argparse.Namespace) -> int:
+    app = panel.client().marketplace_app(args.app)
+    print(c(app["name"], "1") + c(f"  {app['category']}", "90"))
+    print(app["description"])
+    if app["documentation"]:
+        print(app["documentation"])
+    print(f"Comes from {app['source']}")
+    for kind in app["kinds"]:
+        said = ", ".join(filter(None, [kind["label"], "recommended" if len(app["kinds"]) > 1 and kind["recommended"] else ""]))
+        print("\n" + c(kind["slug"], "36") + (f"  {said}" if said else ""))
+        print("  Parts   " + ", ".join(f"{p['name']} {p['version'] or '(newest when installed)'}" for p in kind["parts"]))
+        print(f"  Memory  up to {size_text(kind['memory_mb'] * 1024**2)}")
+        print("  Opens   " + (", ".join(map(_port, kind["ports"])) or "nothing besides its address"))
+    print(c(f"\nInstall it with: tetra apps install {app['kinds'][0]['slug']} --project PROJECT", "90"))
     return 0
 
 
@@ -239,6 +269,13 @@ def add_to(commands: Any) -> None:
     sp.add_argument("--search")
     sp.add_argument("--category")
     sp.set_defaults(func=cmd_apps_catalog)
+    sp = apps.add_parser("search", help="look through the marketplace")
+    sp.add_argument("words", nargs="*", help="what it's called or what it does; all apps without them")
+    sp.add_argument("--category", help="such as Websites")
+    sp.set_defaults(func=cmd_apps_search)
+    sp = apps.add_parser("show", help="what an app of the marketplace is made of, and what to install")
+    sp.add_argument("app", help="its id from `tetra apps search`, such as wordpress")
+    sp.set_defaults(func=cmd_apps_show)
     apps.add_parser("list", help="list installed apps").set_defaults(func=cmd_apps_list)
     sp = apps.add_parser("install", help="add a template as a service (same as `tetra templates install`)")
     sp.add_argument("slug")
