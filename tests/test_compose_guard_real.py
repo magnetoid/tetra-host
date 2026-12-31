@@ -15,17 +15,7 @@ from app.services.app_catalog import (
 )
 from app.services.child_env import child_env
 from app.services.compose_guard import _HARMLESS_FILES
-
-# Offered, and still Compose refuses them. The list may only get shorter.
-ASKS_FOR_A_SETTING = {
-    "bugsink", "bulwark", "cap", "celld", "convex", "docmost", "electricsql", "ente-photos", "grist",
-    "healthchecks", "matrix-synapse-with-postgresql", "matrix-synapse-with-sqlite", "newt-pangolin",
-    "palworld", "peertube", "pgadmin", "plunk", "rallly", "satisfactory", "typesense", "usesend", "zero",
-}  # fmt: skip
-WRITTEN_FOR_ANOTHER_PANEL = {
-    "affine", "buzz", "drupal-with-postgresql", "elasticsearch-with-kibana", "ente-photos-with-s3",
-    "executor", "formbricks", "hatchet", "hoppscotch", "langfuse", "penpot-with-s3", "pgbackweb",
-}  # fmt: skip
+from app.services.shelf import not_yet
 
 
 def _compose(*args: str, text: str = "") -> subprocess.CompletedProcess:
@@ -84,5 +74,5 @@ def test_no_offered_template_reaches_outside():
     with ThreadPoolExecutor(8) as pool:
         found = dict(zip(offered, pool.map(outside, offered.values()), strict=True))
     assert {slug: what for slug, what in found.items() if what} == {}
-    unread = {slug for slug, what in found.items() if what is None}
-    assert unread <= ASKS_FOR_A_SETTING | WRITTEN_FOR_ANOTHER_PANEL
+    # What Compose refuses isn't in the marketplace.
+    assert {slug for slug, what in found.items() if what is None} <= not_yet().keys()
