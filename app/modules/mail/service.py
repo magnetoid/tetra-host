@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -362,11 +362,11 @@ class MailService:
                 or_(
                     and_(
                         TenantResource.resource_type == RESOURCE_TYPE_MAIL_DOMAIN,
-                        TenantResource.external_id == domain,
+                        func.lower(TenantResource.external_id) == domain.lower(),
                     ),
                     and_(
                         TenantResource.resource_type == RESOURCE_TYPE_MAILBOX,
-                        TenantResource.external_id.like(f"%@{domain}"),
+                        func.lower(TenantResource.external_id).endswith(f"@{domain.lower()}", autoescape=True),
                     ),
                 ),
             )

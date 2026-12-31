@@ -389,6 +389,27 @@ class AuthService:
             counter += 1
         return candidate
 
+    async def _add_pending_tenant(self, org_name: str, plan_id: str | None, signup_ip: str | None) -> Tenant:
+        """Somebody else may take the free slug before this one is saved. Then the next free one is asked for."""
+        for tries_left in range(4, -1, -1):
+            slug = await self._unique_slug(org_name)
+            tenant = Tenant(
+                name=org_name.strip() or slug,
+                slug=slug,
+                status=TENANT_PENDING,
+                is_platform_scope=False,
+                plan_id=plan_id,
+                signup_ip=signup_ip,
+            )
+            try:
+                async with self.session.begin_nested():
+                    self.session.add(tenant)
+                break
+            except IntegrityError:
+                if not tries_left:
+                    raise
+        return tenant
+
     async def signup(
         self,
         email: str,
@@ -434,17 +455,7 @@ class AuthService:
         default_plan = await plan_service.get_default()
         plan_id = default_plan.id if default_plan is not None else None
 
-        slug = await self._unique_slug(org_name)
-        tenant = Tenant(
-            name=org_name.strip() or slug,
-            slug=slug,
-            status=TENANT_PENDING,
-            is_platform_scope=False,
-            plan_id=plan_id,
-            signup_ip=signup_ip,
-        )
-        self.session.add(tenant)
-        await self.session.flush()
+        tenant = await self._add_pending_tenant(org_name, plan_id, signup_ip)
 
         admin = AdminUser(
             tenant_id=tenant.id,
@@ -465,7 +476,7 @@ class AuthService:
             logger.warning("signup rolled back: concurrent duplicate email")
             return None
 
-        logger.info("tenant '%s' signed up (admin %s, plan %s)", slug, admin.id, plan_id or "none")
+        logger.info("tenant '%s' signed up (admin %s, plan %s)", tenant.slug, admin.id, plan_id or "none")
         # Reload with relationships populated.
         return await self.get_admin_by_id(admin.id)
 

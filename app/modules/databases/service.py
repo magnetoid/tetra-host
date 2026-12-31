@@ -242,6 +242,8 @@ class DatabasesService:
         except InvalidDatabaseSpec as exc:
             raise DockerEngineError(message=str(exc), code=422) from exc
         tenant = tenant_id or ""
+        # One at a time, so that nobody takes the name or the last place after they were found free.
+        await QuotaService(session, tenant).wait_turn()
         taken = await session.scalar(
             select(ManagedDatabase).where(
                 ManagedDatabase.tenant_id == tenant, ManagedDatabase.name == name

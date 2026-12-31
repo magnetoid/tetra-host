@@ -16,6 +16,7 @@ from secrets import token_hex
 import idna
 from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -39,6 +40,7 @@ _HOSTNAME = re.compile(
     r"([a-z]{2,63}|xn--[a-z0-9-]{0,58}[a-z0-9])$"
 )
 CHALLENGE_PREFIX = "_tetra-challenge"
+CLAIMED = "This domain is already claimed."
 IMPORTED = "This app was imported. Its addresses are still set up on the server."
 
 
@@ -112,13 +114,16 @@ class DomainsService:
             raise DockerEngineError(message=IMPORTED, code=409)
         existing = await session.scalar(select(Domain).where(Domain.hostname == host))
         if existing is not None:
-            raise DockerEngineError(message="This domain is already claimed.", code=409)
+            raise DockerEngineError(message=CLAIMED, code=409)
         domain = Domain(
             tenant_id=tenant_id or "", project=project, hostname=host,
             status=DOMAIN_PENDING, token=token_hex(16),
         )
-        session.add(domain)
-        await session.flush()
+        try:
+            async with session.begin_nested():
+                session.add(domain)
+        except IntegrityError:  # Somebody else, since the question above.
+            raise DockerEngineError(message=CLAIMED, code=409) from None
         logger.info("domain %s claimed for project '%s' (tenant %s)", host, project, tenant_id)
         return domain
 
