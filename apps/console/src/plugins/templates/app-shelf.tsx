@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { useEffect, useId, useState } from "react"
+import { useId, useState, useSyncExternalStore } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,35 +13,29 @@ import { AppLogo } from "./app-logo"
 import { search } from "./search"
 
 const AT_ONCE = 60
+/** Every change of the address also draws this again. */
+const neverCalls = () => () => {}
 
 /** The apps to look through. What was looked for is in the address, so that Back opens the same list. */
 export function AppShelf({ categories, apps }: { categories: string[]; apps: MarketplaceEntry[] }) {
   const params = useSearchParams()
-  const [words, setWords] = useState(params.get("search") ?? "")
-  const [category, setCategory] = useState(() => categories.find((c) => c === params.get("category")) ?? null)
-  const [most, setMost] = useState(AT_ONCE)
-  const address = params.toString()
+  // `params` may not know yet what was typed a moment ago, and the menu and Back change the address while this stays.
+  const here = new URLSearchParams(useSyncExternalStore(neverCalls, () => window.location.search, () => `?${params}`))
+  const [{ typed, most }, setShown] = useState({ typed: "", most: AT_ONCE })
+  const wanted = here.get("search") ?? ""
+  // The address has no spaces at the ends, but somebody may be in the middle of typing.
+  const words = typed.trim() === wanted ? typed : wanted
+  const category = categories.find((c) => c === here.get("category")) ?? null
 
-  // The menu and Back change the address while this stays on the page. Letters typed since then are in it already,
-  // which `params` may not know yet.
-  useEffect(() => {
-    const now = new URLSearchParams(window.location.search)
-    const wanted = now.get("search") ?? ""
-    setWords((typed) => (typed.trim() === wanted ? typed : wanted))
-    setCategory(categories.find((c) => c === now.get("category")) ?? null)
-  }, [address, categories])
-
-  const from = { project: params.get("project"), env: params.get("env"), search: words.trim(), category }
+  const from = { project: here.get("project"), env: here.get("env"), search: words.trim(), category }
   const looking = Boolean(from.search || category)
   const found = search(apps, words, category)
 
   function look(next: { words?: string; category?: string | null }) {
     const now = { words, category, ...next }
-    setWords(now.words)
-    setCategory(now.category)
-    setMost(AT_ONCE)
     // Not through the router: it would read the page again at every letter.
     window.history.replaceState(null, "", marketplaceLink({ ...from, search: now.words.trim(), category: now.category }))
+    setShown({ typed: now.words, most: AT_ONCE })
   }
 
   return (
@@ -61,7 +55,7 @@ export function AppShelf({ categories, apps }: { categories: string[]; apps: Mar
       {found.length === 0
         ? <p className="text-muted-foreground">No app matches. Try other words or another category.</p>
         : <Cards title={looking ? "Apps found" : "All apps"} apps={found.slice(0, most)} from={from} />}
-      {found.length > most && <div><Button onClick={() => setMost(most + AT_ONCE)}>Show more</Button></div>}
+      {found.length > most && <div><Button onClick={() => setShown({ typed: words, most: most + AT_ONCE })}>Show more</Button></div>}
     </div>
   )
 }
