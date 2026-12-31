@@ -131,7 +131,7 @@ cutovers; `GET /api/v1/edge/ask` for on-demand TLS.
 - Per phase: the exit criteria above.
 - Always: `pytest`, `ruff check .`, `pnpm console:check`; the OpenAPI snapshot guards the `/api/v1`
   contract while routers move.
-- From phase 2: the suite on SQLite and Postgres; `alembic upgrade head` + `alembic check` on an empty
+- The suite on SQLite and Postgres (CI does both); `alembic upgrade head` + `alembic check` on an empty
   database.
 - From phase 5: `tests/test_cross_tenant_isolation.py`, `test_isolation_closed.py` and
   `test_privilege_escalation.py` extended with the platform / reseller / customer matrix.
