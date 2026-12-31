@@ -16,6 +16,8 @@ export const PLACES = [
   "app_cards",
   /** What services use, on a project's Overview and an app's, in every environment except previews. */
   "use_cards",
+  /** Numbers on Projects: one column of the list, and up to two totals above it. */
+  "project_numbers",
   "domain_tabs",
   "team_settings",
   "admin_sections",

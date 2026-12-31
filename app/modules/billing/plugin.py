@@ -11,6 +11,7 @@ plugin = Plugin(
         contributes=Contributes(
             menu=(Item("usage.usage", "Usage", 40),),
             use_cards=(Item("usage.usage", "What it uses", 10),),
+            project_numbers=(Item("usage.memory", "Memory", 20),),
             admin_sections=(
                 Item("usage.plans", "Plans", 40),
                 Item("usage.ai-credits", "AI credits", 50),

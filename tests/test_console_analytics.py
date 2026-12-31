@@ -171,10 +171,10 @@ def test_every_project_with_each_of_its_apps(client, shop):  # noqa: F811
     assert body == {
         "period": "7d", "requests": 18, "visitors": 3, "pageviews": 6,
         "projects": [
-            {"slug": "new", "name": "New", "requests": 0, "visitors": 0, "pageviews": 0, "days": [0] * 7, "apps": [
+            {"slug": "new", "name": "New", "requests": 0, "visitors": 0, "pageviews": 0, "days": [0] * 7, "requestsBy": [0] * 7, "apps": [
                 {"name": "new", "address": "", "requests": 0, "visitors": 0, "pageviews": 0, "counted": False},
             ]},
-            {"slug": "shop", "name": "Shop", "requests": 18, "visitors": 3, "pageviews": 6, "days": [0, 0, 0, 0, 0, 1, 3], "apps": [
+            {"slug": "shop", "name": "Shop", "requests": 18, "visitors": 3, "pageviews": 6, "days": [0, 0, 0, 0, 0, 1, 3], "requestsBy": [0, 0, 0, 0, 0, 3, 15], "apps": [
                 {"name": "blog", "address": "blog.apps.example", "requests": 3, "visitors": 1, "pageviews": 1, "counted": True},
                 {"name": "shop", "address": "shop.apps.example", "requests": 15, "visitors": 2, "pageviews": 5, "counted": True},
             ]},
@@ -182,6 +182,7 @@ def test_every_project_with_each_of_its_apps(client, shop):  # noqa: F811
     }
     day = shop.call_api("GET", f"{ALL}?period=24h").json()
     assert (day["period"], day["pageviews"], len(day["projects"][1]["days"])) == ("24h", 5, 24)
+    assert (len(day["projects"][1]["requestsBy"]), sum(day["projects"][1]["requestsBy"])) == (24, day["projects"][1]["requests"])
 
 
 def test_all_apps_shows_only_the_own_team(shop):  # noqa: F811

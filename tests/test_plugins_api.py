@@ -61,6 +61,15 @@ def test_every_place_reaches_the_console(client, people):
     assert set(capabilities(client, people.owner)["items"]) == places
 
 
+def test_numbers_on_projects_come_from_the_plugins_that_are_on(client, people):
+    def numbers() -> list[str]:
+        return [item["id"] for item in capabilities(client, people.owner)["items"]["project_numbers"]]
+
+    assert numbers() == ["analytics.visitors", "usage.memory"]
+    assert switch(client, people.platform, "analytics", False, path="/admin/plugins").status_code == 200
+    assert numbers() == ["usage.memory"]
+
+
 def test_a_database_has_a_page(client, people):
     pages = capabilities(client, people.owner)["items"]["service_pages"]
     assert [(p["id"], p["kind"]) for p in pages] == [("databases.databases", "database")]

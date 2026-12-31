@@ -59,6 +59,7 @@ class PluginItemsOut(BaseModel):
     app_settings: list[PluginItemOut]
     app_cards: list[PluginItemOut]
     use_cards: list[PluginItemOut]
+    project_numbers: list[PluginItemOut]
     domain_tabs: list[PluginItemOut]
     team_settings: list[PluginItemOut]
     admin_sections: list[PluginItemOut]

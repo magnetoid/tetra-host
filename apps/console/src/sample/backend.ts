@@ -443,6 +443,7 @@ function allVisitors(store: Store, period: string | null, now: Date): AllAnalyti
     return [{
       slug: project.slug, name: project.name, requests: sum("requests"), visitors: sum("visitors"), pageviews: sum("pageviews"),
       days: seen[0].days.map((_, i) => seen.reduce((total, one) => total + one.days[i].visits, 0)),
+      requestsBy: seen[0].days.map((_, i) => seen.reduce((total, one) => total + one.days[i].requests, 0)),
       apps: apps.map((app, i) => ({
         name: app.name, address: app.name === project.mainApp ? (project.address ?? "") : `${app.name}.apps.example`,
         requests: seen[i].requests, visitors: seen[i].visitors, pageviews: seen[i].pageviews, counted: true,

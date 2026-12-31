@@ -62,6 +62,6 @@ export type AppVisitors = {
   /** False until the first request to it is counted. */
   counted: boolean
 }
-/** The sums of its apps. `days` are the visits of each day, or hour. */
-export type ProjectVisitors = { slug: string; name: string; requests: number; visitors: number; pageviews: number; days: number[]; apps: AppVisitors[] }
+/** The sums of its apps. `days` are the visits of each day, or hour, and `requestsBy` the requests. */
+export type ProjectVisitors = { slug: string; name: string; requests: number; visitors: number; pageviews: number; days: number[]; requestsBy: number[]; apps: AppVisitors[] }
 export type AllAnalytics = { period: AnalyticsPeriod; requests: number; visitors: number; pageviews: number; projects: ProjectVisitors[] }

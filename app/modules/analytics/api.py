@@ -79,7 +79,7 @@ class AppVisitorsOut(Out):
 
 
 class ProjectVisitorsOut(Out):
-    """The sums of its apps. ``days`` are the visits of each day, or hour."""
+    """The sums of its apps. ``days`` are the visits of each day, or hour, and ``requests_by`` the requests."""
 
     slug: str
     name: str
@@ -87,6 +87,7 @@ class ProjectVisitorsOut(Out):
     visitors: int = 0
     pageviews: int = 0
     days: list[int]
+    requests_by: list[int]
     apps: list[AppVisitorsOut] = []
 
 
@@ -182,15 +183,18 @@ async def api_console_all_analytics(
         if row.app.kind != KIND_APP or row.environment.slug != ENV_PRODUCTION:
             continue
         site = sites.get(row.app.external_id, "")
-        seen = numbers.get(site) or Numbers(visits_by=[0] * span.count)
+        seen = numbers.get(site) or Numbers(visits_by=[0] * span.count, requests_by=[0] * span.count)
         project = projects.setdefault(
             row.project.id,
-            ProjectVisitorsOut(slug=row.project.slug, name=row.project.name, days=[0] * span.count),
+            ProjectVisitorsOut(
+                slug=row.project.slug, name=row.project.name, days=[0] * span.count, requests_by=[0] * span.count,
+            ),
         )
         project.requests += seen.requests
         project.visitors += seen.visitors
         project.pageviews += seen.pageviews
         project.days = [a + b for a, b in zip(project.days, seen.visits_by, strict=True)]
+        project.requests_by = [a + b for a, b in zip(project.requests_by, seen.requests_by, strict=True)]
         project.apps.append(AppVisitorsOut(
             name=row.app.external_id, address=row.app.domain, requests=seen.requests,
             visitors=seen.visitors, pageviews=seen.pageviews, counted=site in counted,
