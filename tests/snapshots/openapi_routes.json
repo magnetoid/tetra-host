@@ -2276,6 +2276,14 @@
     "request": "object",
     "response": "AuthResponse"
   },
+  "POST /api/v1/auth/logout": {
+    "operationId": "api_logout_api_v1_auth_logout_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "Done"
+  },
   "POST /api/v1/auth/reset": {
     "operationId": "api_reset_password_api_v1_auth_reset_post",
     "parameters": [],

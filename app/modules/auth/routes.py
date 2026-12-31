@@ -102,7 +102,14 @@ async def login(
 
 
 @router.post("/logout")
-async def logout(request: Request, csrf_token: str = Form(...)):
+async def logout(
+    request: Request,
+    csrf_token: str = Form(...),
+    auth_service: AuthService = Depends(get_auth_service),
+    current_admin=Depends(get_current_admin),
+):
     verify_csrf_token(request, csrf_token)
+    if current_admin is not None:
+        auth_service.signed_out(current_admin, SignInLimits.of(request).address)
     request.session.clear()
     return RedirectResponse("/auth/login", status_code=status.HTTP_303_SEE_OTHER)

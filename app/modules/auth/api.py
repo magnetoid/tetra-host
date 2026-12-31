@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.api.answers import AdminSummary, AuthResponse, admin_summary
+from app.api.deps import get_current_api_admin
 from app.api.security import create_api_token
 from app.db import DB_SESSION, session_scope
+from app.models import AdminUser
 from app.modules.auth.schemas import Done, ForgotRequest, ResetRequest, SignInWays, SignupRequest
 from app.modules.auth.service import AuthService, CodeNeeded
 from app.modules.auth.signup import sign_up
@@ -39,6 +41,18 @@ async def api_login(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     token = create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=admin_summary(admin))
+
+
+@router.post("/auth/logout", response_model=Done)
+async def api_logout(
+    request: Request,
+    current_admin: AdminUser = Depends(get_current_api_admin),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> Done:
+    """Writes down that somebody signed out. Their token isn't kept here: whoever holds it forgets it."""
+    if getattr(request.state, "by_sign_in", False):  # A key goes on working.
+        auth_service.signed_out(current_admin, SignInLimits.of(request).address)
+    return Done()
 
 
 @router.get("/auth/ways", response_model=SignInWays)

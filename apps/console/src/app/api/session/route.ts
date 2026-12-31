@@ -1,7 +1,10 @@
+import { after } from "next/server"
+
+import { usesSampleData } from "@/lib/api-server"
 import { callBackend } from "@/lib/backend"
 import { ApiError, UnreachableError } from "@/lib/errors"
 import { isSameOrigin, refuseOtherSites } from "@/lib/same-origin"
-import { endSession, startSession } from "@/lib/session"
+import { endSession, readToken, startSession } from "@/lib/session"
 import { refuse, textIn } from "@/lib/start-from"
 
 /** Sign in. The token goes into a cookie that scripts can't read, never into the answer. */
@@ -29,9 +32,14 @@ export async function POST(request: Request): Promise<Response> {
   }
 }
 
-/** Sign out. */
+/** Sign out. The backend writes it into the audit log, but nobody stays signed in because it doesn't answer. */
 export async function DELETE(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) return refuseOtherSites()
+  const token = await readToken()
   await endSession()
+  if (token && !usesSampleData()) {
+    const address = request.headers.get("X-Forwarded-For")
+    after(() => callBackend("/auth/logout", { method: "POST" }, token, address).catch(() => undefined))
+  }
   return new Response(null, { status: 204 })
 }

@@ -15,6 +15,7 @@ from app.modules.sso.schemas import (
     SSOConfigResponse,
 )
 from app.modules.sso.service import SSOService
+from app.services.sign_in_limits import SignInLimits
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -50,7 +51,7 @@ async def api_put_sso(
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> SSOConfigResponse:
     config = await SSOService(session).upsert_config(
-        current_admin.tenant_id,
+        current_admin,
         issuer=payload.issuer,
         client_id=payload.client_id,
         client_secret=payload.client_secret or None,
@@ -67,7 +68,7 @@ async def api_delete_sso(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> dict[str, bool]:
-    await SSOService(session).delete_config(current_admin.tenant_id)
+    await SSOService(session).delete_config(current_admin)
     return {"ok": True}
 
 
@@ -93,7 +94,8 @@ async def api_sso_callback(
 ) -> AuthResponse:
     """Public — exchange the IdP code, provision the member, sign them in."""
     admin = await SSOService(session).handle_callback(
-        request.state.settings, payload.code, payload.state, payload.redirect_uri
+        request.state.settings, payload.code, payload.state, payload.redirect_uri,
+        SignInLimits.of(request).address,
     )
     token = create_api_token(request.state.settings, admin)
     return AuthResponse(token=token, admin=admin_summary(admin))

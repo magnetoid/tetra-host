@@ -18,12 +18,14 @@ from app.models import (
     WorkspaceProject,
 )
 from app.models.audit import AuditEvent
-from app.models.team import ROLE_PLATFORM_ADMIN
+from app.models.team import ROLE_PLATFORM_ADMIN, TEAM_MANAGERS
 from app.modules.console import view
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services.audit import record
 
 LONGEST_PAGE = 200
+# When colleagues sign in, and what they change about themselves, is for those who look after the team.
+ONLY_FOR_OWNERS = ("auth.", "account.")
 
 
 class TeamConsoleService:
@@ -57,6 +59,10 @@ class TeamConsoleService:
         query = select(AuditEvent).where(
             or_(theirs, and_(AuditEvent.tenant_id.is_(None), AuditEvent.actor_email.in_(people)))
         )
+        if self.admin.role not in TEAM_MANAGERS:
+            of_people = or_(*(AuditEvent.action.startswith(kind, autoescape=True) for kind in ONLY_FOR_OWNERS))
+            own = or_(AuditEvent.actor_email == self.admin.email, AuditEvent.target == self.admin.email)
+            query = query.where(or_(~of_people, own))
         if before is not None:
             query = query.where(AuditEvent.created_at < before)
         if action.strip():

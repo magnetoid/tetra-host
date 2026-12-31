@@ -11,7 +11,6 @@ from app.api.deps import get_current_api_admin
 from app.api.security import create_api_token
 from app.db import DB_SESSION
 from app.models import AdminUser, ApiToken
-from app.models.audit import AuditEvent
 from app.modules.account.schemas import (
     AccountUpdateRequest,
     ApiTokenCreated,
@@ -33,6 +32,7 @@ from app.modules.account.schemas import (
 )
 from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService
+from app.services.audit import record
 from app.services.notifications import TEST_EVENT, NotificationService
 from app.services.photos import checked_photo
 from app.services.sign_in_limits import SignInLimits
@@ -83,6 +83,7 @@ async def api_account_photo(
         current_admin.photo = checked_photo(payload.photo)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    record(session, current_admin, "account.update", current_admin.email, "photo")
     await session.flush()
     return _me_summary(current_admin)
 
@@ -146,12 +147,7 @@ async def api_create_token(
         scope="read" if body.read_only else "full",
         expires_in_days=body.expires_in_days,
     )
-    session.add(AuditEvent(
-        actor_email=current_admin.email,
-        action="api_token.create",
-        target=created.row.prefix,
-        details=created.row.name,
-    ))
+    record(session, current_admin, "api_token.create", created.row.prefix, created.row.name)
     await session.flush()
     return ApiTokenCreated(**_api_token_summary(created.row).model_dump(), token=created.secret)
 
@@ -165,12 +161,7 @@ async def api_revoke_token(
     revoked = await ApiTokenService(session).revoke(current_admin, token_id)
     if not revoked:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token not found.")
-    session.add(AuditEvent(
-        actor_email=current_admin.email,
-        action="api_token.revoke",
-        target=token_id,
-        details="",
-    ))
+    record(session, current_admin, "api_token.revoke", token_id)
     await session.flush()
     return {"ok": True}
 
@@ -219,9 +210,7 @@ async def api_two_factor_enable(
         codes = await AuthService(session).enable_totp(current_admin, body.code)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    session.add(AuditEvent(
-        actor_email=current_admin.email, action="account.2fa_enable", target=current_admin.email
-    ))
+    record(session, current_admin, "account.2fa_enable", current_admin.email)
     await session.flush()
     return TwoFactorEnableResponse(backup_codes=codes)
 
@@ -240,9 +229,7 @@ async def api_two_factor_disable(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    session.add(AuditEvent(
-        actor_email=current_admin.email, action="account.2fa_disable", target=current_admin.email
-    ))
+    record(session, current_admin, "account.2fa_disable", current_admin.email)
     await session.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -288,9 +275,7 @@ async def api_create_notification(
     channel = await NotificationService(session).create(
         current_admin.tenant_id, name=body.name, url=url, events=body.events
     )
-    session.add(AuditEvent(
-        actor_email=current_admin.email, action="notification.create", target=channel.name
-    ))
+    record(session, current_admin, "notification.create", channel.name)
     await session.flush()
     return NotificationChannelCreated(
         **_notification_summary(channel).model_dump(), secret=channel.secret
@@ -306,9 +291,7 @@ async def api_delete_notification(
     deleted = await NotificationService(session).delete(current_admin.tenant_id, channel_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found.")
-    session.add(AuditEvent(
-        actor_email=current_admin.email, action="notification.delete", target=channel_id
-    ))
+    record(session, current_admin, "notification.delete", channel_id)
     await session.flush()
     return {"ok": True}
 

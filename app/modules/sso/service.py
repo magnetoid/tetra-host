@@ -30,6 +30,7 @@ from app.models import AdminUser, Tenant, TenantSSOConfig
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services import secrets as secret_box
+from app.services.audit import record
 from app.services.http import ProviderAPIError, request_json
 from app.services.refusals import Refused
 
@@ -62,7 +63,7 @@ class SSOService:
 
     async def upsert_config(
         self,
-        tenant_id: str,
+        by: AdminUser,
         *,
         issuer: str,
         client_id: str,
@@ -78,6 +79,7 @@ class SSOService:
         if default_role not in {"member", "admin"}:
             raise SSOError("Default role must be 'member' or 'admin'.")
 
+        tenant_id = by.tenant_id
         config = await self.get_config(tenant_id)
         if config is None:
             config = TenantSSOConfig(tenant_id=tenant_id)
@@ -92,6 +94,8 @@ class SSOService:
         config.default_role = default_role
         config.provider_label = (provider_label or "OpenID Connect").strip()
         config.enabled = enabled
+        state = "on" if enabled else "off"
+        record(self.session, by, "sso.update", config.provider_label, ", ".join(filter(None, (state, issuer))))
         await self.session.flush()
         logger.info(
             "SSO config saved for tenant %s (issuer %s, enabled=%s)",
@@ -99,10 +103,12 @@ class SSOService:
         )
         return config
 
-    async def delete_config(self, tenant_id: str) -> None:
+    async def delete_config(self, by: AdminUser) -> None:
+        tenant_id = by.tenant_id
         config = await self.get_config(tenant_id)
         if config is not None:
             await self.session.delete(config)
+            record(self.session, by, "sso.delete", config.provider_label)
             await self.session.flush()
             logger.info("SSO config deleted for tenant %s", tenant_id)
 
@@ -160,7 +166,7 @@ class SSOService:
         return f"{doc['authorization_endpoint']}?{params}"
 
     async def handle_callback(
-        self, settings: Settings, code: str, state: str, redirect_uri: str
+        self, settings: Settings, code: str, state: str, redirect_uri: str, address: str
     ) -> AdminUser:
         if not code or not state:
             raise SSOError("Missing authorization code.")
@@ -235,6 +241,7 @@ class SSOService:
 
         admin = await self._provision(tenant, config, email, str((userinfo or {}).get("name") or ""))
         await self.auth.touch_last_login(admin)
+        self.auth.signed_in(admin, "team sign-in", address)
         return admin
 
     async def _provision(
@@ -263,6 +270,7 @@ class SSOService:
             role=config.default_role,
         )
         self.session.add(admin)
+        record(self.session, admin, "team.join", email, f"{admin.role}, team sign-in")
         await self.session.flush()
         logger.info(
             "SSO member %s provisioned in tenant %s (role %s)",

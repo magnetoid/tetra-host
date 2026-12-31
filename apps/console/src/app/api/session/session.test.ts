@@ -2,10 +2,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { DELETE, POST } from "./route"
 
-const jar = vi.hoisted(() => ({ set: vi.fn(), delete: vi.fn() }))
+const jar = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }))
+const later = vi.hoisted(() => [] as (() => Promise<unknown>)[])
+vi.mock("next/server", () => ({ after: (work: () => Promise<unknown>) => later.push(work) }))
 vi.mock("next/headers", () => ({ cookies: async () => jar }))
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  later.length = 0
+})
 afterEach(() => vi.unstubAllEnvs())
 
 const backend = (body: unknown, status = 200) => {
@@ -75,6 +80,23 @@ it("signs out", async () => {
   const answer = await DELETE(new Request("http://test/api/session", { method: "DELETE" }))
   expect(answer.status).toBe(204)
   expect(jar.delete).toHaveBeenCalledWith("tetra_host_console_session")
+})
+
+it("tells the backend who signed out and from where, after the answer", async () => {
+  jar.get.mockReturnValue({ value: "secret-token" })
+  const fetch = backend({ ok: true })
+  await DELETE(new Request("http://test/api/session", { method: "DELETE", headers: { "X-Forwarded-For": "203.0.113.7" } }))
+  expect(fetch).not.toHaveBeenCalled()
+  await later[0]()
+  expect(String(fetch.mock.calls[0][0])).toMatch(/\/auth\/logout$/)
+  expect(fetch.mock.calls[0][1].headers).toMatchObject({ Authorization: "Bearer secret-token", "X-Forwarded-For": "203.0.113.7" })
+})
+
+it("signs out also when the backend is away", async () => {
+  jar.get.mockReturnValue({ value: "secret-token" })
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")))
+  expect((await DELETE(new Request("http://test/api/session", { method: "DELETE" }))).status).toBe(204)
+  await expect(later[0]()).resolves.toBeUndefined()
 })
 
 it("refuses another site", async () => {

@@ -30,6 +30,7 @@ from app.models.team import (
 from app.modules.auth.service import AuthService
 from app.services import mail_texts
 from app.services.api_tokens import ApiTokenService
+from app.services.audit import record
 from app.services.outbox import Outbox, console_link, one_address
 from app.services.refusals import Refused
 from app.services.sign_in_limits import WrongSecret
@@ -294,6 +295,7 @@ class TeamService:
             await self.session.rollback()
             raise TeamError("An account already exists for this email.", status_code=409) from exc
 
+        record(self.session, admin, "team.join", admin.email, admin.role)
         invite.accepted_admin_id = admin.id
         invite.accepted_at = datetime.now(UTC)
         # Joining signs them in.

@@ -2,6 +2,8 @@
 
 import asyncio
 
+from sqlalchemy import delete
+
 from app.db import session_scope
 from app.models import AdminUser, Plan, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
@@ -27,7 +29,9 @@ async def _seed(*, slug: str, email: str, role: str) -> None:
 
 
 async def _seed_events() -> None:
+    """All there is: no sign-in from before them."""
     async with session_scope() as session:
+        await session.execute(delete(AuditEvent))
         for i in range(3):
             session.add(AuditEvent(actor_email="root@x.test", action="tenant.approve", target=f"t{i}"))
         session.add(AuditEvent(actor_email="other@x.test", action="tenant.reject", target="t9"))
@@ -48,8 +52,8 @@ def test_audit_requires_platform_admin(client):
 
 def test_audit_lists_filters_and_pages(client):
     asyncio.run(_seed(slug="ap", email="p@ap.test", role=ROLE_PLATFORM_ADMIN))
-    asyncio.run(_seed_events())
     headers = _login(client, "p@ap.test")
+    asyncio.run(_seed_events())
 
     # Full list — newest first, total reflects all 4 events.
     body = client.get("/api/v1/audit", headers=headers).json()
@@ -77,8 +81,8 @@ def test_audit_csv_export_requires_platform_admin(client):
 
 def test_audit_csv_export_returns_downloadable_csv(client):
     asyncio.run(_seed(slug="cp", email="p@cp.test", role=ROLE_PLATFORM_ADMIN))
-    asyncio.run(_seed_events())
     headers = _login(client, "p@cp.test")
+    asyncio.run(_seed_events())
 
     resp = client.get("/api/v1/audit/export.csv", headers=headers)
     assert resp.status_code == 200
