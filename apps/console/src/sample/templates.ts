@@ -1,4 +1,4 @@
-import type { MarketplaceApp, MarketplaceEntry, MarketplaceKind, MarketplaceList } from "@/contract/templates"
+import type { MarketplaceApp, MarketplaceEntry, MarketplaceKind, MarketplaceList, PopularApp, PopularApps } from "@/contract/templates"
 
 import { ok, refuse, type Answer } from "./answer"
 import { newProject } from "./new-project"
@@ -37,8 +37,43 @@ function kindsOf(app: MarketplaceEntry): MarketplaceKind[] {
   return kinds.map((k, i) => ({ ...k, recommended: i === 0 }))
 }
 
-/** `/marketplace` and `/marketplace/{id}`. */
-export function marketplace(method: string, parts: string[]): Answer {
+/** Repository, stars, stars of the last day, and the app of ours that it is or a description. */
+const ON_GITHUB: [string, number, number | null, string][] = [
+  ["n8n-io/n8n", 216_187, 320, "n8n"],
+  ["louislam/uptime-kuma", 96_144, 41, "uptime-kuma"],
+  ["grafana/grafana", 78_702, 18, "grafana"],
+  ["TryGhost/Ghost", 54_210, 9, "ghost"],
+  ["example/photo-box", 40_609, 112, "Keeps the family's photos and finds who is on them."],
+  ["example/home-page", 34_359, null, "A start page with all your services on it."],
+  ["example/team-chat", 21_480, -2, ""],
+]
+
+function popular(hidden: Set<string>, now: Date): PopularApps {
+  const top = ON_GITHUB.filter(([repo]) => !hidden.has(repo)).map(([repo, stars, gained, about]): PopularApp => {
+    const app = APPS.find((a) => a.id === about)
+    return {
+      repo, stars, gained, name: app?.name ?? repo.split("/")[1], description: app?.description ?? about,
+      app: app?.id ?? null, category: app?.category ?? "", logo: app?.logo ?? "",
+    }
+  })
+  const today = top.filter((a) => (a.gained ?? 0) > 0).sort((a, b) => (b.gained ?? 0) - (a.gained ?? 0))
+  return { counted_at: new Date(now.getTime() - 5 * 3_600_000).toISOString(), today, top, hidden: ON_GITHUB.map(([repo]) => repo).filter((repo) => hidden.has(repo)) }
+}
+
+/** `/marketplace/popular` and `/marketplace/popular/hidden`. */
+function popularAnswer(store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date): Answer {
+  if (method === "GET" && parts.length === 2) return ok(popular(store.hiddenRepos, now))
+  if (method !== "PUT" || parts.length !== 3 || parts[2] !== "hidden") return refuse(404, "Not found.")
+  const repo = ON_GITHUB.find(([name]) => name.toLowerCase() === String(data.repo).toLowerCase())?.[0]
+  if (!repo) return refuse(404, "This project isn't in the list.")
+  if (data.hidden) store.hiddenRepos.add(repo)
+  else store.hiddenRepos.delete(repo)
+  return ok({ ok: true, message: data.hidden ? "Hidden for everybody." : "Shown again." })
+}
+
+/** `/marketplace`, `/marketplace/{id}`, and what is popular. */
+export function marketplace(store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date): Answer {
+  if (parts[1] === "popular") return popularAnswer(store, method, parts, data, now)
   if (method !== "GET" || parts.length > 2) return refuse(404, "Not found.")
   if (parts.length === 1) return ok({ categories: ["Websites", "Automation", "Analytics", "Monitoring"], apps: APPS } satisfies MarketplaceList)
   const app = APPS.find((a) => a.id === parts[1])

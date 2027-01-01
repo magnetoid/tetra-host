@@ -34,6 +34,7 @@ PLUGIN_ROUTES = [
     (r"GET /apps/catalog$", "templates", "team"),
     (r"POST /apps/install$", "templates", "team"),
     (r"GET /marketplace(/|$)", "templates", "team"),
+    (r"PUT /marketplace/popular/hidden$", "templates", "platform"),
     (r"\w+ /storage/", "storage", "team"),
     (r"\w+ /ai/(models|keys|status|usage)(/|$)", "ai", "team"),
     (r"\w+ /cloudflare/", "addons", "team"),

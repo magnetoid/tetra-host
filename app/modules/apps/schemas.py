@@ -1,5 +1,7 @@
 """What `/api/v1/apps` takes and answers."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, model_validator
 
 
@@ -116,3 +118,33 @@ class MarketplaceApp(MarketplaceEntry):
     documentation: str = ""
     source: str
     kinds: list[MarketplaceKind]
+
+
+class PopularApp(BaseModel):
+    """A project on GitHub. Its name and description are written by its makers."""
+
+    repo: str
+    name: str
+    description: str = ""
+    stars: int
+    # Stars of the last day. Null when that isn't known.
+    gained: int | None = None
+    # The app of the marketplace that it is, or null: then it can't be installed from here.
+    app: str | None = None
+    category: str = ""
+    logo: str = ""
+
+
+class PopularApps(BaseModel):
+    # Null until the first count, which is made within an hour.
+    counted_at: datetime | None = None
+    # Who got the most stars in the last day. Empty until the second count.
+    today: list[PopularApp] = []
+    top: list[PopularApp] = []
+    # Only platform admins see what is hidden.
+    hidden: list[str] = []
+
+
+class HideRequest(BaseModel):
+    repo: str
+    hidden: bool

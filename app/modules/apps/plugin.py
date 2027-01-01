@@ -1,5 +1,6 @@
 from app.modules.apps.api import router
 from app.modules.apps.marketplace_api import router as marketplace_router
+from app.modules.apps.popular_api import router as popular_router
 from app.plugins import Contributes, Item, Plugin, PluginMeta
 
 # Installing from the catalogue. Running apps are the core's, however they were added.
@@ -17,5 +18,7 @@ plugin = Plugin(
         ),
     ),
     router,
+    # Before the marketplace's, where a name in this place is an app's.
+    popular_router,
     marketplace_router,
 )

@@ -32,3 +32,29 @@ export type MarketplaceApp = MarketplaceEntry & { documentation: string; source:
 
 /** `POST /apps/install`. `project` is the new app's name, `placed_in` the address of the project made for it, or empty. */
 export type AppInstalled = { ok: boolean; message: string; project: string; domain: string; placed_in: string }
+
+/** A project on GitHub that people host themselves. Its name and description are written by its makers. */
+export type PopularApp = {
+  /** Such as "n8n-io/n8n". */
+  repo: string
+  name: string
+  description: string
+  stars: number
+  /** Stars of the last day, or null when that isn't known. */
+  gained: number | null
+  /** The app of the marketplace that it is, or null: then it can't be installed from here. */
+  app: string | null
+  category: string
+  logo: string
+}
+
+/** `GET /marketplace/popular`. */
+export type PopularApps = {
+  /** Null until the first count. */
+  counted_at: string | null
+  /** Empty until the second count. */
+  today: PopularApp[]
+  top: PopularApp[]
+  /** Only platform admins see what is hidden. */
+  hidden: string[]
+}

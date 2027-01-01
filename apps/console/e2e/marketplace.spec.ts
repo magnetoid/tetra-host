@@ -61,7 +61,7 @@ test("Marketplace in the menu shows all apps again after a search", async ({ pag
   await expect(page.getByRole("list", { name: "All apps" })).toBeVisible()
 })
 
-for (const address of ["/marketplace", "/marketplace?app=wordpress"]) {
+for (const address of ["/marketplace", "/marketplace?app=wordpress", "/marketplace?list=top"]) {
   test(`${address} fits a phone`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(address)
@@ -69,3 +69,23 @@ for (const address of ["/marketplace", "/marketplace?app=wordpress"]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
   })
 }
+
+test("what is popular leads to an app of ours, and Back returns to the same list", async ({ page }) => {
+  await page.goto("/marketplace?project=harbor-cafe")
+  await page.getByRole("link", { name: "Popular today" }).click()
+  await expect(page).toHaveURL("/marketplace?project=harbor-cafe&list=today")
+  await page.getByRole("link", { name: "Install Uptime Kuma" }).click()
+  const shown = page.getByRole("dialog", { name: "Uptime Kuma" })
+  await expect(shown.getByRole("button", { name: "Install" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page).toHaveURL("/marketplace?project=harbor-cafe&list=today")
+  await expect(page.getByRole("table", { name: "Popular today" })).toBeVisible()
+})
+
+test("a platform admin hides a project and shows it again", async ({ page }) => {
+  await page.goto("/marketplace?list=top")
+  await page.getByRole("button", { name: "Hide example/team-chat" }).click()
+  await expect(page.getByRole("button", { name: "Hide example/team-chat" })).toBeHidden()
+  await page.getByRole("button", { name: "Show again: example/team-chat" }).click()
+  await expect(page.getByRole("button", { name: "Hide example/team-chat" })).toBeVisible()
+})

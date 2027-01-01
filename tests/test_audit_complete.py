@@ -51,6 +51,7 @@ LEAVES = [
     (r"POST /admin/(tenants|admins|resources)(/|$)", "tenant."),
     (r"\w+ (/admin)?/plugins/\{key\}$", "plugin.switch_"),
     (r"PATCH /plugins/\{key\}/settings$", "plugin.settings"),
+    (r"PUT /marketplace/popular/hidden$", "marketplace."),
     (r"PUT /admin/mail$", "mail.setup"),
     (r"\w+ /admin/backups/", "backup."),
     (r"(POST /backups|PUT /backups/plan|POST /backups/\{backup_id\}/restore)$", "backup."),

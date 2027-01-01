@@ -23,6 +23,7 @@ from app.services import outbox
 from app.services.audit import forget_addresses
 from app.services.cron import cron_matches
 from app.services.docker_engine import DockerEngine
+from app.services.http import ProviderAPIError
 from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
 
@@ -144,6 +145,18 @@ async def drop_unused_deploy_keys(now: datetime) -> None:
             logger.info("removed %d deploy key(s) that no app uses", dropped)
 
 
+async def _popular_round(http_client: httpx.AsyncClient, now: datetime) -> None:
+    from app.modules.apps.popular import count_when_due
+
+    try:
+        if await count_when_due(http_client, now):
+            logger.info("counted what is popular on GitHub")
+    except ProviderAPIError as exc:  # The last list stays, and the next hour tries again.
+        logger.warning("what is popular on GitHub couldn't be counted: %s", exc)
+    except Exception:  # noqa: BLE001 — as above
+        logger.exception("what is popular on GitHub couldn't be counted")
+
+
 def _this_minute() -> datetime:
     return datetime.now(UTC).replace(second=0, microsecond=0)
 
@@ -212,6 +225,7 @@ async def _loop(
     uptime_enabled = getattr(app.state, "uptime_checks_enabled", True)
     uptime_round: asyncio.Task | None = None
     mail_round: asyncio.Task | None = None
+    popular_round: asyncio.Task | None = None
     start(_take_back(app, cut_off))
     try:
         from app.modules.apps.upkeep import keep_installed_templates_up
@@ -242,6 +256,8 @@ async def _loop(
             uptime_round = start(_uptime_round())
         if mail_round is None or mail_round.done():
             mail_round = start(_mail_round())
+        if any(minute.minute == 47 for minute in minutes) and (popular_round is None or popular_round.done()):
+            popular_round = start(_popular_round(app.state.http_client, tick))
         try:
             backups = await run_database_backups(*minutes)
             if backups:

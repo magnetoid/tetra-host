@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.analytics import counting
-from app.modules.apps import unfinished
+from app.modules.apps import popular, unfinished
 from app.modules.apps import upkeep as apps_upkeep
 from app.modules.backups import nightly
 from app.modules.billing import measuring
@@ -15,6 +15,7 @@ from app.modules.databases import service as databases
 from app.modules.domains import upkeep as domains_upkeep
 from app.modules.importers import service as importers
 from app.services import outbox, scheduler
+from app.services.http import ProviderAPIError
 
 
 async def _nothing(*_, **__) -> int:
@@ -197,3 +198,15 @@ def test_the_loop_sends_mail_every_minute(loop, monkeypatch):
     monkeypatch.setattr(outbox, "send_due", send_due)
     loop(_at(3, 0))
     assert len(rounds) == 3
+
+
+def test_what_is_popular_is_counted_beside_the_loop_once_an_hour(loop, monkeypatch):
+    counted: list[datetime] = []
+
+    async def count(_http, now: datetime) -> bool:
+        counted.append(now)
+        raise ProviderAPIError("GitHub", "No answer.")
+
+    monkeypatch.setattr(popular, "count_when_due", count)
+    loop(_at(5, 0))
+    assert [(at.hour, at.minute) for at in counted] == [(3, 47), (4, 47)]
