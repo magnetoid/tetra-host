@@ -8,7 +8,7 @@ from app.modules.auth.schemas import LoginFormData
 from app.modules.auth.service import AuthService, CodeNeeded
 from app.routes import ensure_csrf_token, get_current_admin
 from app.routes.deps import get_auth_service, verify_csrf_token
-from app.services.password_mark import password_mark
+from app.services.password_mark import password_mark, signed_in_since
 from app.services.sign_in_limits import SignInLimits, TooManyAttempts, WrongSecret
 from app.templating import build_templates
 
@@ -106,10 +106,11 @@ async def logout(
     request: Request,
     csrf_token: str = Form(...),
     auth_service: AuthService = Depends(get_auth_service),
-    current_admin=Depends(get_current_admin),
 ):
     verify_csrf_token(request, csrf_token)
-    if current_admin is not None:
-        auth_service.signed_out(current_admin, SignInLimits.of(request).address)
+    # Not get_current_admin, which sends people of a stopped account back to the dashboard.
+    admin = await auth_service.get_admin_by_id(request.session.get("admin_user_id") or "")
+    if admin is not None and signed_in_since(admin, request.session.get("password_mark")):
+        auth_service.signed_out(admin, SignInLimits.of(request).address)
     request.session.clear()
     return RedirectResponse("/auth/login", status_code=status.HTTP_303_SEE_OTHER)

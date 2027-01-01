@@ -13,6 +13,7 @@ from app.api.deps import get_current_api_admin, require_platform_admin, require_
 from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.backups.mailboxes import Mailboxes
+from app.modules.backups.owners import owners
 from app.modules.mail.schemas import (
     MailAliasCreateRequest,
     MailAliasSummary,
@@ -140,6 +141,16 @@ async def api_mail_domain(
     )
 
 
+async def _account(session: AsyncSession, admin: AdminUser, *names: str) -> str | None:
+    """Whose mail it is, when platform staff change another account's. None when it is their own, nobody's or
+    of several accounts."""
+    if not await TenantResourceFilter(session, admin.tenant_id).is_platform():
+        return None
+    has = await owners(session)
+    accounts = {has.of(name) for name in names}
+    return accounts.pop() or None if len(accounts) == 1 else None
+
+
 @router.post(
     "/mail/domains/{domain}/records", response_model=MailRecordsAdded,
     dependencies=[Depends(require_team_manager)],
@@ -155,7 +166,8 @@ async def api_mail_add_records(
     except ProviderAPIError as exc:
         raise _refusal(exc) from exc
     added = sum(1 for r in report if r["status"] == "created")
-    record(session, admin, "mail.records", domain.strip().lower(), f"{added} added")
+    account = await _account(session, admin, domain)
+    record(session, admin, "mail.records", domain.strip().lower(), f"{added} added", account=account)
     return MailRecordsAdded(dns_zone=zone, dns_records=report)
 
 
@@ -246,7 +258,8 @@ async def api_create_mail_domain(
         session, current_admin.tenant_id, payload.domain,
         description=payload.description, quota_mb=payload.quota_mb, project_id=project_id,
     )
-    record(session, current_admin, "mail.domain_add", payload.domain)
+    account = await _account(session, current_admin, payload.domain)
+    record(session, current_admin, "mail.domain_add", payload.domain, account=account)
     return MailDomainCreateResponse(
         domain=result["domain"],
         dkim_name=result["dkim_name"],
@@ -265,8 +278,9 @@ async def api_delete_mail_domain(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
+    account = await _account(session, current_admin, domain)  # Afterwards nobody has it.
     await service.delete_domain_for_tenant(session, current_admin.tenant_id, domain)
-    record(session, current_admin, "mail.domain_delete", domain)
+    record(session, current_admin, "mail.domain_delete", domain, account=account)
     return ActionResponse(
         message=f"Mail domain {domain} deleted. DNS records were left in place — "
         "remove MX/SPF/DKIM/DMARC manually if the domain is retired."
@@ -287,7 +301,8 @@ async def api_create_mailbox(
         local_part=payload.local_part, domain=payload.domain,
         password=payload.password or made, name=payload.name, quota_mb=payload.quota_mb,
     )
-    record(session, current_admin, "mail.mailbox_add", username)
+    account = await _account(session, current_admin, username)
+    record(session, current_admin, "mail.mailbox_add", username, account=account)
     return MailboxChanged(message=f"Mailbox {username} created.", username=username, password=made)
 
 
@@ -309,7 +324,8 @@ async def api_edit_mailbox(
         quota_mb=payload.quota_mb, name=payload.name,
         active=payload.active, password=payload.password or made or None,
     )
-    record(session, current_admin, "mail.mailbox_update", username, _mailbox_change(payload))
+    account = await _account(session, current_admin, username)
+    record(session, current_admin, "mail.mailbox_update", username, _mailbox_change(payload), account=account)
     return MailboxChanged(message=f"Mailbox {username} updated.", username=username, password=made)
 
 
@@ -321,8 +337,9 @@ async def api_delete_mailbox(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> ActionResponse:
     service = MailService(request)
+    account = await _account(session, current_admin, username)  # Afterwards nobody has it.
     await service.delete_mailbox_for_tenant(session, current_admin.tenant_id, username)
-    record(session, current_admin, "mail.mailbox_delete", username)
+    record(session, current_admin, "mail.mailbox_delete", username, account=account)
     return ActionResponse(message=f"Mailbox {username} deleted.")
 
 
@@ -359,7 +376,8 @@ async def api_create_app_password(
     result = await service.create_app_password_for_tenant(
         session, current_admin.tenant_id, username, app_name=payload.app_name
     )
-    record(session, current_admin, "mail.app_password_add", username, payload.app_name)
+    account = await _account(session, current_admin, username)
+    record(session, current_admin, "mail.app_password_add", username, payload.app_name, account=account)
     return MailAppPasswordCreateResponse(**result)
 
 
@@ -379,7 +397,8 @@ async def api_delete_app_password(
     await service.delete_app_password_for_tenant(
         session, current_admin.tenant_id, username, app_passwd_id
     )
-    record(session, current_admin, "mail.app_password_delete", username)
+    account = await _account(session, current_admin, username)
+    record(session, current_admin, "mail.app_password_delete", username, account=account)
     return ActionResponse(message="App password deleted.")
 
 
@@ -414,7 +433,8 @@ async def api_quarantine_action(
         session, current_admin.tenant_id, ids=payload.ids, action=payload.action
     )
     action = "mail.held_release" if payload.action == "release" else f"mail.held_{payload.action}"
-    record(session, current_admin, action, ", ".join(domains), f"{len(payload.ids)} held")
+    account = await _account(session, current_admin, *domains)
+    record(session, current_admin, action, ", ".join(domains), f"{len(payload.ids)} held", account=account)
     return ActionResponse(message=f"Quarantine: {payload.action} applied to {len(payload.ids)} item(s).")
 
 
@@ -429,7 +449,8 @@ async def api_quarantine_delete(
     domains = await service.delete_quarantine_for_tenant(
         session, current_admin.tenant_id, ids=payload.ids
     )
-    record(session, current_admin, "mail.held_delete", ", ".join(domains), f"{len(payload.ids)} held")
+    account = await _account(session, current_admin, *domains)
+    record(session, current_admin, "mail.held_delete", ", ".join(domains), f"{len(payload.ids)} held", account=account)
     return ActionResponse(message=f"Quarantine: deleted {len(payload.ids)} item(s).")
 
 
@@ -462,7 +483,8 @@ async def api_create_mail_alias(
     await service.create_alias_for_tenant(
         session, current_admin.tenant_id, address=payload.address, goto=payload.goto
     )
-    record(session, current_admin, "mail.alias_add", payload.address)
+    account = await _account(session, current_admin, payload.address)
+    record(session, current_admin, "mail.alias_add", payload.address, account=account)
     return ActionResponse(message=f"Alias {payload.address} → {payload.goto} created.")
 
 
@@ -475,7 +497,8 @@ async def api_delete_mail_alias(
 ) -> ActionResponse:
     service = MailService(request)
     address = await service.delete_alias_for_tenant(session, current_admin.tenant_id, alias_id)
-    record(session, current_admin, "mail.alias_delete", address)
+    account = await _account(session, current_admin, address)
+    record(session, current_admin, "mail.alias_delete", address, account=account)
     return ActionResponse(message=f"Alias {alias_id} deleted.")
 
 

@@ -633,7 +633,7 @@ class ConsoleService:
             async with session_scope() as session:
                 made = await session.get(WorkspaceProject, project_id)
                 if made is not None:
-                    await WorkspaceService(session).delete_project(made, actor=self.admin.email)
+                    await WorkspaceService(session).delete_project(made, actor=self.admin.email, never_was=True)
             raise
 
     async def add_app(
@@ -937,6 +937,9 @@ class ConsoleService:
             )
             if app is None:
                 raise WorkspaceError("Choose an app of this project.", 422)
+            before = self._main_app(env, await self._services([env.id]))
             env.main_app_id = app.id
+            if before is None or before.id != app.id:
+                record(self.session, self.admin, "project.main_app", f"{self.team}/{slug}", app.external_id)
             await self.session.flush()
         return await self.general(slug, env_slug)

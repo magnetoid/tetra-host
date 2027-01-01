@@ -8,7 +8,7 @@ from app.models.tenant_resource import PROVIDER_CLOUDFLARE, RESOURCE_TYPE_DNS_ZO
 from app.services.audit import record
 from app.services.cloudflare import CloudflareClient, CloudflareDNSRecord, CloudflareZone
 from app.services.http import ProviderAPIError
-from app.services.tenant_resources import TenantResourceFilter
+from app.services.tenant_resources import TenantResourceFilter, resource_of
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,12 @@ class DnsService:
         self, session: AsyncSession, admin: AdminUser, action: str, zone_id: str, details: str
     ) -> None:
         """Record a change that was made. Never the content of a record: TXT can hold keys."""
-        record(session, admin, action, await self._zone_name(zone_id), details)
+        name = await self._zone_name(zone_id)
+        zone = await resource_of(
+            session, admin.tenant_id, provider=PROVIDER_CLOUDFLARE, resource_type=RESOURCE_TYPE_DNS_ZONE,
+            external_id=zone_id,
+        )
+        record(session, admin, action, name, details, account=zone.tenant_id if zone else None)
 
     async def _zone_name(self, zone_id: str) -> str:
         try:

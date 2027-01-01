@@ -18,7 +18,7 @@ from app.modules.console.view import Out
 from app.modules.workspaces.service import WorkspaceService
 from app.services.audit import record
 from app.services.uptime import APP_DOWN, UptimeService
-from app.services.web_address import is_web_address
+from app.services.web_address import is_web_address, without_secrets
 from app.times import aware
 
 router = APIRouter(
@@ -192,7 +192,7 @@ class Checks:
         WorkspaceService.ensure_can_write(self.console.admin)
         name, url = _clean(payload)
         monitor = await UptimeService(self.session).create(self.team, name=name, url=url, project_id=project_id)
-        record(self.session, self.console.admin, "uptime.create", f"{self.team}/{slug}", f"{name}, {url}")
+        record(self.session, self.console.admin, "uptime.create", f"{self.team}/{slug}", f"{name}, {without_secrets(url)}")
         return await self._one(monitor)
 
     async def change(self, slug: str, check_id: str, payload: CheckChange) -> UptimeCheckOut:

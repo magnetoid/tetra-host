@@ -72,8 +72,9 @@ def _limited(label: str, limit: float | None, reset: str) -> str:
 async def _record(
     session: AsyncSession, admin: AdminUser, action: str, key: TenantResource | None, details: str
 ) -> None:
-    place = await place_of(session, admin.tenant_id or "", key.project_id if key else None)
-    record(session, admin, action, place, details)
+    account = key.tenant_id if key else admin.tenant_id or ""
+    place = await place_of(session, account, key.project_id if key else None)
+    record(session, admin, action, place, details, account=account)
 
 
 @router.get("/ai/models", response_model=list[AiModelSummary], dependencies=_ON)

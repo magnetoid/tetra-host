@@ -235,3 +235,30 @@ def test_a_push_is_nobodys_change(ways):
 
     assert asyncio.run(push()) == 2
     assert ways.events() == []
+
+
+def test_a_projects_name_and_main_app(ways):
+    ways.api("POST", "/deploys/git", {"git_url": GIT, "name": "two"})
+    added = ways.page("POST", "/apps", {"name": "Second", "repository": GIT, "branch": "main"})["app"]
+    ways.ended()
+    ways.events()
+    for body in ({"name": "Shop"}, {"mainApp": "shop"}):
+        ways.page("PATCH", "/settings/general", body)
+    assert ways.events() == []  # As it was.
+    ways.page("PATCH", "/settings/general", {"name": "Store", "mainApp": added})
+    assert [(e[0], e[2]) for e in ways.events()] == [("project.rename", "Store"), ("project.main_app", added)]
+
+
+def test_a_new_project_that_is_refused_leaves_nothing(client, ways):
+    for name in ("two", "three"):
+        ways.api("POST", "/deploys/git", {"git_url": GIT, "name": name})
+    ways.events()
+    body = {"name": "Fourth", "repository": GIT, "branch": "main"}
+    assert client.post("/api/v1/console/projects", headers=ways.people.owner, json=body).status_code == 402
+    assert ways.events() == []
+
+
+def test_a_key_in_a_git_address_is_left_out(ways):
+    ways.events()
+    ways.api("POST", "/deploys/git", {"git_url": "https://git.example/x?private_token=hush", "name": "two"})
+    assert ways.events() == [("deploy.start", "two", "https://git.example/x, main", "")]

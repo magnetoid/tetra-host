@@ -26,6 +26,7 @@ from app.services.audit import record
 LONGEST_PAGE = 200
 # When colleagues sign in, and what they change about themselves, is for those who look after the team.
 ONLY_FOR_OWNERS = ("auth.", "account.")
+PLATFORM_STAFF = "Platform staff"
 
 
 class TeamConsoleService:
@@ -73,10 +74,16 @@ class TeamConsoleService:
         rows = list(
             await self.session.scalars(query.order_by(AuditEvent.created_at.desc()).limit(limit + 1))
         )
+        # An account isn't told how somebody of the platform signs in.
+        hidden = set() if self.admin.role == ROLE_PLATFORM_ADMIN else set(await self.session.scalars(
+            select(AdminUser.email).where(
+                AdminUser.role == ROLE_PLATFORM_ADMIN, AdminUser.email.in_({e.actor_email for e in rows})
+            )
+        ))
         return view.ActivityOut(
             events=[
                 view.EventOut(
-                    id=e.id, actor=e.actor_email, action=e.action, target=e.target,
+                    id=e.id, actor=PLATFORM_STAFF if e.actor_email in hidden else e.actor_email, action=e.action, target=e.target,
                     details=e.details, at=e.created_at, through=e.through,
                 )
                 for e in rows[:limit]

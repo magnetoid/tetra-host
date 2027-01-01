@@ -134,7 +134,7 @@ class DeploysService:
                 status=STATUS_QUEUED, port=port, started_by=_name(by),
             )
             session.add(deployment)
-            _written_down(session, by, "deploy.start", project, f"{without_password(git_url)}, {ref}")
+            _written_down(session, by, "deploy.start", project, f"{without_password(git_url).partition('?')[0]}, {ref}")
             await session.flush()
             deployment_id = deployment.id
             if placement is not None:

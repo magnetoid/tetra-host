@@ -84,6 +84,9 @@ async def api_delete_bucket(
 ) -> dict[str, bool]:
     service = StorageService(request)
     gone = await service.delete_bucket_for_tenant(session, current_admin.tenant_id, name)
-    place = await place_of(session, current_admin.tenant_id or "", gone.project_id if gone else None)
-    record(session, current_admin, "storage.delete", place, (gone.display_name if gone else "") or name)
+    account = gone.tenant_id if gone else current_admin.tenant_id or ""
+    place = await place_of(session, account, gone.project_id if gone else None)
+    record(
+        session, current_admin, "storage.delete", place, (gone.display_name if gone else "") or name, account=account
+    )
     return {"ok": True}

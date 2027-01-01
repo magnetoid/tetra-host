@@ -29,7 +29,7 @@ from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
 from app.services.plugin_settings import plugin_settings
-from app.services.tenant_resources import TenantResourceFilter
+from app.services.tenant_resources import TenantResourceFilter, resource_of
 from app.times import aware
 
 logger = logging.getLogger(__name__)
@@ -281,13 +281,9 @@ class AiResellerService:
     @staticmethod
     async def key_of_tenant(session: AsyncSession, tenant_id: str | None, key_hash: str) -> TenantResource | None:
         """What the panel has about a key. Platform admins may change one that it has nothing about."""
-        return await session.scalar(
-            select(TenantResource).where(
-                TenantResource.tenant_id == tenant_id,
-                TenantResource.provider == PROVIDER_OPENROUTER,
-                TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
-                TenantResource.external_id == key_hash,
-            )
+        return await resource_of(
+            session, tenant_id, provider=PROVIDER_OPENROUTER, resource_type=RESOURCE_TYPE_AI_KEY,
+            external_id=key_hash,
         )
 
     async def revoke_key_for_tenant(

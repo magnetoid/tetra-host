@@ -22,7 +22,7 @@ from app.models.tenant_resource import (
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.r2 import NO_BUCKET, NOT_EMPTY, R2Client
-from app.services.tenant_resources import TenantResourceFilter
+from app.services.tenant_resources import TenantResourceFilter, resource_of
 
 logger = logging.getLogger(__name__)
 
@@ -180,13 +180,9 @@ class StorageService:
         self._require_actions()
         await self._ensure_owned(session, tenant_id, name)
         await self._delete_at_r2(name, with_files=with_files)
-        existing = await session.scalar(
-            select(TenantResource).where(
-                TenantResource.tenant_id == tenant_id,
-                TenantResource.provider == PROVIDER_CLOUDFLARE,
-                TenantResource.resource_type == RESOURCE_TYPE_BUCKET,
-                TenantResource.external_id == name,
-            )
+        existing = await resource_of(
+            session, tenant_id, provider=PROVIDER_CLOUDFLARE, resource_type=RESOURCE_TYPE_BUCKET,
+            external_id=name,
         )
         if existing is not None:
             await session.delete(existing)

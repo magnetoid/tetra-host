@@ -5,6 +5,7 @@ import type { ActivityEvent } from "@/contract/team"
 const SAID: Record<string, string> = {
   "project.create": "made the project {t}",
   "project.rename": "renamed the project {t}",
+  "project.main_app": "made {d} the main app of {t}",
   "project.delete": "deleted the project {t}",
   "environment.create": "added the environment {t}",
   "environment.delete": "deleted the environment {t}",

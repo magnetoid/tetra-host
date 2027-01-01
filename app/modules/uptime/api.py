@@ -11,7 +11,7 @@ from app.modules.uptime.schemas import CreateUptimeMonitorRequest, UptimeMonitor
 from app.services.audit import record
 from app.services.project_links import place_of, project_slugs
 from app.services.uptime import UptimeService
-from app.services.web_address import is_web_address
+from app.services.web_address import is_web_address, without_secrets
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("uptime"))])
 
@@ -61,7 +61,7 @@ async def api_create_monitor(
         current_admin.tenant_id, name=body.name, url=url, project_id=project_id
     )
     place = await place_of(session, monitor.tenant_id, project_id)
-    record(session, current_admin, "uptime.create", place, f"{monitor.name}, {url}")
+    record(session, current_admin, "uptime.create", place, f"{monitor.name}, {without_secrets(url)}")
     return _uptime_summary(monitor, {project_id: body.project} if project_id else {})
 
 

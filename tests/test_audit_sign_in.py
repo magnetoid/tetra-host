@@ -94,6 +94,20 @@ def test_the_old_page(client, people):
     ]
 
 
+def test_signing_out_of_a_stopped_account(client, people):
+    """The old page lets such a person do nothing else, and once not even this."""
+    def token(path: str) -> str:
+        return re.search(r'name="csrf_token" value="([^"]+)"', client.get(path).text)[1]
+
+    form = {"email": OWNER, "password": PASSWORD, "csrf_token": token("/auth/login")}
+    client.post("/auth/login", data=form, follow_redirects=False)
+    client.post("/api/v1/tenants/acme/suspend", headers=people.platform)
+    out = client.post("/auth/logout", data={"csrf_token": token("/dashboard")}, follow_redirects=False)
+    assert out.headers["location"] == "/auth/login"
+    assert client.get("/dashboard", follow_redirects=False).status_code == 303
+    assert events()[-1] == (OWNER, "auth.sign_out", OWNER, HERE)
+
+
 def test_signing_out(client, people):
     assert client.post("/api/v1/auth/logout", headers=people.member).status_code == 200
     assert events() == [(MEMBER, "auth.sign_out", MEMBER, HERE)]
