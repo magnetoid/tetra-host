@@ -85,7 +85,7 @@ it("is sent with a form, as the browser's own", () => {
   const { container } = render(<form><Checkbox name="read" value="1" label="Read only" defaultChecked /></form>)
   expect(new FormData(container.querySelector("form")!).get("read")).toBe("1")
 })
-it("moves with the arrows between choices", async () => {
+it("says what a choice means, and takes it", async () => {
   const onChange = vi.fn()
   render(<RadioGroup legend="It may" value="look" onChange={onChange}><Radio value="look" label="Look" /><Radio value="change" label="Change" about="Asks you first." /></RadioGroup>)
   expect(screen.getByRole("group", { name: "It may" })).toBeInTheDocument()
@@ -118,15 +118,17 @@ If "(optional)" is part of a name in today's tests, those tests change to the na
 - `Problem({ className?, id?, children })`: `role="alert"`, `wrap-anywhere text-status-err`; nothing at all when children are empty.
 - `Dialog({ open, title, text?, onClose, size?: "small" | "wide", role?: "dialog" | "alertdialog", footer?: ReactNode, children? })`: the overlay, the motion, `useGoBack`, `max-h-[calc(100dvh-32px)]`, the middle scrolls and the footer stays.
 
-- [ ] **Step 1: Write the failing tests:** `an empty problem is no alert at all`; `a notice with an action has both, and its icon is silent`; `the keyboard goes back to what opened the window` (as in today's `confirm-dialog.test.tsx`); `Escape closes it`; `a window without a text has no empty description`.
+- [ ] **Step 1: Write the failing tests:** `an empty problem is no alert at all`; `a notice with an action has both, and its icon is silent`; `the keyboard goes back to what opened the window` (as in today's `confirm-dialog.test.tsx`); `Escape closes it`; `a window without a text has no empty description`. In `e2e/quality.spec.ts`, on a phone of 375 by 420 px (the keyboard open):
+  `the buttons of a tall window can be reached`, with a new API key's window, and `a refusal in one long word stays in the page`, where
+  the sample refuses a repository address of 300 letters.
 - [ ] **Step 2: Run** `pnpm -s vitest run src/components/ui` → fail, modules not found.
-- [ ] **Step 3: Build both, then move the twelve files over.** `app-dialog.tsx` keeps its own size, header and way of loading; only the wrapper changes.
+- [ ] **Step 3: Build both, then move the fourteen files over.** `app-dialog.tsx` keeps its own size, header and way of loading; only the wrapper changes.
 - [ ] **Step 4: Run** `pnpm -s vitest run src/components/ui src/plugins/{core,mail,domains,templates}` → pass, tests unchanged.
 - [ ] **Step 5: Commit** `feat(console): one window and one notice`
 
 ### Task 3: Forms of the shell, the project and core
 
-**Files:** `components/auth/*-form.tsx` (5), `components/project/{settings-form,remove-service,place-picker}.tsx`, `components/connect/{ai-app-may-choice,connect-app}.tsx`, and in `plugins/core` the files with a `<label>` (17) and in `plugins/core/platform` (4). `grep -rl "<label" src --include='*.tsx'` names them.
+**Files:** `components/auth/*-form.tsx` (5), `components/project/{settings-form,remove-service,place-picker}.tsx`, `components/connect/{ai-app-may-choice,connect-app}.tsx`, and in `plugins/core` the files with a `<label>` (16) and in `plugins/core/platform` (4). `grep -rl "<label" src --include='*.tsx'` names them.
 
 - [ ] **Step 1: Write the failing test** `src/components/ui/made-of-ours.test.ts`: it reads every `.tsx` outside `components/ui` and tests, and fails with the file and line for `<label`, `<input`, `<select`, `<textarea`, `react-dialog`, or `role="alert"` with `text-status-err`. Exceptions stand in the test with their reason: `photo-picker.tsx` and `zone-file.tsx` (a file is picked by the browser's own). Until Task 4 it has a list `LATER` of the plugins not yet moved.
 - [ ] **Step 2: Run** `pnpm -s vitest run made-of-ours` → fails with the files of this task.
