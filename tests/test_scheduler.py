@@ -11,6 +11,7 @@ from app.modules.apps import popular, unfinished
 from app.modules.apps import upkeep as apps_upkeep
 from app.modules.backups import nightly
 from app.modules.billing import measuring
+from app.modules.crowdsec import watching
 from app.modules.databases import service as databases
 from app.modules.domains import upkeep as domains_upkeep
 from app.modules.importers import service as importers
@@ -43,6 +44,7 @@ def loop(monkeypatch):
     ):
         monkeypatch.setattr(module, name, _nothing)
     monkeypatch.setattr(measuring, "tick", lambda _now: None)
+    monkeypatch.setattr(watching, "tick", lambda _now: None)
     monkeypatch.setattr(scheduler, "DockerEngine", lambda **_: SimpleNamespace(let_router_in_everywhere=_nothing))
     monkeypatch.setattr(scheduler, "datetime", Clock)
     Clock.at = datetime(2026, 1, 1, 2, 57, 30, tzinfo=UTC)

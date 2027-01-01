@@ -285,6 +285,12 @@ async def _loop(
         except Exception:  # noqa: BLE001 — what wasn't counted now is counted the next time
             logger.exception("the router's requests couldn't be counted")
         try:
+            from app.modules.crowdsec.watching import tick as watch_for_attacks
+
+            watch_for_attacks(tick)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("attacks couldn't be looked for")
+        try:
             from app.modules.mcp.connections import tidy
 
             if any(minute.minute == 17 for minute in minutes):
@@ -355,6 +361,8 @@ async def stop_scheduler(app) -> None:
             pass
     from app.modules.backups.nightly import stop_work
     from app.modules.billing.measuring import stop as stop_measuring
+    from app.modules.crowdsec.watching import stop as stop_watching
 
+    await stop_watching()
     await stop_measuring()
     await stop_work()
