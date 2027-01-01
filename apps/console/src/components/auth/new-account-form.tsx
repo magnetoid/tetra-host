@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 
 import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -26,7 +26,6 @@ export function NewAccountForm({ address, fields, more, button }: {
   more?: Record<string, string>
   button: string
 }) {
-  const id = useId()
   const sending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
