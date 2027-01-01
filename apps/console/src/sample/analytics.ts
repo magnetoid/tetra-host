@@ -144,10 +144,12 @@ export function reportOf(
 }
 
 export function reportCsv(report: AnalyticsReport): string {
-  const parts = { pages: report.pages, sources: report.sources, countries: report.countries, devices: report.devices, robots: report.robots, failedAddresses: report.failedAddresses }
+  const parts = { pages: report.pages, sources: report.sources, countries: report.countries, devices: report.devices, robots: report.robots, failed_addresses: report.failedAddresses }
   return csv([
     ["part", "name", "count"],
-    ...Object.entries(report.totals).filter(([, n]) => typeof n === "number").map(([name, n]) => ["total", name, String(n)]),
+    ...(["visitors", "pageviews", "visits", "requests", "robots", "failed"] as const).filter((name) => report.totals[name] !== null)
+      .map((name) => ["total", name, String(report.totals[name])]),
+    ...report.days.map((day) => ["visits", day.date, String(day.visits)]),
     ...Object.entries(parts).flatMap(([part, rows]) => rows.map((r) => [part, r.label || "unknown", String(r.count)])),
   ])
 }

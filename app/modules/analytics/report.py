@@ -26,7 +26,13 @@ PARTS = {
     "failed_addresses": "failed",
 }
 _SHOWN = 50
+# More single page views than these take longer to read than anybody waits.
+NARROWED_AT_MOST = 200_000
 COMPARED = ("visitors", "pageviews", "visits", "requests", "failed")
+
+
+class TooMany(Refused):
+    """Nothing is wrong with what was asked; there is only too much of it."""
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,8 @@ async def report(session: AsyncSession, sites: list[str], span: Span, only: Only
     if only and PERIOD_DAYS[span.period] > KEEP_DAYS:
         raise Refused("Choose at most 90 days to narrow it down.", 422)
     service = AnalyticsService(session)
+    if only and await service.views_since(sites, span.start) > NARROWED_AT_MOST:
+        raise TooMany("There are too many page views in this time to narrow it down. Choose a shorter one.", 422)
     now = _together(await service.numbers(sites, span, only), span)
     before, earlier = None, span.before()
     since = await service.known_since(sites)

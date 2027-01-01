@@ -22,8 +22,8 @@ PERIOD_DAYS: dict[str, int] = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "12m": 3
 USUAL_PERIOD = "7d"
 VISIT_ENDS_AFTER = 30 * 60
 _TOP = 8
-# SQLite takes 999 values in a question, and one names the sites up to four times.
-_SITES_AT_ONCE = 200
+# SQLite takes 999 values in a question, and one names the sites up to five times.
+_SITES_AT_ONCE = 150
 STEP_NAMES = ("ms_100", "ms_300", "ms_1000", "ms_3000", "ms_more")
 DIRECT = "(direct)"
 # How a country or device that isn't known is asked for.
@@ -320,6 +320,14 @@ class AnalyticsService:
             ) or 0
         return found
 
+    async def views_since(self, sites: list[str], start: int) -> int:
+        """How many single page views there are."""
+        return sum([
+            await self.session.scalar(
+                select(func.count()).select_from(PageView).where(PageView.site_id.in_(some), PageView.at >= start)
+            ) or 0 for some in _some_at_once(sites)
+        ])
+
     async def known_since(self, sites: list[str]) -> int | None:
         """When the first request was that is still counted, in seconds since 1970."""
         first = [
@@ -332,9 +340,9 @@ class AnalyticsService:
 
 
 def largest(names: Counter[str], count: int) -> list[tuple[str, int]]:
-    """The first ones, and what many were put together as at the end."""
-    rest = names.get(OTHER)
+    """The first ones, and all the others together at the end."""
     rows = sorted(((n, c) for n, c in names.items() if n != OTHER), key=lambda row: (-row[1], row[0]))[:count]
+    rest = sum(names.values()) - sum(c for _, c in rows)
     return [*rows, (OTHER, rest)] if rest else rows
 
 

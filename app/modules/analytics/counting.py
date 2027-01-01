@@ -175,14 +175,16 @@ async def _save_names(session: AsyncSession, site_id: str, kind: str, hour: int,
             AnalyticsSum.site_id == site_id, AnalyticsSum.kind == kind, AnalyticsSum.hour == hour
         ))
     }
+    room = NAMES_AN_HOUR - len(there.keys() - {OTHER})
     for name, count in names.most_common():
-        if name not in there and len(there.keys() - {OTHER}) >= NAMES_AN_HOUR:
+        if name not in there and name != OTHER and room <= 0:
             name = OTHER
         if row := there.get(name):
             row.count += count
         else:
             there[name] = AnalyticsSum(site_id=site_id, kind=kind, hour=hour, name=name, count=count)
             session.add(there[name])
+            room -= name != OTHER
 
 
 _STEP_NAMES = (*(f"ms_{step}" for step in STEPS), "ms_more")

@@ -48,7 +48,6 @@ export function ReportTools({ report, href, chosen }: { report: AnalyticsReport;
 export function ReportView({ report, href, chosen, first }: {
   report: AnalyticsReport; href: string; chosen: Chosen; first?: ComponentProps<typeof Parts>["first"]
 }) {
-  const periodName = REPORT_PERIODS.find((p) => p.value === report.period)!.label
   const without = (name: Narrow) => ({ ...chosen, only: Object.fromEntries(Object.entries(chosen.only).filter(([key]) => key !== name)) })
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -66,6 +65,19 @@ export function ReportView({ report, href, chosen, first }: {
           ))}
         </ul>
       )}
+      {report.note ? (
+        <p className="max-w-[560px] rounded-xl border border-dashed border-muted-foreground/40 px-6 py-8 text-muted-foreground">
+          {report.note}
+        </p>
+      ) : <Numbers report={report} href={href} chosen={chosen} first={first} />}
+    </div>
+  )
+}
+
+function Numbers({ report, href, chosen, first }: ComponentProps<typeof ReportView>) {
+  const periodName = REPORT_PERIODS.find((p) => p.value === report.period)!.label
+  return (
+    <>
       <StatCards report={report} periodName={periodName} />
       <ChartCard days={report.days} before={report.daysBefore} period={report.period} periodName={periodName} />
       <Parts report={report} href={href} chosen={chosen} first={first} />
@@ -73,6 +85,6 @@ export function ReportView({ report, href, chosen, first }: {
         Counted from the server{"'"}s log. Requests are everything that was asked for, such as pages, pictures
         and scripts. Visitors and page views leave out robots and browsers that ask not to be tracked.
       </p>
-    </div>
+    </>
   )
 }

@@ -35,7 +35,7 @@ it("shows a week of the app's numbers, and what they are made of", async () => {
   expect(screen.getByRole("table", { name: "Visits per day, last 7 days" })).toBeInTheDocument()
   expect(texts("Pages")[0]).toBe("/menu92933%")
   const details = within(screen.getByRole("navigation", { name: "Details" }))
-  expect(details.getAllByRole("link").map((l) => l.textContent)).toEqual(["Pages", "Sources", "Countries", "Devices", "Robots", "Failed"])
+  expect(details.getAllByRole("link").map((l) => l.textContent)).toEqual(["Pages", "Sources", "Countries", "Devices", "Robots", "Failed addresses"])
   expect(screen.getByRole("link", { name: "7 days" })).toHaveAttribute("aria-current", "page")
   expect(screen.getByRole("link", { name: "12 months" })).toHaveAttribute("href", "/projects/harbor-cafe/analytics?period=12m")
   // Nothing has to be added to the site.
@@ -46,7 +46,7 @@ it("reads the period and the open part from the address", async () => {
   await open("harbor-cafe", { period: "30d", show: "failed" })
   expect(screen.getByRole("link", { name: "30 days" })).toHaveAttribute("aria-current", "page")
   expect(screen.getByRole("link", { name: "24 hours" })).toHaveAttribute("href", "/projects/harbor-cafe/analytics?show=failed&period=24h")
-  expect(texts("Failed")[0]).toMatch(/^404 \/wp-login\.php/)
+  expect(texts("Failed addresses")[0]).toMatch(/^404 \/wp-login\.php/)
 })
 
 it("says why there is nothing to show", async () => {

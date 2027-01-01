@@ -44,6 +44,21 @@ it("is narrowed down by a click, and back again", async () => {
   expect(screen.queryByRole("link", { name: "12 months" })).not.toBeInTheDocument()
 })
 
+it("doesn't narrow down to what was put together", async () => {
+  await show({ show: "sources" }, { sources: [{ label: "google.com", count: 3 }, { label: "Other", count: 2 }] })
+  const sources = within(screen.getByRole("list", { name: "Sources" }))
+  expect(sources.getAllByRole("link").map((l) => l.textContent)).toEqual(["google.com"])
+  expect(sources.getByText("Other")).toBeInTheDocument()
+})
+
+it("says when there is too much to narrow down, and how to go back", async () => {
+  await show({ country: "RS", period: "90d" }, { note: "There are too many page views in this time to narrow it down.", counted: false })
+  expect(screen.getByText(/^There are too many page views/)).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Show all again, not only Serbia" })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "7 days" })).toHaveAttribute("href", "/analytics?country=RS")
+  expect(screen.queryByRole("list", { name: "Totals" })).not.toBeInTheDocument()
+})
+
 it("narrows a year down to its last 90 days", async () => {
   await show({ period: "12m", show: "devices" })
   expect(row("Devices", "Phone")).toHaveAttribute("href", "/analytics?period=90d&device=phone&show=devices")

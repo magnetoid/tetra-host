@@ -45,6 +45,17 @@ def make_countries(source: str) -> None:
     (DATA / "countries.bin").write_bytes(part(sorted(four), "I") + part(sorted(six), "Q"))
 
 
+def always_in(pattern: str) -> str:
+    """The longest text that whatever matches has in it. Looking for that is many times faster than the pattern."""
+    runs, run = [""], ""
+    for kind, value in re._parser.parse(pattern):
+        if str(kind) == "LITERAL":
+            run += chr(value)
+        else:
+            runs, run = [*runs, run], ""
+    return max([*runs, run], key=len)
+
+
 def make_robots(source: str) -> None:
     def name(robot: dict) -> str:
         found = [m[0] for agent in robot["instances"] if (m := re.search(robot["pattern"], agent))]
@@ -56,7 +67,7 @@ def make_robots(source: str) -> None:
     robots = json.loads(Path(source).read_text())
     # AI robots first, then the more exact name before the shorter one that is in it.
     robots.sort(key=lambda r: (not any(t.startswith("ai-") for t in r.get("tags", [])), -len(r["pattern"])))
-    rows = ",\n".join(json.dumps([r["pattern"], name(r)]) for r in robots)
+    rows = ",\n".join(json.dumps([r["pattern"], name(r), always_in(r["pattern"])]) for r in robots)
     (DATA / "robots.json").write_text(f"[\n{rows}\n]\n")
 
 

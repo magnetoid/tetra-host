@@ -20,6 +20,9 @@ function countryName(code: string): string {
   }
 }
 
+/** What the backend calls the names of a day that were too many to keep. They can't be looked at by themselves. */
+const REST = "Other"
+
 const capital = (word: string) => word && word[0].toUpperCase() + word.slice(1)
 
 /** What a name is called for people. */
@@ -43,7 +46,7 @@ const PARTS: Part[] = [
   { show: "countries", name: "Countries", counts: "Visitors", rows: (r) => r.countries, narrows: "country", empty: "No visitors in this period." },
   { show: "devices", name: "Devices", counts: "Visitors", rows: (r) => r.devices, narrows: "device", empty: "No visitors in this period." },
   { show: "robots", name: "Robots", counts: "Requests", rows: (r) => r.robots, narrows: null, empty: "No robots in this period." },
-  { show: "failed", name: "Failed", counts: "Requests", rows: (r) => r.failedAddresses, narrows: null, empty: "Nothing that people asked for failed in this period." },
+  { show: "failed", name: "Failed addresses", counts: "Requests of people", rows: (r) => r.failedAddresses, narrows: null, empty: "Nothing that people asked for failed in this period." },
 ]
 
 /** What the numbers are made of, one part at a time. `first` is a tab of the page's own, before the others. */
@@ -87,7 +90,7 @@ function List({ part: { name, counts, rows: rowsOf, narrows, empty }, report, hr
           return (
             <li key={row.label} className="relative flex items-baseline gap-3 overflow-hidden rounded-md px-2.5 py-1.5 has-[a:hover]:bg-accent">
               <span aria-hidden="true" className="absolute inset-y-0 left-0 rounded-md bg-chart-1/10" style={{ width: `${(row.count / highest) * 100}%` }} />
-              {narrows && !chosenAlready ? (
+              {narrows && !chosenAlready && row.label !== REST ? (
                 <Link
                   // A year is only kept added up, so it can't be narrowed down.
                   href={reportAddress(href, { ...chosen, period: chosen.period === "12m" ? "90d" : chosen.period, only: { ...chosen.only, [narrows]: row.label || "unknown" } })}

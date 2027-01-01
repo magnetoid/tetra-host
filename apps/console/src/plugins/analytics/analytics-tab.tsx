@@ -7,7 +7,7 @@ import { projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
 import { CloudflareNumbers } from "./cloudflare-numbers"
-import { reportAddress } from "./report-address"
+import { isNarrowed, reportAddress } from "./report-address"
 import { askedOf, chosenFrom, ReportTools, ReportView } from "./report-view"
 
 export async function AnalyticsTab({ project, app, searchParams }: ProjectScreenProps) {
@@ -32,18 +32,18 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
         <ReportTools report={seen} href={link(app)} chosen={chosen} />
       </div>
 
-      {seen.note ? (
+      {seen.note && !isNarrowed(chosen) ? (
         <p className="max-w-[560px] rounded-xl border border-dashed border-muted-foreground/40 px-6 py-8 text-muted-foreground">
           {seen.note}
         </p>
-      ) : !seen.counted ? (
+      ) : !seen.counted && !seen.note ? (
         <p className="max-w-[560px] rounded-xl border border-dashed border-muted-foreground/40 px-6 py-8 text-muted-foreground">
           Nothing counted yet. Requests are counted on the server, so the site needs nothing for it. An app that was
           deployed before the panel could count starts with its next deployment.
         </p>
       ) : <ReportView report={seen} href={link(app)} chosen={chosen} />}
 
-      {seen.app && !seen.note && (
+      {seen.app && (
         <Suspense fallback={<p className="text-muted-foreground">Asking Cloudflare…</p>}>
           <CloudflareNumbers project={slug} query={new URLSearchParams({ ...whose, period: chosen.period === "12m" ? "90d" : chosen.period })} />
         </Suspense>

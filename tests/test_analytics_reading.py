@@ -85,3 +85,23 @@ def test_a_robot_only_the_list_knows_is_one():
     said = line({"User-Agent": ["facebookexternalhit/1.1"]})
     assert said.robot and said.robot_name == "facebookexternalhit"
     assert line().robot_name == ""
+
+
+def test_new_and_long_names_dont_hold_up_the_panel():
+    from time import perf_counter
+
+    began = perf_counter()
+    for n in range(2000):
+        assert robot_name(f"Mozilla/5.0 (X11; Linux x86_64) Chrome/{n} " + "x y" * 2500) == ""
+    # With every pattern tried on all of it this took minutes.
+    assert perf_counter() - began < 10
+
+
+def test_the_quick_look_misses_no_robot():
+    from app.modules.analytics.robots import _known
+
+    patterns = _known()
+    assert sum(not always_in for always_in, _, _ in patterns) < 10
+    for agent in {name for _, _, name in patterns}:
+        slowly = next((name for _, pattern, name in patterns if pattern.search(agent)), None)
+        assert slowly is None or robot_name(agent) == slowly

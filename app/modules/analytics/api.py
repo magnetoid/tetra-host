@@ -9,7 +9,7 @@ from app.db import DB_SESSION
 from app.models import AdminUser
 from app.models.workspace import ENV_PRODUCTION, KIND_APP
 from app.modules.analytics.at_cloudflare import AtCloudflare, at_cloudflare
-from app.modules.analytics.report import Report, report
+from app.modules.analytics.report import Report, TooMany, report
 from app.modules.analytics.schemas import ProjectAnalytics
 from app.modules.analytics.service import USUAL_PERIOD, AnalyticsService, Numbers, Only, Span
 from app.modules.console.api import get_console
@@ -275,7 +275,10 @@ async def api_console_analytics_report(
 ) -> AnalyticsReportOut:
     """All the team's apps in production together, or those of one ``project``, or one ``app``,
     over ``period`` (24h, 7d, 30d, 90d or 12m). Narrowed down it is what visitors did who opened ``page`` or came from there."""
-    return _report_out(await _report_of_team(session, console, period, project, app, only))
+    try:
+        return _report_out(await _report_of_team(session, console, period, project, app, only))
+    except TooMany as exc:
+        return _report_out(await report(session, [], Span.of(period), only), note=exc.message)
 
 
 @router.get("/analytics/report.csv", response_class=Response)
@@ -307,9 +310,11 @@ async def api_console_app_report(
     async def work() -> Report:
         return await report(session, [site] if site else [], span, only)
 
-    return _report_out(
-        await kept_when_slow(("analytics report", console.team, span.period, slug, env, stack, only), work), app=stack
-    )
+    try:
+        made = await kept_when_slow(("analytics report", console.team, span.period, slug, env, stack, only), work)
+    except TooMany as exc:
+        return _report_out(await report(session, [], span, only), note=exc.message, app=stack)
+    return _report_out(made, app=stack)
 
 
 @router.get("/projects/{slug}/cards/visitors", response_model=VisitorsCardOut)

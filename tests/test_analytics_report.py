@@ -208,3 +208,26 @@ def test_more_apps_than_fit_in_one_question(shop, monkeypatch):  # noqa: F811
     second_app(shop)
     add("shop", *views())
     assert read(shop)["totals"]["pageviews"] == 5
+
+
+def test_what_isnt_listed_is_together(shop):  # noqa: F811
+    add("shop", *(view(HOUR, "ada", f"/{n}") for n in range(60)))
+    pages = read(shop)["pages"]
+    assert (len(pages), pages[-1]) == (51, {"label": "Other", "count": 10})
+
+
+def test_too_many_to_narrow_down_is_said(shop, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("app.modules.analytics.report.NARROWED_AT_MOST", 4)
+    add("shop", *views())
+    seen = read(shop, country="RS")
+    assert seen["note"].startswith("There are too many page views") and seen["totals"]["visitors"] == 0
+    assert shop.call("GET", "/analytics/report", country="RS").json()["note"] == seen["note"]
+    assert shop.call_api("GET", f"{TEAM}.csv?country=RS").status_code == 422
+    assert read(shop)["totals"]["pageviews"] == 5
+    assert read(shop, country="RS", period="24h")["note"] == ""
+
+
+def test_every_filter_fits_in_one_question_for_sqlite():
+    from app.modules.analytics.service import _SITES_AT_ONCE
+
+    assert _SITES_AT_ONCE * 5 + 40 < 999
