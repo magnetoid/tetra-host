@@ -127,7 +127,8 @@ class CloudflareAccount(BaseModel):
     name: str
     domains: int
     # Of those: somebody has it, or an app's address or a mail domain is in it. They stay when it is off.
-    in_use: int
+    # None: the mail server doesn't answer, so it can't be told.
+    in_use: int | None
     on: bool
 
 

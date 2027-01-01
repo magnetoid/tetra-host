@@ -119,8 +119,9 @@ export type CloudflareAccount = {
   id: string
   name: string
   domains: number
-  /** Of those: somebody has it, or an app's address or a mail domain is in it. They stay when it is off. */
-  in_use: number
+  /** Of those: somebody has it, or an app's address or a mail domain is in it. They stay when it is off.
+   * Null: the mail server doesn't answer, so it can't be told. */
+  in_use: number | null
   on: boolean
 }
 

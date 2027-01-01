@@ -24,13 +24,19 @@ it("shows the accounts, and how many of their domains are in use", async () => {
   expect(list.getByRole("switch", { name: "Old agency" })).toHaveAccessibleDescription("23 domains, none in use")
 })
 
+it("says when it can't be told how many are in use", async () => {
+  stage.store.cloudflareAccounts[2].in_use = null
+  await openAdmin("cloudflare")
+  expect(screen.getByRole("switch", { name: "Old agency" })).toHaveAccessibleDescription(/^23 domains\. How many are in use can't be told/)
+})
+
 it("switches one off", async () => {
   await openAdmin("cloudflare")
   await userEvent.click(screen.getByRole("switch", { name: "Northlight Studio" }))
   await waitFor(() => expect(router.refresh).toHaveBeenCalled())
   expect(client).toHaveBeenLastCalledWith("/admin/cloudflare/accounts/cf-northlight", { method: "PUT", body: { on: false } })
   expect(await screen.findByText("The panel doesn't use Northlight Studio any more.")).toBeInTheDocument()
-  expect(stage.store.cloudflareAccounts[0].on).toBe(false)
+  expect(stage.store.cloudflareAccounts[1].on).toBe(false)
 })
 
 it("says why it couldn't", async () => {

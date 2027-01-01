@@ -77,7 +77,7 @@ class DnsService:
 
     async def _zone_name(self, zone_id: str) -> str:
         try:
-            zones = await self.client.list_zones()
+            zones = await self.client.all_zones()
         except ProviderAPIError:
             return zone_id
         return next((zone.name for zone in zones if zone.id == zone_id), zone_id)

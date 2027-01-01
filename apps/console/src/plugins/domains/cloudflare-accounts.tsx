@@ -11,6 +11,7 @@ import { api, reasonOf } from "@/lib/api-client"
 
 function aboutOf({ domains, in_use }: CloudflareAccount): string {
   const all = domains === 1 ? "1 domain" : `${domains} domains`
+  if (in_use === null) return `${all}. How many are in use can't be told while the mail server doesn't answer.`
   return in_use === 0 ? `${all}, none in use` : `${all}, ${in_use} in use`
 }
 

@@ -10,8 +10,9 @@ from pydantic import BaseModel, ConfigDict
 
 from app.cache import TTLCache
 from app.config import get_settings
-from app.services.cloudflare_accounts import without_unused
+from app.services.cloudflare_accounts import ChosenAccounts
 from app.services.http import ProviderAPIError, request_json, request_text
+from app.services.mailcow import MailcowClient
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +200,7 @@ class CloudflareClient:
             api_token=get_settings().cloudflare_api_token,
             http_client=http_client,
             cache=cache,
-            chosen=without_unused,
+            chosen=ChosenAccounts(MailcowClient.from_settings(http_client=http_client, cache=cache), cache),
         )
 
     def is_configured(self) -> bool:

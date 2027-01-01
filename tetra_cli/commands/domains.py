@@ -90,7 +90,7 @@ def cmd_dns_rm(args: argparse.Namespace) -> int:
 
 
 def _print_accounts(data: dict) -> None:
-    rows = [[a["id"], a["name"], str(a["domains"]), str(a["in_use"]), c("on", "32") if a["on"] else "off"]
+    rows = [[a["id"], a["name"], str(a["domains"]), "?" if a["in_use"] is None else str(a["in_use"]), c("on", "32") if a["on"] else "off"]
             for a in data.get("accounts", [])]
     print_table(["ACCOUNT ID", "NAME", "DOMAINS", "IN USE", ""], rows)
 

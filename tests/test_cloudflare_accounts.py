@@ -7,8 +7,17 @@ import pytest
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Domain, TenantResource
+from app.models import (
+    Domain,
+    Environment,
+    ImportRun,
+    TenantResource,
+    WorkspaceApp,
+    WorkspaceProject,
+)
 from app.services.cloudflare import CloudflareClient
+from app.services.http import ProviderAPIError
+from app.services.mailcow import MailcowClient, MailcowDomain
 from tests.plugin_people import seed_people, team_id
 from tests.test_audit_sign_in import events
 
@@ -81,6 +90,64 @@ def test_domains_in_use_stay(client, panel):
     answer = switch(client, panel.platform, "acc-b", False).json()
     assert answer["accounts"][1] == {"id": "acc-b", "name": "Client B", "domains": 4, "in_use": 3, "on": False}
     assert shown(client) == {"one.test", "two.test", "shop.test", "blog.test", "post.test"}
+
+
+def _mail(monkeypatch, answer) -> None:
+    async def list_domains(self, refresh=False):
+        if isinstance(answer, Exception):
+            raise answer
+        return [MailcowDomain(domain_name=name) for name in answer]
+
+    monkeypatch.setattr(MailcowClient, "list_domains", list_domains)
+
+
+def test_mail_from_before_the_panel_is_in_use(client, panel, monkeypatch):
+    _mail(monkeypatch, ["Shop.test"])
+    assert switch(client, panel.platform, "acc-b", False).json()["accounts"][1]["in_use"] == 1
+    assert shown(client) == {"one.test", "two.test", "shop.test"}
+
+
+def test_nothing_is_left_out_while_the_mail_server_is_silent(client, panel, monkeypatch):
+    _mail(monkeypatch, ProviderAPIError("mailcow", "Mailcow doesn't answer"))
+    assert switch(client, panel.platform, "acc-b", False).json()["accounts"][1]["in_use"] is None
+    assert len(shown(client)) == 6
+
+
+def test_every_address_of_an_app_counts(client, panel, monkeypatch):
+    async def use() -> None:
+        async with session_scope() as session:
+            team = await team_id("other")
+            project = WorkspaceProject(tenant_id=team, name="Moved", slug="moved")
+            session.add(project)
+            await session.flush()
+            env = Environment(tenant_id=team, project_id=project.id, name="Production", slug="production", kind="production")
+            session.add(env)
+            await session.flush()
+            session.add(WorkspaceApp(
+                tenant_id=team, environment_id=env.id, external_id="moved", kind="app", driver="engine", name="moved", domain="Shop.test",
+            ))
+            session.add(ImportRun(tenant_id=team, source_ref="x", project="moved", state="live", summary={
+                "coolify": {"fqdn": "https://shop.test,https://www.blog.test"}, "routes": [{"hosts": ["post.test"]}],
+            }))
+            session.add(ImportRun(tenant_id=team, source_ref="y", project="planned", summary={
+                "coolify": {"fqdn": "https://notyet.free.test"},
+            }))
+
+    asyncio.run(use())
+    switch(client, panel.platform, "acc-b", False)
+    assert shown(client) == {"one.test", "two.test", "shop.test", "blog.test", "post.test"}
+    monkeypatch.setattr(get_settings(), "apps_base_domain", "apps.free.test")
+    assert len(shown(client)) == 6
+
+
+def test_a_change_that_cant_be_recorded_isnt_made(client, panel, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("no event")
+
+    monkeypatch.setattr("app.modules.dns.accounts.record", broken)
+    with pytest.raises(RuntimeError):
+        switch(client, panel.platform, "acc-b", False)
+    assert client.get(API, headers=panel.platform).json()["accounts"][1]["on"] is True
 
 
 def test_only_platform_admins_choose(client, panel):

@@ -5,8 +5,8 @@ import type { Store } from "./store"
 
 /** The sample's own domains are all in use, so switching an account off leaves them where they are. */
 export const sampleCloudflareAccounts = (): CloudflareAccount[] => [
-  { id: "cf-northlight", name: "Northlight Studio", domains: 14, in_use: 4, on: true },
   { id: "cf-harbor", name: "Harbor Cafe", domains: 1, in_use: 1, on: true },
+  { id: "cf-northlight", name: "Northlight Studio", domains: 14, in_use: 4, on: true },
   { id: "cf-old", name: "Old agency", domains: 23, in_use: 0, on: false },
 ]
 
