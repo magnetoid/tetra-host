@@ -1,7 +1,7 @@
 "use client"
 
 import * as SwitchPrimitive from "@radix-ui/react-switch"
-import type { ComponentProps } from "react"
+import { useId, type ComponentProps, type ReactNode } from "react"
 
 import { cn } from "@/lib/cn"
 
@@ -17,5 +17,19 @@ export function Switch({ className, ...props }: ComponentProps<typeof SwitchPrim
     >
       <SwitchPrimitive.Thumb className="pointer-events-none block size-4 rounded-full bg-white transition-transform data-[state=checked]:translate-x-4" />
     </SwitchPrimitive.Root>
+  )
+}
+
+/** A switch with its words beside it. */
+export function SwitchField({ label, about, className, ...props }: ComponentProps<typeof SwitchPrimitive.Root> & { label: ReactNode; about?: ReactNode }) {
+  const id = useId()
+  return (
+    <div className={cn("flex items-start gap-3", className)}>
+      <Switch id={id} aria-describedby={about ? `${id}-about` : undefined} {...props} />
+      <div className="min-w-0 wrap-anywhere">
+        <label htmlFor={id}>{label}</label>
+        {about && <p id={`${id}-about`} className="text-[13px] text-muted-foreground">{about}</p>}
+      </div>
+    </div>
   )
 }
