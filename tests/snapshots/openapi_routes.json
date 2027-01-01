@@ -2222,7 +2222,7 @@
       "header:authorization"
     ],
     "request": "AppInstallRequest",
-    "response": "AppActionResponse"
+    "response": "AppInstallResponse"
   },
   "POST /api/v1/apps/{project}/restart": {
     "operationId": "api_apps_restart_api_v1_apps__project__restart_post",

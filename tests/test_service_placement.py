@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from app.db import session_scope
-from app.models import Deployment, WorkspaceApp
+from app.models import AuditEvent, Deployment, WorkspaceApp
 from app.services.app_catalog import AppTemplate
 from app.services.builder import BuildError
 from app.services.deployment_history import forget_app
@@ -131,6 +131,77 @@ def test_template_install_is_placed(client, engine_fakes, volumes, monkeypatch):
     assert r.status_code == 200, r.text
     row = _services(client, h, "acme", project="site")["acme-blog"]
     assert (row["kind"], row["environment"]["id"], row["database_id"]) == ("app", env_id, None)
+
+
+def _projects(client, headers, team: str) -> list[tuple[str, str]]:
+    return [(p["slug"], p["name"]) for p in client.get(f"/api/v1/teams/{team}/projects", headers=headers).json()]
+
+
+def _project_events() -> list[str]:
+    async def go():
+        async with session_scope() as session:
+            return list(await session.scalars(
+                select(AuditEvent.action).where(AuditEvent.action.in_(("project.create", "project.delete", "app.install")))
+                .order_by(AuditEvent.created_at)
+            ))
+    return asyncio.run(go())
+
+
+def test_a_template_is_installed_into_a_project_made_for_it(client, engine_fakes, volumes, monkeypatch):  # noqa: F811
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    _fake_template(monkeypatch)
+
+    r = client.post(
+        "/api/v1/apps/install", json={"slug": "ghost", "name": "acme-blog", "new_project": " My Blog "}, headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["project"], r.json()["placed_in"]) == ("acme-blog", "my-blog")
+    assert ("my-blog", "My Blog") in _projects(client, h, "acme")
+    assert _services(client, h, "acme", project="my-blog")["acme-blog"]["environment"]["slug"] == "production"
+    assert _project_events() == ["project.create", "app.install"]
+
+
+def test_a_refused_installation_leaves_no_empty_project(client, engine_fakes, volumes, monkeypatch):  # noqa: F811
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    _fake_template(monkeypatch)
+    install = {"slug": "ghost", "name": "acme-blog", "new_project": "My Blog"}
+
+    # The name of the app can't be had.
+    r = client.post("/api/v1/apps/install", json=install | {"name": "a_next-b"}, headers=h)
+    assert r.status_code == 422, r.text
+    assert (_projects(client, h, "acme"), _project_events()) == ([], [])
+
+    # The server couldn't start it, and the project had its app already.
+    async def broken(self, project, compose, env=None):
+        raise DockerEngineError(message="No such image.", code=502)
+
+    with monkeypatch.context() as m:
+        m.setattr("app.services.docker_engine.DockerEngine.deploy_public_stack", broken)
+        r = client.post("/api/v1/apps/install", json=install, headers=h)
+    assert r.status_code == 502, r.text
+    assert (_projects(client, h, "acme"), _project_events()) == ([], [])
+
+    # So the same can be tried again.
+    assert client.post("/api/v1/apps/install", json=install, headers=h).status_code == 200
+
+
+def test_a_new_project_for_a_template_needs_a_free_name_and_no_other_place(client, engine_fakes, volumes, monkeypatch):  # noqa: F811
+    asyncio.run(_seed("acme"))
+    h = _headers(client, "acme")
+    env_id = _production_env(client, h, "acme", "site")
+    _fake_template(monkeypatch)
+
+    def install(**where):
+        return client.post("/api/v1/apps/install", json={"slug": "ghost", "name": "acme-blog"} | where, headers=h)
+
+    taken = install(new_project="Site")
+    assert (taken.status_code, taken.json()["detail"]) == (409, "A project named 'site' already exists.")
+    assert install(new_project="   ").status_code == 422
+    assert install(new_project="Blog", environment_id=env_id).status_code == 422
+    assert [slug for slug, _ in _projects(client, h, "acme")] == ["site"]
+    assert engine_fakes["deployed"] == {}
 
 
 def test_git_deploy_is_placed_before_the_build(client, engine_fakes, monkeypatch):  # noqa: F811

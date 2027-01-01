@@ -76,7 +76,7 @@ function Cards({ title, apps, from }: { title: string; apps: MarketplaceEntry[];
             <span className="min-w-0">
               {/* The whole card answers a click; its name is what is read out. */}
               <Link
-                href={marketplaceLink(from, app.id)} prefetch={false} aria-describedby={`${id}-${app.id}`}
+                href={marketplaceLink(from, app.id)} prefetch={false} scroll={false} aria-describedby={`${id}-${app.id}`}
                 className="block font-medium wrap-anywhere outline-none after:absolute after:inset-0 after:content-['']"
               >
                 {app.name}

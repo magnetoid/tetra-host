@@ -1,52 +1,40 @@
 "use client"
 
-import Link from "next/link"
 import { useId, useState, type ReactNode } from "react"
 
-import { PageHeader } from "@/components/shell/page-header"
 import type { Environment } from "@/contract/projects"
 import type { MarketplaceApp, MarketplaceKind } from "@/contract/templates"
 import { formatSize } from "@/lib/format"
 
-import { AppLogo } from "./app-logo"
 import { InstallForm } from "./install-form"
 
-/** What an app is made of, before anybody installs it. */
-export function AppPage({ app, places, env, back, mayInstall }: {
+/** What an app is made of, and the form that installs it. */
+export function AppDetails({ app, places, env, mayInstall }: {
   app: MarketplaceApp
   places: { projects: { slug: string; name: string }[]; project?: string; environments?: Environment[] }
   env?: string
-  back: string
   mayInstall: boolean
 }) {
   const [slug, setSlug] = useState(app.kinds[0].slug)
   const kind = app.kinds.find((k) => k.slug === slug) ?? app.kinds[0]
   return (
-    <>
-      <p className="mb-3"><Link href={back} className="text-link hover:underline">Marketplace</Link></p>
-      <PageHeader title={app.name}><span className="text-muted-foreground">{app.category}</span></PageHeader>
-      <div className="grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-7">
-        <div className="flex items-start gap-4">
-          <AppLogo app={app} large />
-          <div className="grid min-w-0 gap-1.5">
-            <p className="wrap-anywhere">{app.description}</p>
-            {app.documentation && (
-              <p><a href={app.documentation} target="_blank" rel="noreferrer" className="text-link hover:underline">Documentation</a></p>
-            )}
-          </div>
-        </div>
-        {app.kinds.length > 1 && <Kinds kinds={app.kinds} chosen={slug} onChoose={setSlug} />}
-        <dl className="grid gap-x-6 gap-y-2.5 wide:grid-cols-[120px_minmax(0,1fr)]">
-          <Fact name="Parts">{kind.parts.map(partText).join(", ")}</Fact>
-          <Fact name="Memory">{`Up to ${formatSize(kind.memory_mb * 1024 ** 2)}${kind.parts.length > 1 ? " for all parts" : ""}`}</Fact>
-          <Fact name="Opens">{portsText(kind.ports)}</Fact>
-          <Fact name="Comes from">{app.source}</Fact>
-        </dl>
-        {mayInstall
-          ? <InstallForm slug={slug} startName={app.id} {...places} env={env} />
-          : <p className="text-muted-foreground">Ask an owner or admin of your team to install it.</p>}
-      </div>
-    </>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      {app.kinds.length > 1 && <Kinds kinds={app.kinds} chosen={slug} onChoose={setSlug} />}
+      <dl className="grid gap-x-6 gap-y-2.5 wide:grid-cols-[120px_minmax(0,1fr)]">
+        <Fact name="Parts">{kind.parts.map(partText).join(", ")}</Fact>
+        <Fact name="Memory">{`Up to ${formatSize(kind.memory_mb * 1024 ** 2)}${kind.parts.length > 1 ? " for all parts" : ""}`}</Fact>
+        <Fact name="Opens">{portsText(kind.ports)}</Fact>
+        <Fact name="Comes from">{app.source}</Fact>
+        {app.documentation && (
+          <Fact name="More">
+            <a href={app.documentation} target="_blank" rel="noreferrer" className="text-link hover:underline">Documentation</a>
+          </Fact>
+        )}
+      </dl>
+      {mayInstall
+        ? <InstallForm slug={slug} startName={app.id} title={app.name} {...places} env={env} />
+        : <p className="text-muted-foreground">Ask an owner or admin of your team to install it.</p>}
+    </div>
   )
 }
 

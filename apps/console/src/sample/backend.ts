@@ -30,6 +30,7 @@ import { account } from "./account"
 import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
 import { forgetPlaces, projectMap, savePlaces } from "./map"
+import { newProject, slugOf } from "./new-project"
 import { newcomers, team } from "./team"
 import { install, marketplace } from "./templates"
 import { changeVolumes, volumesOf } from "./volumes"
@@ -491,7 +492,6 @@ function deleteEnvironment(project: StoredProject, slug: string): Answer {
   return { status: 204, body: null }
 }
 
-const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
 
 /** A new app from Git, in a project that is there or in one of its own. */
 function addApp(store: Store, into: StoredProject | null, body: Record<string, string>, env: string, now: Date): Answer {
@@ -503,11 +503,7 @@ function addApp(store: Store, into: StoredProject | null, body: Record<string, s
   if (!/^[^\s-]\S*$/.test(body.branch ?? "")) return refuse(422, "Enter the name of a branch, such as main.")
   const slug = slugOf(name) || "project"
   if (!into && store.projects.some((p) => p.slug === slug)) return refuse(409, `A project named '${slug}' already exists.`)
-  const project: StoredProject = into ?? {
-    slug, name, address: `${slug}.example`,
-    environments: [{ slug: "production", name: "Production", kind: "production", address: `${slug}.example` }],
-    services: [], mainApp: null, deployments: [], next: {}, settings: {}, variables: {},
-  }
+  const project = into ?? newProject(name)
   let app = slug
   for (let n = 2; project.services.some((s) => s.name === app); n++) app = `${slug}-${n}`
   if (!into) store.projects.push(project)

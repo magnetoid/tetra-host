@@ -8,6 +8,9 @@ import { api, reasonOf } from "@/lib/api-client"
 
 import { lasting, pick } from "./environment-options"
 
+/** Chosen instead of a project. No project has such an address. */
+const NEW = "+new"
+
 export type Place = { project: string; environment: Environment }
 
 /** Where a new service goes: a project, then one of its environments. Previews hold no services of their own. */
@@ -18,6 +21,7 @@ export function PlacePicker({
   env,
   fixed = false,
   onChange,
+  onNew,
 }: {
   projects: { slug: string; name: string }[]
   /** Chosen already when "+ New" was opened from inside a project. */
@@ -27,6 +31,8 @@ export function PlacePicker({
   /** Started from inside that project, so the place is said instead of asked for. */
   fixed?: boolean
   onChange: (place: Place | null) => void
+  /** Also offers a new project, and says whether that is chosen. Its name is asked for by whoever makes it. */
+  onNew?: (chosen: boolean) => void
 }) {
   const id = useId()
   const [project, setProject] = useState(startProject ?? "")
@@ -47,7 +53,8 @@ export function PlacePicker({
     setEnvironments([])
     setChosen("")
     setProblem(null)
-    if (!slug) return
+    onNew?.(slug === NEW)
+    if (!slug || slug === NEW) return
     try {
       const found = lasting((await api<ProjectDetail>(`/console/projects/${encodeURIComponent(slug)}`)).environments)
       if (latest.current !== slug) return
@@ -67,6 +74,7 @@ export function PlacePicker({
         <label htmlFor={`${id}-project`} className="font-medium">Project</label>
         <Select id={`${id}-project`} value={project} onChange={(event) => void choose(event.target.value)}>
           <option value="">Choose a project</option>
+          {onNew && <option value={NEW}>New project</option>}
           {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
         </Select>
       </div>

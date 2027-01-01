@@ -1,6 +1,6 @@
 """What `/api/v1/apps` takes and answers."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 
 class AppTemplateSummary(BaseModel):
@@ -27,6 +27,14 @@ class AppInstallRequest(BaseModel):
     domain: str | None = None
     # Record the new service in this environment (team → project → environment, ADR 0019).
     environment_id: str | None = None
+    # Or make a project of this name for it. It goes into that project's production.
+    new_project: str | None = None
+
+    @model_validator(mode="after")
+    def _one_place(self) -> "AppInstallRequest":
+        if self.new_project is not None and self.environment_id:
+            raise ValueError("Choose an environment or a new project, not both.")
+        return self
 
 
 class AppActionResponse(BaseModel):
@@ -34,6 +42,11 @@ class AppActionResponse(BaseModel):
     message: str
     project: str = ""
     domain: str = ""
+
+
+class AppInstallResponse(AppActionResponse):
+    # The project that was made for it, by its address.
+    placed_in: str = ""
 
 
 class AppComputeSample(BaseModel):

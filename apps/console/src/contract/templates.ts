@@ -30,5 +30,5 @@ export type MarketplaceKind = {
 /** `GET /marketplace/{id}`. */
 export type MarketplaceApp = MarketplaceEntry & { documentation: string; source: string; kinds: MarketplaceKind[] }
 
-/** `POST /apps/install`. `project` is the new app's name. */
-export type AppInstalled = { ok: boolean; message: string; project: string; domain: string }
+/** `POST /apps/install`. `project` is the new app's name, `placed_in` the address of the project made for it, or empty. */
+export type AppInstalled = { ok: boolean; message: string; project: string; domain: string; placed_in: string }
