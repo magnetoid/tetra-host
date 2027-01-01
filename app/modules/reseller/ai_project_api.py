@@ -15,6 +15,7 @@ from app.api.deps import require_plugin
 from app.db import DB_SESSION
 from app.models.tenant_resource import PROVIDER_PANEL, RESOURCE_TYPE_AI_KEY, TenantResource
 from app.modules.ai import keys as panel_keys
+from app.modules.ai.source import source_key
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
@@ -87,6 +88,8 @@ class AiAccess:
     async def configured(self) -> bool:
         if await panel_keys.can_make(self.session, self.team):
             return True
+        if await source_key(self.session) is not None:
+            return False  # The panel makes the keys, but not for this account.
         return self.service.mode() == MODE_KEYS and bool(self.service.settings.enable_provider_actions)
 
     async def _views(self, rows: list[TenantResource]) -> list[KeyOut]:

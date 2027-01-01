@@ -33,6 +33,8 @@ export type LlmModels = {
   usable: boolean
   /** Where apps do. */
   address: string
+  /** Why there is no list now, or empty. */
+  problem: string
   source: LlmSource | null
   models: LlmModel[]
 }

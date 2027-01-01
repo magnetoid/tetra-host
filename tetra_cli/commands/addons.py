@@ -345,7 +345,7 @@ def cmd_ai_explain_error(args: argparse.Namespace) -> int:
 
 
 def add_to(commands: Any) -> None:
-    ai = commands.add_parser("ai", help="AI-assisted ops + resell AI models (OpenRouter)").add_subparsers(
+    ai = commands.add_parser("ai", help="AI-assisted ops + AI models and their keys").add_subparsers(
         dest="ai_cmd", required=True
     )
     sp = ai.add_parser("explain", help="explain a deployment's build outcome + suggest fixes")

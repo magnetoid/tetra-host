@@ -20,6 +20,10 @@ from app.times import utc_now
 
 CACHE_KEY = "ai:models"
 KEPT_SECONDS = 600
+# The last list, for when a new one can't be read, and how long that isn't tried again.
+LAST_KEY = "ai:models:last"
+LAST_SECONDS = 24 * 3600
+FAILED_SECONDS = 20
 NO_LIST = "The list of models can't be read now. Try again in a minute."
 MILLION = 1_000_000
 
@@ -51,6 +55,8 @@ class Model:
     most_answer: int
     # Whether an answer can be told to stop. If not, it can be as long as ``most_answer``.
     stops: bool
+    # The settings that it knows, by the names of the API.
+    settings: frozenset[str]
     takes: tuple[str, ...]
     can: tuple[str, ...]
     leaves: str | None
@@ -86,11 +92,16 @@ async def all_models(http_client: httpx.AsyncClient, cache: TTLCache) -> dict[st
             for entry in entries:
                 if isinstance(entry, dict) and (model := _read(entry, kind)):
                     found[model.id] = model
-        return dict(sorted(found.items()))
+        there = dict(sorted(found.items()))
+        await cache.set(LAST_KEY, there, LAST_SECONDS)
+        return there
 
     try:
-        return await cache.ask(CACHE_KEY, KEPT_SECONDS, ask, keep=ProviderAPIError)
+        return await cache.ask(CACHE_KEY, KEPT_SECONDS, ask, keep=ProviderAPIError, failed_seconds=FAILED_SECONDS)
     except ProviderAPIError as exc:
+        last = await cache.get(LAST_KEY)
+        if last is not None:
+            return last  # type: ignore[return-value]
         raise NoModels(NO_LIST) from exc
 
 
@@ -112,7 +123,7 @@ def _read(entry: dict[str, Any], kind: str) -> Model | None:
     context = _whole(entry.get("context_length")) or _whole(top.get("context_length"))
     price_in = _price(prices, "prompt")
     price_out = _price(prices, "completion") if kind == CHAT else Decimal(0)
-    able = entry.get("supported_parameters") or []
+    able = frozenset(p for p in entry.get("supported_parameters") or [] if isinstance(p, str))
     # One that searches the web by itself pays for as many searches as it likes.
     searches = bool(_price(prices, "web_search")) and "web_search_options" in able
     fixed = price_in is not None and price_out is not None and context > 0 and not searches
@@ -120,6 +131,7 @@ def _read(entry: dict[str, Any], kind: str) -> Model | None:
         id=id, name=name, maker=maker, kind=kind, about=_about(str(entry.get("description") or "")),
         context=context, most_answer=_whole(top.get("max_completion_tokens")) or context,
         stops="max_tokens" in able or "max_completion_tokens" in able,
+        settings=able,
         takes=tuple(str(m) for m in shape.get("input_modalities") or ["text"]),
         can=tuple(word for theirs, word in _CAN.items() if theirs in able),
         leaves=str(entry["expiration_date"])[:10] if entry.get("expiration_date") else None,

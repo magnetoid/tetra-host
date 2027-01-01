@@ -115,3 +115,14 @@ it("lets accounts in, and the platform's own always", async () => {
   await waitFor(() => expect(juniper).toBeChecked())
   expect(stage.store.llm.accounts[1]).toMatchObject({ account: "juniper", on: true })
 })
+
+it("says that the list can't be read, and keeps the key at hand", async () => {
+  const answer = server.getMockImplementation()!
+  server.mockImplementation(async (path: string, ...rest: unknown[]) => {
+    const body = await answer(path, ...rest)
+    return path === "/console/llm-models" ? { ...(body as LlmModels), models: [], problem: "The list can't be read now." } : body
+  })
+  await open()
+  expect(screen.getByText("The list can't be read now.")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument()
+})

@@ -101,6 +101,7 @@ async def _in_turn(request: Request, who: str) -> None:
 
 async def _hold(caller: Caller, question: Question, model: Model) -> tuple[int, int]:
     """How long the answer may be, and what is held for it."""
+    await charging.settle_what_is_owed()
     async with session_scope() as session:
         # Another request may take what was left between the two questions, and then it is asked again.
         for _ in range(3):

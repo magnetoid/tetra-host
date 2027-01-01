@@ -461,4 +461,4 @@ def test_pictures_are_counted_and_not_their_bytes():
     wise = _read(model("acme/wise-1", "Acme: Wise 1"), CHAT_KIND)
     picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 500_000}}
     question = read_chat({"messages": [{"role": "user", "content": [picture, {"type": "text", "text": "What?"}]}]}, wise)
-    assert 10_000 < question.size < 10_200
+    assert 50_000 < question.size < 50_200

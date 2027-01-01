@@ -41,7 +41,8 @@ apps that ask them without learning where they come from.
 ## Consequences
 - A restart cuts off answers under way, and those aren't charged to their key. The key at the source needs a limit too.
 - More than one process of the panel would make limits loose. Before that, holds need a table of their own.
-- Keys that OpenRouter made before still work and are listed beside the new ones.
+- Keys that OpenRouter made before still work and are listed beside the new ones. New ones are made there only while the
+  panel has no key of its own to ask with.
 
 ## Alternatives
 - Only the page and its switches: a switch would have changed nothing for apps.

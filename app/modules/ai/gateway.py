@@ -15,7 +15,6 @@ from uuid import uuid4
 
 import httpx
 
-from app.models import AiUsageEvent
 from app.modules.ai.asking import Stopped
 from app.modules.ai.charging import micro, settle
 from app.modules.ai.models import Model
@@ -25,8 +24,9 @@ logger = logging.getLogger(__name__)
 
 LONGEST_SECONDS = 900
 _TIMEOUT = httpx.Timeout(300, connect=10, pool=10)
-# Roughly, for an answer that broke off before it said what it cost.
+# Roughly, for an answer that ended with an error before it said what it cost.
 _LETTERS_OF_A_TOKEN = 4
+_LARGEST_COUNT = 2**31 - 1  # What a column holds.
 _TOLD = ("role", "content", "refusal", "reasoning", "reasoning_details", "tool_calls")
 _AWAY = Stopped(502, "The model can't be reached now. Try again in a minute.", "model_unavailable")
 
@@ -36,7 +36,8 @@ under_way: dict[asyncio.Task[None], str] = {}
 
 @dataclass(frozen=True)
 class Asked:
-    """``key`` is None for a try on the page. ``held`` is in millionths of a dollar, ``size`` in tokens at most."""
+    """``key`` is None for a try on the page. ``held`` is the most it can cost, in millionths of a dollar, and ``size`` the
+    question's tokens at most."""
 
     team: str
     key: str | None
@@ -60,6 +61,8 @@ class Answering:
         self.usage: dict[str, Any] = {}
         self.letters = 0
         self.maybe_paid = False
+        # Whether it ended without a word about its end, so that it may have cost anything up to the most.
+        self.lost = False
         self.charged = 0
         # What is ready for the app: pieces, or the whole answer, or why there is none. None is the end.
         self.ready: asyncio.Queue[dict[str, Any] | Stopped | None] = asyncio.Queue()
@@ -108,7 +111,7 @@ class Answering:
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             self.ready.put_nowait(_AWAY)
         except (httpx.HTTPError, TimeoutError) as exc:
-            self.maybe_paid = True
+            self.maybe_paid = self.lost = True
             logger.warning("An AI model broke off: %s", type(exc).__name__)
             self.ready.put_nowait(_AWAY)
         except Exception as exc:
@@ -127,17 +130,19 @@ class Answering:
             if not self.usage:
                 tokens_in, tokens_out = asked.size // _LETTERS_OF_A_TOKEN, self.letters // _LETTERS_OF_A_TOKEN
             cost = _cost(self.usage)
-            if cost is None:
-                cost = tokens_in * (asked.model.price_in or 0) + tokens_out * (asked.model.price_out or 0)
-            self.charged = micro(Decimal(cost))
-            event = AiUsageEvent(
+            if cost is not None:
+                self.charged = micro(cost)
+            elif self.lost:
+                self.charged = asked.held
+            else:
+                self.charged = micro(
+                    Decimal(tokens_in * (asked.model.price_in or 0) + tokens_out * (asked.model.price_out or 0))
+                )
+            event = dict(
                 tenant_id=asked.team, model=asked.model.id[:120], prompt_tokens=tokens_in, completion_tokens=tokens_out,
                 cost_micro_usd=self.charged, billed_micro_usd=self.charged, request_id=self.id, key_id=asked.key, took_ms=took_ms,
             )
-        try:
-            await settle(asked.key, asked.held, event)
-        except Exception:
-            logger.exception("The use of an AI model couldn't be charged")
+        await settle(asked.key, asked.held, event)
 
     def _request(self) -> dict[str, Any]:
         return {
@@ -148,6 +153,8 @@ class Answering:
     async def _whole(self) -> None:
         answer = await self.http_client.request(**self._request())
         said = _read(answer.content)
+        if answer.status_code == 200 and not said:
+            self.maybe_paid = self.lost = True
         if answer.status_code != 200 or not said or (said.get("error") and not said.get("choices")):
             raise self._refusal(said, answer.status_code)
         self._note(said)
@@ -178,7 +185,9 @@ class Answering:
                 raise self._refusal(_read(await answer.aread()), 502)
             self.ready.put_nowait({})
             ended = False
-            async for line in answer.aiter_lines():
+            # It may have cost something from here on, and says how much only at the end.
+            self.maybe_paid = self.lost = True
+            async for line in _lines(answer):
                 if line.startswith(":"):
                     self.ready.put_nowait({})
                 if not line.startswith("data:"):
@@ -189,6 +198,7 @@ class Answering:
                 said = _read(text)
                 self._note(said)
                 if said.get("error"):
+                    self.lost = False
                     raise self._refusal(said, 502)
                 choices = []
                 for choice in _dicts(said.get("choices")):
@@ -251,6 +261,17 @@ class Answering:
         return _AWAY
 
 
+async def _lines(answer: httpx.Response) -> AsyncIterator[str]:
+    """``aiter_lines`` of httpx also ends a line at characters that are text in JSON, such as U+2028."""
+    rest = b""
+    async for part in answer.aiter_bytes():
+        *whole, rest = (rest + part).split(b"\n")
+        for line in whole:
+            yield line.rstrip(b"\r").decode("utf-8", "replace")
+    if rest:
+        yield rest.decode("utf-8", "replace")
+
+
 def _event(data: dict[str, Any]) -> bytes:
     return f"data: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
 
@@ -269,7 +290,7 @@ def _dicts(value: Any) -> list[dict[str, Any]]:
 
 def _count(usage: dict[str, Any], name: str) -> int:
     value = usage.get(name)
-    return value if isinstance(value, int) and value > 0 else 0
+    return min(value, _LARGEST_COUNT) if isinstance(value, int) and value > 0 else 0
 
 
 def _cost(usage: dict[str, Any]) -> Decimal | None:

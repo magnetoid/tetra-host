@@ -1,6 +1,7 @@
 import { Sparkles } from "lucide-react"
 
 import { PageHeader } from "@/components/shell/page-header"
+import { Alert } from "@/components/ui/alert"
 import { Empty } from "@/components/ui/empty"
 import type { AiAccount, LlmModels } from "@/contract/llm-models"
 import { api } from "@/lib/api-server"
@@ -12,7 +13,7 @@ import { SourceKey } from "./source-key"
 
 /** The AI models that apps here can use. A platform admin chooses them, from all there are. */
 export async function LlmModelsScreen() {
-  const { manages, usable, address, source, models } = await api<LlmModels>("/console/llm-models")
+  const { manages, usable, address, problem, source, models } = await api<LlmModels>("/console/llm-models")
   const [{ person }, accounts] = await Promise.all([
     getCapabilities(), manages && source ? api<AiAccount[]>("/admin/ai/accounts") : [],
   ])
@@ -31,7 +32,7 @@ export async function LlmModelsScreen() {
         )}
         {models.length > 0 ? (
           <ModelList models={models} manages={manages} canTry={usable && person.role !== "member"} />
-        ) : !manages && (
+        ) : problem ? <Alert tone="error">{problem}</Alert> : !manages && (
           <Empty icon={Sparkles} title="No models yet">The models you can use are listed here once a platform admin switches them on.</Empty>
         )}
         {accounts.length > 0 && <Accounts initial={accounts} />}

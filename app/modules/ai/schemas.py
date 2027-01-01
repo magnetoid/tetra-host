@@ -38,6 +38,8 @@ class LlmModels(BaseModel):
     # Whether the person's account may ask them, and where its apps do.
     usable: bool
     address: str
+    # Why there is no list now, or empty.
+    problem: str = ""
     source: SourceOut | None
     models: list[LlmModel]
 

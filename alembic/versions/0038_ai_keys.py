@@ -48,7 +48,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("ai_usage_events", "took_ms")
-    op.drop_column("ai_usage_events", "key_id")
+    with op.batch_alter_table("ai_usage_events") as table:
+        table.drop_column("took_ms")
+        table.drop_column("key_id")
     op.drop_table("ai_keys")
     op.drop_table("ai_accounts")

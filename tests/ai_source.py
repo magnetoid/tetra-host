@@ -18,7 +18,7 @@ def model(id: str, name: str, *, prompt="0.000001", completion="0.000002", **mor
         "context_length": 128000, "expiration_date": None,
         "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
         "pricing": {"prompt": prompt, "completion": completion},
-        "top_provider": {"max_completion_tokens": 4096}, "supported_parameters": ["tools", "max_tokens"],
+        "top_provider": {"max_completion_tokens": 4096}, "supported_parameters": ["tools", "max_tokens", "temperature"],
     }
     return {**found, **more}
 
@@ -50,6 +50,8 @@ def source_fixture(client, monkeypatch):
         state.asked.append((path, request))
         if state.down:
             return httpx.Response(400, json={"error": {"code": 400, "message": "OpenRouter is down"}})
+        if path == "/models" and state.models is None:
+            return httpx.Response(400, json={"error": {"code": 400, "message": "OpenRouter is down"}})
         if path == "/models":
             return httpx.Response(200, json={"data": state.models})
         if path == "/embeddings/models":
@@ -61,6 +63,7 @@ def source_fixture(client, monkeypatch):
         return await state.answer(json.loads(request.content))
 
     client.app.state.http_client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
-    asyncio.run(client.app.state.cache.delete("ai:models"))
+    for key in ("ai:models", "ai:models:last"):
+        asyncio.run(client.app.state.cache.delete(key))
     state.people = seed_people(client)
     return state

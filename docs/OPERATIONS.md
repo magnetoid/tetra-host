@@ -695,6 +695,8 @@ forbid selling access on, unless it agrees in writing. Keys that OpenRouter made
   cost is charged and the rest let go. A request that could pass the limit gets 402. One that doesn't say how long its answer
   may be gets as much as the limit affords. Restarting the panel lets go of everything held, and requests cut off by it aren't
   charged to the key. So set a limit on the key at OpenRouter as well.
+- **An answer that breaks off** without a word about its cost is charged with the most that it could have been.
+- **Settings that a model doesn't know** are left out. Tools and forms of answers that it can't give are refused.
 - **Who hangs up** pays for the whole answer, because the source charges for it.
 - **Refused** is whatever would choose another model, buy a web search, or send files, sound or video.
 - **Kept** are the model, the number of tokens, the cost and the time, in `ai_usage_events`. Questions and answers are neither

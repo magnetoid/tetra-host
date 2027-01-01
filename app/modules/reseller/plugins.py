@@ -28,7 +28,7 @@ storage = Plugin(
 ai = Plugin(
     PluginMeta(
         "ai", "AI models", "Model access and spending limits for your apps",
-        pauses="Existing keys keep working and costing money.",
+        pauses="Keys stop getting answers. Older keys that OpenRouter made keep working and costing money.",
         contributes=Contributes(
             menu=(Item("ai.llm-models", "LLM models", 17),),
             project_settings=(Item("ai.ai-access", "AI access", 80),),

@@ -13,7 +13,7 @@ from tests.test_audit_sign_in import events
 
 PAGE, SOURCE, SWITCH = "/api/v1/console/llm-models", "/api/v1/admin/ai/source", "/api/v1/admin/ai/models"
 
-NOBODY = {"manages": False, "usable": False, "address": "http://127.0.0.1:8088/ai/v1", "source": None, "models": []}
+NOBODY = {"manages": False, "usable": False, "address": "http://127.0.0.1:8088/ai/v1", "problem": "", "source": None, "models": []}
 
 
 def put(source, path, body, who="platform"):
@@ -123,10 +123,12 @@ def test_one_that_is_gone_can_only_be_switched_off(ready):
 
 def test_without_an_answer_it_says_so_and_names_nobody(ready):
     put(ready, SWITCH, {"id": "acme/wise-1", "on": True})
-    asyncio.run(ready.client.app.state.cache.delete("ai:models"))
+    for key in ("ai:models", "ai:models:last"):
+        asyncio.run(ready.client.app.state.cache.delete(key))
     ready.down = True
-    answer = ready.client.get(PAGE, headers=ready.people.owner)
-    assert (answer.status_code, answer.json()["detail"]) == (502, "The list of models can't be read now. Try again in a minute.")
+    answer = page(ready, "owner")
+    assert answer["problem"] == "The list of models can't be read now. Try again in a minute." and answer["models"] == []
+    assert answer["source"] is None
 
 
 @pytest.mark.parametrize("who", ["owner", "admin", "member"])

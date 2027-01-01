@@ -12,7 +12,7 @@ from app.models.billing import MICRO_USD_PER_USD
 from app.modules.ai import accounts, gateway
 from app.modules.ai.asking import Stopped, most_it_costs, read_chat, sent
 from app.modules.ai.keys import base_address, can_make
-from app.modules.ai.models import MILLION, Model, all_models, models_on, switch_model
+from app.modules.ai.models import MILLION, Model, NoModels, all_models, models_on, switch_model
 from app.modules.ai.schemas import (
     AiAccountOut,
     AiAccountSwitch,
@@ -52,7 +52,12 @@ class LlmModelsService:
         ours = {"usable": await can_make(self.session, self.person.tenant_id), "address": base_address()}
         if key is None or not (manages or (on and key.value)):
             return LlmModels(**ours, manages=manages, source=_shown(key) if manages else None, models=[])
-        there = await all_models(self.http_client, self.cache)
+        try:
+            there = await all_models(self.http_client, self.cache)
+        except NoModels as exc:
+            return LlmModels(
+                **ours, manages=manages, source=_shown(key) if manages else None, models=[], problem=exc.message
+            )
         if not manages:
             return LlmModels(
                 **ours, manages=False, source=None, models=[_view(m, on=True) for id, m in there.items() if id in on]
@@ -120,10 +125,11 @@ class LlmModelsService:
         await self.session.commit()  # Nothing was written. The connection isn't needed while the model thinks.
         try:
             question = read_chat({"messages": [{"role": "user", "content": text}], "max_tokens": TRY_TOKENS}, model)
-            if most_it_costs(question, model, question.answer) > DEAREST_TRY:
+            most = most_it_costs(question, model, question.answer)
+            if most > DEAREST_TRY:
                 raise Refused("This model is too dear to try here. Ask it with a key.", 422)
             answering = gateway.Answering(self.http_client, gateway.Asked(
-                team=team, key=None, held=0, model=model, path="chat/completions", secret=key.value, size=question.size,
+                team=team, key=None, held=most, model=model, path="chat/completions", secret=key.value, size=question.size,
                 body=sent(question, model, question.answer, stream=False), tell_usage=False,
             ))
             answer = await answering.whole()

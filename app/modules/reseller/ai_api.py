@@ -85,7 +85,7 @@ async def api_ai_models(
     offset: int = Query(0, ge=0),
     _: AdminUser = Depends(get_current_api_admin),
 ) -> list[AiModelSummary]:
-    """The resellable OpenRouter model catalog."""
+    """Every model there is, with its price."""
     models = await AiResellerService(request).list_models()
     return paginate(response, [_ai_model_summary(m) for m in models], limit, offset)
 
@@ -111,7 +111,7 @@ async def api_ai_provision_key(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> AiKeyCreated:
-    """Provision a per-tenant OpenRouter runtime key (secret returned once)."""
+    """A new AI key. The key itself is answered once."""
     service = AiResellerService(request)
     project_id = await project_of(session, current_admin, payload.project)
     out = await service.provision_key_for_tenant(

@@ -1276,7 +1276,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
-    "pauses": "Existing keys keep working and costing money.",
+    "pauses": "Keys stop getting answers. Older keys that OpenRouter made keep working and costing money.",
     "contributes": {
       "menu": [
         {

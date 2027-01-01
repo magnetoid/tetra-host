@@ -33,7 +33,7 @@ export function llmModels(store: SampleLlm, method: string, parts: string[], dat
   const at = `${method} ${parts.join("/")}`
   if (at === "GET console/llm-models") {
     return ok({
-      manages: true, usable: store.source !== null, address: "https://panel.example/ai/v1", source: store.source, models: store.source ? store.models : [],
+      manages: true, usable: store.source !== null, address: "https://panel.example/ai/v1", problem: "", source: store.source, models: store.source ? store.models : [],
     } satisfies LlmModels)
   }
   if (at === "POST console/llm-models/try") {

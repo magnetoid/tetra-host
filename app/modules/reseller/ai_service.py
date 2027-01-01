@@ -26,6 +26,7 @@ from app.models.tenant_resource import (
     TenantResource,
 )
 from app.modules.ai import keys as panel_keys
+from app.modules.ai.source import source_key
 from app.modules.billing.credits import CreditService
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
@@ -142,7 +143,7 @@ class AiResellerService:
             raise ResellerError("AI is not configured on this platform.", status_code=503)
         if mode != MODE_GATEWAY:
             raise ResellerError(
-                "This platform provisions per-tenant AI keys — call OpenRouter directly with yours.",
+                "This platform provisions per-tenant AI keys — ask the models directly with yours.",
                 status_code=400,
             )
         if not tenant_id:
@@ -268,6 +269,8 @@ class AiResellerService:
             await session.flush()
             return {"key": secret, "hash": told["hash"], "label": name, "limit": told["limit"],
                     "address": panel_keys.base_address()}
+        if await source_key(session) is not None:
+            raise ResellerError("This account can't use AI models.", status_code=403)
         result = await self.client.create_key(name, limit=limit, limit_reset=limit_reset)
         data = result.get("data") if isinstance(result.get("data"), dict) else {}
         key_hash = str(data.get("hash") or "")

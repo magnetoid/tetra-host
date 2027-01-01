@@ -15,14 +15,18 @@ from app.modules.ai.models import CHAT, EMBEDDINGS, MILLION, Model
 # An answer's length when the request doesn't say, and the shortest that is worth sending.
 USUAL_ANSWER = 16_384
 SHORTEST_ANSWER = 100
-# A picture is counted by its size in points, which isn't known here. This is more than any model counts.
-TOKENS_OF_A_PICTURE = 10_000
+# A picture is counted by its size in points, which isn't known here. Some models count tens of thousands for a large one.
+TOKENS_OF_A_PICTURE = 50_000
+# What a model is told about tools and the form of an answer besides what the app sent.
+TOKENS_OF_RULES = 1_000
 
+# Passed on when the model knows them. "reasoning_effort" goes into "reasoning".
 _PASSED_ON = (
-    "messages", "temperature", "top_p", "top_k", "min_p", "top_a", "frequency_penalty", "presence_penalty",
+    "temperature", "top_p", "top_k", "min_p", "top_a", "frequency_penalty", "presence_penalty",
     "repetition_penalty", "seed", "stop", "logit_bias", "logprobs", "top_logprobs", "response_format",
-    "structured_outputs", "tools", "tool_choice", "parallel_tool_calls", "reasoning", "reasoning_effort", "verbosity",
+    "structured_outputs", "tools", "tool_choice", "parallel_tool_calls", "reasoning", "verbosity",
 )
+_OF_A_MESSAGE = ("role", "content", "name", "tool_calls", "tool_call_id", "refusal", "reasoning", "reasoning_details")
 _REFUSED = ("models", "provider", "plugins", "route", "web_search_options", "audio")
 
 
@@ -69,15 +73,23 @@ def read_chat(data: dict[str, Any], model: Model) -> Question:
     for tool in _list_of_dicts(data.get("tools") or [], "tools"):
         if tool.get("type") != "function":
             raise wrong("'tools' can only be functions.")
-    pictures = _pictures(data.get("messages"), model)
-    body = {name: data[name] for name in _PASSED_ON if data.get(name) is not None}
+    if data.get("tools") and "tools" not in model.settings:
+        raise wrong("This model can't use tools.")
+    form = data.get("response_format")
+    if form not in (None, {"type": "text"}) and not {"response_format", "structured_outputs"} & model.settings:
+        raise wrong("This model can't answer in the form that 'response_format' asks for.")
+    messages, pictures = _messages(data.get("messages"), model)
+    if data.get("reasoning_effort") is not None and data.get("reasoning") is None:
+        data = {**data, "reasoning": {"effort": data["reasoning_effort"]}}
+    known = {name: data[name] for name in _PASSED_ON if name in model.settings and data.get(name) is not None}
+    body = {"messages": messages, **known}
     longest = [_length(data, name) for name in ("max_completion_tokens", "max_tokens") if data.get(name) is not None]
     answer = min(longest[0] if longest else USUAL_ANSWER, model.most_answer)
     if not model.stops:
         answer = model.most_answer
     return Question(
-        body=body, size=min(_bytes_of_text(body) + pictures * TOKENS_OF_A_PICTURE, model.context),
-        fixed=model.per_request + pictures * model.per_image, answer=answer, asked_for=bool(longest) or not model.stops,
+        body=body, size=min(_size(body, pictures), model.context),
+        fixed=model.per_request + len(pictures) * model.per_image, answer=answer, asked_for=bool(longest) or not model.stops,
     )
 
 
@@ -117,13 +129,18 @@ def longest_for(question: Question, model: Model, left: int) -> int | None:
 
 
 def sent(question: Question, model: Model, answer: int, *, stream: bool) -> dict[str, Any]:
-    """The body for the source. No other provider of the model may be dearer than what was held."""
+    """The body for the source. Who answers may not be dearer than what was held, and has to keep to the length: without
+    ``require_parameters`` one that doesn't know it is asked too, and answers as long as it likes."""
     assert model.price_in is not None and model.price_out is not None
     most = {"prompt": float(model.price_in * MILLION)}
-    body = {**question.body, "model": model.id, "provider": {"max_price": most}}
+    provider: dict[str, Any] = {"max_price": most}
+    body = {**question.body, "model": model.id, "provider": provider}
     if model.kind == CHAT:
         most["completion"] = float(model.price_out * MILLION)
-        body |= {"stream": stream, "max_tokens": answer}
+        provider["require_parameters"] = True
+        body["stream"] = stream
+        if model.stops:
+            body["max_tokens" if "max_tokens" in model.settings else "max_completion_tokens"] = answer
     return body
 
 
@@ -144,33 +161,39 @@ def _list_of_dicts(value: Any, name: str) -> list[dict[str, Any]]:
     return value
 
 
-def _pictures(messages: Any, model: Model) -> int:
-    """How many there are. Anything else than text and pictures is refused."""
-    found = 0
-    if not _list_of_dicts(messages, "messages"):
+def _messages(given: Any, model: Model) -> tuple[list[dict[str, Any]], list[str]]:
+    """Made anew from what is known, so that nothing is passed on uncounted, and the pictures' addresses."""
+    pictures: list[str] = []
+    messages = []
+    if not _list_of_dicts(given, "messages"):
         raise wrong("'messages' is empty.")
-    for message in messages:
+    for message in given:
+        made = {name: message[name] for name in _OF_A_MESSAGE if name in message}
         content = message.get("content")
-        if content is None or isinstance(content, str):
-            continue
-        for part in _list_of_dicts(content, "messages"):
-            if part.get("type") == "image_url":
-                found += 1
-            elif part.get("type") != "text":
-                raise wrong("'messages' can only have text and pictures.")
-    if found and "image" not in model.takes:
+        if content is not None and not isinstance(content, str):
+            made["content"] = [_part(part, pictures) for part in _list_of_dicts(content, "messages")]
+        messages.append(made)
+    if pictures and "image" not in model.takes:
         raise wrong("This model doesn't take pictures.")
-    return found
+    return messages, pictures
 
 
-def _bytes_of_text(body: dict[str, Any]) -> int:
+def _part(part: dict[str, Any], pictures: list[str]) -> dict[str, Any]:
+    if part.get("type") == "text":
+        return {name: part[name] for name in ("type", "text", "cache_control") if name in part}
+    if part.get("type") != "image_url":
+        raise wrong("'messages' can only have text and pictures.")
+    about = part.get("image_url")
+    url = about.get("url") if isinstance(about, dict) else None
+    if not isinstance(url, str) or not url.startswith(("https://", "http://", "data:image/")):
+        raise wrong("A picture in 'messages' has to be an address, or data of an image.")
+    pictures.append(url)
+    detail = {"detail": about["detail"]} if about.get("detail") in ("auto", "low", "high") else {}
+    return {"type": "image_url", "image_url": {"url": url, **detail}}
+
+
+def _size(body: dict[str, Any], pictures: list[str]) -> int:
     """No text has more tokens than bytes. The pictures in it are counted for themselves."""
-
-    def without(value: Any) -> Any:
-        if isinstance(value, dict):
-            if value.get("type") == "image_url":
-                return "picture"
-            return {name: without(one) for name, one in value.items()}
-        return [without(one) for one in value] if isinstance(value, list) else value
-
-    return len(json.dumps(without(body), ensure_ascii=False).encode("utf-8", "replace"))
+    text = len(json.dumps(body, ensure_ascii=False).encode("utf-8", "replace"))
+    rules = TOKENS_OF_RULES if {"tools", "response_format"} & body.keys() else 0
+    return text - sum(len(url.encode("utf-8", "replace")) for url in pictures) + len(pictures) * TOKENS_OF_A_PICTURE + rules

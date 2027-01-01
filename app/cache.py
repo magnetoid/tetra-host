@@ -48,10 +48,11 @@ class TTLCache:
         question: Callable[[], Awaitable[T]],
         *,
         keep: type[Exception],
+        failed_seconds: int | None = None,
     ) -> T:
         """Like ``get_or_set``, for somebody who may be slow or silent: those who ask at the same
         time share one question, and a failure of the kind ``keep`` is the answer for as long as
-        an answer would be. Whoever stops waiting doesn't end the question for the others."""
+        an answer would be, or ``failed_seconds``. Whoever stops waiting doesn't end the question for the others."""
         cached = await self.get(key)
         if cached is not None:
             return cached  # type: ignore[return-value]
@@ -60,14 +61,17 @@ class TTLCache:
             raise failed.value.with_traceback(None)
         task = self._asked.get(key)
         if task is None:
-            task = asyncio.create_task(self._answer(key, ttl_seconds, question, keep))
+            task = asyncio.create_task(
+                self._answer(key, ttl_seconds, question, keep, failed_seconds or ttl_seconds)
+            )
             # Python complains about a failure that nobody waits for any more.
             task.add_done_callback(lambda done: done.cancelled() or done.exception())
             self._asked[key] = task
         return await asyncio.shield(task)  # type: ignore[return-value]
 
     async def _answer(
-        self, key: str, ttl_seconds: int, question: Callable[[], Awaitable[T]], keep: type[Exception]
+        self, key: str, ttl_seconds: int, question: Callable[[], Awaitable[T]], keep: type[Exception],
+        failed_seconds: int,
     ) -> T:
         me = asyncio.current_task()
         try:
@@ -78,7 +82,7 @@ class TTLCache:
             return value
         except keep as exc:
             if self._asked.get(key) is me:
-                self._failed[key] = CacheEntry(value=exc, expires_at=monotonic() + ttl_seconds)
+                self._failed[key] = CacheEntry(value=exc, expires_at=monotonic() + failed_seconds)
             raise
         finally:
             if self._asked.get(key) is me:
