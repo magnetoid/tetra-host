@@ -9,13 +9,14 @@ around in the server's network.
 
 import asyncio
 from dataclasses import dataclass
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_address
 from typing import Literal
 
 from app.config import get_settings
 from app.models import Domain
 from app.models.domain import DOMAIN_VERIFIED
 from app.modules.domains.dns_lookup import DnsSilent, Resolver
+from app.services.cloudflare_ranges import is_cloudflare
 from app.services.docker_engine import DockerEngine, DockerEngineError, EdgeContainer
 from app.services.edge import app_hostname
 from app.services.edge_status import edge_status
@@ -29,19 +30,6 @@ Leads = Literal["here", "elsewhere", "hidden", "silent"]
 
 # Seconds for Cloudflare to answer about one address, so that a page with many still opens.
 _PATIENCE = 5.0
-
-# https://www.cloudflare.com/ips. Behind these a CNAME can't be seen.
-_CLOUDFLARE = [
-    ip_network(block)
-    for block in (
-        "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
-        "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
-        "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
-        "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
-        "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
-        "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
-    )
-]
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +185,7 @@ async def _in_our_zone(hostname: str, target: str, resolver: Resolver, cf) -> Le
 
 
 def _behind_cloudflare(addresses: set) -> bool:
-    return any(address in block for address in addresses for block in _CLOUDFLARE)
+    return any(is_cloudflare(address) for address in addresses)
 
 
 def _addresses(lines: list[str]) -> set:

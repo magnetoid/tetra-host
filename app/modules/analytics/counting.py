@@ -39,6 +39,7 @@ from app.services.edge import app_hostname, edge_enabled
 from app.services.engine_apps import EngineAppNotFound, resolve_engine_app
 from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
+from app.services.router_log import new_lines
 from app.services.stack_names import stack_owner
 
 logger = logging.getLogger("tetra.analytics")
@@ -89,19 +90,11 @@ async def count_new(engine: DockerEngine | None = None) -> int:
         place = await session.get(RouterLogPlace, 1)
         read_to = place.read_to if place else ""
     try:
-        text = await engine.container_log(settings.edge_container, since=read_to)
+        lines, last = await new_lines(engine, settings.edge_container, read_to)
     except DockerEngineError as exc:
         logger.debug("the router's log can't be read: %s", exc)
         return 0
-    hits, last = [], read_to
-    for line in text.splitlines():
-        # Docker puts the time in front, always equally long, so later is greater.
-        at, _, rest = line.partition(" ")
-        if at <= read_to or not at.endswith("Z"):
-            continue
-        last = max(last, at)
-        if hit := read_line(rest):
-            hits.append(hit)
+    hits = [hit for _, line in lines if (hit := read_line(line))]
     if last == read_to:
         return 0
     async with session_scope() as session:
