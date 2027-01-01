@@ -56,6 +56,7 @@ const SAID: Record<string, string> = {
   "dns.setting": "changed a setting of {t}: {d}",
   "dns.dnssec": "changed DNSSEC of {t}: {d}",
   "dns.purge": "cleared Cloudflare's cache of {t}",
+  "dns.account": "switched the Cloudflare account {t} {d}",
   "dns.project_add": "put the domain {d} into the project {t}",
   "dns.project_remove": "took the domain {d} out of the project {t}",
   "database.create": "made the database {t}",

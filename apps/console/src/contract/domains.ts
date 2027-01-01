@@ -113,3 +113,16 @@ export type ProjectDns = {
     nameServersNow: string[] | null
   } | null
 }
+
+/** One of Cloudflare's accounts that the panel's token can see, and that has a domain. */
+export type CloudflareAccount = {
+  id: string
+  name: string
+  domains: number
+  /** Of those: somebody has it, or an app's address or a mail domain is in it. They stay when it is off. */
+  in_use: number
+  on: boolean
+}
+
+/** `GET /admin/cloudflare/accounts`, and what `PUT /admin/cloudflare/accounts/{id}` answers. */
+export type CloudflareAccounts = { configured: boolean; accounts: CloudflareAccount[] }

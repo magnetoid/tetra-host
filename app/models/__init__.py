@@ -29,6 +29,7 @@ from app.models.billing import (
     ResellerCharge,
     TenantCredit,
 )
+from app.models.cloudflare import UnusedCloudflareAccount
 from app.models.database import DatabaseBackup, ManagedDatabase
 from app.models.deploy_hook import DeployHook
 from app.models.deploy_key import DeployKey
@@ -54,6 +55,7 @@ from app.models.usage import RemovedTraffic, UsageDay, UsageHour
 from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 
 __all__ = [
+    "UnusedCloudflareAccount",
     "AnalyticsSecret",
     "AnalyticsDay",
     "AnalyticsSite",

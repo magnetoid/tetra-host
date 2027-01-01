@@ -59,7 +59,7 @@ CORE_ROUTES = [
     r"GET /(dashboard|status|meta/capabilities)$",
     r"\w+ /plugins(/|$)",
     r"GET /(admin|admin/overview)$",
-    r"\w+ /admin/(plugins|accounts|mail)(/|$)",
+    r"\w+ /admin/(plugins|accounts|mail|cloudflare)(/|$)",
     r"\w+ /(dns|domains|mail)(/|$)",
     r"GET /apps$",
     r"DELETE /apps/\{project\}$",

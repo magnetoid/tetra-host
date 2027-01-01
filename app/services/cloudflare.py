@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -9,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.cache import TTLCache
 from app.config import get_settings
+from app.services.cloudflare_accounts import without_unused
 from app.services.http import ProviderAPIError, request_json, request_text
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,7 @@ class CloudflareZone(BaseModel):
     id: str
     name: str
     status: str
+    account_id: str = ""
     account_name: str = ""
     paused: bool = False
     # What has to be set where the domain was bought.
@@ -65,6 +68,7 @@ def normalize_zone(raw: dict[str, Any]) -> CloudflareZone:
         id=str(raw.get("id") or ""),
         name=str(raw.get("name") or "unknown"),
         status=str(raw.get("status") or "unknown"),
+        account_id=str((raw.get("account") or {}).get("id") or ""),
         account_name=str((raw.get("account") or {}).get("name") or ""),
         paused=bool(raw.get("paused", False)),
         name_servers=[str(n).lower() for n in raw.get("name_servers") or []],
@@ -176,10 +180,13 @@ class CloudflareClient:
         api_token: str,
         http_client: httpx.AsyncClient,
         cache: TTLCache,
+        chosen: Callable[[list[CloudflareZone]], Awaitable[list[CloudflareZone]]] | None = None,
     ) -> None:
+        """``chosen`` leaves out the zones of accounts that the panel doesn't use."""
         self.api_token = api_token
         self.http_client = http_client
         self.cache = cache
+        self.chosen = chosen
 
     @classmethod
     def from_settings(
@@ -192,6 +199,7 @@ class CloudflareClient:
             api_token=get_settings().cloudflare_api_token,
             http_client=http_client,
             cache=cache,
+            chosen=without_unused,
         )
 
     def is_configured(self) -> bool:
@@ -214,6 +222,12 @@ class CloudflareClient:
         return items
 
     async def list_zones(self, refresh: bool = False) -> list[CloudflareZone]:
+        """Of the accounts that the panel uses."""
+        zones = await self.all_zones(refresh)
+        return await self.chosen(zones) if zones and self.chosen else zones
+
+    async def all_zones(self, refresh: bool = False) -> list[CloudflareZone]:
+        """Everything that the token can see."""
         if not self.is_configured():
             return []
 

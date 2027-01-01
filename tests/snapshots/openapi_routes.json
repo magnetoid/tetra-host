@@ -506,6 +506,14 @@
     "request": null,
     "response": "AdminBackupsOut"
   },
+  "GET /api/v1/admin/cloudflare/accounts": {
+    "operationId": "cloudflare_accounts_api_v1_admin_cloudflare_accounts_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "CloudflareAccounts"
+  },
   "GET /api/v1/admin/mail": {
     "operationId": "show_setup_api_v1_admin_mail_get",
     "parameters": [
@@ -3113,6 +3121,15 @@
     ],
     "request": "BackupStorageIn",
     "response": "BackupStorageOut"
+  },
+  "PUT /api/v1/admin/cloudflare/accounts/{account_id}": {
+    "operationId": "switch_cloudflare_account_api_v1_admin_cloudflare_accounts__account_id__put",
+    "parameters": [
+      "header:authorization",
+      "path:account_id!"
+    ],
+    "request": "CloudflareAccountSwitch",
+    "response": "CloudflareAccounts"
   },
   "PUT /api/v1/admin/mail": {
     "operationId": "save_setup_api_v1_admin_mail_put",

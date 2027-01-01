@@ -120,3 +120,21 @@ class DnsExportResponse(BaseModel):
 
 class DnsImportRequest(BaseModel):
     bind: str
+
+
+class CloudflareAccount(BaseModel):
+    id: str
+    name: str
+    domains: int
+    # Of those: somebody has it, or an app's address or a mail domain is in it. They stay when it is off.
+    in_use: int
+    on: bool
+
+
+class CloudflareAccounts(BaseModel):
+    configured: bool
+    accounts: list[CloudflareAccount]
+
+
+class CloudflareAccountSwitch(BaseModel):
+    on: bool

@@ -54,6 +54,7 @@ const SCREENS = {
   "Platform AI credits": "/admin/ai-credits",
   "Platform backups": "/admin/backups",
   "Platform email": "/admin/email",
+  "Platform Cloudflare": "/admin/cloudflare",
   "Platform audit log": "/admin/audit-log",
   "Platform plugins": "/admin/plugins",
   Members: "/settings/members",

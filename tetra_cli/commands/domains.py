@@ -89,6 +89,29 @@ def cmd_dns_rm(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_accounts(data: dict) -> None:
+    rows = [[a["id"], a["name"], str(a["domains"]), str(a["in_use"]), c("on", "32") if a["on"] else "off"]
+            for a in data.get("accounts", [])]
+    print_table(["ACCOUNT ID", "NAME", "DOMAINS", "IN USE", ""], rows)
+
+
+def cmd_dns_accounts(args: argparse.Namespace) -> int:
+    client = panel.client()
+    data = client.cloudflare_accounts()
+    if not data.get("configured"):
+        return die("Cloudflare isn't connected to this panel")
+    if args.switch:
+        if not args.account:
+            return die(f"which account? tetra dns accounts {args.switch} ACCOUNT")
+        wanted = args.account.lower()
+        found = [a for a in data["accounts"] if wanted in (a["id"].lower(), a["name"].lower())]
+        if len(found) != 1:
+            return die(f"{'several accounts are' if found else 'no account is'} called {args.account}. See: tetra dns accounts")
+        data = client.switch_cloudflare_account(found[0]["id"], args.switch == "on")
+    _print_accounts(data)
+    return 0
+
+
 def cmd_dns_export(args: argparse.Namespace) -> int:
     data = panel.client().dns_export(args.zone)
     bind = data.get("bind", "") if isinstance(data, dict) else ""
@@ -223,6 +246,10 @@ def add_to(commands: Any) -> None:
 
     dns = commands.add_parser("dns", help="manage DNS").add_subparsers(dest="dns_cmd", required=True)
     dns.add_parser("zones", help="list zones").set_defaults(func=cmd_dns_zones)
+    sp = dns.add_parser("accounts", help="platform admins: which Cloudflare accounts the panel uses")
+    sp.add_argument("switch", nargs="?", choices=["on", "off"])
+    sp.add_argument("account", nargs="?", help="its name or id")
+    sp.set_defaults(func=cmd_dns_accounts)
     sp = dns.add_parser("records", help="list records in a zone")
     sp.add_argument("zone")
     sp.set_defaults(func=cmd_dns_records)

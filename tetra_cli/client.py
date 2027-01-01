@@ -418,6 +418,15 @@ class TetraClient:
     def zone_analytics(self, zone_id: str, days: int = 7) -> Any:
         return self._request("GET", f"/dns/zones/{zone_id}/analytics", params={"days": days})
 
+    def cloudflare_accounts(self) -> Any:
+        """Platform admins: the accounts that the panel's Cloudflare token can see."""
+        return self._request("GET", "/admin/cloudflare/accounts")
+
+    def switch_cloudflare_account(self, account_id: str, on: bool) -> Any:
+        return self._request(
+            "PUT", f"/admin/cloudflare/accounts/{quote(account_id, safe='')}", json_body={"on": on}
+        )
+
     def dns_export(self, zone_id: str) -> Any:
         return self._request("GET", f"/dns/zones/{zone_id}/export")
 

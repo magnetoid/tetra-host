@@ -494,7 +494,18 @@
         }
       ],
       "team_settings": [],
-      "admin_sections": [],
+      "admin_sections": [
+        {
+          "id": "domains.cloudflare",
+          "label": "Cloudflare",
+          "order": 59,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "account_sections": [],
       "new_items": [
         {

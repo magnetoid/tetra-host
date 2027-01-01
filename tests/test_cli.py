@@ -3516,3 +3516,23 @@ def test_a_failed_deploy_of_a_private_repository_leads_to_the_key(monkeypatch, c
     assert main(["deploys", "git", "github.com/acme/shop", "--name", "shop"]) == 1
     err = capsys.readouterr().err
     assert f"tetra deploys key {command} github.com/acme/shop" in err and err.count("tetra deploys key") == 1
+
+
+def test_a_cloudflare_account_is_switched_by_its_name(monkeypatch, capsys):
+    asked = []
+    accounts = [{"id": "acc-a", "name": "Agency", "domains": 2, "in_use": 1, "on": True}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.method, request.url.path))
+        if request.method == "PUT":
+            assert json.loads(request.content) == {"on": False}
+            accounts[0]["on"] = False
+        return httpx.Response(200, json={"configured": True, "accounts": accounts})
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["dns", "accounts"]) == 0
+    assert main(["dns", "accounts", "off", "nobody"]) != 0 and main(["dns", "accounts", "off"]) != 0
+    assert [method for method, _ in asked] == ["GET"] * 3
+    assert main(["dns", "accounts", "off", "agency"]) == 0
+    assert asked[-1] == ("PUT", "/api/v1/admin/cloudflare/accounts/acc-a")
+    assert "off" in capsys.readouterr().out

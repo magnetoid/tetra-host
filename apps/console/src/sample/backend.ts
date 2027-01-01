@@ -8,6 +8,7 @@ import type { Usage } from "@/contract/usage"
 import { VARIABLE_NAME } from "@/lib/parse-variables"
 
 import { ok, refuse, type Answer } from "./answer"
+import { cloudflareAccounts } from "./cloudflare-accounts"
 import { mailReady, panelMail } from "./panel-mail"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
 import { adminBackups, backups } from "./backups"
@@ -483,6 +484,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return wanted.length === given.length && given.every((g, i) => g === "*" || g === wanted[i])
   }
 
+  const chosen = cloudflareAccounts(store, method, parts, data)
+  if (chosen) return chosen
   const mailed = panelMail(store, method, parts, data, now)
   if (mailed) return mailed
   const joined = newcomers(store.team, method, parts, query, data)

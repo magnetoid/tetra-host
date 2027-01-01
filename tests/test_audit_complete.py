@@ -53,6 +53,7 @@ LEAVES = [
     (r"PATCH /plugins/\{key\}/settings$", "plugin.settings"),
     (r"PUT /marketplace/popular/hidden$", "marketplace."),
     (r"PUT /admin/mail$", "mail.setup"),
+    (r"PUT /admin/cloudflare/accounts/\{account_id\}$", "dns.account"),
     (r"\w+ /admin/backups/", "backup."),
     (r"(POST /backups|PUT /backups/plan|POST /backups/\{backup_id\}/restore)$", "backup."),
     (r"(POST|PATCH) /plans", "plan."),
