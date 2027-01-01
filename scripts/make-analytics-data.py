@@ -50,6 +50,7 @@ def make_robots(source: str) -> None:
         found = [m[0] for agent in robot["instances"] if (m := re.search(robot["pattern"], agent))]
         # As most of them write it: "ClaudeBot" and not "claudebot".
         said = max(found, key=lambda s: sum(c.isupper() for c in s), default=re.sub(r"\\(.)", r"\1", robot["pattern"]))
+        said = re.sub(r"^https?://([^/]+).*", r"\1", said)
         return re.split(r"[;(]|/(?!/)(?<!//)[0-9]", said.strip(" /;():^"))[0].strip(" /)")[:40]
 
     robots = json.loads(Path(source).read_text())

@@ -46,6 +46,10 @@ The building blocks follow [shadcn/ui](https://ui.shadcn.com), cut down to what 
 `src/components/ui` has among others `Button`, `Badge` (a state in a word or two), `Avatar`, `Tooltip`, `Skeleton`,
 `Card` (a part of a page), `Empty` (a page with nothing yet, and the first thing to do) and `Table`.
 
+Charts use shadcn/ui's `chart` (`src/components/ui/chart.tsx`, with Recharts). Load one with `next/dynamic` from a client
+component, as `src/plugins/analytics/chart-card.tsx` does, so that other pages stay light, and put its numbers in a table for
+screen readers.
+
 - `src/app/(console)/@path` makes the path on top of every page (`Path`), from its address. Its arrows lead to other projects, services and domains.
 - `ShellFrame` draws what is around every page: the menu, which a person can narrow to its icons (the button on top, or
   Cmd/Ctrl+B; a cookie remembers it), and the account in the top right corner.

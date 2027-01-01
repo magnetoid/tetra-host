@@ -37,7 +37,7 @@ Nothing in the database leads to a person. A visitor is a hash of address, brows
 
 Cloudflare's numbers are shown beside ours, for own domains whose zone the team has. They aren't added up: Cloudflare counts whole domains and whole days, and what it answers from its own copies never reaches the router. They are asked for when somebody looks, and not stored.
 
-Everything is kept for 90 days, the longest period that can be shown.
+Single page views are kept for 90 days. ADR 0034 adds sums that stay for a year.
 
 ## Consequences
 This replaces what ADR 0011 says about web analytics. Its other parts (GlitchTip, compute stats, no ClickHouse) stand. `UMAMI_*` settings are gone.
