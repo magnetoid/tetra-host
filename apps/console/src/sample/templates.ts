@@ -1,6 +1,7 @@
 import type { MarketplaceApp, MarketplaceEntry, MarketplaceKind, MarketplaceList } from "@/contract/templates"
 
 import { ok, refuse, type Answer } from "./answer"
+import { newProject } from "./new-project"
 import type { Store } from "./store"
 
 /** Twelve, in four categories. */
@@ -63,15 +64,19 @@ export function install(store: Store, method: string, parts: string[], data: Rec
   const own = store.projects.some((p) => p.services.some((s) => s.kind === "app" && s.name === name))
   if (own) return refuse(409, `App '${name}' is already installed.`)
   if (name === SOMEONE_ELSES) return refuse(409, `The name '${name}' is taken. Choose another name.`)
-  const [slug, env] = String(data.environment_id ?? "").split(":")
-  const project = store.projects.find((p) => p.slug === slug)
+  const made = data.new_project == null ? null : newProject(String(data.new_project).trim())
+  if (made && !made.name) return refuse(422, "Enter a name of at most 120 characters.")
+  if (made && store.projects.some((p) => p.slug === made.slug)) return refuse(409, `A project named '${made.slug}' already exists.`)
+  const [slug, env] = made ? [made.slug, "production"] : String(data.environment_id ?? "").split(":")
+  const project = made ?? store.projects.find((p) => p.slug === slug)
   const environment = project?.environments.find((e) => e.slug === env)
   if (!project || !environment || environment.kind === "preview") return refuse(404, "Environment not found.")
+  if (made) store.projects.push(made)
   project.services.push({
     id: `${env}-${name}`, kind: "app", name, detail: `${template.name} from a template`, origin: "template", env,
     state: "running", everRan: true,
   })
   project.mainApp ??= name
   const domain = data.domain ? String(data.domain) : ""
-  return ok({ ok: true, message: `${template.name} is installed as ${name}.`, project: name, domain })
+  return ok({ ok: true, message: `${template.name} is installed as ${name}.`, project: name, domain, placed_in: made?.slug ?? "" })
 }

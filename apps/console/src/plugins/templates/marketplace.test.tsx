@@ -80,8 +80,15 @@ it("opens the same list again after Back, and an app keeps where the person came
   expect(screen.getByRole("link", { name: "Ghost" }))
     .toHaveAttribute("href", "/marketplace?project=atlas-docs&env=staging&search=blog&category=Websites&app=ghost")
   cleanup()
+})
+
+it("shows an app in a window over the list, which closes back to the same list", async () => {
   await open({ project: "atlas-docs", search: "blog", app: "ghost" })
-  expect(screen.getByRole("link", { name: "Marketplace" })).toHaveAttribute("href", "/marketplace?project=atlas-docs&search=blog")
+  const shown = screen.getByRole("dialog", { name: "Ghost" })
+  expect(shown).toHaveAccessibleDescription("A publishing platform for a blog or a newsletter.")
+  expect(within(screen.getByRole("list", { name: "Apps found", hidden: true })).getAllByRole("link", { hidden: true })).toHaveLength(2)
+  await userEvent.click(within(shown).getByRole("button", { name: "Close" }))
+  expect(window.location.search).toBe("?project=atlas-docs&search=blog")
 })
 
 it("starts anew when Marketplace in the menu is clicked after a search", async () => {
@@ -122,11 +129,11 @@ it("shows the logos that come with the console", async () => {
 
 it("says what an app is made of, for the kind that is chosen", async () => {
   await open({ app: "wordpress", project: "harbor-cafe" })
-  expect(screen.getByRole("heading", { level: 1, name: "WordPress" })).toBeInTheDocument()
+  expect(screen.getByRole("dialog", { name: "WordPress" })).toBeInTheDocument()
   expect(screen.getByRole("radio", { name: "With MariaDB, recommended" })).toBeChecked()
   const about = () => [...document.querySelectorAll("dd")].map((d) => d.textContent)
   expect(about()).toEqual([
-    "WordPress (newest when installed), MariaDB 11", "Up to 1.0 GB for all parts", "Nothing besides its address", "Coolify, Apache 2.0",
+    "WordPress (newest when installed), MariaDB 11", "Up to 1.0 GB for all parts", "Nothing besides its address", "Coolify, Apache 2.0", "Documentation",
   ])
   await userEvent.click(screen.getByRole("radio", { name: "With a database of your own" }))
   expect(about().slice(0, 2)).toEqual(["WordPress (newest when installed)", "Up to 512 MB"])
@@ -170,11 +177,47 @@ it("asks for a project when opened from outside one", async () => {
   expect(screen.getByRole("button", { name: "Install" })).toBeEnabled()
 })
 
-it("leads to a first project when the team has none", async () => {
-  render(<InstallForm slug="ghost" startName="ghost" projects={[]} />)
-  expect(screen.getByText("An app belongs to a project, and your team has none yet.")).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "Add your first project" })).toHaveAttribute("href", "/new/project")
-  expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument()
+it("makes a new project for an app and opens it", async () => {
+  await open({ app: "ghost" })
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "New project")
+  const name = screen.getByLabelText("Name of the new project")
+  expect(name).toHaveValue("Ghost")
+  await userEvent.clear(name)
+  expect(screen.getByRole("button", { name: "Install" })).toBeDisabled()
+  await userEvent.type(name, "My Blog")
+  await userEvent.click(screen.getByRole("button", { name: "Install" }))
+  expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([
+    ["/apps/install", { method: "POST", body: { slug: "ghost", name: "ghost", domain: null, new_project: "My Blog" } }],
+  ])
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/my-blog/overview"))
+  expect((await backend<{ slug: string; name: string }[]>("/console/projects")).find((p) => p.slug === "my-blog")?.name).toBe("My Blog")
+})
+
+it("goes back to a project that exists after all", async () => {
+  await open({ app: "ghost" })
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "New project")
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "harbor-cafe")
+  await waitFor(() => expect(screen.getByLabelText("Environment")).toHaveValue("harbor-cafe:production"))
+  expect(screen.queryByLabelText("Name of the new project")).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Install" }))
+  expect(api.mock.calls.filter(([, init]) => init?.method === "POST")[0][1].body)
+    .toEqual({ slug: "ghost", name: "ghost", domain: null, environment_id: "harbor-cafe:production" })
+})
+
+it("says where to look when a new project gave no answer in time", async () => {
+  await open({ app: "ghost" })
+  await userEvent.selectOptions(screen.getByLabelText("Project"), "New project")
+  api.mockRejectedValueOnce(new ApiError(503, { detail: "The server didn't answer. Try again.", code: "no_answer" }))
+  await userEvent.click(screen.getByRole("button", { name: "Install" }))
+  const problem = await screen.findByRole("alert")
+  expect(within(problem).getByRole("link", { name: "Projects" })).toHaveAttribute("href", "/projects")
+})
+
+it("asks a team without projects only for the name of its first", async () => {
+  render(<InstallForm slug="ghost" startName="ghost" title="Ghost" projects={[]} />)
+  expect(screen.queryByLabelText("Project")).not.toBeInTheDocument()
+  expect(screen.getByLabelText("Name of the new project")).toHaveValue("Ghost")
+  expect(screen.getByRole("button", { name: "Install" })).toBeEnabled()
 })
 
 it("doesn't call it failed when no answer came in time, since it may be starting", async () => {

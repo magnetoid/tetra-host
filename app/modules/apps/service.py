@@ -20,7 +20,7 @@ from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP, WorkspaceApp
 from app.modules.domains.service import DomainsService
-from app.modules.workspaces.service import WorkspaceService
+from app.modules.workspaces.service import WorkspaceService, never_mind
 from app.services import kept_data
 from app.services.app_catalog import (
     AppCatalog,
@@ -192,6 +192,25 @@ class AppsService:
             return await self._install(
                 session, tenant_id, project, template, compose, domain=domain, placement=placement
             )
+
+    async def install_into_new_project(
+        self, session: AsyncSession, tenant_id: str, project_name: str, *, actor: str,
+        slug: str, name: str | None = None, domain: str | None = None,
+    ) -> dict:
+        """Installs it into a project made for it, which goes again when the app is refused."""
+        self._require_actions()
+        made = await WorkspaceService(session).start_project(tenant_id, name=project_name, actor=actor)
+        await session.commit()
+        try:
+            result = await self.install_for_tenant(
+                session, tenant_id, slug=slug, name=name, domain=domain, environment_id=made.environment_id
+            )
+        except BaseException:
+            # What is open here would keep the undoing from saving.
+            await session.rollback()
+            await never_mind(made, actor=actor)
+            raise
+        return result | {"placed_in": made.slug}
 
     async def _install(
         self, session: AsyncSession, tenant_id: str | None, project: str, template: AppTemplate,

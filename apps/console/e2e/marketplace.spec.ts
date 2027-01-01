@@ -9,10 +9,18 @@ test("an app is found, looked at and installed, by keyboard alone", async ({ pag
   await page.getByLabel("Search apps").pressSequentially("press word")
   await expect(page).toHaveURL("/marketplace?project=harbor-cafe&search=press+word")
   await page.getByRole("link", { name: "WordPress", exact: true }).press("Enter")
-  await expect(page.getByRole("heading", { level: 1, name: "WordPress" })).toBeVisible()
+  const shown = page.getByRole("dialog", { name: "WordPress" })
+  await expect(shown.getByRole("button", { name: "Install" })).toBeVisible()
 
-  // Back opens the same list.
+  // Back closes the window over the same list, and so does Escape, with the keyboard where it was.
   await page.goBack()
+  await expect(shown).toBeHidden()
+  await page.getByRole("link", { name: "WordPress", exact: true }).press("Enter")
+  await expect(shown.getByRole("button", { name: "Install" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(shown).toBeHidden()
+  await expect(page).toHaveURL("/marketplace?project=harbor-cafe&search=press+word")
+  await expect(page.getByRole("link", { name: "WordPress", exact: true })).toBeFocused()
   await expect(page.getByLabel("Search apps")).toHaveValue("press word")
   await page.getByRole("link", { name: "WordPress", exact: true }).press("Enter")
 
@@ -25,6 +33,19 @@ test("an app is found, looked at and installed, by keyboard alone", async ({ pag
   await page.getByRole("button", { name: "Install" }).press("Enter")
   await expect(page).toHaveURL("/projects/harbor-cafe/overview")
   await expect(page.getByRole("link", { name: "cafe-site", exact: true })).toBeVisible()
+})
+
+test("an app gets a project of its own, made in its window", async ({ page }) => {
+  await page.goto("/marketplace")
+  await page.getByRole("list", { name: "Popular" }).getByRole("link", { name: "Ghost" }).click()
+  const shown = page.getByRole("dialog", { name: "Ghost" })
+  await shown.getByLabel("Project").selectOption("New project")
+  await shown.getByLabel("Name of the new project").fill("My Blog")
+  await expectGood(page)
+  await page.screenshot({ path: "test-results/marketplace-window.png" })
+  await shown.getByRole("button", { name: "Install" }).click()
+  await expect(page).toHaveURL("/projects/my-blog/overview")
+  await expect(page.getByRole("link", { name: "ghost", exact: true })).toBeVisible()
 })
 
 test("Marketplace in the menu shows all apps again after a search", async ({ page }) => {
@@ -44,7 +65,7 @@ for (const address of ["/marketplace", "/marketplace?app=wordpress"]) {
   test(`${address} fits a phone`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto(address)
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+    await expect(address.includes("app=") ? page.getByRole("dialog") : page.getByRole("heading", { level: 1 })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
   })
 }

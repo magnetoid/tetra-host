@@ -1662,6 +1662,20 @@ def test_templates_commands_parse_like_their_apps_aliases():
     assert installed.func is cmd_apps_install and installed.project == "site"
 
 
+def test_an_app_is_installed_into_a_new_project(monkeypatch, capsys):
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True, "message": "App installed.", "project": "ghost", "placed_in": "my-blog"})
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["apps", "install", "ghost", "--new-project", "My Blog"]) == 0
+    assert bodies == [{"slug": "ghost", "new_project": "My Blog"}]
+    assert main(["apps", "install", "ghost", "--new-project", "My Blog", "--project", "site"]) != 0
+    assert len(bodies) == 1
+
+
 def test_client_deploy_references_gets_targets():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET"

@@ -5,6 +5,7 @@ import sys
 from typing import Any
 
 from tetra_cli import panel
+from tetra_cli.client import TetraError
 from tetra_cli.output import c, die, print_table, size_text, status_color
 
 
@@ -104,9 +105,12 @@ def cmd_apps_list(args: argparse.Namespace) -> int:
 
 
 def cmd_apps_install(args: argparse.Namespace) -> int:
+    if args.new_project and (args.project or args.env):
+        raise TetraError("Use --project or --new-project, not both.")
     client = panel.client()
     result = client.apps_install(
-        args.slug, name=args.name, domain=args.domain, environment_id=panel.placement(client, args)
+        args.slug, name=args.name, domain=args.domain,
+        environment_id=panel.placement(client, args), new_project=args.new_project,
     )
     project = result.get("project", "") if isinstance(result, dict) else ""
     print(c("✓", "32") + f" {result.get('message', 'installed') if isinstance(result, dict) else 'installed'}"
@@ -260,6 +264,7 @@ def add_to(commands: Any) -> None:
     sp.add_argument("--name")
     sp.add_argument("--domain")
     panel.add_placement_args(sp)
+    sp.add_argument("--new-project", metavar="NAME", help="make a project of this name for it")
     sp.set_defaults(func=cmd_apps_install)
 
     apps = commands.add_parser("apps", help="control running app services (start, stop, logs, …)").add_subparsers(
@@ -282,6 +287,7 @@ def add_to(commands: Any) -> None:
     sp.add_argument("--name")
     sp.add_argument("--domain")
     panel.add_placement_args(sp)
+    sp.add_argument("--new-project", metavar="NAME", help="make a project of this name for it")
     sp.set_defaults(func=cmd_apps_install)
     sp = apps.add_parser("start", help="start an installed app")
     sp.add_argument("project")

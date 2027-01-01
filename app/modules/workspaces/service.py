@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.db import session_scope
 from app.models import (
     AdminUser,
     AuditEvent,
@@ -67,6 +68,34 @@ WRITE_ROLES = TEAM_MANAGERS
 
 class WorkspaceError(Refused):
     pass
+
+
+@dataclass(frozen=True)
+class StartedProject:
+    """A project that was made for its first app."""
+    id: str
+    slug: str
+    environment_id: str
+
+
+def clean_name(name: str) -> str:
+    name = name.strip()
+    if not name or len(name) > 120 or not name.isprintable():
+        raise WorkspaceError("Enter a name of at most 120 characters.", 422)
+    return name
+
+
+async def never_mind(made: StartedProject, *, actor: str) -> None:
+    """Its first app was refused, so the project goes too. It stays when something is left in it, as
+    when the app couldn't be taken off the server yet. Why the app was refused matters more."""
+    async with session_scope() as session:
+        project = await session.get(WorkspaceProject, made.id)
+        if project is None:
+            return
+        try:
+            await WorkspaceService(session).delete_project(project, actor=actor, never_was=True)
+        except WorkspaceError as exc:
+            logger.warning("project '%s' stays after its first app was refused: %s", made.slug, exc.message)
 
 
 def slugify(value: str, *, fallback: str = "default", max_length: int = 63) -> str:
@@ -201,6 +230,29 @@ class WorkspaceService:
         self._audit(actor, "project.create", f"{tenant_id}/{slug}")
         await self.session.flush()
         return project
+
+    async def start_project(self, tenant_id: str, *, name: str, actor: str) -> StartedProject:
+        """A project for an app that comes next, which goes into its production. Save it before the
+        app is started, and call ``never_mind`` when the app is refused."""
+        name = clean_name(name)
+        project = await self.create_project(
+            tenant_id, name=name, slug=await self._slug_without_letters(tenant_id, name), actor=actor
+        )
+        production = await self.session.scalar(
+            select(Environment.id).where(Environment.project_id == project.id, Environment.slug == ENV_PRODUCTION)
+        )
+        return StartedProject(project.id, project.slug, production)
+
+    async def _slug_without_letters(self, tenant_id: str, name: str) -> str | None:
+        """Addresses have Latin letters and digits only. A name without any gets a number instead
+        of being refused because of a word that nobody typed."""
+        if slugify(name, fallback=""):
+            return None
+        taken = set(
+            await self.session.scalars(select(WorkspaceProject.slug).where(WorkspaceProject.tenant_id == tenant_id))
+        )
+        names = ("project" if n == 1 else f"project-{n}" for n in range(1, len(taken) + 2))
+        return next(slug for slug in names if slug not in taken)
 
     async def _add(self, row: WorkspaceProject | Environment, taken: str) -> None:
         """The check for the name can't see what somebody else adds at the same moment. The database can."""

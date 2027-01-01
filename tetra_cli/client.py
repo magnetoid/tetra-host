@@ -460,8 +460,11 @@ class TetraClient:
         name: str | None = None,
         domain: str | None = None,
         environment_id: str | None = None,
+        new_project: str | None = None,
     ) -> Any:
         body: dict[str, str] = {"slug": slug}
+        if new_project:
+            body["new_project"] = new_project
         if name:
             body["name"] = name
         if domain:

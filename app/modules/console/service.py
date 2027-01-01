@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.config import get_settings
-from app.db import session_scope
 from app.models import (
     AdminUser,
     AppEnvVar,
@@ -43,7 +42,13 @@ from app.modules.deploys.service import DeploysService
 from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.volumes import VolumesOfApp, may_change
 from app.modules.workspaces.references import Reference, find_references
-from app.modules.workspaces.service import WorkspaceError, WorkspaceService, slugify
+from app.modules.workspaces.service import (
+    WorkspaceError,
+    WorkspaceService,
+    clean_name,
+    never_mind,
+    slugify,
+)
 from app.services import kept_data
 from app.services.app_origin import app_origin, origin_from
 from app.services.app_turns import (
@@ -618,22 +623,14 @@ class ConsoleService:
 
     async def create(self, name: str, repository: str, branch: str) -> view.AppAddedOut:
         WorkspaceService.ensure_can_write(self.admin)
-        name = self._clean_name(name)
         source = self._clean_source(repository, branch)
-        project = await self.workspaces.create_project(
-            self.team, name=name, slug=await self._slug_without_letters(name), actor=self.admin.email
-        )
-        env = await self._environment(project, ENV_PRODUCTION)
-        slug, project_id, env_id = project.slug, project.id, env.id
+        made = await self.workspaces.start_project(self.team, name=name, actor=self.admin.email)
         await self.session.commit()
         try:
-            return await self._add_app(slug, env_id, slug, source)
+            return await self._add_app(made.slug, made.environment_id, made.slug, source)
         except Exception:
             # Nothing was started, so the project would stay empty.
-            async with session_scope() as session:
-                made = await session.get(WorkspaceProject, project_id)
-                if made is not None:
-                    await WorkspaceService(session).delete_project(made, actor=self.admin.email, never_was=True)
+            await never_mind(made, actor=self.admin.email)
             raise
 
     async def add_app(
@@ -644,27 +641,7 @@ class ConsoleService:
         if env.kind == ENV_PREVIEW:
             raise WorkspaceError("A preview holds only the app it was made from.", 409)
         source = self._clean_source(repository, branch)
-        return await self._add_app(slug, env.id, slugify(self._clean_name(name), fallback="app"), source)
-
-    async def _slug_without_letters(self, name: str) -> str | None:
-        """Addresses have Latin letters and digits only. A name without any gets a number instead
-        of being refused because of a word that nobody typed."""
-        if slugify(name, fallback=""):
-            return None
-        taken = set(
-            await self.session.scalars(
-                select(WorkspaceProject.slug).where(WorkspaceProject.tenant_id == self.team)
-            )
-        )
-        names = ("project" if n == 1 else f"project-{n}" for n in range(1, len(taken) + 2))
-        return next(slug for slug in names if slug not in taken)
-
-    @staticmethod
-    def _clean_name(name: str) -> str:
-        name = name.strip()
-        if not name or len(name) > 120 or not name.isprintable():
-            raise WorkspaceError("Enter a name of at most 120 characters.", 422)
-        return name
+        return await self._add_app(slug, env.id, slugify(clean_name(name), fallback="app"), source)
 
     @staticmethod
     def _clean_source(repository: str, branch: str) -> tuple[str, str]:
@@ -928,7 +905,7 @@ class ConsoleService:
             if not name.strip():
                 raise WorkspaceError("Enter a name for the project.", 422)
             await self.workspaces.rename_project(
-                project, name=self._clean_name(name), actor=self.admin.email
+                project, name=clean_name(name), actor=self.admin.email
             )
         if main_app:
             app = next(

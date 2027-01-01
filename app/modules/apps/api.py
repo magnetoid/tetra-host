@@ -12,6 +12,7 @@ from app.modules.apps.schemas import (
     AppComputeResponse,
     AppComputeSample,
     AppInstallRequest,
+    AppInstallResponse,
     AppTemplateSummary,
     InstalledAppSummary,
 )
@@ -64,23 +65,29 @@ async def api_apps_installed(
     return paginate(response, items, limit, offset)
 
 
-@router.post("/apps/install", response_model=AppActionResponse, dependencies=_TEMPLATES)
+@router.post("/apps/install", response_model=AppInstallResponse, dependencies=_TEMPLATES)
 async def api_apps_install(
     payload: AppInstallRequest,
     request: Request,
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_team_manager),
-) -> AppActionResponse:
+) -> AppInstallResponse:
     service = AppsService(request)
-    result = await service.install_for_tenant(
-        session, current_admin.tenant_id, slug=payload.slug, name=payload.name,
-        domain=payload.domain, environment_id=payload.environment_id,
-    )
+    app = {"slug": payload.slug, "name": payload.name, "domain": payload.domain}
+    if payload.new_project is None:
+        result = await service.install_for_tenant(
+            session, current_admin.tenant_id, **app, environment_id=payload.environment_id
+        )
+    else:
+        result = await service.install_into_new_project(
+            session, current_admin.tenant_id, payload.new_project, actor=current_admin.email, **app
+        )
     record(session, current_admin, "app.install", str(result.get("project", "")), payload.slug)
-    return AppActionResponse(
+    return AppInstallResponse(
         message="App installed.",
         project=str(result.get("project", "")),
         domain=str(result.get("domain", "")),
+        placed_in=str(result.get("placed_in", "")),
     )
 
 

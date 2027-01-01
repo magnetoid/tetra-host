@@ -1,6 +1,5 @@
 "use client"
 
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useId, useRef, useState, type FormEvent } from "react"
 
@@ -15,11 +14,13 @@ import { projectLink } from "@/lib/project-link"
 
 /** Name the app and say where it goes. */
 export function InstallForm({
-  slug, startName, projects, project, environments, env,
+  slug, startName, title, projects, project, environments, env,
 }: {
   /** The template of the kind that is chosen. */
   slug: string
   startName: string
+  /** What the app is called. A new project for it starts with the same name. */
+  title: string
   projects: { slug: string; name: string }[]
   project?: string
   environments?: Environment[]
@@ -29,6 +30,8 @@ export function InstallForm({
   const id = useId()
   const sending = useRef(false)
   const [place, setPlace] = useState<Place | null>(null)
+  const [making, setMaking] = useState(!projects.length)
+  const [newProject, setNewProject] = useState(title)
   const [name, setName] = useState(startName)
   const [address, setAddress] = useState("")
   const [problem, setProblem] = useState<unknown>(null)
@@ -37,16 +40,18 @@ export function InstallForm({
 
   async function install(event: FormEvent) {
     event.preventDefault()
-    if (!place || sending.current) return
+    if (sending.current) return
+    const where = making ? { new_project: newProject.trim() } : place && { environment_id: place.environment.id }
+    if (!where) return
     sending.current = true
     setBusy(true)
     setProblem(null)
     try {
-      await api<AppInstalled>("/apps/install", {
+      const { placed_in } = await api<AppInstalled>("/apps/install", {
         method: "POST",
-        body: { slug, name: name.trim(), domain: address.trim() || null, environment_id: place.environment.id },
+        body: { slug, name: name.trim(), domain: address.trim() || null, ...where },
       })
-      return router.push(projectLink(place.project, "overview", { env: place.environment.slug }))
+      return router.push(place && !making ? projectLink(place.project, "overview", { env: place.environment.slug }) : projectLink(placed_in, "overview"))
     } catch (error) {
       setProblem(error)
     }
@@ -54,18 +59,20 @@ export function InstallForm({
     setBusy(false)
   }
 
-  if (!projects.length) {
-    return (
-      <div className="grid max-w-[560px] justify-items-start gap-3">
-        <p className="text-muted-foreground">An app belongs to a project, and your team has none yet.</p>
-        <Button asChild variant="primary"><Link href="/new/project">Add your first project</Link></Button>
-      </div>
-    )
-  }
-
   return (
-    <form noValidate onSubmit={install} className="grid max-w-[560px] gap-[18px]">
-      <PlacePicker projects={projects} project={project} environments={environments} env={env} fixed={Boolean(project)} onChange={placeChanged} />
+    <form noValidate onSubmit={install} className="grid gap-[18px]">
+      {projects.length > 0 && (
+        <PlacePicker
+          projects={projects} project={project} environments={environments} env={env} fixed={Boolean(project)}
+          onChange={placeChanged} onNew={setMaking}
+        />
+      )}
+      {making && (
+        <div className="grid gap-1.5">
+          <label htmlFor={`${id}-project`} className="font-medium">Name of the new project</label>
+          <Input id={`${id}-project`} value={newProject} autoComplete="off" maxLength={120} onChange={(event) => setNewProject(event.target.value)} />
+        </div>
+      )}
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-name`} className="font-medium">Name</label>
         <Input id={`${id}-name`} value={name} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
@@ -78,9 +85,9 @@ export function InstallForm({
         />
         <p id={`${id}-address-help`} className="text-[13px] text-muted-foreground">You can add one later in Domains.</p>
       </div>
-      {problem !== null && <StartProblem error={problem} place={place} />}
+      {problem !== null && <StartProblem error={problem} place={making ? null : place} newProject={making} />}
       <div>
-        <Button type="submit" variant="primary" disabled={busy || !place || !name.trim()}>Install</Button>
+        <Button type="submit" variant="primary" disabled={busy || !(making ? newProject.trim() : place) || !name.trim()}>Install</Button>
       </div>
     </form>
   )
