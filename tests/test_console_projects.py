@@ -328,7 +328,12 @@ def never_live(client, shop) -> str:
     shop.host.next, shop.host.unbuildable = SECOND, {SECOND}
     made = client.post(API, headers=shop.people.owner, json={"name": "New", "repository": GIT, "branch": "main"}).json()
     wait(client, shop.people.owner, "new", made["deploymentId"])
-    return "new"
+    # It is said to have failed a moment before its place is given back.
+    for _ in range(100):
+        if "new" not in asyncio.run(_on_record())[0]:
+            return "new"
+        time.sleep(0.05)
+    raise AssertionError("its place wasn't given back")
 
 
 def test_a_project_whose_first_deployment_failed(client, shop):
