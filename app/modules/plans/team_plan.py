@@ -58,6 +58,7 @@ class TeamPlanService:
             self._session, admin, "tenant.plan", team.slug,
             f"{before.key if before else 'no plan'} to {plan.key}"
             + (", over its limits" if problem else ""),
+            account=team.id,
         )
         return plan
 

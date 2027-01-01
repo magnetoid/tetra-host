@@ -25,7 +25,7 @@ from app.modules.deploys.variables import AppVariables
 from app.services.builder import Builder
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.secrets import encrypt
-from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
+from tests.deploy_fakes import FIRST, GIT, OLIVE, SECOND, deployment, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 
 BUILD_FROM_GIT = Builder.build_from_git  # before ``host`` puts its own in place
@@ -85,7 +85,7 @@ def test_a_variable_that_cannot_be_filled_in_is_told_apart(client, host):  # noq
 
 def test_a_deployment_remembers_its_commit_and_steps(client, host):  # noqa: F811
     async def scenario(team):
-        row = await deployment(await first_deploy(team, started_by="Olive Owner"))
+        row = await deployment(await first_deploy(team, by=OLIVE))
         assert (row.status, row.kind, row.started_by) == ("ready", "deployment", "Olive Owner")
         assert (row.commit, row.commit_message, row.commit_author) == (FIRST, "Change 1", "Ada Lind")
         assert steps_of(row) == [(n, "done") for n in ("code", "build", "health", "live")]
@@ -121,7 +121,7 @@ def test_a_rollback_is_checked_and_says_what_it_is(client, host):  # noqa: F811
         service = DeploysService(None)
         await service.deploy_again(team, "blog")
         await settled()
-        back = await service.rollback_for_tenant(team, first, started_by="Olive Owner")
+        back = await service.rollback_for_tenant(team, first, by=OLIVE)
         await settled()
         row = await deployment(back)
         assert (row.kind, row.status, row.commit_message, row.started_by) == (
@@ -231,7 +231,7 @@ def test_deploying_again(client, host):  # noqa: F811
         service = DeploysService(None)
         async with session_scope() as session:
             await AppSettingsService(session).update(
-                team, "blog", {"repository": "github.com/example/new", "branch": "live", "folder": "/web/"}
+                team, "blog", {"repository": "github.com/example/new", "branch": "live", "folder": "/web/"}, by=OLIVE
             )
         host.next = SECOND
         await service.deploy_again(team, "blog")
@@ -375,7 +375,7 @@ def test_make_live_builds_the_previews_commit_for_its_app(client, host):  # noqa
         host.next = SECOND
         await service.deploy_preview_for_tenant(team, git_url=GIT, branch="new-menu", project="blog", port=3000)
         await settled()
-        made = await service.make_live(team, "blog-git-new-menu", started_by="Olive Owner")
+        made = await service.make_live(team, "blog-git-new-menu", by=OLIVE)
         await settled()
         row = await deployment(made)
         assert (row.project, row.kind, row.ref, row.commit, row.status) == (
@@ -456,7 +456,7 @@ def test_a_new_app_doesnt_inherit_the_history_of_a_removed_one(client, host):  #
     async def scenario(team):
         old = await first_deploy(team)
         async with session_scope() as session:
-            await AppSettingsService(session).update(team, "blog", {"folder": "old"})
+            await AppSettingsService(session).update(team, "blog", {"folder": "old"}, by=OLIVE)
             await AppsService(_request()).remove_for_tenant(session, team, "blog")
         assert (await deployment(old)).removed_at is not None
         new = await first_deploy(team)

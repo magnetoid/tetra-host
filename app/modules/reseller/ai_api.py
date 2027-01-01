@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.answers import paginate, project_of
 from app.api.deps import get_current_api_admin, require_plugin, require_team_manager
 from app.db import DB_SESSION
-from app.models import AdminUser
-from app.modules.reseller.ai_service import AiResellerService
+from app.models import AdminUser, TenantResource
+from app.modules.reseller.ai_service import AiResellerService, money
 from app.modules.reseller.schemas import (
     AiChatRequest,
     AiChatResponse,
@@ -22,7 +22,8 @@ from app.modules.reseller.schemas import (
     AiUsageEventSummary,
     AiUsageReport,
 )
-from app.services.project_links import project_slugs
+from app.services.audit import record
+from app.services.project_links import place_of, project_slugs
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -56,6 +57,24 @@ def _ai_key_summary(data: dict, projects: dict[str, str] | None = None) -> AiKey
         unknown=bool(data.get("unknown")),
         disabled=bool(data.get("disabled")),
     )
+
+
+def _label(key: TenantResource | None, key_hash: str) -> str:
+    return (key.display_name if key else "") or key_hash
+
+
+def _limited(label: str, limit: float | None, reset: str) -> str:
+    if limit is None:
+        return f"{label}, no limit"
+    return f"{label}, {money(limit)}" + (" a month" if reset == "monthly" else "")
+
+
+async def _record(
+    session: AsyncSession, admin: AdminUser, action: str, key: TenantResource | None, details: str
+) -> None:
+    account = key.tenant_id if key else admin.tenant_id or ""
+    place = await place_of(session, account, key.project_id if key else None)
+    record(session, admin, action, place, details, account=account)
 
 
 @router.get("/ai/models", response_model=list[AiModelSummary], dependencies=_ON)
@@ -100,9 +119,12 @@ async def api_ai_provision_key(
         label=payload.label, limit=payload.limit, limit_reset=payload.limit_reset,
         project_id=project_id,
     )
+    label = str(out.get("label") or "")
+    place = await place_of(session, current_admin.tenant_id or "", project_id)
+    record(session, current_admin, "ai.create", place, _limited(label, payload.limit, payload.limit_reset))
     return AiKeyCreated(
         key=str(out.get("key") or ""), hash=str(out.get("hash") or ""),
-        label=str(out.get("label") or ""), limit=out.get("limit"),
+        label=label, limit=out.get("limit"),
     )
 
 
@@ -119,6 +141,13 @@ async def api_ai_update_key(
         session, current_admin.tenant_id, key_hash,
         limit=payload.limit, disabled=payload.disabled,
     )
+    key = await service.key_of_tenant(session, current_admin.tenant_id, key_hash)
+    label = _label(key, key_hash)
+    if payload.limit is not None:
+        reset = str(data.get("limit_reset") or "")
+        await _record(session, current_admin, "ai.limit", key, _limited(label, payload.limit, reset))
+    if payload.disabled is not None:
+        await _record(session, current_admin, "ai.pause" if payload.disabled else "ai.resume", key, label)
     return _ai_key_summary(data)
 
 
@@ -130,7 +159,8 @@ async def api_ai_revoke_key(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = AiResellerService(request)
-    await service.revoke_key_for_tenant(session, current_admin.tenant_id, key_hash)
+    key = await service.revoke_key_for_tenant(session, current_admin.tenant_id, key_hash)
+    await _record(session, current_admin, "ai.revoke", key, _label(key, key_hash))
     return {"ok": True}
 
 

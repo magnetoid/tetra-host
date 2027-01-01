@@ -12,17 +12,17 @@ import type { AuditPage } from "@/contract/platform"
 import { api, download, reasonOf } from "@/lib/api-client"
 import { formatExactTime } from "@/lib/format"
 
-type Filter = { action: string; actor: string }
+type Filter = { action: string; actor: string; account: string }
 
 /** The most the backend puts in a file. */
 const FILE_HOLDS = 10_000
 
-const NONE: Filter = { action: "", actor: "" }
-const isSet = ({ action, actor }: Filter) => action !== "" || actor !== ""
+const NONE: Filter = { action: "", actor: "", account: "" }
+const isSet = (filter: Filter) => Object.values(filter).some(Boolean)
 
 /** An address with the filter's parts that are set. */
-function withFilter(path: string, { action, actor }: Filter, more: Record<string, string> = {}): string {
-  const query = new URLSearchParams({ ...more, ...(action && { action }), ...(actor && { actor }) }).toString()
+function withFilter(path: string, filter: Filter, more: Record<string, string> = {}): string {
+  const query = new URLSearchParams([...Object.entries(more), ...Object.entries(filter).filter(([, words]) => words)]).toString()
   return query ? `${path}?${query}` : path
 }
 
@@ -49,7 +49,7 @@ export function AuditList({ first }: { first: AuditPage }) {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!busy) void load({ action: typed.action.trim(), actor: typed.actor.trim() }, [])
+    if (!busy) void load({ action: typed.action.trim(), actor: typed.actor.trim(), account: typed.account.trim() }, [])
   }
 
   async function save() {
@@ -78,6 +78,10 @@ export function AuditList({ first }: { first: AuditPage }) {
         <label className="grid min-w-[180px] flex-1 gap-1.5">
           Person
           <Input value={typed.actor} placeholder="name@example.com" onChange={(event) => setTyped({ ...typed, actor: event.target.value })} />
+        </label>
+        <label className="grid min-w-[180px] flex-1 gap-1.5">
+          Account
+          <Input value={typed.account} placeholder="Northlight Studio" onChange={(event) => setTyped({ ...typed, account: event.target.value })} />
         </label>
         <Button type="submit" disabled={busy}>Filter</Button>
         {isSet(filter) && <Button onClick={clear} disabled={busy}>Clear</Button>}

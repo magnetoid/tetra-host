@@ -416,7 +416,7 @@ class CoolifyImporter:
         )
         session.add(run)
         session.add(
-            AuditEvent(actor_email=actor, action="import.plan", target=project, details=app_uuid)
+            AuditEvent(tenant_id=tenant_id, actor_email=actor, action="import.plan", target=project, details=app_uuid)
         )
         await session.flush()
         return run
@@ -594,7 +594,7 @@ class CoolifyImporter:
         run.error = ""
         run.log += f"[{_now()}] {action} requested by {actor}\n"
         session.add(
-            AuditEvent(actor_email=actor, action=f"import.{action}", target=run.project, details=run.id)
+            AuditEvent(tenant_id=tenant_id, actor_email=actor, action=f"import.{action}", target=run.project, details=run.id)
         )
         await session.flush()
         return run

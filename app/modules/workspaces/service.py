@@ -215,11 +215,14 @@ class WorkspaceService:
         await QuotaService(self.session, tenant_id).wait_turn()
 
     async def rename_project(self, project: WorkspaceProject, *, name: str, actor: str) -> None:
+        if project.name == name.strip():
+            return
         project.name = name.strip()
         self._audit(actor, "project.rename", f"{project.tenant_id}/{project.slug}", name)
         await self.session.flush()
 
-    async def delete_project(self, project: WorkspaceProject, *, actor: str) -> None:
+    async def delete_project(self, project: WorkspaceProject, *, actor: str, never_was: bool = False) -> None:
+        """``never_was``: its first app was refused, so the event of making it goes with it."""
         await self._my_turn(project.tenant_id)
         apps = await self.session.scalar(
             select(func.count(WorkspaceApp.id))
@@ -237,7 +240,17 @@ class WorkspaceService:
         await forget_places(self.session, [env.id for env in environments])
         await unlink_project(self.session, project.id)
         await self._delete(*environments, project)
-        self._audit(actor, "project.delete", f"{project.tenant_id}/{project.slug}")
+        target = f"{project.tenant_id}/{project.slug}"
+        if never_was:
+            made = await self.session.scalar(
+                select(AuditEvent)
+                .where(AuditEvent.action == "project.create", AuditEvent.target == target)
+                .order_by(AuditEvent.created_at.desc()).limit(1)
+            )
+            if made is not None:
+                await self.session.delete(made)
+        else:
+            self._audit(actor, "project.delete", target)
         await self.session.flush()
 
     async def _delete(self, *rows: Environment | WorkspaceProject) -> None:

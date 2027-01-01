@@ -205,6 +205,7 @@ def test_plan_records_summary_and_encrypts_source(actions_on):
         run = await _run(run_id)
         async with session_scope() as session:
             audit = await session.scalar(select(AuditEvent).where(AuditEvent.action == "import.plan"))
+        assert audit is not None and audit.tenant_id == tenant_id
         await close_db()
         return run, audit
 

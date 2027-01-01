@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models.job import JOB_STATUS_ERROR, JOB_STATUS_OK, JobRun, ScheduledJob
 from app.services import outbox
+from app.services.audit import forget_addresses
 from app.services.cron import cron_matches
 from app.services.docker_engine import DockerEngine
 from app.services.plugin_settings import plugin_settings
@@ -125,6 +126,12 @@ async def delete_old_page_views(now: datetime) -> None:
         from app.modules.analytics.counting import delete_old_views
 
         logger.info("deleted %d old page view(s)", await delete_old_views())
+
+
+async def forget_old_addresses(now: datetime) -> None:
+    """Once a night."""
+    if (now.hour, now.minute) == (3, 23):
+        logger.info("%d old sign-in(s) no longer say where from", await forget_addresses(now))
 
 
 async def drop_unused_deploy_keys(now: datetime) -> None:
@@ -272,6 +279,11 @@ async def _loop(
                 await delete_old_page_views(minute)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop
             logger.exception("old page views couldn't be deleted")
+        try:
+            for minute in minutes:
+                await forget_old_addresses(minute)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("addresses of old sign-ins couldn't be deleted")
         try:
             for minute in minutes:
                 await drop_unused_deploy_keys(minute)

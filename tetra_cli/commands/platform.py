@@ -137,7 +137,7 @@ def _plain_cell(text: str) -> str:
 
 def cmd_audit(args: argparse.Namespace) -> int:
     data = panel.client().audit(
-        limit=args.limit, action=args.action or "", actor=args.actor or ""
+        limit=args.limit, action=args.action or "", actor=args.actor or "", account=args.account or ""
     )
     events = data.get("events", []) if isinstance(data, dict) else []
     if getattr(args, "csv", False):
@@ -251,6 +251,7 @@ def add_to(commands: Any) -> None:
     sp.add_argument("--limit", type=int, default=50, help="max events (1-200)")
     sp.add_argument("--action", help="filter by action substring, e.g. tenant.approve")
     sp.add_argument("--actor", help="filter by actor email substring")
+    sp.add_argument("--account", help="only one account's: words of its name or address")
     sp.add_argument("--csv", action="store_true", help="output CSV (for export/piping)")
     sp.set_defaults(func=cmd_audit)
 

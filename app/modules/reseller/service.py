@@ -23,7 +23,7 @@ from app.models.tenant_resource import (
 from app.services.cloudflare import CloudflareClient
 from app.services.http import ProviderAPIError
 from app.services.refusals import Refused
-from app.services.tenant_resources import TenantResourceFilter
+from app.services.tenant_resources import TenantResourceFilter, resource_of
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,23 @@ class ResellerService:
                 "services": sorted(turned_on.get(zone.id, [])),
             })
         return zones
+
+    @staticmethod
+    async def account_of(session: AsyncSession, tenant_id: str | None, zone_id: str) -> str | None:
+        """The account that has the zone, for the event about it."""
+        zone = await resource_of(
+            session, tenant_id, provider=PROVIDER_CLOUDFLARE, resource_type=RESOURCE_TYPE_DNS_ZONE,
+            external_id=zone_id,
+        )
+        return zone.tenant_id if zone else None
+
+    async def zone_name(self, zone_id: str) -> str:
+        """For the event about a change, which was made whether Cloudflare tells the name or not."""
+        try:
+            zones = await self.client.list_zones()
+        except ProviderAPIError:
+            return zone_id
+        return next((zone.name for zone in zones if zone.id == zone_id), zone_id)
 
     async def list_plans_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, zone_id: str

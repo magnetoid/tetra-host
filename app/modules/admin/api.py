@@ -29,24 +29,26 @@ async def api_audit_log(
     offset: int = 0,
     action: str = "",
     actor: str = "",
+    account: str = "",
     session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> AuditLogResponse:
-    """What was done on the whole platform. ``action`` and ``actor`` find words in the action and
-    in the person's address."""
-    return await AuditLog(session).page(action=action, actor=actor, limit=limit, offset=offset)
+    """What was done on the whole platform. ``action``, ``actor`` and ``account`` find words in the
+    action, in the person's address, and in the account's name or address."""
+    return await AuditLog(session).page(action=action, actor=actor, account=account, limit=limit, offset=offset)
 
 
 @router.get("/audit/export.csv")
 async def api_audit_log_csv(
     action: str = "",
     actor: str = "",
+    account: str = "",
     session: AsyncSession = DB_SESSION,
     _: AdminUser = Depends(require_platform_admin),
 ) -> Response:
     """The same as a file, at most 10,000 events."""
     return Response(
-        content=await AuditLog(session).as_csv(action=action, actor=actor),
+        content=await AuditLog(session).as_csv(action=action, actor=actor, account=account),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="audit-log.csv"'},
     )

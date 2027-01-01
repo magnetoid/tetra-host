@@ -18,12 +18,15 @@ from app.models import (
     WorkspaceProject,
 )
 from app.models.audit import AuditEvent
-from app.models.team import ROLE_PLATFORM_ADMIN
+from app.models.team import ROLE_PLATFORM_ADMIN, TEAM_MANAGERS
 from app.modules.console import view
 from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services.audit import record
 
 LONGEST_PAGE = 200
+# When colleagues sign in, and what they change about themselves, is for those who look after the team.
+ONLY_FOR_OWNERS = ("auth.", "account.")
+PLATFORM_STAFF = "Platform staff"
 
 
 class TeamConsoleService:
@@ -57,6 +60,10 @@ class TeamConsoleService:
         query = select(AuditEvent).where(
             or_(theirs, and_(AuditEvent.tenant_id.is_(None), AuditEvent.actor_email.in_(people)))
         )
+        if self.admin.role not in TEAM_MANAGERS:
+            of_people = or_(*(AuditEvent.action.startswith(kind, autoescape=True) for kind in ONLY_FOR_OWNERS))
+            own = or_(AuditEvent.actor_email == self.admin.email, AuditEvent.target == self.admin.email)
+            query = query.where(or_(~of_people, own))
         if before is not None:
             query = query.where(AuditEvent.created_at < before)
         if action.strip():
@@ -67,10 +74,16 @@ class TeamConsoleService:
         rows = list(
             await self.session.scalars(query.order_by(AuditEvent.created_at.desc()).limit(limit + 1))
         )
+        # An account isn't told how somebody of the platform signs in.
+        hidden = set() if self.admin.role == ROLE_PLATFORM_ADMIN else set(await self.session.scalars(
+            select(AdminUser.email).where(
+                AdminUser.role == ROLE_PLATFORM_ADMIN, AdminUser.email.in_({e.actor_email for e in rows})
+            )
+        ))
         return view.ActivityOut(
             events=[
                 view.EventOut(
-                    id=e.id, actor=e.actor_email, action=e.action, target=e.target,
+                    id=e.id, actor=PLATFORM_STAFF if e.actor_email in hidden else e.actor_email, action=e.action, target=e.target,
                     details=e.details, at=e.created_at, through=e.through,
                 )
                 for e in rows[:limit]
@@ -111,10 +124,10 @@ class TeamConsoleService:
         itself = [f"{self.team}/{known}" for known in (project.slug, project.id)]
         return or_(
             and_(
-                kind("project", "environment", "uptime"),
+                kind("project", "environment", "uptime", "cron", "storage", "ai", "dns", "mail"),
                 or_(target.in_(itself), *(target.startswith(f"{t}/", autoescape=True) for t in itself)),
             ),
-            and_(kind("app", "import"), target.in_([*stacks, *(f"{self.team}/{s}" for s in stacks)])),
+            and_(kind("app", "deploy", "deploy_hook", "preview", "import"), target.in_([*stacks, *(f"{self.team}/{s}" for s in stacks)])),
             and_(kind("database"), target.in_(databases)),
             and_(kind("domain"), target.in_(hostnames)),
         )

@@ -127,7 +127,7 @@ async def api_billing_topup(
     await svc.topup(
         payload.tenant_id, round(payload.amount_usd * MICRO_USD_PER_USD), reference="admin top-up"
     )
-    record(session, current_admin, "credit.add", tenant.slug, f"${payload.amount_usd:,.2f}")
+    record(session, current_admin, "credit.add", tenant.slug, f"${payload.amount_usd:,.2f}", account=tenant.id)
     return _credit_balance_response(
         await svc.balance(payload.tenant_id), await svc.transactions(payload.tenant_id)
     )
@@ -175,7 +175,7 @@ async def api_billing_set_pricing(
     payload: PricingRuleRequest,
     request: Request,
     session: AsyncSession = DB_SESSION,
-    _: AdminUser = Depends(require_platform_admin),
+    current_admin: AdminUser = Depends(require_platform_admin),
 ) -> PricingRuleSummary:
     """Set/replace the pricing rule for an offering (platform-admin)."""
     service = BillingService(session, request.state.settings)
@@ -184,6 +184,7 @@ async def api_billing_set_pricing(
         wholesale_cost_cents=payload.wholesale_cost_cents, unit=payload.unit,
         rule=payload.rule, rule_value=payload.rule_value,
     )
+    record(session, current_admin, "price.change", offering_key, f"{payload.rule} {payload.rule_value:g}")
     return _pricing_rule_summary(rule)
 
 

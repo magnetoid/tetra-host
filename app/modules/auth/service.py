@@ -1,7 +1,10 @@
+import asyncio
 import hashlib
 import json
 import logging
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 from passlib.context import CryptContext
@@ -11,12 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import Settings, get_settings
-from app.models import AdminUser, AuditEvent, PasswordReset, Tenant
+from app.db import session_scope
+from app.models import AdminUser, PasswordReset, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_API, KIND_MCP
 from app.models.tenant import TENANT_ACTIVE, TENANT_PENDING
 from app.services import mail_texts, totp
 from app.services.api_tokens import ApiTokenService
+from app.services.audit import record
 from app.services.outbox import Outbox, console_link
 from app.services.refusals import Refused
 from app.services.sign_in_limits import SignInLimits, WrongSecret
@@ -34,6 +39,10 @@ LINK_WORKS = timedelta(hours=1)
 LINKS_AN_HOUR = 3
 
 
+# Kept here while they run, or Python may drop them half-way.
+_writing: set[asyncio.Task] = set()
+
+
 class CodeNeeded(Exception):
     """The password was right, and the account also asks for a code."""
 
@@ -47,6 +56,18 @@ class LinkGone(Refused):
 
 def _hash_of(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def _write_blocked(email: str, details: str) -> None:
+    """Somebody was wrong too often. Written only for an address that has an account, and after the
+    answer, so that neither the log nor the time it takes tells which addresses those are."""
+    try:
+        async with session_scope() as session:
+            admin = await AuthService(session).get_admin_by_email(email)
+            if admin is not None:
+                record(session, admin, "auth.sign_in_blocked", admin.email, details)
+    except Exception:  # noqa: BLE001 — nobody waits for it
+        logger.exception("a blocked sign-in couldn't be written to the audit log")
 
 
 class AuthService:
@@ -111,7 +132,7 @@ class AuthService:
         """The one way to sign in with a password. Raises WrongSecret, CodeNeeded or
         TooManyAttempts."""
         account = self.normalize_email(email)
-        async with limits.attempt(account):
+        async with self._attempt(account, limits):
             admin = await self.authenticate(email, password)
             if admin is None:
                 raise WrongSecret("Invalid credentials.")
@@ -122,13 +143,34 @@ class AuthService:
                     if not await self.verify_totp_login(admin, code):
                         raise WrongSecret(WRONG_CODE)
         await self.touch_last_login(admin)
+        self.signed_in(admin, "password and code" if admin.totp_enabled else "password", limits.address)
         return admin
+
+    def signed_in(self, admin: AdminUser, how: str, address: str) -> None:
+        record(self.session, admin, "auth.sign_in", admin.email, f"{how}, {address}")
+
+    def signed_out(self, admin: AdminUser, address: str) -> None:
+        record(self.session, admin, "auth.sign_out", admin.email, address)
+
+    @asynccontextmanager
+    async def _attempt(self, email: str, limits: SignInLimits) -> AsyncIterator[None]:
+        """Around the check of a password. The wrong one after which no more are taken leaves an event."""
+        try:
+            async with limits.attempt(email):
+                yield
+        except WrongSecret as exc:
+            if limits.used_up:
+                what = "wrong codes" if str(exc) == WRONG_CODE else "wrong passwords"
+                task = asyncio.create_task(_write_blocked(email, f"{what}, {limits.address}"))
+                _writing.add(task)
+                task.add_done_callback(_writing.discard)
+            raise
 
     async def _confirm(
         self, admin: AdminUser, password: str, limits: SignInLimits, otherwise: str
     ) -> None:
         """The person signed in enters their password once more, before something that matters."""
-        async with limits.attempt(admin.email):
+        async with self._attempt(admin.email, limits):
             if not self.verify_password(password, admin.password_hash):
                 raise WrongSecret(otherwise)
 
@@ -266,6 +308,11 @@ class AuthService:
             if reserved or (existing is not None and existing.id != admin.id):
                 raise ValueError("That email address is already in use.")
         old_email = admin.email
+        # Before the change, so that it says who they were.
+        if new_name != admin.full_name:
+            record(self.session, admin, "account.update", old_email, "name")
+        if new_email != old_email:
+            record(self.session, admin, "account.email_change", new_email, f"was {old_email}")
         admin.full_name = new_name
         admin.email = new_email
         try:
@@ -294,6 +341,7 @@ class AuthService:
         admin.password_hash = self.hash_password(new_password)
         admin.has_password = True
         await self._end_links(admin)
+        record(self.session, admin, "auth.password_change", admin.email, limits.address)
         await self.session.flush()
         await self._tell(
             admin, "notice.password", mail_texts.password_changed(datetime.now(UTC), keys_ended=False)
@@ -371,9 +419,7 @@ class AuthService:
         # Whoever read the mailbox may have made keys before: a new password alone leaves those.
         for kind in (KIND_API, KIND_MCP):
             await ApiTokenService(self.session, kind).revoke_all(admin)
-        self.session.add(
-            AuditEvent(tenant_id=admin.tenant_id, actor_email=admin.email, action="auth.password_reset", target=admin.email)
-        )
+        record(self.session, admin, "auth.password_reset", admin.email)
         await self.session.flush()
         await self._tell(admin, "notice.password", mail_texts.password_changed(now, keys_ended=True))
         return admin

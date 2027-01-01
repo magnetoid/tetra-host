@@ -303,12 +303,16 @@ class TetraClient:
     def billing_charges(self) -> Any:
         return self._request("GET", "/billing/charges")
 
-    def audit(self, *, limit: int = 50, offset: int = 0, action: str = "", actor: str = "") -> Any:
+    def audit(
+        self, *, limit: int = 50, offset: int = 0, action: str = "", actor: str = "", account: str = ""
+    ) -> Any:
         params = {"limit": str(limit), "offset": str(offset)}
         if action:
             params["action"] = action
         if actor:
             params["actor"] = actor
+        if account:
+            params["account"] = account
         return self._request("GET", "/audit", params=params)
 
     def account_update(self, full_name: str, email: str, current_password: str = "") -> Any:

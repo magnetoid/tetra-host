@@ -1040,6 +1040,15 @@ def test_main_audit_csv_outputs_csv(monkeypatch, capsys):
     assert "tenant.approve" in out
 
 
+def test_audit_of_one_account(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert dict(request.url.params) == {"limit": "50", "offset": "0", "account": "acme"}
+        return httpx.Response(200, json={"events": [], "total": 0})
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["audit", "--account", "acme"]) == 0
+
+
 def test_audit_shows_the_team(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"events": [

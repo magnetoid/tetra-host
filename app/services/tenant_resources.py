@@ -14,6 +14,23 @@ from app.services.cloudflare import CloudflareZone
 from app.services.mailcow import MailcowAlias, MailcowDomain, MailcowMailbox
 
 
+async def resource_of(
+    session: AsyncSession, tenant_id: str | None, *, provider: str, resource_type: str, external_id: str
+) -> TenantResource | None:
+    """What the panel has about something that the team was let into: its own, or, since platform staff
+    are let into every account's, that of the account that has it. An event about it is that account's."""
+    rows = (await session.scalars(
+        select(TenantResource).where(
+            TenantResource.provider == provider, TenantResource.resource_type == resource_type,
+            TenantResource.external_id == external_id,
+        )
+    )).all()
+    own = next((row for row in rows if row.tenant_id == tenant_id), None)
+    if own is not None or not await TenantResourceFilter(session, tenant_id).is_platform():
+        return own
+    return rows[0] if rows else None
+
+
 class TenantResourceFilter:
     def __init__(self, session: AsyncSession, tenant_id: str | None) -> None:
         self.session = session

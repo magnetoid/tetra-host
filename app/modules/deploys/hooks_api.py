@@ -36,7 +36,7 @@ async def api_create_deploy_hook(
 ) -> DeployHookCreated:
     hook, secret = await DeployHooks(session, current_admin.tenant_id).create(
         payload.project, git_url=payload.git_url, ref=payload.ref, port=payload.port,
-        previews=payload.previews,
+        previews=payload.previews, by=current_admin,
     )
     return DeployHookCreated(
         id=hook.id, project=hook.project, ref=hook.ref, secret=secret,
@@ -71,7 +71,7 @@ async def api_delete_deploy_hook(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
-    removed = await DeployHooks(session, current_admin.tenant_id).delete(hook_id)
+    removed = await DeployHooks(session, current_admin.tenant_id).delete(hook_id, by=current_admin)
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Webhook not found.")
     return {"ok": True}
@@ -126,7 +126,7 @@ async def api_delete_preview(
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
     service = DeploysService(request)
-    removed = await service.delete_preview_for_tenant(current_admin.tenant_id, preview_id)
+    removed = await service.delete_preview_for_tenant(current_admin.tenant_id, preview_id, by=current_admin)
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview not found.")
     return {"ok": True}

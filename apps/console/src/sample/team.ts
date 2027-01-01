@@ -28,6 +28,8 @@ export function sampleTeam(now: Date): SampleTeam {
   })
   const actions: [string, string, string, string, number, string?][] = [
     ["ada@northlight.example", "app.pushes.on", "northlight/harbor-cafe-web", "previews", 12 * MINUTE],
+    ["ada@northlight.example", "auth.sign_in", "ada@northlight.example", "password and code, 203.0.113.7", 40 * MINUTE],
+    ["ada@northlight.example", "deploy.rollback", "northlight/atlas-docs-api", "", 90 * MINUTE, "Claude Code"],
     ["sam@northlight.example", "domain.add", "harbor-cafe.example", "", 2 * HOUR],
     ["ada@northlight.example", "app.variables.set", "northlight/atlas-docs-api", "SEARCH_URL", 5 * HOUR, "Claude Code"],
     ["jon@northlight.example", "environment.create", "northlight/atlas-docs/staging", "", 26 * HOUR],
@@ -36,7 +38,7 @@ export function sampleTeam(now: Date): SampleTeam {
     ["sam@northlight.example", "plugin.switch_on", "team/uptime", "", 75 * HOUR],
     ["jon@northlight.example", "app.restart", "northlight/field-notes-web", "", 100 * HOUR],
   ]
-  for (let i = 0; i < 40; i++) actions.push(["sam@northlight.example", "deploy.succeeded", "northlight/harbor-cafe-web", "", (120 + 6 * i) * HOUR])
+  for (let i = 0; i < 38; i++) actions.push(["sam@northlight.example", "deploy.succeeded", "northlight/harbor-cafe-web", "", (120 + 6 * i) * HOUR])
   return {
     name: "Northlight Studio",
     slug: "northlight",

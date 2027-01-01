@@ -7,11 +7,11 @@ from app.api.answers import project_of, when
 from app.api.deps import get_current_api_admin, require_plugin
 from app.db import DB_SESSION
 from app.models import AdminUser
-from app.models.audit import AuditEvent
 from app.modules.uptime.schemas import CreateUptimeMonitorRequest, UptimeMonitorSummary
-from app.services.project_links import project_slugs
+from app.services.audit import record
+from app.services.project_links import place_of, project_slugs
 from app.services.uptime import UptimeService
-from app.services.web_address import is_web_address
+from app.services.web_address import is_web_address, without_secrets
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("uptime"))])
 
@@ -60,10 +60,8 @@ async def api_create_monitor(
     monitor = await UptimeService(session).create(
         current_admin.tenant_id, name=body.name, url=url, project_id=project_id
     )
-    session.add(AuditEvent(
-        actor_email=current_admin.email, action="monitor.create", target=monitor.name
-    ))
-    await session.flush()
+    place = await place_of(session, monitor.tenant_id, project_id)
+    record(session, current_admin, "uptime.create", place, f"{monitor.name}, {without_secrets(url)}")
     return _uptime_summary(monitor, {project_id: body.project} if project_id else {})
 
 
@@ -73,13 +71,13 @@ async def api_delete_monitor(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
-    deleted = await UptimeService(session).delete(current_admin.tenant_id, monitor_id)
-    if not deleted:
+    service = UptimeService(session)
+    monitor = await service.get(current_admin.tenant_id, monitor_id)
+    if monitor is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Monitor not found.")
-    session.add(AuditEvent(
-        actor_email=current_admin.email, action="monitor.delete", target=monitor_id
-    ))
-    await session.flush()
+    await service.delete(monitor.tenant_id, monitor.id)
+    place = await place_of(session, monitor.tenant_id, monitor.project_id)
+    record(session, current_admin, "uptime.delete", place, monitor.name)
     return {"ok": True}
 
 

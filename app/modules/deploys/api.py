@@ -29,7 +29,7 @@ from app.modules.deploys.schemas import (
     ServiceReferenceTarget,
 )
 from app.modules.deploys.service import DeploysService
-from app.modules.deploys.variables import AppVariables
+from app.modules.deploys.variables import AppVariables, NewValue
 from app.modules.deploys.variables_seen import waiting
 from app.modules.workspaces.references import ServiceReferences, find_references
 from app.services.app_origin import app_origin, refuse_other_origins
@@ -80,7 +80,7 @@ async def api_redeploy(
 ) -> DeployStartResponse:
     """Build and deploy an app from Git again."""
     deployment_id = await DeploysService(request).deploy_again(
-        admin.tenant_id, project, commit=payload.commit, started_by=admin.full_name
+        admin.tenant_id, project, commit=payload.commit, by=admin
     )
     return DeployStartResponse(deployment_id=deployment_id)
 
@@ -112,7 +112,7 @@ async def api_update_app_settings(
     ):
         raise DockerEngineError(message="A preview uses the settings of its app.", code=409)
     config = await AppSettingsService(session).update(
-        admin.tenant_id, project, payload.model_dump(exclude_none=True)
+        admin.tenant_id, project, payload.model_dump(exclude_none=True), by=admin
     )
     return AppSettingsOut(**shown(config))
 
@@ -143,7 +143,7 @@ async def api_deploy_git(
     deployment_id = await service.start_deploy_for_tenant(
         current_admin.tenant_id,
         git_url=payload.git_url, ref=payload.ref, name=payload.name, port=payload.port,
-        environment_id=payload.environment_id, started_by=current_admin.full_name,
+        environment_id=payload.environment_id, by=current_admin,
     )
     return DeployStartResponse(deployment_id=deployment_id)
 
@@ -240,7 +240,7 @@ async def api_rollback_deploy(
     """Instant rollback: redeploy a prior successful deployment's image (no rebuild)."""
     service = DeploysService(request)
     new_id = await service.rollback_for_tenant(
-        current_admin.tenant_id, deployment_id, started_by=current_admin.full_name
+        current_admin.tenant_id, deployment_id, by=current_admin
     )
     return DeployStartResponse(deployment_id=new_id)
 
@@ -253,7 +253,7 @@ async def api_cancel_deploy(
 ) -> DeployStartResponse:
     """Cancel a queued or building deploy; the app keeps running its current version."""
     service = DeploysService(request)
-    status = await service.cancel_for_tenant(current_admin.tenant_id, deployment_id)
+    status = await service.cancel_for_tenant(current_admin.tenant_id, deployment_id, by=current_admin)
     return DeployStartResponse(deployment_id=deployment_id, status=status)
 
 
@@ -307,8 +307,8 @@ async def api_set_deploy_env(
     if not key:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Env var key is required.")
     variables = AppVariables(session, current_admin.tenant_id, project)
-    await variables.set(
-        key, payload.value, is_secret=payload.is_secret, is_build_time=payload.is_build_time
+    await variables.change(
+        [NewValue(key, payload.value, payload.is_secret, payload.is_build_time)], by=current_admin
     )
     return [_env_summary(row) for row in await variables.all()]
 
@@ -338,7 +338,7 @@ async def api_delete_deploy_env(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
-    removed = await AppVariables(session, current_admin.tenant_id, project).delete(key)
+    removed = await AppVariables(session, current_admin.tenant_id, project).delete(key, by=current_admin)
     if not removed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Env var not found.")
     return {"ok": True}

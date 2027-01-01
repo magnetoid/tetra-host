@@ -46,6 +46,12 @@ it("lists events with their team, and filters them", async () => {
   await download()
   expect(fetched).toHaveBeenLastCalledWith("/api/audit-export?actor=ada")
 
+  await userEvent.clear(screen.getByLabelText("Person"))
+  await userEvent.type(screen.getByLabelText("Account"), "northlight")
+  await userEvent.click(screen.getByRole("button", { name: "Filter" }))
+  expect(client).toHaveBeenCalledWith("/audit?limit=50&offset=0&account=northlight")
+  await waitFor(() => expect(screen.getByText("48 events")).toBeInTheDocument())
+
   await userEvent.click(screen.getByRole("button", { name: "Clear" }))
   await waitFor(() => expect(events()).toHaveLength(50))
   expect(screen.getByLabelText("Person")).toHaveValue("")

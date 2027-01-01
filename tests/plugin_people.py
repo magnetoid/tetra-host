@@ -4,10 +4,10 @@ import asyncio
 import os
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.db import session_scope
-from app.models import AdminUser, Tenant
+from app.models import AdminUser, AuditEvent, Tenant
 from app.modules.auth.service import AuthService
 from app.services.plugin_settings import change_plugin_settings
 
@@ -57,9 +57,10 @@ def sign_in(client, email: str, password: str = PASSWORD) -> dict[str, str]:
 
 
 def seed_people(client) -> SimpleNamespace:
-    """Request headers for everybody. ``platform`` is the bootstrap platform admin."""
+    """Request headers for everybody. ``platform`` is the bootstrap platform admin. That they signed
+    in isn't in the audit log, which begins with what a test does."""
     asyncio.run(_seed())
-    return SimpleNamespace(
+    people = SimpleNamespace(
         owner=sign_in(client, "owner@acme.example"),
         admin=sign_in(client, "admin@acme.example"),
         member=sign_in(client, "member@acme.example"),
@@ -68,3 +69,10 @@ def seed_people(client) -> SimpleNamespace:
             client, os.environ["ADMIN_BOOTSTRAP_EMAIL"], os.environ["ADMIN_BOOTSTRAP_PASSWORD"]
         ),
     )
+    asyncio.run(_forget_events())
+    return people
+
+
+async def _forget_events() -> None:
+    async with session_scope() as session:
+        await session.execute(delete(AuditEvent))

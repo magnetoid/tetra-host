@@ -17,7 +17,7 @@ from app.modules.deploys.variables_seen import Waiting, compare, seen, waiting, 
 from app.modules.workspaces.service import WorkspaceService
 from app.services import secrets
 from app.services.docker_engine import DockerEngineError
-from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
+from tests.deploy_fakes import FIRST, GIT, OLIVE, SECOND, deployment, first_deploy, host, settled  # noqa: F401
 from tests.plugin_people import seed_people, team_id
 from tests.test_deploy_volumes import disks, interrupted, keep, run  # noqa: F401
 
@@ -93,10 +93,10 @@ def test_what_is_changed_waits_until_it_is_deployed(client, host):  # noqa: F811
         await save(team, SIZE="xl")
         assert await ask(team) == WAIT
         async with session_scope() as session:
-            await AppVariables(session, team, "blog").delete("SIZE")
+            await AppVariables(session, team, "blog").delete("SIZE", by=OLIVE)
         assert await ask(team) == SAVED
         async with session_scope() as session:
-            await AppVariables(session, team, "blog").delete("COLOR")
+            await AppVariables(session, team, "blog").delete("COLOR", by=OLIVE)
         assert await ask(team) == WAIT
 
         await DeploysService(None).deploy_again(team, "blog", commit=FIRST)
@@ -226,7 +226,7 @@ def test_changes_are_only_applied_to_code_that_is_known(client, host):  # noqa: 
 
         async def reads_from(address):
             async with session_scope() as session:
-                await AppSettingsService(session).update(team, "blog", {"repository": address})
+                await AppSettingsService(session).update(team, "blog", {"repository": address}, by=OLIVE)
 
         await reads_from("https://github.com/example/shop.git")
         assert await ask(team) == Waiting(True, "", [])

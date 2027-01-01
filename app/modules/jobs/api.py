@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.answers import paginate, project_of, when
 from app.api.deps import get_current_api_admin, require_plugin
 from app.db import DB_SESSION
-from app.models import AdminUser
+from app.models import AdminUser, ScheduledJob
 from app.modules.jobs.schemas import (
     JobCreateRequest,
     JobRunSummary,
@@ -14,7 +14,8 @@ from app.modules.jobs.schemas import (
     ScheduledJobSummary,
 )
 from app.modules.jobs.service import JobsService
-from app.services.project_links import project_slugs
+from app.services.audit import record
+from app.services.project_links import place_of, project_slugs
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("cron"))])
 
@@ -27,6 +28,10 @@ def _job_summary(job, projects: dict[str, str] | None = None) -> ScheduledJobSum
         last_run_at=when(job.last_run_at),
         last_status=job.last_status, last_detail=job.last_detail,
     )
+
+
+async def _record(session: AsyncSession, admin: AdminUser, action: str, job: ScheduledJob, details: str) -> None:
+    record(session, admin, action, await place_of(session, job.tenant_id, job.project_id), details)
 
 
 @router.get("/jobs", response_model=list[ScheduledJobSummary])
@@ -54,6 +59,7 @@ async def api_create_job(
         name=payload.name, cron=payload.cron, url=payload.url, method=payload.method,
         project_id=project_id,
     )
+    await _record(session, current_admin, "cron.create", job, f"{job.name}, {job.cron}")
     return _job_summary(job, {project_id: payload.project} if project_id else {})
 
 
@@ -68,6 +74,7 @@ async def api_update_job(
         current_admin.tenant_id, job_id,
         cron=payload.cron, url=payload.url, method=payload.method, enabled=payload.enabled,
     )
+    await _record(session, current_admin, "cron.change", job, job.name)
     return _job_summary(job, await project_slugs(session, current_admin.tenant_id or ""))
 
 
@@ -77,7 +84,8 @@ async def api_delete_job(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(get_current_api_admin),
 ) -> dict[str, bool]:
-    await JobsService(session).delete(current_admin.tenant_id, job_id)
+    job = await JobsService(session).delete(current_admin.tenant_id, job_id)
+    await _record(session, current_admin, "cron.delete", job, job.name)
     return {"ok": True}
 
 

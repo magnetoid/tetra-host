@@ -48,6 +48,24 @@ test("an invitation works once", async ({ page, browser, team }) => {
   await elsewhere.close()
 })
 
+test("an owner sees who signed in, a member only their own", async ({ page, browser, team }) => {
+  const elsewhere = await browser.newContext()
+  const max = await elsewhere.newPage()
+  await max.goto("/activity")
+  await signIn(max, team.member)
+  await page.goto("/activity")
+  await signIn(page, team.owner)
+
+  const signedIn = (on: typeof page, name: string) =>
+    on.getByRole("main").getByRole("listitem").filter({ hasText: `${name} signed in (` })
+  await expect(signedIn(page, "Max Member").first()).toBeVisible()
+  await expect(signedIn(page, "Olive Owner").first()).toBeVisible()
+  await max.reload()
+  await expect(signedIn(max, "Max Member").first()).toBeVisible()
+  await expect(signedIn(max, "Olive Owner")).toHaveCount(0)
+  await elsewhere.close()
+})
+
 test("a platform admin makes an account and its owner starts in it", async ({ page, browser }) => {
   const mark = Date.now()
   const [name, ana, max] = [`Harbor Café ${mark}`, `ana@harbor-${mark}.example`, `max@harbor-${mark}.example`]

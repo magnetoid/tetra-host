@@ -79,13 +79,13 @@ export const liveApps = (store: Store) =>
   store.projects.reduce((n, p) => n + p.services.filter((s) => s.kind === "app" && s.env === "production").length, 0)
 
 /** Everybody's events, newest first. */
-function auditEvents(store: Store, action: string, actor: string): AuditEvent[] {
+function auditEvents(store: Store, action: string, actor: string, account: string): AuditEvent[] {
   const ofTeam = store.team.events.map((e): AuditEvent => ({
     actor_email: e.actor, action: e.action, target: e.target, details: e.details, created_at: e.at, team: store.team.name, through: e.through,
   }))
   const holds = (text: string, part: string) => text.toLowerCase().includes(part.trim().toLowerCase())
   return [...store.platform.events, ...ofTeam]
-    .filter((e) => holds(e.action, action) && holds(e.actor_email, actor))
+    .filter((e) => holds(e.action, action) && holds(e.actor_email, actor) && (!account || holds(e.team, account)))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
@@ -119,7 +119,7 @@ function overview(store: Store): PlatformOverview {
     revenue: { resale_total_usd: 0, margin_total_usd: 0, resale_30d_usd: 0, charges: 0 },
     ai: { credit_float_usd: sum("balance_usd"), spend_30d_usd: sum("spend_30d_usd"), requests_30d: sum("requests_30d") },
     pending_tenants: teams.filter((t) => t.status === "pending"),
-    recent_events: auditEvents(store, "", "").slice(0, 10),
+    recent_events: auditEvents(store, "", "", "").slice(0, 10),
   }
 }
 
@@ -181,11 +181,11 @@ export function platform(
   if (path === "GET audit") {
     const limit = Math.max(1, Math.min(Number(query("limit") ?? 50) || 1, 200))
     const offset = Math.max(0, Number(query("offset") ?? 0) || 0)
-    const events = auditEvents(store, query("action") ?? "", query("actor") ?? "")
+    const events = auditEvents(store, query("action") ?? "", query("actor") ?? "", query("account") ?? "")
     return ok({ events: events.slice(offset, offset + limit), total: events.length, limit, offset } satisfies AuditPage)
   }
 
-  if (path === "GET audit/export.csv") return ok(auditCsv(auditEvents(store, query("action") ?? "", query("actor") ?? "")))
+  if (path === "GET audit/export.csv") return ok(auditCsv(auditEvents(store, query("action") ?? "", query("actor") ?? "", query("account") ?? "")))
 
   if (path === "GET tenants") return ok(paged(p.teams))
   if (method === "POST" && parts[0] === "tenants" && parts.length === 3 && Object.hasOwn(NEXT, parts[2])) {

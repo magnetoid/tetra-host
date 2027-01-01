@@ -50,7 +50,10 @@ class SignInLimits:
     def __init__(self, limiter: InMemoryRateLimiter, settings: Settings, address: str) -> None:
         self._limiter = limiter
         self._settings = settings
-        self._address = _network(address)
+        # Where they come from, as it is counted and written into the audit log.
+        self.address = _network(address)
+        # Whether a wrong password or code was the last one allowed for now.
+        self.used_up = False
 
     @classmethod
     def of(cls, request: Request) -> SignInLimits:
@@ -62,7 +65,7 @@ class SignInLimits:
         """Around the check of a password. ``account`` is the email as it was typed, whether an
         account has it or not, so that the answer is the same for both."""
         held = [(
-            f"sign-in:address:{self._address}",
+            f"sign-in:address:{self.address}",
             self._settings.login_rate_limit_attempts,
             self._settings.login_rate_limit_window_seconds,
         )]
@@ -81,6 +84,7 @@ class SignInLimits:
     @asynccontextmanager
     async def _counted(self, limits: list[tuple[str, int, int]]) -> AsyncIterator[None]:
         counted: list[tuple[str, float]] = []
+        last = False
 
         async def give_back() -> None:
             for key, counted_at in counted:
@@ -94,10 +98,12 @@ class SignInLimits:
                 await give_back()
                 raise TooManyAttempts(decision.retry_after_seconds)
             counted.append((key, decision.counted_at))
+            last = last or decision.remaining == 0
         # Breaking off (CancelledError) isn't an Exception, so it stays counted.
         try:
             yield
         except WrongSecret:
+            self.used_up = self.used_up or last
             raise
         except Exception:
             await give_back()

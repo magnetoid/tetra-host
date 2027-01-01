@@ -221,7 +221,8 @@ async def restore_mailbox(
     try:
         async with session_scope() as own:
             at = f"of {aware(backup.created_at):%Y-%m-%d %H:%M} UTC" if backup else ""
-            record(own, admin, "mail.restore", address, f"{at}, made again" if password else at)
+            account = (await owners(own)).of(address) or None if everybody else None
+            record(own, admin, "mail.restore", address, f"{at}, made again" if password else at, account=account)
     except Exception:  # noqa: BLE001 — it has begun, and the password is shown only in this answer
         logger.exception("bringing back mail of %s isn't in the activity", address)
     return MailboxRestoreStarted(restore=MailboxRestoreOut.of(wanted, backup), password=password, note=note)

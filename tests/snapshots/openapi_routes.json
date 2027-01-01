@@ -678,6 +678,7 @@
     "operationId": "api_audit_log_api_v1_audit_get",
     "parameters": [
       "header:authorization",
+      "query:account",
       "query:action",
       "query:actor",
       "query:limit",
@@ -690,6 +691,7 @@
     "operationId": "api_audit_log_csv_api_v1_audit_export_csv_get",
     "parameters": [
       "header:authorization",
+      "query:account",
       "query:action",
       "query:actor"
     ],
@@ -2275,6 +2277,14 @@
     "parameters": [],
     "request": "object",
     "response": "AuthResponse"
+  },
+  "POST /api/v1/auth/logout": {
+    "operationId": "api_logout_api_v1_auth_logout_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "Done"
   },
   "POST /api/v1/auth/reset": {
     "operationId": "api_reset_password_api_v1_auth_reset_post",

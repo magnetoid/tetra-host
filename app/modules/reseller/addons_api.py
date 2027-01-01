@@ -17,6 +17,7 @@ from app.modules.reseller.schemas import (
     ZoneSubscriptionSummary,
 )
 from app.modules.reseller.service import ResellerService
+from app.services.audit import record
 
 router = APIRouter(prefix="/api/v1", tags=["api"], dependencies=[Depends(require_plugin("addons"))])
 
@@ -128,10 +129,14 @@ async def api_cf_activate_plan(
 ) -> ZoneSubscriptionSummary:
     """Activate/upgrade a tenant zone's paid Cloudflare plan (gated by provider actions)."""
     service = ResellerService(request)
+    # Asked first: after the change the panel has begun to write, and nobody else could meanwhile.
+    zone = await service.zone_name(zone_id)
     result = await service.activate_plan_for_tenant(
         session, current_admin.tenant_id, zone_id,
         payload.rate_plan_id, frequency=payload.frequency,
     )
+    account = await service.account_of(session, current_admin.tenant_id, zone_id)
+    record(session, current_admin, "cloudflare.plan", zone, payload.rate_plan_id, account=account)
     return _subscription_summary(result)
 
 
@@ -149,9 +154,12 @@ async def api_cf_activate_service(
 ) -> ServiceActivateResponse:
     """Activate a resellable Cloudflare service on a tenant zone (gated by provider actions)."""
     service = ResellerService(request)
+    zone = await service.zone_name(zone_id)
     out = await service.activate_service_for_tenant(
         session, current_admin.tenant_id, zone_id, service_key
     )
+    account = await service.account_of(session, current_admin.tenant_id, zone_id)
+    record(session, current_admin, "cloudflare.service", zone, service_key, account=account)
     return ServiceActivateResponse(
         service=str(out.get("service") or service_key),
         note=str(out.get("note") or ""),

@@ -29,13 +29,17 @@ from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
 from app.services.openrouter import MODE_DISABLED, MODE_GATEWAY, OpenRouterClient
 from app.services.plugin_settings import plugin_settings
-from app.services.tenant_resources import TenantResourceFilter
+from app.services.tenant_resources import TenantResourceFilter, resource_of
 from app.times import aware
 
 logger = logging.getLogger(__name__)
 
 # The metered AI-usage offering key (billing ledger + PricingRule override live under this).
 AI_USAGE_OFFERING = "ai.usage"
+
+
+def money(amount: float) -> str:
+    return f"${amount:.0f}" if amount == int(amount) else f"${amount:.2f}"
 
 
 class AiResellerService:
@@ -274,9 +278,18 @@ class AiResellerService:
             key_hash, limit=limit, limit_reset=limit_reset, disabled=disabled
         )
 
+    @staticmethod
+    async def key_of_tenant(session: AsyncSession, tenant_id: str | None, key_hash: str) -> TenantResource | None:
+        """What the panel has about a key. Platform admins may change one that it has nothing about."""
+        return await resource_of(
+            session, tenant_id, provider=PROVIDER_OPENROUTER, resource_type=RESOURCE_TYPE_AI_KEY,
+            external_id=key_hash,
+        )
+
     async def revoke_key_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, key_hash: str
-    ) -> None:
+    ) -> TenantResource | None:
+        """What the panel had about it."""
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
         try:
@@ -285,14 +298,8 @@ class AiResellerService:
             if exc.status_code != 404:
                 raise
             logger.info("OpenRouter key %s was already gone", key_hash)
-        existing = await session.scalar(
-            select(TenantResource).where(
-                TenantResource.tenant_id == tenant_id,
-                TenantResource.provider == PROVIDER_OPENROUTER,
-                TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
-                TenantResource.external_id == key_hash,
-            )
-        )
+        existing = await self.key_of_tenant(session, tenant_id, key_hash)
         if existing is not None:
             await session.delete(existing)
             await session.flush()
+        return existing
