@@ -93,6 +93,17 @@ def test_sums_say_the_same_as_single_views(shop, period):  # noqa: F811
     assert read(shop, period=period) == before
 
 
+@pytest.mark.parametrize("team", ["acme", "other"])
+def test_what_came_late_isnt_hidden_by_another_apps_sums(shop, team):  # noqa: F811
+    add("blog", view(DAY, "ada"), team=team)
+    asyncio.run(summing.add_up_days())
+    add("shop", view(3 * DAY, "bo", "/late", "", "RS"), view(HOUR, "cy"))
+    seen = read(shop, app="shop")
+    assert (seen["totals"]["pageviews"], labels(seen["pages"]), labels(seen["countries"])) == (
+        2, {"/late": 1, "/": 1}, {"RS": 1, "": 1}
+    )
+
+
 def test_a_year_comes_from_the_sums(shop):  # noqa: F811
     add("shop", *views(), view(200 * DAY, "ed", "/old", "", "FR"))
     asyncio.run(summing.add_up_days())

@@ -40,7 +40,7 @@ are in percent against the time as long before, without the running hour or day.
 The console draws it with shadcn/ui's elements, its chart with Recharts, which only these pages load.
 
 ## Consequences
-A million page views over 90 days take under a second on SQLite once added up. Narrowed down to a country or a
+A million page views over 90 days take a few seconds on SQLite once added up. Narrowed down to a country or a
 page they are read one by one, which takes far longer there, goes back 90 days, and leaves out requests, robots and speed,
 because those aren't known of a visitor.
 

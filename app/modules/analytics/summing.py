@@ -48,7 +48,7 @@ async def add_up_days() -> int:
                 AnalyticsDay, and_(AnalyticsDay.site_id == seen.c.site_id, AnalyticsDay.day == seen.c.day)
             )
             .where(func.coalesce(AnalyticsDay.pageviews, 0) != seen.c.pages)
-            # A report takes single views only since the newest day added up.
+            # So that a report has few days to read one by one when this is stopped halfway.
             .order_by(seen.c.day)
         )).all()
     for site, number in waiting:

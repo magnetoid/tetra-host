@@ -27,7 +27,7 @@ PARTS = {
 }
 _SHOWN = 50
 # More single page views than these take longer to read than anybody waits.
-NARROWED_AT_MOST = 200_000
+NARROWED_AT_MOST = 100_000
 COMPARED = ("visitors", "pageviews", "visits", "requests", "failed")
 
 

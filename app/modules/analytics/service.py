@@ -257,14 +257,16 @@ class AnalyticsService:
 
     async def _where(self, sites: list[str], span: Span, only: Only) -> tuple[int, list[Any]]:
         """Since when, and which, page views no sum has: all of a narrowed answer and of single hours, else
-        those since the newest day that was added up."""
+        those since the first one in a day of its app that wasn't added up."""
         start, rules = span.start, []
         if span.unit == DAY and not only:
-            newest = await self.session.scalar(select(func.max(AnalyticsDay.day)))
-            start = max(start, (newest or 0) * DAY)
             rules.append(~exists().where(
                 AnalyticsDay.site_id == PageView.site_id, AnalyticsDay.day == PageView.at // DAY
             ))
+            first = await self.session.scalar(select(func.min(PageView.at)).where(
+                PageView.site_id.in_(sites), PageView.at >= start, PageView.at < span.end, *rules
+            ))
+            start = span.end if first is None else first
         for column, wanted in (
             (PageView.path, only.page), (PageView.country, only.country), (PageView.device, only.device)
         ):
