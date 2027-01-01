@@ -1,5 +1,5 @@
 import type { AiApp } from "@/contract/ai-apps"
-import type { DnsRecord, ZoneSettings } from "@/contract/domains"
+import type { CloudflareAccount, DnsRecord, ZoneSettings } from "@/contract/domains"
 import type { Environment, KeptData, Service } from "@/contract/projects"
 
 import { sampleDatabases, type StoredDatabase } from "./databases"
