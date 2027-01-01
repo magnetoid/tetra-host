@@ -70,7 +70,8 @@ const SCREENS = {
 
 async function open(page: Page, path: string) {
   await page.goto(path)
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  // While a window is open, the page behind it is hidden from screen readers, and its heading from this.
+  await expect(page.getByRole("heading", { level: 1 }).or(page.getByRole("dialog")).first()).toBeVisible()
   // Cards load on their own.
   await expect(page.getByText("Loading", { exact: true })).toHaveCount(0)
 }
@@ -95,6 +96,11 @@ for (const theme of ["light", "dark"]) {
     })
   }
 }
+
+test("an app in the marketplace opens over the page", async ({ page }) => {
+  await open(page, SCREENS["An app in the marketplace"])
+  await expect(page.getByRole("dialog")).toBeVisible()
+})
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 740 } })

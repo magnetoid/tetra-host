@@ -83,6 +83,10 @@ function overPlan(mail: SampleMail, mailboxes: number, storageMb: number): Answe
   return null
 }
 
+/** The domain that a project has through an address of its app: www.shop.example brings shop.example,
+ *  and portal.shop.example only itself. */
+export const brings = (hostname: string) => hostname.replace(/^www\./, "")
+
 const zoneOf = (store: Store, domain: string) =>
   store.zones.filter((z) => domain === z.name || domain.endsWith(`.${z.name}`)).sort((a, b) => b.name.length - a.name.length)[0]
 
@@ -258,10 +262,10 @@ export function mail(store: Store, method: string, parts: string[], query: (name
 export function projectMail(store: Store, project: StoredProject, method: string, rest: string[]): Answer | null {
   const [name, action] = rest
   const { domains } = store.mail
-  // www.shop.example is on shop.example, and all mail there is the project's by itself.
+  // All mail on the domains that the project's addresses bring is the project's by itself.
   const openingOf = (its: boolean) => [...new Set(store.addresses
     .filter((a) => (a.project === project.slug) === its && a.step !== "waiting")
-    .map((a) => zoneOf(store, a.hostname)?.name ?? a.hostname))]
+    .map((a) => brings(a.hostname)))]
   const [opening, elsewhere] = [openingOf(true), openingOf(false)]
   const isOn = (domain: string, names: string[]) => names.some((n) => `.${domain}`.endsWith(`.${n}`))
   const opens = (domain: string) => isOn(domain, opening)
@@ -276,7 +280,7 @@ export function projectMail(store: Store, project: StoredProject, method: string
     return ok({
       domains: domains.filter(here).map((d) => view(d, !opens(d.name))),
       unlinked: domains.filter((d) => !here(d) && !isAnothers(d)).map((d) => view(d, false)),
-      canSetUp: opening.filter((n) => !n.startsWith("www.") && !domains.some((d) => d.name === n)).sort(),
+      canSetUp: opening.filter((n) => (zoneOf(store, n) || store.addresses.some((a) => a.hostname === n)) && !domains.some((d) => d.name === n)).sort(),
     } satisfies ProjectMail)
   }
   const domain = domains.find((d) => d.name === name?.toLowerCase())

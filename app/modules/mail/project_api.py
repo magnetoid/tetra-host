@@ -19,7 +19,7 @@ from app.models.tenant_resource import PROVIDER_MAILCOW, RESOURCE_TYPE_MAIL_DOMA
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
-from app.modules.domains.overview import registrable_guess
+from app.modules.domains.overview import brings
 from app.modules.mail.api import SILENT
 from app.modules.mail.service import MailService
 from app.services.audit import record
@@ -108,9 +108,9 @@ class ProjectMailService:
         )
 
     async def _opening(self, project_id: str) -> tuple[set[str], set[str], set[str]]:
-        """The domains that open the project's apps: www.shop.example is on shop.example. Those of
-        them where mail can be set up, which takes a zone or a proven address. And the domains that
-        open apps of the team's other projects."""
+        """The domains that open the project's apps (``brings``). Those of them where mail can be set
+        up, which takes a zone or a proven address. And the domains that open apps of the team's
+        other projects."""
         rows = await self.session.execute(
             select(Domain.hostname, Environment.project_id)
             .join(WorkspaceApp, WorkspaceApp.external_id == Domain.project)
@@ -123,18 +123,14 @@ class ProjectMailService:
         )
         domains, for_mail, elsewhere = set(), set(), set()
         for hostname, opens_in in rows:
-            try:
-                zone = await self.mail.teams_zone(self.session, self.team, hostname)
-            except ProviderAPIError:
-                zone = None
-            domain = zone.name if zone else registrable_guess(hostname)
+            domain = brings(hostname)
             if opens_in != project_id:
                 elsewhere.add(domain)
                 continue
             domains.add(domain)
-            # Mail is wanted on shop.example, not on www.shop.example.
-            if zone or not hostname.startswith("www."):
-                for_mail.add(zone.name if zone else hostname)
+            # Only www.shop.example was proven, so the rest of shop.example takes a zone.
+            if domain == hostname or await self._kept_here(domain):
+                for_mail.add(domain)
         return domains, for_mail, elsewhere
 
     async def listing(self, slug: str) -> ProjectMail:
