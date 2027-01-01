@@ -13,6 +13,7 @@ from app.db import session_scope
 from app.models import Deployment, TenantResource, WorkspaceApp
 from app.modules.apps import installing
 from app.modules.apps.installing import HIDDEN, Installation
+from app.modules.console.service import ConsoleService
 from app.services.app_catalog import AppTemplate
 from app.services.docker_engine import DockerEngine, DockerEngineError, Standing
 from tests.plugin_people import seed_people
@@ -295,6 +296,22 @@ def test_it_answers_at_once_and_says_how_it_goes(panel):
     done = panel.page()
     assert [s["state"] for s in done["steps"]] == ["done"] * 4 and done["liveAt"]
     assert done["message"] == "Installed from the marketplace" and not done["canRollBack"]
+
+
+def test_the_steps_and_the_log_of_an_answer_are_of_one_moment(panel, monkeypatch):
+    panel.id = panel.install(new_project="My Blog").json()["deployment_id"]
+    panel.until("ready")
+    ask = ConsoleService.preview_of
+
+    async def and_more_is_saved(self, stack):
+        """Between two questions of one page."""
+        step = {"name": "prepare", "state": "failed", "seconds": 1.0, "line": 0}
+        await installing.running.write_down(panel.id, ["the newest line"], steps=[step], status="error")
+        return await ask(self, stack)
+
+    monkeypatch.setattr(ConsoleService, "preview_of", and_more_is_saved)
+    now = panel.page()
+    assert (now["log"], now["status"], [s["state"] for s in now["steps"]]) == ("the newest line", "error", ["failed"])
 
 
 def test_one_that_fails_stays_with_its_log_and_can_be_tried_again(panel):
