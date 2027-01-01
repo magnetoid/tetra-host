@@ -115,7 +115,7 @@
           "order": 20,
           "description": "",
           "roles": [],
-          "for_git_apps": true,
+          "for_git_apps": false,
           "kind": "",
           "in_project": ""
         },

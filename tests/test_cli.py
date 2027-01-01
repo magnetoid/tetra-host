@@ -1707,9 +1707,32 @@ def test_an_app_is_installed_into_a_new_project(monkeypatch, capsys):
 
     monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
     assert main(["apps", "install", "ghost", "--new-project", "My Blog"]) == 0
-    assert bodies == [{"slug": "ghost", "new_project": "My Blog"}]
+    assert bodies == [{"slug": "ghost", "wait": False, "new_project": "My Blog"}]
     assert main(["apps", "install", "ghost", "--new-project", "My Blog", "--project", "site"]) != 0
     assert len(bodies) == 1
+
+
+@pytest.mark.parametrize("ended, code", [
+    ({"status": "ready", "error": ""}, 0), ({"status": "error", "error": "web keeps stopping."}, 1),
+])
+def test_an_installation_is_shown_while_it_goes_on(monkeypatch, capsys, ended, code):
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if path == "/apps/install":
+            return httpx.Response(200, json={
+                "ok": True, "message": "The installation has begun.", "project": "blog", "domain": "blog.test",
+                "deployment_id": "d1",
+            })
+        if path == "/deploys/d1/logs/stream":
+            return httpx.Response(200, text='event: log\ndata: "web Pulling"\n\n')
+        assert path == "/deploys/d1"
+        return httpx.Response(200, json=ended)
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["apps", "install", "ghost"]) == code
+    said = capsys.readouterr()
+    assert "web Pulling" in said.out
+    assert ("App installed." in said.out) == (code == 0) and ("web keeps stopping." in said.err) == (code == 1)
 
 
 def test_client_deploy_references_gets_targets():

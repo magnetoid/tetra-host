@@ -19,6 +19,7 @@ from app.services.app_catalog import AppTemplate
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.stack_names import stack_owner
 from tests.deploy_fakes import GIT, host, settled  # noqa: F401 (a fixture)
+from tests.installs import installs_are_quick  # noqa: F401
 from tests.kept_fakes import volumes  # noqa: F401 (a fixture)
 from tests.plugin_people import team_id
 from tests.test_console_projects import API, shop  # noqa: F401 (a fixture)
@@ -266,7 +267,7 @@ def test_a_template_that_doesnt_start_leaves_nothing(kept, volumes, monkeypatch)
     volumes.there = {}
     fail = True
 
-    async def up(self, project, compose_yaml, env=None):
+    async def up(self, project, compose_yaml, env=None, **_):
         volumes.there[f"{project}_data"] = project
         if fail:
             raise DockerEngineError("no such image", 502)

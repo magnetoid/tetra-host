@@ -36,7 +36,7 @@ from app.models import (
     WorkspaceProject,
 )
 from app.models.admin import ROLE_PLATFORM_ADMIN
-from app.models.deployment import STATUS_READY
+from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
 from app.models.team import TEAM_MANAGERS
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import (
@@ -526,7 +526,9 @@ class WorkspaceService:
             latest.setdefault((tenant_id, stack), "")
         rows = (
             await self.session.execute(
-                select(Deployment.tenant_id, Deployment.project, Deployment.domain, Deployment.status)
+                select(
+                    Deployment.tenant_id, Deployment.project, Deployment.domain, Deployment.status, Deployment.builder
+                )
                 .where(Deployment.removed_at.is_(None))
                 .order_by(Deployment.created_at)
             )
@@ -536,7 +538,12 @@ class WorkspaceService:
         removed = {
             (row.tenant_id, row.project) for row in rows if row.status == STATUS_READY
         } - latest.keys()
-        for tenant_id, stack, domain, _ in rows:
+        # Nothing is left of an app from the marketplace that couldn't be installed. It stays where somebody
+        # put it, but gets no project.
+        not_installed = {
+            (row.tenant_id, row.project) for row in rows if row.builder == BUILDER_TEMPLATE
+        } - removed - latest.keys()
+        for tenant_id, stack, domain, *_ in rows:
             key = (tenant_id, stack)
             if key not in removed:
                 latest[key] = domain or latest.get(key, "")
@@ -551,7 +558,7 @@ class WorkspaceService:
             if app is not None:
                 app.name, app.domain, app.kind = stack, domain or app.domain, KIND_APP
                 continue
-            if (tenant_id, stack) in known or is_being_installed(stack):
+            if (tenant_id, stack) in known or (tenant_id, stack) in not_installed or is_being_installed(stack):
                 continue  # Removed since the first question, or not there yet: its project would stay.
             # Nobody has put it anywhere yet, so it gets a project of its own.
             project = await self._ensure_project(tenant_id, stack, stack)

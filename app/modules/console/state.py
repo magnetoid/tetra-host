@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Deployment
 from app.models.deployment import (
+    BUILDER_TEMPLATE,
     KIND_ROLLBACK,
     STATUS_BUILDING,
     STATUS_CANCELLED,
@@ -33,6 +34,8 @@ STANDS_STILL = "Stands still since its backup"
 _FAILED = {
     "code": "Couldn't get the code", "build": "Build failed", "health": "Didn't start",
     "live": "Couldn't go live",
+    "prepare": "Couldn't be installed", "download": "Couldn't be downloaded",
+    "start": "Couldn't be started", "check": "Didn't keep running",
 }
 _WHY = {
     "variables": "A variable couldn't be filled in",
@@ -67,7 +70,7 @@ class Coming:
     """A deployment that waits or works."""
 
     deployment: str
-    # Until its image is built. A rollback builds none.
+    # Until its image is built. A rollback builds none, nor does an app from the marketplace.
     can_cancel: bool
 
 
@@ -206,6 +209,7 @@ async def read_histories(session: AsyncSession, team: str, stacks: Sequence[str]
         return (
             select(
                 Deployment.id, Deployment.project, Deployment.status, Deployment.steps, Deployment.kind,
+                Deployment.builder,
                 Deployment.created_at, Deployment.live_at, went.label("went"),
             )
             .join(ranked, ranked.c.id == Deployment.id)
@@ -220,7 +224,9 @@ async def read_histories(session: AsyncSession, team: str, stacks: Sequence[str]
     }
     live = {row.project: row for row in await session.execute(rows_of(first_of(went, went_live())))}
     coming = {
-        row.project: Coming(row.id, row.kind != KIND_ROLLBACK and not _is_built(row.steps))
+        row.project: Coming(
+            row.id, row.kind != KIND_ROLLBACK and row.builder != BUILDER_TEMPLATE and not _is_built(row.steps)
+        )
         for row in await session.execute(
             rows_of(first_of(Deployment.created_at, Deployment.status.in_((STATUS_QUEUED, STATUS_BUILDING))))
         )

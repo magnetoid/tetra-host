@@ -541,7 +541,7 @@ def test_git_deploy_over_quota_returns_402(client: TestClient, monkeypatch):
     async def fake_build(self, git_url, ref, *, project, on_line=None, **_):
         raise AssertionError("build should not be reached when quota is exceeded")
 
-    async def fake_deploy(self, project, compose_yaml, env=None):
+    async def fake_deploy(self, project, compose_yaml, env=None, **_):
         raise AssertionError("deploy should not be reached when quota is exceeded")
 
     monkeypatch.setattr("app.services.builder.Builder.build_from_git", fake_build)

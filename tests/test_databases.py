@@ -185,7 +185,7 @@ def engine_fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "database_backup_dir", str(tmp_path / "backups"))
     state: dict = {"deployed": {}, "removed": [], "networks": [], "restored": [], "fail_dump": False}
 
-    async def deploy_stack(self, project, compose, env=None):
+    async def deploy_stack(self, project, compose, env=None, **_):
         state["deployed"][project] = compose
         return {"ok": True, "project": project}
 
@@ -321,7 +321,7 @@ def test_others_can_save_while_a_database_starts(client, engine_fakes, monkeypat
         tenant_id = await _seed("acme")
         service = DatabasesService()
 
-        async def deploy_stack(self, project, compose, env=None):
+        async def deploy_stack(self, project, compose, env=None, **_):
             await somebody_else_saves()
             async with session_scope() as session:
                 [view] = await service.list_for_tenant(session, tenant_id)
@@ -351,7 +351,7 @@ def test_a_database_that_doesnt_start_leaves_nothing(client, engine_fakes, monke
         env = await _environment(tenant_id)
         began = asyncio.Event()
 
-        async def deploy_stack(self, project, compose, env=None):
+        async def deploy_stack(self, project, compose, env=None, **_):
             began.set()
             if how == "fails":
                 raise DockerEngineError("no such image", 502)
@@ -374,7 +374,7 @@ def test_a_database_that_doesnt_start_leaves_nothing(client, engine_fakes, monke
 def test_a_database_docker_cant_clear_stays_on_record(client, engine_fakes, monkeypatch):
     clear, tries = DockerEngine.remove_stack, []
 
-    async def deploy_stack(self, project, compose, env=None):
+    async def deploy_stack(self, project, compose, env=None, **_):
         raise DockerEngineError("no such image", 502)
 
     async def no_docker(self, project, *, volumes=False):
@@ -401,7 +401,7 @@ def test_a_database_docker_cant_clear_stays_on_record(client, engine_fakes, monk
 
 
 def test_a_database_cut_off_by_a_restart_is_taken_back(client, engine_fakes, monkeypatch):
-    async def deploy_stack(self, project, compose, env=None):
+    async def deploy_stack(self, project, compose, env=None, **_):
         raise asyncio.CancelledError
 
     async def killed(*_):

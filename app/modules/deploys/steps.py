@@ -4,13 +4,15 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-StepName = Literal["code", "build", "health", "live"]
+StepName = Literal["code", "build", "health", "live", "prepare", "download", "start", "check"]
 # Why a step failed, when it wasn't what the step is about.
 Why = Literal["", "variables", "restart"]
 
 ALL_STEPS: tuple[StepName, ...] = ("code", "build", "health", "live")
 # A rollback starts an image that is already there.
 ROLLBACK_STEPS: tuple[StepName, ...] = ("health", "live")
+# An app from the marketplace.
+INSTALL_STEPS: tuple[StepName, ...] = ("prepare", "download", "start", "check")
 
 
 class StepLog:

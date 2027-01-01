@@ -98,7 +98,7 @@ def engine_fakes(monkeypatch):
         await state["build_gate"].wait()
         return BuildResult(image=f"tetra-{project}:abc", builder="dockerfile", port=3000)
 
-    async def fake_deploy(self, project, compose_yaml, env=None):
+    async def fake_deploy(self, project, compose_yaml, env=None, **_):
         if state["deploy_gate"] is not None:
             await state["deploy_gate"].wait()
         state["deployed"].append(project)

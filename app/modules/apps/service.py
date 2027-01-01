@@ -15,10 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import Deployment, Environment, TenantResource, UnfinishedInstall
-from app.models.deployment import BUILDER_TEMPLATE, STATUS_READY
+from app.models import AdminUser, Deployment, Environment, TenantResource, UnfinishedInstall
+from app.models.deployment import BUILDER_TEMPLATE, STATUS_BUILDING
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.models.workspace import KIND_APP, WorkspaceApp
+from app.modules.apps.installing import Installation
 from app.modules.domains.service import DomainsService
 from app.modules.workspaces.service import WorkspaceService, never_mind
 from app.services import kept_data
@@ -29,6 +30,7 @@ from app.services.app_catalog import (
     refused_templates,
     render_service_vars,
 )
+from app.services.app_origin import app_origin
 from app.services.app_turns import (
     being_installed,
     button_works,
@@ -36,6 +38,7 @@ from app.services.app_turns import (
     refuse_while_installed,
     refuse_while_restored,
 )
+from app.services.audit import record
 from app.services.compose_guard import why_refused
 from app.services.compute import ComputeSample, parse_compute_samples
 from app.services.deployment_history import forget_app, is_being_deployed, remove_app_data
@@ -54,7 +57,6 @@ from app.services.removals import data_is_gone
 from app.services.shelf import not_yet
 from app.services.stack_names import stack_owner
 from app.services.tenant_resources import TenantResourceFilter
-from app.services.undo import undo
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +170,50 @@ class AppsService:
         name: str | None = None,
         domain: str | None = None,
         environment_id: str | None = None,
+        by: AdminUser | None = None,
+        wait: bool = True,
     ) -> dict:
+        """What can be refused is refused here. The rest goes on in the background, and its deployment
+        says how far it is. With ``wait`` this returns, or raises, when it has ended."""
+        work = await self._begin(
+            session, tenant_id, slug=slug, name=name, domain=domain, environment_id=environment_id, by=by
+        )
+        return await self._answer(work, environment_id or "", wait=wait)
+
+    async def install_into_new_project(
+        self, session: AsyncSession, tenant_id: str, project_name: str, *, actor: str,
+        slug: str, name: str | None = None, domain: str | None = None, by: AdminUser | None = None,
+        wait: bool = True,
+    ) -> dict:
+        """Installs it into a project made for it, which goes again when the app is refused. One that
+        fails later stays there, with why, and can be tried again."""
+        self._require_actions()
+        made = await WorkspaceService(session).start_project(tenant_id, name=project_name, actor=actor)
+        await session.commit()
+        try:
+            work = await self._begin(
+                session, tenant_id, slug=slug, name=name, domain=domain, environment_id=made.environment_id, by=by
+            )
+        except BaseException:
+            # What is open here would keep the undoing from saving.
+            await session.rollback()
+            await never_mind(made, actor=actor)
+            raise
+        return await self._answer(work, made.environment_id, wait=wait) | {"placed_in": made.slug}
+
+    @staticmethod
+    async def _answer(work: Installation, environment_id: str, *, wait: bool) -> dict:
+        if wait:
+            await work.finish()
+        return {
+            "ok": True, "project": work.project, "domain": work.domain, "deployment_id": work.deployment_id,
+            "environment_id": environment_id,
+        }
+
+    async def _begin(
+        self, session: AsyncSession, tenant_id: str | None, *, slug: str, name: str | None,
+        domain: str | None, environment_id: str | None, by: AdminUser | None,
+    ) -> Installation:
         self._require_actions()
         placement = await placement_environment(session, tenant_id, environment_id)
         template = await self.catalog.get_template(slug)
@@ -187,35 +232,18 @@ class AppsService:
 
         project = sanitize_project_name(name or slug)
         if is_being_installed(project):
+            if await stack_owner(session, project) == (tenant_id or ""):
+                refuse_while_installed(project)
             raise DockerEngineError(message=taken(project), code=409)
         with being_installed(project):
             return await self._install(
-                session, tenant_id, project, template, compose, domain=domain, placement=placement
+                session, tenant_id, project, template, compose, domain=domain, placement=placement, by=by
             )
-
-    async def install_into_new_project(
-        self, session: AsyncSession, tenant_id: str, project_name: str, *, actor: str,
-        slug: str, name: str | None = None, domain: str | None = None,
-    ) -> dict:
-        """Installs it into a project made for it, which goes again when the app is refused."""
-        self._require_actions()
-        made = await WorkspaceService(session).start_project(tenant_id, name=project_name, actor=actor)
-        await session.commit()
-        try:
-            result = await self.install_for_tenant(
-                session, tenant_id, slug=slug, name=name, domain=domain, environment_id=made.environment_id
-            )
-        except BaseException:
-            # What is open here would keep the undoing from saving.
-            await session.rollback()
-            await never_mind(made, actor=actor)
-            raise
-        return result | {"placed_in": made.slug}
 
     async def _install(
         self, session: AsyncSession, tenant_id: str | None, project: str, template: AppTemplate,
-        compose: str, *, domain: str | None, placement: Environment | None,
-    ) -> dict:
+        compose: str, *, domain: str | None, placement: Environment | None, by: AdminUser | None,
+    ) -> Installation:
         await ensure_stack_name_free(session, tenant_id, project, verb="installed")
         await ensure_nothing_there(self.engine, tenant_id, project)
         # An app removed before the panel remembered what is left. Whose it was, nobody can say.
@@ -252,55 +280,29 @@ class AppsService:
             )
         )
         session.add(UnfinishedInstall(record_id=reserved, kind=KIND_APP))
+        work = Installation(
+            self.engine, tenant_id=tenant_id, project=project, template=template, compose=compose, env=env,
+            domain=resolved_domain, record_id=reserved, take_back=lambda: self.take_back(tenant_id, project),
+        )
+        # What was tried under this name before isn't its history.
+        await forget_app(session, tenant_id, project)
+        # builder="app" marks it as an app from the marketplace: no git fields, no rollback.
+        deployment = Deployment(
+            tenant_id=tenant_id or "", project=project, status=STATUS_BUILDING, builder=BUILDER_TEMPLATE,
+            image=template.slug, domain=resolved_domain,
+            port=int(template.port) if str(template.port).isdigit() else 0,
+            started_by=(by.full_name or by.email) if by else "",
+            steps=work.steps.view(), log="\n".join(work.log),
+        )
+        session.add(deployment)
+        await session.flush()
+        work.deployment_id = deployment.id
+        if by is not None:
+            record(session, by, "app.install", project, template.slug)
         # Images can take minutes to come, and nobody else can save anything while this is open.
         await session.commit()
-
-        logger.info(
-            "installing app '%s' from template '%s' (tenant %s)", project, template.slug, tenant_id
-        )
-        try:
-            await self.engine.deploy_public_stack(project, compose, env)
-            try:
-                await self._record_install(session, tenant_id, project, template, resolved_domain, reserved)
-            except BaseException:
-                # What is open here would keep the undoing from saving.
-                await session.rollback()
-                raise
-        except BaseException:
-            # Release the reservation so a failed install leaves no orphan slot. Everything is
-            # caught (not just DockerEngineError), also that the request was cancelled.
-            logger.exception("app install failed for '%s' — releasing quota reservation", project)
-            await undo(project, lambda: self.take_back(tenant_id, project))
-            raise
-
-        logger.info("app '%s' installed (domain %s)", project, resolved_domain or "none")
-        return {"ok": True, "project": project, "domain": resolved_domain}
-
-    @staticmethod
-    async def _record_install(
-        session: AsyncSession, tenant_id: str | None, project: str, template: AppTemplate,
-        domain: str, reserved: str,
-    ) -> None:
-        """Record the install as a Deployment so it appears in the deployments history alongside
-        git deploys. builder="app" marks it as a marketplace/compose install (no git fields, no
-        rollback); the stack came up, so it's ready. Saved at once: until then it counts as
-        unfinished, and a restart would take it back."""
-        await forget_app(session, tenant_id, project)
-        live_line = f"✓ live at https://{domain}" if domain else "✓ running"
-        session.add(
-            Deployment(
-                tenant_id=tenant_id or "",
-                project=project,
-                status=STATUS_READY,
-                builder=BUILDER_TEMPLATE,
-                image=template.slug,
-                domain=domain,
-                port=int(template.port) if str(template.port).isdigit() else 0,
-                log=f"→ installing {template.name}\n{live_line}",
-            )
-        )
-        await session.execute(delete(UnfinishedInstall).where(UnfinishedInstall.record_id == reserved))
-        await session.commit()
+        await work.begin()
+        return work
 
     async def take_back(self, tenant_id: str | None, project: str) -> None:
         """Off the server first: the name is only free once nothing is left under it. What it wrote was
@@ -319,11 +321,13 @@ class AppsService:
                 )
             )
             await QuotaService(session, tenant_id or "").release(project)
-            await session.execute(
-                delete(WorkspaceApp).where(
-                    WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
+            # One whose installation is on record stays in its project, with the log that says why.
+            if await app_origin(session, tenant_id, project) is None:
+                await session.execute(
+                    delete(WorkspaceApp).where(
+                        WorkspaceApp.tenant_id == (tenant_id or ""), WorkspaceApp.external_id == project
+                    )
                 )
-            )
 
     async def control_for_tenant(
         self, session: AsyncSession, tenant_id: str | None, project: str, action: str
@@ -420,7 +424,7 @@ class AppsService:
             await quota.wait_turn()
         # What was deployed while Docker worked waits for this, and ends. A template or an import that
         # took the name doesn't.
-        if not await is_being_deployed(session, tenant_id, project):
+        if is_being_installed(project) or not await is_being_deployed(session, tenant_id, project):
             await self._refuse_on_record(session, tenant_id, project)
         await quota.release(project)
         await remove_app_data(session, tenant_id, project)

@@ -135,8 +135,14 @@ def cmd_apps_install(args: argparse.Namespace) -> int:
     client = panel.client()
     result = client.apps_install(
         args.slug, name=args.name, domain=args.domain,
-        environment_id=panel.placement(client, args), new_project=args.new_project,
+        environment_id=panel.placement(client, args), new_project=args.new_project, wait=False,
     )
+    # A panel from before this was followed answers when it is done, without one.
+    if deployment_id := result.get("deployment_id") if isinstance(result, dict) else "":
+        ended = panel.follow_deployment(client, deployment_id)
+        if ended["status"] != "ready":
+            return die(ended.get("error") or "the installation failed")
+        result["message"] = "App installed."
     project = result.get("project", "") if isinstance(result, dict) else ""
     print(c("✓", "32") + f" {result.get('message', 'installed') if isinstance(result, dict) else 'installed'}"
           + (f"  project={project}" if project else ""))
