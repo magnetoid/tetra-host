@@ -3,7 +3,9 @@
 import Link from "next/link"
 import { useRef, useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
 /** `signIn` is the way back, with where the person was going. */
@@ -48,11 +50,10 @@ export function ForgotForm({ signIn = "/auth/login" }: { signIn?: string }) {
   return (
     <form method="post" noValidate onSubmit={ask} className="grid gap-[18px]">
       <p className="text-muted-foreground">Enter the address you sign in with, and we send you a link for a new password.</p>
-      <div className="grid gap-1.5">
-        <label htmlFor="email" className="font-medium">Email</label>
-        <Input id="email" name="email" type="email" autoComplete="username" autoFocus required />
-      </div>
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Field label="Email" id="email">
+        <Input name="email" type="email" autoComplete="username" autoFocus required />
+      </Field>
+      <Problem>{problem}</Problem>
       <Button type="submit" variant="primary" disabled={busy}>Send the link</Button>
       <p><Link href={signIn} className="text-link underline">Back to sign in</Link></p>
     </form>

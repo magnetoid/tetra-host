@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type Ref } from "react"
 import { toast } from "sonner"
 
 import { useDeploymentAction } from "@/components/project/use-deployment-action"
+import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { Deployment } from "@/contract/projects"
@@ -115,29 +116,26 @@ export function DeploymentDetail({
       </div>
       <Steps deployment={d} />
       {d.failure && (
-        <div className="mb-4 rounded-lg bg-status-err-soft px-3.5 py-2.5">
-          <p className="font-medium">{d.failure.title}</p>
-          <p>
-            {d.failure.advice}{" "}
-            {!liveId
-              ? "Nothing is online yet."
-              : live
-              ? env === "production" ? "It stays up, so visitors see this version." : "It stays up."
-              : d.steps.some((s) => s.name === "live" && s.state === "failed")
-              ? "The old version may have stopped. Open the site to check."
-              : env === "production" ? "Visitors still see the old version." : "The old version is still running."}
-          </p>
-        </div>
+        <Alert tone="error" title={d.failure.title} className="mb-4">
+          {d.failure.advice}{" "}
+          {!liveId
+            ? "Nothing is online yet."
+            : live
+            ? env === "production" ? "It stays up, so visitors see this version." : "It stays up."
+            : d.steps.some((s) => s.name === "live" && s.state === "failed")
+            ? "The old version may have stopped. Open the site to check."
+            : env === "production" ? "Visitors still see the old version." : "The old version is still running."}
+        </Alert>
       )}
       {gone && (
-        <p role="alert" className="mb-3 text-status-warn">
+        <Alert tone="warn" live="alert" className="mb-3">
           This deployment no longer exists. Its app may have been removed.
-        </p>
+        </Alert>
       )}
       {lost && running && !gone && (
-        <p role="alert" className="mb-3 text-status-warn">
+        <Alert tone="warn" live="alert" className="mb-3">
           Connection lost. Trying again.
-        </p>
+        </Alert>
       )}
       <Log key={d.id} deployment={d} />
     </section>

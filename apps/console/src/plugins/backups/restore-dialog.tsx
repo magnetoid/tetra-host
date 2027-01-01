@@ -5,6 +5,7 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Backup } from "@/contract/backups"
 import { api, reasonOf } from "@/lib/api-client"
@@ -43,10 +44,9 @@ export function RestoreDialog({ backup, onClose }: { backup: Backup; onClose: ()
       onClose={onClose}
     >
       {backup.note && <p className="mt-3 text-status-warn">{backup.note}</p>}
-      <label className="mt-4 grid gap-1.5 wrap-anywhere">
-        {`Type ${app} to confirm`}
+      <Field label={<>{`Type ${app} to confirm`}</>} className="mt-4 wrap-anywhere">
         <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
-      </label>
+      </Field>
     </ConfirmDialog>
   )
 }

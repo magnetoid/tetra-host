@@ -1,10 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useState, type KeyboardEvent } from "react"
+import { useState, type KeyboardEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { AccountMade, NewAccountInput, OwnerLink } from "@/contract/accounts"
@@ -28,7 +30,6 @@ export function NewAccount({ plans }: { plans: Plan[] }) {
 }
 
 function Form({ plans, onClose, onMade }: { plans: Plan[]; onClose: () => void; onMade: (made: AccountMade) => void }) {
-  const id = useId()
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [plan, setPlan] = useState((plans.find((p) => p.is_default) ?? plans[0])?.key ?? "")
@@ -55,26 +56,23 @@ function Form({ plans, onClose, onMade }: { plans: Plan[]; onClose: () => void; 
     <ConfirmDialog open title="New account" text="You get a link to send to its owner. They choose their own name and password."
       confirm="Make account" disabled={!ready} onConfirm={make} onClose={onClose}>
       <div className="mt-4 grid gap-4">
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-name`} className="text-[13px] font-medium">Name</label>
-          <Input id={`${id}-name`} value={name} maxLength={120} autoFocus autoComplete="off" onKeyDown={onKeyDown}
+        <Field label="Name">
+          <Input value={name} maxLength={120} autoFocus autoComplete="off" onKeyDown={onKeyDown}
             onChange={(event) => setName(event.target.value)} />
-        </div>
+        </Field>
         {plans.length > 0 && (
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-plan`} className="text-[13px] font-medium">Plan</label>
-            <Select id={`${id}-plan`} value={plan} onChange={(event) => setPlan(event.target.value)}>
+          <Field label="Plan">
+            <Select value={plan} onChange={(event) => setPlan(event.target.value)}>
               {plans.map((p) => <option key={p.id} value={p.key}>{p.name}</option>)}
             </Select>
-          </div>
+          </Field>
         )}
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-email`} className="text-[13px] font-medium">{"Owner's email"}</label>
-          <Input id={`${id}-email`} type="email" value={email} autoComplete="off" spellCheck={false} onKeyDown={onKeyDown}
+        <Field label={"Owner's email"}>
+          <Input type="email" value={email} autoComplete="off" spellCheck={false} onKeyDown={onKeyDown}
             onChange={(event) => setEmail(event.target.value)} />
-        </div>
+        </Field>
       </div>
-      {problem && <p role="alert" className="mt-3 wrap-anywhere text-status-err">{problem}</p>}
+      <Problem className="mt-3">{problem}</Problem>
     </ConfirmDialog>
   )
 }

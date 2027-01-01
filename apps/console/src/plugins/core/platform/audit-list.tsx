@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Empty } from "@/components/ui/empty"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Cell, Row, Table } from "@/components/ui/table"
 import type { AuditPage } from "@/contract/platform"
@@ -71,18 +72,15 @@ export function AuditList({ first }: { first: AuditPage }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2.5">
-        <label className="grid min-w-[180px] flex-1 gap-1.5">
-          Action
+        <Field label="Action" className="min-w-[180px] flex-1">
           <Input value={typed.action} placeholder="tenant.approve" onChange={(event) => setTyped({ ...typed, action: event.target.value })} />
-        </label>
-        <label className="grid min-w-[180px] flex-1 gap-1.5">
-          Person
+        </Field>
+        <Field label="Person" className="min-w-[180px] flex-1">
           <Input value={typed.actor} placeholder="name@example.com" onChange={(event) => setTyped({ ...typed, actor: event.target.value })} />
-        </label>
-        <label className="grid min-w-[180px] flex-1 gap-1.5">
-          Account
+        </Field>
+        <Field label="Account" className="min-w-[180px] flex-1">
           <Input value={typed.account} placeholder="Northlight Studio" onChange={(event) => setTyped({ ...typed, account: event.target.value })} />
-        </label>
+        </Field>
         <Button type="submit" disabled={busy}>Filter</Button>
         {isSet(filter) && <Button onClick={clear} disabled={busy}>Clear</Button>}
       </form>

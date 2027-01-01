@@ -57,6 +57,25 @@ screen readers.
 - A tooltip only repeats what is said elsewhere, because a phone doesn't show it.
 - A `Table` without room for its columns turns each row into a small block, so nothing needs scrolling sideways.
 
+### Forms, windows and notices
+
+A control stands in a `Field`, which gives it its name, help and problem, for screen readers too:
+
+```tsx
+<form noValidate onSubmit={save} className="grid max-w-[560px] gap-[18px]">
+  <Field label="Name" optional help="Shown to your team."><Input value={name} onChange={…} /></Field>
+  <Field label="Size in GB"><InputGroup end="GB"><Input type="number" … /></InputGroup></Field>
+  <Checkbox label="Read only" about="It can't change anything." checked={…} onChange={…} />
+  <Problem>{problem}</Problem>
+  <div><Button type="submit" variant="primary" disabled={busy}>Save</Button></div>
+</form>
+```
+
+One `Field` holds one control; a second one in it needs an `aria-label`. `RadioGroup` is for a few choices that are all in
+sight, `SwitchField` for what counts at once or belongs to a setting, `Dialog` and `ConfirmDialog` for windows, `Alert` for a
+notice on the page, and `Problem` for what went wrong with what somebody just did. `src/components/ui/made-of-ours.test.ts`
+fails when a screen makes one of these by hand.
+
 ## Motion
 
 Everything that moves follows a few rules, so that it stays quick and nobody is left out:

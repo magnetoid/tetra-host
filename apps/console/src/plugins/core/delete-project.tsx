@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { api, reasonOf } from "@/lib/api-client"
 import { ApiError } from "@/lib/errors"
@@ -71,15 +72,14 @@ export function DeleteProject({ slug, name, services }: { slug: string; name: st
         onConfirm={remove}
         onClose={() => setAsking(false)}
       >
-        <label className="mt-4 grid gap-1.5 wrap-anywhere">
-          Type {name} to confirm
+        <Field label={<>Type {name} to confirm</>} className="mt-4 wrap-anywhere">
           <Input
             value={typed}
             autoComplete="off"
             onChange={(event) => setTyped(event.target.value)}
             onKeyDown={(event) => event.key === "Enter" && void remove()}
           />
-        </label>
+        </Field>
       </ConfirmDialog>
     </section>
   )

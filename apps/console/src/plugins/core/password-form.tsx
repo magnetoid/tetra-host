@@ -1,16 +1,17 @@
 "use client"
 
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { api, reasonOf } from "@/lib/api-client"
 
 const EMPTY = { current: "", next: "", again: "" }
 
 export function PasswordForm() {
-  const id = useId()
   const [typed, setTyped] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -33,16 +34,14 @@ export function PasswordForm() {
   }
 
   const field = (name: keyof typeof EMPTY, label: string, autoComplete: string) => (
-    <div className="grid gap-1.5">
-      <label htmlFor={`${id}-${name}`} className="font-medium">{label}</label>
+    <Field label={label}>
       <Input
-        id={`${id}-${name}`}
         type="password"
         autoComplete={autoComplete}
         value={typed[name]}
         onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
       />
-    </div>
+    </Field>
   )
   return (
     <form noValidate onSubmit={change} className="grid max-w-[560px] gap-[18px]">
@@ -53,7 +52,7 @@ export function PasswordForm() {
         At least 10 characters. A new password signs you out on every other device. Your API keys keep working until you
         end them.
       </p>
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div>
         <Button type="submit" variant="primary" disabled={busy || !typed.current || !typed.next || !typed.again}>
           {busy ? "Changing…" : "Change password"}

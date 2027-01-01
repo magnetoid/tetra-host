@@ -5,7 +5,9 @@ import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/choice"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ShownOnce } from "@/components/ui/shown-once"
 import { EVENTS, type Webhook, type WebhookCreated, type WebhookTest } from "@/contract/account"
@@ -89,29 +91,21 @@ export function WebhooksManager({ hooks }: { hooks: Webhook[] }) {
       <form onSubmit={add} aria-labelledby="new-hook" className="grid gap-3">
         <h3 id="new-hook" className="font-semibold">Add a webhook</h3>
         <div className="flex flex-wrap items-end gap-2.5">
-          <label className="grid min-w-[180px] flex-1 gap-1.5">
-            Name
+          <Field label="Name" className="min-w-[180px] flex-1">
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Team chat" />
-          </label>
-          <label className="grid min-w-[260px] flex-[2] gap-1.5">
-            Address
+          </Field>
+          <Field label="Address" className="min-w-[260px] flex-[2]">
             <Input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" />
-          </label>
+          </Field>
         </div>
-        <fieldset className="grid gap-1.5">
-          <legend className="mb-1.5">When</legend>
+        <FieldSet legend="When">
           {EVENTS.map((e) => (
-            <label key={e.key} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={picked.includes(e.key)}
-                onChange={(event) => setPicked(event.target.checked ? [...picked, e.key] : picked.filter((k) => k !== e.key))}
-              />
-              {e.label}
-            </label>
+            <Checkbox
+              key={e.key} label={e.label} checked={picked.includes(e.key)}
+              onChange={(event) => setPicked(event.target.checked ? [...picked, e.key] : picked.filter((k) => k !== e.key))}
+            />
           ))}
-        </fieldset>
+        </FieldSet>
         <div>
           <Button type="submit" variant="primary" disabled={busy || !url.trim() || picked.length === 0}>Add webhook</Button>
         </div>

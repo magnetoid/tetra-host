@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/ui/copy-button"
 import type { MailDomainDetail, MailRecordCheck, RecordsAdded } from "@/contract/mail"
@@ -76,7 +77,7 @@ export function MailRecords({
           ? "This domain's DNS is kept here, so the missing records can be added for you."
           : `Add these records where you keep the DNS of ${domain}. It can take an hour before they count.`}
       </p>
-      {problem && <p role="alert" className="mb-3 text-status-err">{problem}</p>}
+      <Problem className="mb-3">{problem}</Problem>
       <ul aria-labelledby="mail-dns" className="border-t border-border">
         {records.map((r) => {
           const state = stateOf(r)

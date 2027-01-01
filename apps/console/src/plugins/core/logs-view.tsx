@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -62,7 +63,7 @@ export function LogsView({ path, name = "logs", level }: { path: string; name?: 
   const most = step === AMOUNTS.length - 1
   return (
     <>
-      {problem && <p role="alert" className="mb-3 wrap-anywhere text-status-warn">{problem}</p>}
+      {problem && <Alert tone="warn" live="alert" className="mb-3">{problem}</Alert>}
       <LogPanel
         label="Output"
         name={name}

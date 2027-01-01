@@ -15,6 +15,7 @@ import { NewMenu } from "@/components/shell/new-menu"
 import { PageHeader } from "@/components/shell/page-header"
 import { Button } from "@/components/ui/button"
 import { Empty } from "@/components/ui/empty"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { PeriodNav } from "@/components/ui/period-nav"
 import { Select } from "@/components/ui/select"
@@ -87,13 +88,12 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
             <div className="mb-8">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <PeriodNav href={by ? `${path}?sort=${by.segment}` : path} period={period} periods={USAGE_PERIODS} />
-                <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                  Sort by
+                <Field label="Sort by" className="flex items-center gap-2 text-[13px] text-muted-foreground *:font-normal">
                   <Select value={by?.segment ?? "name"} className="text-foreground" onChange={(event) => sortBy(event.target.value)}>
                     <option value="name">Name</option>
                     {columns.map((column) => <option key={column.segment} value={column.segment}>{column.label}</option>)}
                   </Select>
-                </label>
+                </Field>
               </div>
               <NumberTotals columns={columns} />
             </div>

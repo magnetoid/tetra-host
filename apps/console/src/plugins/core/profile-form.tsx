@@ -1,10 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Me } from "@/contract/account"
 import { api, reasonOf } from "@/lib/api-client"
@@ -12,7 +14,6 @@ import { api, reasonOf } from "@/lib/api-client"
 /** Your name and email. Another email needs your password, because whoever holds it can sign in. */
 export function ProfileForm({ name, email }: { name: string; email: string }) {
   const router = useRouter()
-  const id = useId()
   const [saved, setSaved] = useState({ name, email })
   const [typed, setTyped] = useState({ name, email, password: "" })
   const [busy, setBusy] = useState(false)
@@ -43,36 +44,27 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
 
   return (
     <form noValidate onSubmit={save} className="grid max-w-[560px] gap-[18px]">
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name</label>
+      <Field label="Name">
         <Input
-          id={`${id}-name`} autoComplete="name" value={typed.name} disabled={busy}
+          autoComplete="name" value={typed.name} disabled={busy}
           onChange={(event) => setTyped({ ...typed, name: event.target.value })}
         />
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-email`} className="font-medium">Email</label>
+      </Field>
+      <Field label="Email" help="You sign in with it, and mail from the panel goes there.">
         <Input
-          id={`${id}-email`} type="email" autoComplete="email" value={typed.email} disabled={busy}
-          aria-describedby={`${id}-email-help`}
+          type="email" autoComplete="email" value={typed.email} disabled={busy}
           onChange={(event) => setTyped({ ...typed, email: event.target.value })}
         />
-        <p id={`${id}-email-help`} className="text-[13px] text-muted-foreground">
-          You sign in with it, and mail from the panel goes there.
-        </p>
-      </div>
+      </Field>
       {newEmail && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-password`} className="font-medium">Your current password</label>
+        <Field label="Your current password" help="Only needed to change your email.">
           <Input
-            id={`${id}-password`} type="password" autoComplete="current-password" value={typed.password} disabled={busy}
-            aria-describedby={`${id}-password-help`}
+            type="password" autoComplete="current-password" value={typed.password} disabled={busy}
             onChange={(event) => setTyped({ ...typed, password: event.target.value })}
           />
-          <p id={`${id}-password-help`} className="text-[13px] text-muted-foreground">Only needed to change your email.</p>
-        </div>
+        </Field>
       )}
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div>
         <Button type="submit" variant="primary" disabled={same || busy || (newEmail && !typed.password)}>Save changes</Button>
       </div>

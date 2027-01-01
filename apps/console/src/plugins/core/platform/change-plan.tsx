@@ -1,11 +1,13 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import type { AccountRow } from "@/contract/accounts"
 import type { TeamPlanInput } from "@/contract/platform"
@@ -32,7 +34,6 @@ export function ChangePlan({ account, plans }: { account: Account; plans: Plan[]
 
 function Choice({ account, plans, onClose }: { account: Account; plans: Plan[]; onClose: () => void }) {
   const router = useRouter()
-  const id = useId()
   const now = plans.some((plan) => plan.key === account.plan_key) ? account.plan_key : ""
   const [chosen, setChosen] = useState(now)
   const [busy, setBusy] = useState(false)
@@ -59,13 +60,14 @@ function Choice({ account, plans, onClose }: { account: Account; plans: Plan[]; 
       text="The new limits count at once. Apps it already has keep their memory and vCPU."
       confirm={problem?.over ? "Change anyway" : "Change plan"} disabled={busy || chosen === now}
       onConfirm={send} onClose={onClose}>
-      <label htmlFor={id} className="mt-4 mb-1.5 block text-[13px] font-medium">Plan</label>
-      <Select id={id} className="w-full" value={chosen} disabled={busy}
-        onChange={(event) => { setChosen(event.target.value); setProblem(null) }}>
-        {now === "" && <option value="" disabled>Choose a plan</option>}
-        {plans.map((plan) => <option key={plan.id} value={plan.key}>{about(plan)}</option>)}
-      </Select>
-      {problem && <p role="alert" className="mt-3 wrap-anywhere text-status-err">{problem.text}</p>}
+      <Field label="Plan" className="mt-4">
+        <Select value={chosen} disabled={busy}
+          onChange={(event) => { setChosen(event.target.value); setProblem(null) }}>
+          {now === "" && <option value="" disabled>Choose a plan</option>}
+          {plans.map((plan) => <option key={plan.id} value={plan.key}>{about(plan)}</option>)}
+        </Select>
+      </Field>
+      <Problem className="mt-3">{problem?.text}</Problem>
     </ConfirmDialog>
   )
 }

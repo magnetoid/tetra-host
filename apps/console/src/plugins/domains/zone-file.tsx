@@ -1,9 +1,12 @@
 "use client"
 
-import { useId, useState, type ChangeEvent, type FormEvent } from "react"
+import { useState, type ChangeEvent, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { api, reasonOf } from "@/lib/api-client"
 
@@ -23,7 +26,6 @@ export function ZoneFile({
   onImport: (bind: string) => Promise<string | null>
   onClose: () => void
 }) {
-  const id = useId()
   const [text, setText] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -63,20 +65,18 @@ export function ZoneFile({
       </div>
       {canChange && (
         <form noValidate onSubmit={add} className="mt-5 grid gap-3.5 border-t border-border pt-4">
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-file`} className="font-medium">Add records from a file</label>
-            <input id={`${id}-file`} type="file" accept=".txt,.zone,.db,text/plain" onChange={pick} className="max-w-full text-[13px]" />
-          </div>
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-text`} className="font-medium">Or paste it</label>
-            <Textarea id={`${id}-text`} value={text} rows={6} onChange={(event) => setText(event.target.value)} />
-          </div>
+          <Field label="Add records from a file">
+            <Input type="file" accept=".txt,.zone,.db,text/plain" onChange={pick} className="py-1.5 text-[13px] file:mr-3 file:border-0 file:bg-transparent file:font-medium file:text-foreground" />
+          </Field>
+          <Field label="Or paste it">
+            <Textarea value={text} rows={6} onChange={(event) => setText(event.target.value)} />
+          </Field>
           <p role="status" className="text-muted-foreground">
             {text.trim() === "" ? "Records that are here already stay as they are."
               : count === 0 ? "There are no records in this text."
               : `${count} ${count === 1 ? "record" : "records"} found. Records that are here already stay as they are.`}
           </p>
-          {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+          <Problem>{problem}</Problem>
           <div className="flex gap-2">
             <Button type="submit" variant="primary" disabled={busy || count === 0}>
               {count === 0 ? "Add records" : `Add ${count} ${count === 1 ? "record" : "records"}`}

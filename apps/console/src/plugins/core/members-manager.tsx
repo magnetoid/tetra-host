@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { ShownOnce } from "@/components/ui/shown-once"
@@ -131,16 +132,14 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
         <form onSubmit={invite} aria-labelledby="invite" className="grid gap-3">
           <h3 id="invite" className="font-semibold">Invite someone</h3>
           <div className="flex flex-wrap items-end gap-2.5">
-            <label className="grid min-w-[220px] flex-1 gap-1.5">
-              Email
+            <Field label="Email" className="min-w-[220px] flex-1">
               <Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" />
-            </label>
-            <label className="grid gap-1.5">
-              Role
+            </Field>
+            <Field label="Role">
               <Select value={role} onChange={(event) => setRole(event.target.value)}>
                 {ROLES.map((r) => <option key={r} value={r}>{roleOf(r)}</option>)}
               </Select>
-            </label>
+            </Field>
             <Button type="submit" variant="primary" disabled={busy || !email.trim()}>Make an invitation link</Button>
           </div>
         </form>

@@ -3,7 +3,9 @@
 import Link from "next/link"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
 const GONE = "This link doesn't work any more. Ask for a new one."
@@ -77,16 +79,13 @@ export function ResetForm() {
   }
   return (
     <form method="post" noValidate onSubmit={change} className="grid gap-[18px]">
-      <div className="grid gap-1.5">
-        <label htmlFor="password" className="font-medium">New password</label>
-        <Input id="password" name="password" type="password" autoComplete="new-password" autoFocus required aria-describedby="password-help" />
-        <p id="password-help" className="text-[13px] text-muted-foreground">At least {LENGTH} characters.</p>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor="again" className="font-medium">The same password again</label>
-        <Input id="again" name="again" type="password" autoComplete="new-password" required />
-      </div>
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Field label="New password" id="password" help={<>At least {LENGTH} characters.</>}>
+        <Input name="password" type="password" autoComplete="new-password" autoFocus required />
+      </Field>
+      <Field label="The same password again" id="again">
+        <Input name="again" type="password" autoComplete="new-password" required />
+      </Field>
+      <Problem>{problem}</Problem>
       <Button type="submit" variant="primary" disabled={busy}>Change password</Button>
       {problem === GONE && <p><AskAgain /></p>}
     </form>

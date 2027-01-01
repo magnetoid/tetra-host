@@ -1,11 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useCallback, useId, useRef, useState, type FormEvent } from "react"
+import { useCallback, useRef, useState, type FormEvent } from "react"
 
 import { PlacePicker, type Place } from "@/components/project/place-picker"
 import { StartProblem } from "@/components/project/start-problem"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Environment } from "@/contract/projects"
 import type { AppInstalled } from "@/contract/templates"
@@ -27,7 +28,6 @@ export function InstallForm({
   env?: string
 }) {
   const router = useRouter()
-  const id = useId()
   const sending = useRef(false)
   const [place, setPlace] = useState<Place | null>(null)
   const [making, setMaking] = useState(!projects.length)
@@ -68,23 +68,19 @@ export function InstallForm({
         />
       )}
       {making && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-project`} className="font-medium">Name of the new project</label>
-          <Input id={`${id}-project`} value={newProject} autoComplete="off" maxLength={120} onChange={(event) => setNewProject(event.target.value)} />
-        </div>
+        <Field label="Name of the new project">
+          <Input value={newProject} autoComplete="off" maxLength={120} onChange={(event) => setNewProject(event.target.value)} />
+        </Field>
       )}
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name</label>
-        <Input id={`${id}-name`} value={name} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-address`} className="font-medium">Address (optional)</label>
+      <Field label="Name">
+        <Input value={name} autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
+      </Field>
+      <Field label="Address (optional)" help="You can add one later in Domains.">
         <Input
-          id={`${id}-address`} value={address} autoComplete="off" spellCheck={false} placeholder="blog.example.com"
-          aria-describedby={`${id}-address-help`} onChange={(event) => setAddress(event.target.value)}
+          value={address} autoComplete="off" spellCheck={false} placeholder="blog.example.com"
+          onChange={(event) => setAddress(event.target.value)}
         />
-        <p id={`${id}-address-help`} className="text-[13px] text-muted-foreground">You can add one later in Domains.</p>
-      </div>
+      </Field>
       {problem !== null && <StartProblem error={problem} place={making ? null : place} newProject={making} />}
       <div>
         <Button type="submit" variant="primary" disabled={busy || !(making ? newProject.trim() : place) || !name.trim()}>Install</Button>

@@ -1,11 +1,14 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { CodeInput, isFullCode } from "@/components/ui/code-input"
 import { CopyButton } from "@/components/ui/copy-button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ShownOnce } from "@/components/ui/shown-once"
 import type { BackupCodes, TwoFactor, TwoFactorSetup } from "@/contract/account"
@@ -14,7 +17,6 @@ import { api, reasonOf } from "@/lib/api-client"
 /** Off, then a secret for the app and a code to prove it works, then on with backup codes. */
 export function TwoFactorManager({ status }: { status: TwoFactor }) {
   const router = useRouter()
-  const id = useId()
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null)
   const [code, setCode] = useState("")
   const [password, setPassword] = useState("")
@@ -40,7 +42,7 @@ export function TwoFactorManager({ status }: { status: TwoFactor }) {
   const confirm = (event: FormEvent) => {
     event.preventDefault()
     return run(async () => {
-      const made = await api<BackupCodes>("/account/2fa/enable", { method: "POST", body: { code: code.trim() } })
+      const made = await api<BackupCodes>("/account/2fa/enable", { method: "POST", body: { code } })
       setSetup(null)
       setCode("")
       setCodes(made.backup_codes)
@@ -57,7 +59,7 @@ export function TwoFactorManager({ status }: { status: TwoFactor }) {
     })
   }
 
-  const alert = problem && <p role="alert" className="text-status-err">{problem}</p>
+  const alert = problem && <Problem>{problem}</Problem>
   const shown = codes && (
     <ShownOnce
       title="Keep these backup codes"
@@ -77,11 +79,10 @@ export function TwoFactorManager({ status }: { status: TwoFactor }) {
         </p>
         {turningOff ? (
           <form noValidate onSubmit={turnOff} className="grid gap-[18px]">
-            <div className="grid gap-1.5">
-              <label htmlFor={`${id}-password`} className="font-medium">Your password</label>
-              <Input id={`${id}-password`} type="password" autoComplete="current-password" value={password}
+            <Field label="Your password">
+              <Input type="password" autoComplete="current-password" value={password}
                 onChange={(event) => setPassword(event.target.value)} />
-            </div>
+            </Field>
             {alert}
             <div className="flex gap-2.5">
               <Button type="submit" variant="danger" disabled={busy || !password}>Turn off two-step sign-in</Button>
@@ -109,14 +110,14 @@ export function TwoFactorManager({ status }: { status: TwoFactor }) {
             </div>
           </li>
           <li>
-            <label htmlFor={`${id}-code`} className="block">Type the 6 digits the app shows.</label>
-            <Input id={`${id}-code`} inputMode="numeric" autoComplete="one-time-code" className="mt-2 max-w-[200px]"
-              value={code} onChange={(event) => setCode(event.target.value)} />
+            <Field label={<span className="font-normal">Type the 6 digits the app shows.</span>}>
+              <CodeInput value={code} onChange={setCode} />
+            </Field>
           </li>
         </ol>
         {alert}
         <div className="flex gap-2.5">
-          <Button type="submit" variant="primary" disabled={busy || !code.trim()}>Turn on</Button>
+          <Button type="submit" variant="primary" disabled={busy || !isFullCode(code)}>Turn on</Button>
           <Button type="button" onClick={() => (setSetup(null), setProblem(null))}>Cancel</Button>
         </div>
       </form>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { CopyButton } from "@/components/ui/copy-button"
@@ -172,8 +173,7 @@ export function RepositoryKeyPart({ repository, canChange, start, onProgress, in
         </div>
       )}
       {key.offered_host_fingerprint && (
-        <div role="alert" className="mt-3 max-w-[640px] rounded-lg bg-status-err-soft px-3.5 py-2.5">
-          <p className="font-medium">{"The Git host isn't the one it was."}</p>
+        <Alert tone="error" live="alert" title="The Git host isn't the one it was." className="mt-3 max-w-[640px]">
           <dl className="mt-1.5 grid gap-1 text-[13px]">
             <div><dt className="inline text-muted-foreground">It was </dt><dd className="inline font-mono text-[12px] wrap-anywhere">{key.host_fingerprint}</dd></div>
             <div><dt className="inline text-muted-foreground">It is now </dt><dd className="inline font-mono text-[12px] wrap-anywhere">{key.offered_host_fingerprint}</dd></div>
@@ -184,7 +184,7 @@ export function RepositoryKeyPart({ repository, canChange, start, onProgress, in
           {canChange && (
             <Button className="mt-2.5" onClick={() => setAsking("host")} disabled={busy}>This is the right host</Button>
           )}
-        </div>
+        </Alert>
       )}
       {result && <p role="status" className={cn("mt-3", result.color)}>{result.text}</p>}
       {key.repository && (

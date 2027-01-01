@@ -5,8 +5,10 @@ import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { DeployButton } from "@/components/project/deploy-button"
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { KeptFolder, Volumes } from "@/contract/volumes"
 import { api, reasonOf } from "@/lib/api-client"
@@ -137,25 +139,23 @@ export function VolumesEditor({ project, env, seen }: { project: string; env: st
         <form noValidate onSubmit={add} className="mt-6 grid gap-3">
           <h3 className="font-medium">Add a volume</h3>
           <div className="flex flex-wrap items-end gap-3">
-            <div className="grid min-w-0 basis-40 gap-1.5">
-              <label htmlFor={`${id}-name`}>Name</label>
+            <Field label="Name" className="basis-40">
               <Input
-                id={`${id}-name`} value={name} placeholder="uploads" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                value={name} placeholder="uploads" autoComplete="off" autoCapitalize="none" spellCheck={false}
                 aria-invalid={problem !== ""} aria-describedby={problem ? `${id}-problem` : undefined}
                 onChange={(event) => setName(event.target.value)}
               />
-            </div>
-            <div className="grid min-w-0 grow basis-56 gap-1.5">
-              <label htmlFor={`${id}-path`}>Folder in the app</label>
+            </Field>
+            <Field label="Folder in the app" className="grow basis-56">
               <Input
-                id={`${id}-path`} value={path} placeholder="/app/uploads" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                value={path} placeholder="/app/uploads" autoComplete="off" autoCapitalize="none" spellCheck={false}
                 aria-invalid={problem !== ""} aria-describedby={problem ? `${id}-problem` : undefined}
                 onChange={(event) => setPath(event.target.value)}
               />
-            </div>
+            </Field>
             <Button type="submit" disabled={busy || !name || !path}>Add volume</Button>
           </div>
-          {problem && <p role="alert" id={`${id}-problem`} className="text-[13px] text-status-err">{problem}</p>}
+          <Problem id={`${id}-problem`} className="text-[13px]">{problem}</Problem>
           <p className="text-[13px] text-muted-foreground">
             Files that are in the folder now come along at the next deploy. The app is stopped while they are copied.
           </p>
@@ -189,7 +189,6 @@ function MoveVolume({ volume, busy, onMove, onClose }: {
   onMove: (path: string) => Promise<string | null>
   onClose: () => void
 }) {
-  const id = useId()
   const [path, setPath] = useState(volume.path)
   const [problem, setProblem] = useState("")
 
@@ -207,15 +206,12 @@ function MoveVolume({ volume, busy, onMove, onClose }: {
       text="From the next deploy its files are in the new folder. What the app has in that folder now is hidden by them."
       onConfirm={move} onClose={onClose}
     >
-      <label className="mt-4 grid gap-1.5">
-        Folder in the app
+      <Field label="Folder in the app" problem={problem} className="mt-4">
         <Input
           value={path} autoComplete="off" autoCapitalize="none" spellCheck={false}
-          aria-invalid={problem !== ""} aria-describedby={problem ? `${id}-problem` : undefined}
           onChange={(event) => setPath(event.target.value)} onKeyDown={(event) => event.key === "Enter" && void move()}
         />
-      </label>
-      {problem && <p role="alert" id={`${id}-problem`} className="mt-1.5 text-[13px] text-status-err">{problem}</p>}
+      </Field>
     </ConfirmDialog>
   )
 }
@@ -233,10 +229,9 @@ function DeleteFiles({ volume, busy, onDelete, onClose }: {
       text={`${volume.name} and everything in it is deleted. This can't be undone.`}
       onConfirm={onDelete} onClose={onClose}
     >
-      <label className="mt-4 grid gap-1.5 wrap-anywhere">
-        Type {volume.name} to confirm
+      <Field label={<>Type {volume.name} to confirm</>} className="mt-4 wrap-anywhere">
         <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
-      </label>
+      </Field>
     </ConfirmDialog>
   )
 }

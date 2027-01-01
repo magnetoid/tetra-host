@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { DatabaseBackup } from "@/contract/databases"
 import { api, reasonOf } from "@/lib/api-client"
@@ -109,10 +110,9 @@ export function BackupList({
         onConfirm={() => restoring && send(`${base}/${restoring.id}/restore`, "POST", `Restoring ${name}. It takes a few minutes.`)}
         onClose={() => setRestoring(null)}
       >
-        <label className="mt-4 grid gap-1.5 wrap-anywhere">
-          Type {name} to confirm
+        <Field label={<>Type {name} to confirm</>} className="mt-4 wrap-anywhere">
           <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)} />
-        </label>
+        </Field>
       </ConfirmDialog>
       <ConfirmDialog
         open={deleting !== null}

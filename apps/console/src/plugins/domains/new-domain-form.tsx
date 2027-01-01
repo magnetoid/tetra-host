@@ -1,10 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import { useId, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import type { Address } from "@/contract/domains"
 import type { ProjectDetail } from "@/contract/projects"
@@ -23,7 +24,6 @@ export function NewDomainForm({
   /** The project it was started from. */
   start: ProjectDetail | null
 }) {
-  const id = useId()
   const latest = useRef(start?.slug ?? "")
   const [slug, setSlug] = useState(start?.slug ?? "")
   const [project, setProject] = useState(start)
@@ -75,21 +75,18 @@ export function NewDomainForm({
     <section className="max-w-[560px]">
       <h2 className="mb-[18px] text-base font-semibold">Domain</h2>
       <AddAddress project={slug} env={project?.environment.slug ?? "production"} app={app} onAdded={(address) => setAdded([address])}>
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-project`} className="font-medium">Project it opens</label>
-          <Select id={`${id}-project`} value={slug} onChange={(event) => void choose(event.target.value)}>
+        <Field label="Project it opens" help={project && apps.length === 0 && "This project has no app yet. Add one first."}>
+          <Select value={slug} onChange={(event) => void choose(event.target.value)}>
             <option value="">Choose a project</option>
             {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
           </Select>
-          {project && apps.length === 0 && <p className="text-[13px] text-muted-foreground">This project has no app yet. Add one first.</p>}
-        </div>
+        </Field>
         {apps.length > 1 && (
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-app`} className="font-medium">App</label>
-            <Select id={`${id}-app`} value={app ?? ""} onChange={(event) => setChosen(event.target.value)}>
+          <Field label="App">
+            <Select value={app ?? ""} onChange={(event) => setChosen(event.target.value)}>
               {apps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
             </Select>
-          </div>
+          </Field>
         )}
       </AddAddress>
     </section>

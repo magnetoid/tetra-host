@@ -12,7 +12,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: `bg-primary text-primary-foreground hover:bg-primary/90 ${PRESS}`,
+        primary: `bg-primary text-primary-foreground hover:bg-[color-mix(in_oklab,var(--primary),black_12%)] ${PRESS}`,
         secondary: `border border-border bg-background hover:bg-accent ${PRESS}`,
         danger: `border border-border bg-background text-status-err hover:bg-status-err-soft ${PRESS}`,
         link: "h-auto px-0 font-normal text-link hover:underline",

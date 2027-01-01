@@ -4,10 +4,10 @@ import { useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { useDeploymentAction } from "@/components/project/use-deployment-action"
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import type { Variables } from "@/contract/projects"
 import { reasonOf } from "@/lib/api-client"
-import { cn } from "@/lib/cn"
 
 const WAIT = "Your changes wait. The app gets them with its next deployment, not with a restart."
 const UNKNOWN = "If you changed something, the app gets it with its next deployment, not with a restart."
@@ -66,9 +66,6 @@ export function ApplyChanges({ project, env, app, variables: { waiting, applies,
 
 function Band({ wrong = false, action, children }: { wrong?: boolean; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className={cn("mb-4 flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg px-3.5 py-2.5", wrong ? "bg-status-err-soft" : "bg-status-live-soft")}>
-      <p className="min-w-0 flex-[1_1_240px] wrap-anywhere">{children}</p>
-      {action}
-    </div>
+    <Alert tone={wrong ? "error" : "info"} action={action} className="mb-4">{children}</Alert>
   )
 }

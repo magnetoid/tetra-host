@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { CopyButton } from "@/components/ui/copy-button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { ShownOnce } from "@/components/ui/shown-once"
@@ -67,16 +68,14 @@ export function AiAppsManager({ address, signIn, keys }: AiApps) {
   const makeKey = (
     <form onSubmit={connect} className="mt-5 grid gap-5">
       <div className="flex flex-wrap items-end gap-2.5">
-        <label className="grid min-w-[220px] flex-1 gap-1.5">
-          Name
+        <Field label="Name" className="min-w-[220px] flex-1">
           <Input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} placeholder="Claude on my laptop" />
-        </label>
-        <label className="grid gap-1.5">
-          Works for
+        </Field>
+        <Field label="Works for">
           <Select value={days} onChange={(event) => setDays(event.target.value)}>
             {LASTS.map((d) => <option key={d} value={d}>{d === 365 ? "1 year" : `${d} days`}</option>)}
           </Select>
-        </label>
+        </Field>
       </div>
       <AiAppMayChoice value={may} onChange={setMay} />
       <div>

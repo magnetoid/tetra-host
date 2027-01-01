@@ -1,9 +1,11 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { ShownOnce } from "@/components/ui/shown-once"
@@ -15,7 +17,6 @@ import { keyText } from "./words"
 
 export function NewAiKeyForm({ projects, project }: { projects: { slug: string; name: string }[]; project: string }) {
   const router = useRouter()
-  const id = useId()
   const sending = useRef(false)
   const [into, setInto] = useState(project)
   const [label, setLabel] = useState("")
@@ -52,24 +53,21 @@ export function NewAiKeyForm({ projects, project }: { projects: { slug: string; 
         <p className="-mt-2 text-muted-foreground">
           A key lets an app ask AI models. It stops answering for the rest of the month when it reaches its limit.
         </p>
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-project`} className="font-medium">Project</label>
-          <Select id={`${id}-project`} value={into} onChange={(event) => setInto(event.target.value)}>
+        <Field label="Project">
+          <Select value={into} onChange={(event) => setInto(event.target.value)}>
             {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
           </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-label`} className="font-medium">Name</label>
-          <Input id={`${id}-label`} value={label} autoComplete="off" placeholder="Support chat" maxLength={80} onChange={(event) => setLabel(event.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-limit`} className="font-medium">Monthly limit in dollars</label>
+        </Field>
+        <Field label="Name">
+          <Input value={label} autoComplete="off" placeholder="Support chat" maxLength={80} onChange={(event) => setLabel(event.target.value)} />
+        </Field>
+        <Field label="Monthly limit in dollars">
           <Input
-            id={`${id}-limit`} className="max-w-[160px]" inputMode="decimal" value={limit} autoComplete="off"
+            className="max-w-[160px]" inputMode="decimal" value={limit} autoComplete="off"
             onChange={(event) => setLimit(event.target.value)}
           />
-        </div>
-        {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+        </Field>
+        <Problem>{problem}</Problem>
         <div>
           <Button type="submit" variant="primary" disabled={busy}>Create key</Button>
         </div>

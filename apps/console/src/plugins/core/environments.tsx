@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Environment } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -95,13 +97,12 @@ export function Environments({
           </li>
         ))}
       </ul>
-      {problem && <p role="alert" className="mt-2 text-status-err">{problem}</p>}
+      <Problem className="mt-2">{problem}</Problem>
       {canChange && (
         <form onSubmit={add} className="mt-4 flex flex-wrap items-end gap-2.5">
-          <label className="grid min-w-0 flex-1 gap-1.5">
-            New environment
+          <Field label="New environment" className="flex-1">
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Staging" maxLength={120} />
-          </label>
+          </Field>
           <Button type="submit" disabled={busy || !name.trim()}>Add environment</Button>
         </form>
       )}

@@ -1,7 +1,9 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
+import { Problem } from "@/components/ui/alert"
+import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import type { Environment, ProjectDetail } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -34,7 +36,6 @@ export function PlacePicker({
   /** Also offers a new project, and says whether that is chosen. Its name is asked for by whoever makes it. */
   onNew?: (chosen: boolean) => void
 }) {
-  const id = useId()
   const [project, setProject] = useState(startProject ?? "")
   const [environments, setEnvironments] = useState(() => lasting(startEnvironments ?? []))
   const [chosen, setChosen] = useState(() => pick(lasting(startEnvironments ?? []), env)?.id ?? "")
@@ -70,23 +71,21 @@ export function PlacePicker({
   }
   return (
     <>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-project`} className="font-medium">Project</label>
-        <Select id={`${id}-project`} value={project} onChange={(event) => void choose(event.target.value)}>
+      <Field label="Project">
+        <Select value={project} onChange={(event) => void choose(event.target.value)}>
           <option value="">Choose a project</option>
           {onNew && <option value={NEW}>New project</option>}
           {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
         </Select>
-      </div>
+      </Field>
       {environments.length > 0 && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-environment`} className="font-medium">Environment</label>
-          <Select id={`${id}-environment`} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+        <Field label="Environment">
+          <Select value={chosen} onChange={(event) => setChosen(event.target.value)}>
             {environments.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
           </Select>
-        </div>
+        </Field>
       )}
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
     </>
   )
 }

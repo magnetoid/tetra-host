@@ -55,6 +55,9 @@ const SCREENS = {
   "Platform audit log": "/admin/audit-log",
   "Platform plugins": "/admin/plugins",
   Members: "/settings/members",
+  Webhooks: "/settings/notifications",
+  "API keys": "/account/api-keys",
+  "Sign in": "/auth/login",
   Register: "/auth/register",
   "Forgot password": "/auth/forgot",
   "New password": "/auth/reset#sample-reset",
@@ -97,6 +100,32 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
+/** Forms that open with a button. */
+const FORMS: [name: string, path: string, button: string, shows: string][] = [
+  ["A new mailbox", "/projects/harbor-cafe/mail", "Add mailbox", "Address"],
+  ["A new DNS record", "/domains/harborcafe.example/dns", "Add record", "Type"],
+  ["Two-step sign-in", "/account/profile", "Set up two-step sign-in", "Type the 6 digits the app shows."],
+]
+
+for (const [name, path, button, shows] of FORMS) {
+  test(`${name} has no accessibility problems and fits`, async ({ page, context, baseURL }) => {
+    for (const theme of ["light", "dark"]) {
+      await context.addCookies([{ name: "tetra-theme", value: theme, url: baseURL! }])
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await open(page, path)
+      await page.getByRole("button", { name: button, exact: true }).click()
+      await expect(page.getByLabel(shows, { exact: true }).first()).toBeVisible()
+      for (const width of [1280, 375]) {
+        await page.setViewportSize({ width, height: 900 })
+        const { violations } = await new AxeBuilder({ page }).analyze()
+        const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical")
+        expect(serious.map((v) => [v.id, theme, width, v.nodes.map((n) => n.target.join(" "))])).toEqual([])
+        await expectToFit(page)
+      }
+    }
+  })
+}
+
 test("an app in the marketplace opens over the page", async ({ page }) => {
   await open(page, SCREENS["An app in the marketplace"])
   await expect(page.getByRole("dialog")).toBeVisible()
@@ -111,6 +140,34 @@ test.describe("on a phone", () => {
       await expectToFit(page)
     })
   }
+
+  test("the buttons of a window stay above an open keyboard", async ({ page }) => {
+    // What a phone says while its keyboard covers the lower part of the page: the page itself stays as tall.
+    await page.addInitScript(() => {
+      const seen = Object.assign(new EventTarget(), { width: 375, height: 740, offsetTop: 0, offsetLeft: 0, scale: 1 })
+      Object.defineProperty(window, "visualViewport", { value: seen })
+      addEventListener("keyboard", () => { seen.height = 400; seen.dispatchEvent(new Event("resize")) })
+    })
+    await open(page, "/projects/old-journal/apps/web/settings/remove")
+    await page.getByRole("button", { name: /^Remove/ }).last().click()
+    const dialog = page.getByRole("alertdialog")
+    await page.evaluate(() => dispatchEvent(new Event("keyboard")))
+    for (const part of [dialog.getByRole("button", { name: "Remove", exact: true }), dialog.getByRole("textbox")]) {
+      await part.scrollIntoViewIfNeeded()
+      await expect.poll(async () => { const box = (await part.boundingBox())!; return box.y >= 0 && box.y + box.height <= 400 }).toBe(true)
+    }
+  })
+
+  test("a refusal in one long word fits", async ({ page }) => {
+    await open(page, "/settings/notifications")
+    await page.route("**/api/**", (route) =>
+      route.request().method() === "POST" ? route.fulfill({ status: 422, json: { detail: "x".repeat(300) } }) : route.continue())
+    await page.getByLabel("Name", { exact: true }).fill("Team chat")
+    await page.getByLabel("Address", { exact: true }).fill("https://hooks.example.com/team")
+    await page.getByRole("button", { name: "Add webhook" }).click()
+    await expect(page.getByText("x".repeat(300))).toBeVisible()
+    await expectToFit(page)
+  })
 
   test("a very long name fits too", async ({ page, request }) => {
     // It opens every screen.

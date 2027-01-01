@@ -5,8 +5,10 @@ import { useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { StatusDot } from "@/components/project/status-dot"
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Uptime, UptimeChange, UptimeCheck } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -156,18 +158,15 @@ function AddCheck({ base, onAdded }: { base: string; onAdded: (check: UptimeChec
   return (
     <form noValidate onSubmit={add} aria-labelledby={`${id}-title`} className="mt-6 grid max-w-[560px] gap-[18px]">
       <h3 id={`${id}-title`} className="font-semibold">Add a check</h3>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-url`} className="font-medium">Address</label>
-        <Input id={`${id}-url`} value={url} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
+      <Field label="Address">
+        <Input value={url} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
           placeholder="https://www.example.com" onChange={(event) => setUrl(event.target.value)} />
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name</label>
-        <Input id={`${id}-name`} value={name} autoComplete="off" aria-describedby={`${id}-name-help`}
+      </Field>
+      <Field label="Name" help="Optional. Without one, the check is named after the address.">
+        <Input value={name} autoComplete="off"
           onChange={(event) => setName(event.target.value)} />
-        <p id={`${id}-name-help`} className="text-[13px] text-muted-foreground">Optional. Without one, the check is named after the address.</p>
-      </div>
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      </Field>
+      <Problem>{problem}</Problem>
       <div><Button type="submit" variant="primary">Add check</Button></div>
     </form>
   )

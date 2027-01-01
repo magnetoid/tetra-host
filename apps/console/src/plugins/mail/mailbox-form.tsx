@@ -1,9 +1,12 @@
 "use client"
 
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { InputGroup } from "@/components/ui/input-group"
 import { Select } from "@/components/ui/select"
 import type { MailUsage } from "@/contract/mail"
 
@@ -26,7 +29,6 @@ export function MailboxForm({
   onAdd: (body: NewMailboxBody) => Promise<void>
   onClose?: () => void
 }) {
-  const id = useId()
   const [domain, setDomain] = useState(first)
   const [local, setLocal] = useState("")
   const [name, setName] = useState("")
@@ -59,30 +61,27 @@ export function MailboxForm({
   return (
     <form aria-label="New mailbox" onSubmit={add} className="grid max-w-[560px] gap-3.5 rounded-lg border border-border p-4">
       {domains.length > 1 && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-domain`} className="font-medium">Domain</label>
-          <Select id={`${id}-domain`} value={domain} onChange={(e) => setDomain(e.target.value)}>
+        <Field label="Domain">
+          <Select value={domain} onChange={(e) => setDomain(e.target.value)}>
             {domains.map((d) => <option key={d}>{d}</option>)}
           </Select>
-        </div>
+        </Field>
       )}
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-local`} className="font-medium">Address</label>
-        <div className="flex items-center gap-2">
-          <Input id={`${id}-local`} required autoFocus autoComplete="off" value={local} className="w-48" onChange={(e) => setLocal(e.target.value)} />
-          <span className="text-muted-foreground wrap-anywhere">@{domain}</span>
-        </div>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name <span className="font-normal text-muted-foreground">(optional)</span></label>
-        <Input id={`${id}-name`} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-size`} className="font-medium">Size in GB</label>
-        <Input id={`${id}-size`} type="number" min={0.1} step={0.1} required value={size} className="w-28" onChange={(e) => setSize(e.target.value)} />
-      </div>
+      <Field label="Address">
+        <InputGroup end={`@${domain}`}>
+          <Input required autoFocus autoComplete="off" value={local} onChange={(e) => setLocal(e.target.value)} />
+        </InputGroup>
+      </Field>
+      <Field label="Name" optional>
+        <Input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Size in GB">
+        <InputGroup end="GB" className="w-28">
+          <Input type="number" min={0.1} step={0.1} required value={size} onChange={(e) => setSize(e.target.value)} />
+        </InputGroup>
+      </Field>
       <PasswordChoice value={password} onChange={setPassword} />
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={busy}>Add mailbox</Button>
         {onClose && <Button onClick={onClose}>Cancel</Button>}
