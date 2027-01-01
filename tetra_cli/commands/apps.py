@@ -141,7 +141,10 @@ def cmd_apps_install(args: argparse.Namespace) -> int:
     if deployment_id := result.get("deployment_id") if isinstance(result, dict) else "":
         ended = panel.follow_deployment(client, deployment_id)
         if ended["status"] != "ready":
-            return die(ended.get("error") or "the installation failed")
+            code = die(ended.get("error") or "the installation failed")
+            if result.get("placed_in"):
+                print(c(f"its project is there: try again with --project {result['placed_in']}", "90"), file=sys.stderr)
+            return code
         result["message"] = "App installed."
     project = result.get("project", "") if isinstance(result, dict) else ""
     print(c("✓", "32") + f" {result.get('message', 'installed') if isinstance(result, dict) else 'installed'}"

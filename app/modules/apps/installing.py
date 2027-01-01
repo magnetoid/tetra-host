@@ -29,7 +29,15 @@ LOOK_EVERY = 2.0
 STEADY_SECONDS = 10.0
 # An app that starts before its database is ready may stop a few times first.
 CHECK_SECONDS = 120.0
+# One that stopped within this time at the end of the check counts as one that keeps stopping.
+RECENT_SECONDS = 30.0
 LAST_LINES = 20
+# A Docker that hangs must not keep the name, the place and the person waiting for ever.
+PULL_SECONDS = 3600.0
+START_SECONDS = 900.0
+ANSWER_SECONDS = 20.0
+REMOVE_SECONDS = 300.0
+SAVE_TRIES = 5
 
 HIDDEN = "••••••"
 STOPPED = "The installation was stopped."
@@ -42,6 +50,16 @@ def secrets_in(env: Mapping[str, str]) -> list[str]:
     """What the panel made up for the app and nobody may read in a log. The longest first."""
     open_ones = ("SERVICE_FQDN_", "SERVICE_URL_", "SERVICE_USER_")
     return sorted({v for k, v in env.items() if v and not k.startswith(open_ones)}, key=len, reverse=True)
+
+
+@asynccontextmanager
+async def _at_most(seconds: float, what: str) -> AsyncIterator[None]:
+    try:
+        async with asyncio.timeout(seconds):
+            yield
+    except TimeoutError as exc:
+        long = f"{seconds / 60:.0f} minutes" if seconds >= 120 else f"{seconds:.0f} seconds"
+        raise DockerEngineError(f"{what} took longer than {long}.", 504) from exc
 
 
 class Installation:
@@ -61,6 +79,7 @@ class Installation:
         self._main = public_service(compose)
         self._seen: set[tuple[str, str]] = set()
         self._started = False
+        self._is_saved = False
         self.log: list[str] = []
         self.steps = StepLog(INSTALL_STEPS, log=self.log)
         self.steps.start("prepare")
@@ -118,6 +137,8 @@ class Installation:
                     await self._install()
                 await running.to_the_end(self._is_ready())
             except asyncio.CancelledError:
+                if self._is_saved:  # It is installed. Only whoever worked here ends.
+                    raise
                 await self._failed(STOPPED)
                 raise
             except Exception as exc:  # noqa: BLE001 — never leave an installation without an end
@@ -154,10 +175,12 @@ class Installation:
 
     async def _install(self) -> None:
         self.steps.start("download")
-        await self.engine.pull_images(self.project, self.compose, self.env, self._heard)
+        async with _at_most(PULL_SECONDS, "The download"):
+            await self.engine.pull_images(self.project, self.compose, self.env, self._heard)
         self.steps.start("start")
         self._started = True
-        await self.engine.deploy_public_stack(self.project, self.compose, self.env, on_line=self._heard)
+        async with _at_most(START_SECONDS, "Starting it"):
+            await self.engine.deploy_public_stack(self.project, self.compose, self.env, on_line=self._heard)
         self.steps.start("check")
         await self._check()
         self.steps.finish()
@@ -171,6 +194,7 @@ class Installation:
                 row.status, row.live_at = STATUS_READY, utc_now()
                 row.steps, row.log = self.steps.view(), "\n".join(self.log)
             await session.execute(delete(UnfinishedInstall).where(UnfinishedInstall.record_id == self.record_id))
+        self._is_saved = True
 
     async def _failed(self, why: str) -> None:
         """The place goes back before anybody hears of the end, so that trying again finds the name free."""
@@ -180,18 +204,34 @@ class Installation:
         self.steps.fail()
         self.say(f"✗ {why}")
         async with self._saved_meanwhile():
-            await undo(self.project, self._take_back)
-        self.say("→ what was started is removed from the server")
-        await running.to_the_end(running.write_down(
-            self.deployment_id, self.log, status=STATUS_ERROR, error=self.hide(why)[:500], steps=self.steps.view(),
-        ))
+            gone = await undo(self.project, self._remove)
+        self.say(
+            "→ what was started is removed from the server" if gone
+            else "! Docker couldn't remove what was started yet. It is tried again every minute."
+        )
+        for left in reversed(range(SAVE_TRIES)):
+            try:
+                return await running.to_the_end(running.write_down(
+                    self.deployment_id, self.log, status=STATUS_ERROR, error=self.hide(why)[:500],
+                    steps=self.steps.view(),
+                ))
+            except Exception as exc:  # noqa: BLE001 — somebody else may be writing
+                logger.warning("the end of '%s' couldn't be saved: %s", self.project, exc)
+                if not left:
+                    raise
+                await asyncio.sleep(SAVE_EVERY)
+
+    async def _remove(self) -> None:
+        async with _at_most(REMOVE_SECONDS, "Removing it"):
+            await self._take_back()
 
     async def _last_words(self) -> None:
-        """What the parts that don't run wrote last. They are gone in a moment, and their logs with them."""
+        """What the parts that stop wrote last. They are gone in a moment, and their logs with them."""
         try:
             async with asyncio.timeout(LOOK_EVERY * 5):
                 for part in await self.engine.how_it_stands(self.project):
-                    if not _runs(part) and not _is_done(part) and part.state != "created":
+                    fine = _runs(part) and not part.restarts or _is_done(part) or part.state == "created"
+                    if not fine:
                         await self._quote(part)
         except (DockerEngineError, OSError, TimeoutError) as exc:
             logger.warning("the last lines of '%s' can't be read: %s", self.project, exc)
@@ -211,7 +251,8 @@ class Installation:
         self.say("→ looking whether it keeps running")
         while True:
             try:
-                parts = await self.engine.how_it_stands(self.project)
+                async with _at_most(ANSWER_SECONDS, "Docker's answer"):
+                    parts = await self.engine.how_it_stands(self.project)
             except DockerEngineError as exc:
                 logger.warning("how '%s' stands isn't known: %s", self.project, exc)
                 parts = []
@@ -237,21 +278,27 @@ class Installation:
 
         if not parts:
             return self.say("! Docker doesn't say how it is. Look at the app's page in a minute.")
-        slow = [p.name for p in parts if p.health == "starting" or p.state == "created"]
+        # An app may stop for as long as its database isn't there.
+        waits = any(_is_slow(p) for p in parts if p.name != self._main)
         keeps_stopping = main is not None and (
             main.state in ("restarting", "exited", "dead") and not _is_done(main)
-            or main.restarts > 0 and now() - last_stop < STEADY_SECONDS
+            or main.restarts > 0 and now() - last_stop < RECENT_SECONDS
         )
-        if keeps_stopping and not slow:
+        if keeps_stopping and not waits:
             raise DockerEngineError(f"{main.name} keeps stopping.", 502)
         for part in parts:
-            if not _runs(part) and not _is_done(part):
+            if not (_runs(part) or _is_done(part) or _is_slow(part)):
                 self.say(f"! {_words(part)}")
-        self.say("! It is still starting, and goes on by itself. Look at the app's page in a minute.")
+        if any(map(_is_slow, parts)):
+            self.say("! It is still starting, and goes on by itself. Look at the app's page in a minute.")
 
 
 def _runs(part: Standing) -> bool:
     return part.state == "running" and part.health in ("", "healthy")
+
+
+def _is_slow(part: Standing) -> bool:
+    return part.state == "created" or part.state == "running" and part.health == "starting"
 
 
 def _is_done(part: Standing) -> bool:

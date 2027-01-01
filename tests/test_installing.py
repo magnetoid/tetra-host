@@ -133,14 +133,51 @@ def test_an_app_that_ended_and_isnt_started_again_fails_at_once(times):
     [DB, replace(RUNS, health="starting")],
     # It stops for as long as its database isn't there.
     [replace(DB, health="starting"), _stops(4)],
-    # The app itself runs, and its page shows what is wrong with the other part.
-    [replace(DB, name="worker", state="exited", exit_code=1), RUNS],
 ])
 def test_what_is_only_slow_is_left_alone(times, parts):
     work = _of(Engine(parts))
     asyncio.run(work._install())
     assert "! It is still starting, and goes on by itself. Look at the app's page in a minute." in work.log
     assert [s["state"] for s in work.steps.view()] == ["done"] * 4
+
+
+@pytest.mark.parametrize("other, said", [
+    (replace(DB, name="worker", state="exited", exit_code=1), "! worker stopped with an error (1)"),
+    (replace(DB, name="worker", health="unhealthy"), "! worker runs, but its own check fails"),
+])
+def test_trouble_with_another_part_is_told_and_the_app_stays(times, other, said):
+    work = _of(Engine([other, RUNS]))
+    asyncio.run(work._install())
+    assert said in work.log and not any("still starting" in line for line in work.log)
+
+
+def test_an_app_caught_between_two_stops_fails_with_its_last_lines(times):
+    """Docker just started it again, so it runs, and its own check hasn't said anything yet."""
+    for health in ("starting", ""):
+        again = [[DB, replace(RUNS, health=health, restarts=n // 4)] for n in range(400)]
+        work = _of(Engine(*again))
+        with pytest.raises(DockerEngineError, match="^web keeps stopping.$"):
+            asyncio.run(work._install())
+        asyncio.run(work._last_words())
+        assert "→ the last lines of web:" in work.log and "→ the last lines of db:" not in work.log
+
+
+def test_a_docker_that_hangs_ends_the_installation(monkeypatch):
+    async def hangs(*_, **__):
+        await asyncio.Event().wait()
+
+    engine = Engine()
+    engine.pull_images = hangs
+    monkeypatch.setattr(installing, "PULL_SECONDS", 0.01)
+    with pytest.raises(DockerEngineError, match="^The download took longer than 0 seconds.$"):
+        asyncio.run(_of(engine)._install())
+    engine = Engine()
+    engine.how_it_stands = hangs
+    for name, value in (("ANSWER_SECONDS", 0.01), ("CHECK_SECONDS", 0.05), ("LOOK_EVERY", 0)):
+        monkeypatch.setattr(installing, name, value)
+    work = _of(engine)
+    asyncio.run(work._install())
+    assert "! Docker doesn't say how it is. Look at the app's page in a minute." in work.log
 
 
 def test_a_docker_that_says_nothing_takes_no_app_away(times):
@@ -311,4 +348,59 @@ def test_what_is_refused_is_refused_at_once_and_leaves_no_project(panel):
 def test_who_waits_hears_why_it_failed(panel):
     panel.engine.writes = {"up": [DockerEngineError("no such image", 502)]}
     said = panel.install(new_project="My Blog", wait=True)
-    assert (said.status_code, said.json()["detail"]) == (502, "no such image")
+    assert (said.status_code, said.json()["detail"]) == (
+        502, "no such image. Its project 'my-blog' is there: try again in it.",
+    )
+
+
+def test_one_that_fails_outside_a_project_gives_its_name_back(panel):
+    panel.engine.writes = {"up": [DockerEngineError("no such image", 502)]}
+    said = panel.install()
+    panel.id = said.json()["deployment_id"]
+    assert panel.until("error")["error"] == "no such image"
+    panel.engine.writes = {}
+    body = {"slug": "ghost", "name": "blog"}
+    assert panel.client.post("/api/v1/apps/install", json=body, headers=panel.people.other).status_code == 200
+
+
+def test_the_log_doesnt_say_gone_while_docker_cant_remove_it(panel, monkeypatch):
+    async def cant(self, *_, **__):
+        raise DockerEngineError("no answer", 504)
+
+    monkeypatch.setattr(DockerEngine, "remove_stack", cant)
+    panel.engine.writes = {"up": [DockerEngineError("no such image", 502)]}
+    panel.id = panel.install(new_project="My Blog").json()["deployment_id"]
+    panel.until("error")
+    assert panel.page()["log"].endswith("! Docker couldn't remove what was started yet. It is tried again every minute.")
+
+
+def test_the_end_is_saved_when_the_database_was_busy(panel, monkeypatch):
+    real, busy = installing.running.write_down, [OSError("locked")] * 2
+
+    async def write_down(*args, **fields):
+        if fields.get("status") == "error" and busy:
+            raise busy.pop()
+        await real(*args, **fields)
+
+    monkeypatch.setattr(installing.running, "write_down", write_down)
+    panel.engine.writes = {"up": [DockerEngineError("no such image", 502)]}
+    panel.id = panel.install(new_project="My Blog").json()["deployment_id"]
+    panel.until("error")
+    assert busy == []
+
+
+def test_a_panel_that_stops_while_the_end_is_saved_leaves_the_app(panel, monkeypatch):
+    real, removed = Installation._is_ready, []
+
+    async def saved_then_stopped(self):
+        await real(self)
+        raise asyncio.CancelledError
+
+    async def remove_stack(self, *_, **__):
+        removed.append(1)
+
+    monkeypatch.setattr(DockerEngine, "remove_stack", remove_stack)
+    monkeypatch.setattr(Installation, "_is_ready", saved_then_stopped)
+    panel.id = panel.install(new_project="My Blog").json()["deployment_id"]
+    panel.until("ready")
+    assert removed == [] and _count(TenantResource) == 1

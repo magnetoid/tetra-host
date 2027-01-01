@@ -81,8 +81,8 @@ export function InstallProgress({ title, begun, onAgain }: { title: string; begu
 /** What the panel noted when it looked whether the app runs, such as that it is still starting. */
 function noteIn({ log, steps }: Deployment): string | null {
   const from = steps.find((s) => s.name === "check")?.line ?? null
-  const note = from === null ? undefined : log.split("\n").slice(from).findLast((line) => line.startsWith("! "))
-  return note?.slice(2) ?? null
+  const notes = from === null ? [] : log.split("\n").slice(from).filter((line) => line.startsWith("! "))
+  return notes.map((line) => line.slice(2)).join(" ") || null
 }
 
 /** How long this is on the screen. The server's clock may not be the one here. */

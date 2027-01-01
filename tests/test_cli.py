@@ -1735,6 +1735,23 @@ def test_an_installation_is_shown_while_it_goes_on(monkeypatch, capsys, ended, c
     assert ("App installed." in said.out) == (code == 0) and ("web keeps stopping." in said.err) == (code == 1)
 
 
+def test_a_failed_installation_says_that_its_new_project_is_there(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api/v1")
+        if path == "/apps/install":
+            return httpx.Response(200, json={
+                "ok": True, "message": "The installation has begun.", "project": "ghost", "deployment_id": "d1",
+                "placed_in": "my-blog",
+            })
+        if path == "/deploys/d1/logs/stream":
+            return httpx.Response(200, text="")
+        return httpx.Response(200, json={"status": "error", "error": "no such image"})
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["apps", "install", "ghost", "--new-project", "My Blog"]) == 1
+    assert "try again with --project my-blog" in capsys.readouterr().err
+
+
 def test_client_deploy_references_gets_targets():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET"

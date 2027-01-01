@@ -199,7 +199,12 @@ class AppsService:
             await session.rollback()
             await never_mind(made, actor=actor)
             raise
-        return await self._answer(work, made.environment_id, wait=wait) | {"placed_in": made.slug}
+        try:
+            answer = await self._answer(work, made.environment_id, wait=wait)
+        except DockerEngineError as exc:
+            kept = f"{exc.message.rstrip('.')}. Its project '{made.slug}' is there: try again in it."
+            raise DockerEngineError(message=kept, code=exc.code) from exc
+        return answer | {"placed_in": made.slug}
 
     @staticmethod
     async def _answer(work: Installation, environment_id: str, *, wait: bool) -> dict:
