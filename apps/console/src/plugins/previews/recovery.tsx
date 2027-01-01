@@ -5,25 +5,27 @@ import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { Cell, Row, Table } from "@/components/ui/table"
 import { Totals } from "@/components/ui/totals"
 
-import { Line, Lines, Part, pretend, Preview } from "./preview"
+import { Line, Lines, Part, pretend, Preview, PreviewDialog } from "./preview"
 
 const TRIALS = [
-  { what: "shop-db", kind: "Database", when: "1 March, 03:10", took: "2 minutes", ok: true, found: "All 48 tables, 1.2 GB" },
-  { what: "Harbor Cafe, web", kind: "App", when: "1 March, 03:14", took: "4 minutes", ok: true, found: "Started and answered" },
-  { what: "harborcafe.example", kind: "Mail", when: "1 March, 03:21", took: "6 minutes", ok: true, found: "4 mailboxes, 9,310 messages" },
-  { what: "Old Journal, uploads", kind: "Files", when: "1 March, 03:30", took: "1 minute", ok: false, found: "3 files in the copy can't be read" },
+  { what: "shop-db", kind: "Database", when: "1 December, 03:10", took: "2 minutes", ok: true, found: "All 48 tables, 1.2 GB" },
+  { what: "Harbor Cafe, web", kind: "App", when: "1 December, 03:14", took: "4 minutes", ok: true, found: "Started and answered" },
+  { what: "harborcafe.example", kind: "Mail", when: "1 December, 03:21", took: "6 minutes", ok: true, found: "4 mailboxes, 9,310 messages" },
+  { what: "Old Journal, uploads", kind: "Files", when: "1 December, 03:30", took: "1 minute", ok: false, found: "3 files in the copy can't be read" },
 ]
+const DAYS = ["today", "yesterday", "2 days ago", "3 days ago", "4 days ago", "5 days ago", "6 days ago"]
 const DATABASES = ["shop-db", "atlas-search", "journal-db"]
 
 export function RecoveryScreen() {
   const [database, setDatabase] = useState(DATABASES[0])
+  const [day, setDay] = useState("yesterday")
+  const [time, setTime] = useState("14:32")
   const [asking, setAsking] = useState(false)
   return (
     <Preview title="Recovery" text="Proof that backups come back, and the way back when something is lost.">
@@ -59,8 +61,9 @@ export function RecoveryScreen() {
       <Part title="Bring a database back to a minute" text="Any moment of the last 7 days. It becomes a new database, so the one you use stays as it is.">
         <form noValidate onSubmit={(event) => { event.preventDefault(); setAsking(true) }} className="flex flex-wrap items-end gap-4">
           <Field label="Database"><Select value={database} onChange={(event) => setDatabase(event.target.value)}>{DATABASES.map((name) => <option key={name}>{name}</option>)}</Select></Field>
-          <Field label="Moment"><Input type="datetime-local" defaultValue="2027-03-01T14:32" /></Field>
-          <Button type="submit" variant="primary">Bring it back</Button>
+          <Field label="Day"><Select value={day} onChange={(event) => setDay(event.target.value)}>{DAYS.map((d) => <option key={d} value={d}>{d[0].toUpperCase() + d.slice(1)}</option>)}</Select></Field>
+          <Field label="Time"><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
+          <Button type="submit" variant="primary" disabled={!time}>Bring it back</Button>
         </form>
       </Part>
 
@@ -73,8 +76,8 @@ export function RecoveryScreen() {
         <Button className="mt-5" onClick={() => pretend("there is no kit to download yet.")}>Download the recovery kit</Button>
       </Part>
 
-      <ConfirmDialog
-        open={asking} title={`Bring ${database} back?`} text={`A new database, ${database}-restored, is made beside it. Nothing that runs now changes.`}
+      <PreviewDialog
+        role="alertdialog" open={asking} title={`Bring ${database} back?`} text={`A new database, ${database}-restored, gets what was in it ${day} at ${time}. Nothing that runs now changes.`}
         confirm="Bring it back" onClose={() => setAsking(false)}
         onConfirm={() => { setAsking(false); pretend("no database was made.") }}
       />

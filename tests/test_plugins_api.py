@@ -176,3 +176,17 @@ def test_a_team_that_waits_for_approval_is_told_so(client):
     assert capabilities(client, who)["team"] == {
         "slug": "newcomers", "name": "Newcomers", "status": "pending",
     }
+
+
+def test_only_platform_admins_hear_of_planned_screens(client):
+    people = seed_people(client)
+    on = client.put("/api/v1/admin/plugins/previews", json={"enabled": True}, headers=people.platform)
+    assert on.status_code == 200, on.text
+
+    def told(who) -> bool:
+        answer = client.get("/api/v1/meta/capabilities", headers=who)
+        assert answer.status_code == 200
+        return "previews" in answer.text
+
+    assert told(people.platform)
+    assert not any(told(who) for who in (people.owner, people.admin, people.member, people.other))

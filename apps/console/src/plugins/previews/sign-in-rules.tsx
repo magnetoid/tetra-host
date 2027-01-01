@@ -1,16 +1,15 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import { SwitchField } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 
-import { Line, Lines, Part, pretend, Preview } from "./preview"
+import { Line, Lines, Part, pretend, Preview, PreviewDialog } from "./preview"
 
 const DEVICES = [
   { id: "1", who: "Sam Reed", what: "Chrome on a Mac", where: "Belgrade, Serbia", when: "now", here: true },
@@ -24,6 +23,12 @@ export function SignInRulesScreen() {
   const [limited, setLimited] = useState(false)
   const [devices, setDevices] = useState(DEVICES)
   const [asking, setAsking] = useState(false)
+  const list = useRef<HTMLHeadingElement>(null)
+  function signOut(device: (typeof DEVICES)[number]) {
+    setDevices(devices.filter((d) => d !== device))
+    list.current?.focus()
+    pretend("that device is still signed in.")
+  }
   return (
     <Preview title="Sign-in rules" text="What everybody in the team has to follow, and where they are signed in.">
       <Part title="Two-step sign-in">
@@ -51,21 +56,21 @@ export function SignInRulesScreen() {
         </div>
       </Part>
       <Part
-        title="Signed-in devices"
+        title="Signed-in devices" heading={list}
         action={<Button variant="danger" disabled={devices.length < 2} onClick={() => setAsking(true)}>Sign out everywhere</Button>}
       >
         <Lines label="Signed-in devices">
           {devices.map((device) => (
             <Line key={device.id} title={`${device.who}, ${device.what}`} about={`${device.where}. Last used ${device.when}.`}>
               {device.here ? <Badge tone="ok">This one</Badge> : (
-                <Button aria-label={`Sign out ${device.who}, ${device.what}`} onClick={() => setDevices(devices.filter((d) => d !== device))}>Sign out</Button>
+                <Button aria-label={`Sign out ${device.who}, ${device.what}`} onClick={() => signOut(device)}>Sign out</Button>
               )}
             </Line>
           ))}
         </Lines>
       </Part>
-      <ConfirmDialog
-        open={asking} title="Sign out everywhere?" text="Everybody in the team has to sign in again, except you on this device. API keys go on working."
+      <PreviewDialog
+        role="alertdialog" open={asking} title="Sign out everywhere?" text="Everybody in the team has to sign in again, except you on this device. API keys go on working."
         confirm="Sign out everywhere" danger onClose={() => setAsking(false)}
         onConfirm={() => { setDevices(devices.filter((d) => d.here)); setAsking(false); pretend("everybody is still signed in.") }}
       />

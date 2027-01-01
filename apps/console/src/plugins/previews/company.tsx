@@ -4,7 +4,6 @@ import { useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { CopyButton } from "@/components/ui/copy-button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
@@ -23,17 +22,14 @@ export function CompanyScreen() {
   const [people, setPeople] = useState(true)
   const [log, setLog] = useState(false)
   return (
-    <Preview title="Company sign-in" text="For companies that keep their people in one place, such as Microsoft Entra, Okta or Google Workspace.">
+    <Preview title="Company" text="For companies that keep their people in one place, such as Microsoft Entra, Okta or Google Workspace.">
       <Part title="Sign-in with SAML" action={<Badge tone="warn">Not tested yet</Badge>}>
         <div className="grid max-w-[560px] gap-[18px]">
           <Field label="Metadata address" help="Your identity provider shows it. The panel reads the rest from there.">
             <Input type="url" defaultValue="https://login.northlight.example/saml/metadata" autoComplete="off" spellCheck={false} />
           </Field>
           <Field label="Email domain" help="Everybody with such an address is sent to your sign-in page."><Input defaultValue="northlight.example" autoComplete="off" /></Field>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => pretend("nobody's sign-in changed.")}>Save</Button>
-            <Button onClick={() => pretend("no sign-in was tried.")}>Try signing in</Button>
-          </div>
+          <div><Button onClick={() => pretend("no sign-in was tried.")}>Try signing in</Button></div>
         </div>
       </Part>
       <Part title="People come and go by themselves">
@@ -43,7 +39,7 @@ export function CompanyScreen() {
             <>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <p className="min-w-0 font-mono text-[13px] wrap-anywhere">https://panel.example/scim/northlight</p>
-                <CopyButton text="https://panel.example/scim/northlight" what="SCIM address" />
+                <Button aria-label="Copy the SCIM address" onClick={() => pretend("this address doesn't exist.")}>Copy</Button>
               </div>
               <Lines label="Groups and roles">
                 {GROUPS.map(({ group, role, people: count }) => (
@@ -70,6 +66,7 @@ export function CompanyScreen() {
           </Field>
         </div>
       </Part>
+      <div><Button variant="primary" onClick={() => pretend("nobody's sign-in changed.")}>Save everything</Button></div>
     </Preview>
   )
 }

@@ -1,12 +1,11 @@
 "use client"
 
 import { Folder, FileText } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/choice"
-import { CopyButton } from "@/components/ui/copy-button"
 import { SwitchField } from "@/components/ui/switch"
 
 import { Line, Lines, Part, pretend, Preview } from "./preview"
@@ -23,8 +22,8 @@ const FILES: Entry[] = [
     { name: "themes", about: "Changed 3 weeks ago", inside: [] },
     { name: "uploads", about: "Changed 2 hours ago", inside: [{ name: "menu-spring.jpg", about: "412 KB" }, { name: "opening-hours.pdf", about: "88 KB" }] },
   ] },
-  { name: "wp-config.php", about: "3 KB, changed in January" },
-  { name: ".htaccess", about: "1 KB, changed in January" },
+  { name: "wp-config.php", about: "3 KB, changed in October" },
+  { name: ".htaccess", about: "1 KB, changed in October" },
 ]
 
 export function WordPressScreen() {
@@ -32,9 +31,14 @@ export function WordPressScreen() {
   const [auto, setAuto] = useState(true)
   const [sftp, setSftp] = useState(false)
   const [path, setPath] = useState<string[]>([])
+  const files = useRef<HTMLHeadingElement>(null)
+  function go(to: string[]) {
+    setPath(to)
+    files.current?.focus()
+  }
   const entries = path.reduce<Entry[]>((at, name) => at.find((e) => e.name === name)?.inside ?? [], FILES)
   return (
-    <Preview title="WordPress and files" text="Keep a WordPress site up to date, try changes on a copy, and get to its files.">
+    <Preview title="WordPress" text="Keep a WordPress site up to date, try changes on a copy, and get to its files.">
       <Part title="Updates" text="A backup is made first. If the site doesn't answer afterwards, it goes back by itself.">
         <Lines label="Updates">
           {UPDATES.map(({ name, from, to, safety }) => (
@@ -62,12 +66,12 @@ export function WordPressScreen() {
           </Line>
         </Lines>
       </Part>
-      <Part title="Files" action={<Button onClick={() => pretend("no file was uploaded.")}>Upload</Button>}>
+      <Part title="Files" heading={files} action={<Button onClick={() => pretend("no file was uploaded.")}>Upload</Button>}>
         <nav aria-label="Folder" className="mb-3 flex flex-wrap items-center gap-1.5">
           {["Site", ...path].map((name, i) => (
             <span key={`${i} ${name}`} className="flex items-center gap-1.5">
               {i > 0 && <span aria-hidden="true" className="text-muted-foreground">/</span>}
-              {i === path.length ? <span aria-current="page" className="font-medium">{name}</span> : <Button variant="link" onClick={() => setPath(path.slice(0, i))}>{name}</Button>}
+              {i === path.length ? <span aria-current="page" className="font-medium">{name}</span> : <Button variant="link" onClick={() => go(path.slice(0, i))}>{name}</Button>}
             </span>
           ))}
         </nav>
@@ -79,7 +83,7 @@ export function WordPressScreen() {
                 <li key={entry.name} className="flex items-center gap-3 py-2.5">
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
-                    {entry.inside ? <Button variant="link" onClick={() => setPath([...path, entry.name])}>{entry.name}</Button> : <p className="wrap-anywhere">{entry.name}</p>}
+                    {entry.inside ? <Button variant="link" onClick={() => go([...path, entry.name])}>{entry.name}</Button> : <p className="wrap-anywhere">{entry.name}</p>}
                   </div>
                   <span className="text-[13px] text-muted-foreground">{entry.about}</span>
                 </li>
@@ -93,7 +97,7 @@ export function WordPressScreen() {
         {sftp && (
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
             <p className="min-w-0 font-mono text-[13px] wrap-anywhere">sftp harbor-cafe@files.example</p>
-            <CopyButton text="sftp harbor-cafe@files.example" what="SFTP address" />
+            <Button aria-label="Copy the SFTP address" onClick={() => pretend("this address doesn't exist.")}>Copy</Button>
           </div>
         )}
       </Part>

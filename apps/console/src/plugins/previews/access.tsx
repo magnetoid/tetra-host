@@ -5,12 +5,11 @@ import { useState } from "react"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/choice"
-import { Dialog } from "@/components/ui/dialog"
 import { FieldSet } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import { Cell, Row, Table } from "@/components/ui/table"
 
-import { Line, Lines, Part, pretend, Preview } from "./preview"
+import { Line, Lines, Part, pretend, Preview, PreviewDialog } from "./preview"
 
 const ROLES = [
   ["Owner", "Everything, also closing the account and who else is an owner."],
@@ -36,7 +35,7 @@ export function AccessScreen() {
     setPeople((all) => all.map((p) => (p.email === email ? { ...p, ...to } : p)))
 
   return (
-    <Preview title="Roles and access" text="What each person may do, and in which projects.">
+    <Preview title="Roles" text="What each person may do, and in which projects.">
       <Table label="People" columns={["Person", "Role", "Projects"]}>
         {people.map((person) => (
           <Row key={person.email}>
@@ -56,8 +55,11 @@ export function AccessScreen() {
             </Cell>
             <Cell>
               {FIXED[person.role] ?? (
-                <Button variant="link" className="whitespace-normal" onClick={() => setOpen(person)}>
-                  {person.projects.join(", ") || "Choose projects"}<span className="sr-only">, projects of {person.name}</span>
+                <Button
+                  variant="link" className="whitespace-normal" onClick={() => setOpen(person)}
+                  aria-label={`${person.projects.join(", ") || "Choose projects"}, projects of ${person.name}`}
+                >
+                  {person.projects.join(", ") || "Choose projects"}
                 </Button>
               )}
             </Cell>
@@ -83,9 +85,9 @@ export function AccessScreen() {
 function ProjectsOf({ person, onChoose, onClose }: { person: (typeof PEOPLE)[number]; onChoose: (projects: string[]) => void; onClose: () => void }) {
   const [chosen, setChosen] = useState(person.projects)
   return (
-    <Dialog
+    <PreviewDialog
       open onClose={onClose} title={`Projects of ${person.name}`} text="They don't see that the others exist."
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => onChoose(chosen)}>Choose</Button></>}
+      confirm="Choose" onConfirm={() => onChoose(chosen)}
     >
       <FieldSet legend="Projects" className="mt-[18px]">
         {PROJECTS.map((project) => (
@@ -95,6 +97,6 @@ function ProjectsOf({ person, onChoose, onClose }: { person: (typeof PEOPLE)[num
           />
         ))}
       </FieldSet>
-    </Dialog>
+    </PreviewDialog>
   )
 }

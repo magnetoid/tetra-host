@@ -30,13 +30,16 @@ it("is off at first, and only for platform admins", () => {
 
 it.each(all)("%s says that it is only a preview, and asks the panel for nothing", async (id, Screen) => {
   render(<><Screen /><Toaster /></>)
-  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(labels[id])
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(labels[id].replace(/ \(preview\)$/, ""))
+  expect(labels[id]).toMatch(/ \(preview\)$/)
   expect(screen.getByLabelText("Preview")).toHaveTextContent("nothing is saved and nothing changes")
   // Every button and switch that is there from the start. Some open a window, which is closed again.
   const names = screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent!)
   for (const name of names) {
     const [button] = screen.queryAllByRole("button", { name })
     if (button) await userEvent.click(button)
+    const box = screen.queryByRole("dialog") ?? screen.queryByRole("alertdialog")
+    if (box) expect(box, name).toHaveTextContent(/Preview.*Nothing is saved or sent\./)
     await userEvent.keyboard("{Escape}")
   }
   for (const one of screen.queryAllByRole("switch")) await userEvent.click(one)
@@ -75,7 +78,37 @@ it("opens folders and goes back", async () => {
   open("wordpress")
   await click("wp-content")
   await click("uploads")
+  expect(screen.getByRole("heading", { name: "Files" })).toHaveFocus()
   expect(screen.getByText("menu-spring.jpg")).toBeInTheDocument()
   await click("Site")
   expect(screen.getByText("wp-config.php")).toBeInTheDocument()
+})
+
+it("says that a device is still signed in, and keeps the keyboard in its list", async () => {
+  open("sign-in")
+  await click("Sign out Jon Park, Chrome on Windows")
+  expect(await screen.findByText("Only a preview: that device is still signed in.")).toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Signed-in devices" })).toHaveFocus()
+})
+
+it("needs two people where the rule says so", async () => {
+  open("approvals")
+  await userEvent.click(screen.getByRole("radio", { name: "Two of them" }))
+  await click("Approve New checkout page")
+  expect(screen.getByText("1 of 2 said yes")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Approve New checkout page" })).not.toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "Waiting for a yes (2)" })).toHaveFocus()
+})
+
+it("names the moment that a database goes back to", async () => {
+  open("recovery")
+  await userEvent.selectOptions(screen.getByLabelText("Day"), "2 days ago")
+  await click("Bring it back")
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("what was in it 2 days ago at 14:32")
+})
+
+it("doesn't call another address checked", async () => {
+  open("branding")
+  await userEvent.type(screen.getByLabelText("Address of the panel"), "x")
+  expect(screen.getAllByText("Not checked")).toHaveLength(2)
 })

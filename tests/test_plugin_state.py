@@ -397,9 +397,11 @@ def test_a_plugin_that_starts_off_waits_for_the_platform(starts_off):
         await service.switch("later", enabled=False, tenant_id=ACME, actor=actor)
         own = await service.is_on("later", ACME), await service.is_on("later", OTHER)
         await service.switch("later", enabled=False, tenant_id=PLATFORM, actor=actor)
-        return before, refused, on, own, await service.is_on("later", OTHER)
+        off = await service.is_on("later", OTHER)
+        await service.switch("later", enabled=True, tenant_id=PLATFORM, actor=actor)
+        return before, refused, on, own, off, await service.is_on("later", OTHER)
 
-    assert run(scenario) == ((False, False), (404, "Plugin not found."), (True, True), (False, True), False)
+    assert run(scenario) == ((False, False), (404, "Plugin not found."), (True, True), (False, True), False, True)
 
 
 def test_previews_are_for_platform_admins_who_switched_them_on():
@@ -413,3 +415,35 @@ def test_previews_are_for_platform_admins_who_switched_them_on():
         return before, everyone, len(shown(await service.items(ACME, "platform_admin")))
 
     assert run(scenario) == (set(), [set(), set(), set()], 12)
+
+
+def test_a_team_cant_switch_on_what_waits_for_the_platform(starts_off):
+    async def scenario(service, actor):
+        service.session.add(PluginSwitch(plugin_key="later", tenant_id=ACME, enabled=True))
+        await service.session.flush()
+        return await service.is_on("later", ACME)
+
+    assert run(scenario) is False
+
+
+def test_the_server_setting_wins_over_a_plugin_that_was_switched_on(starts_off):
+    async def scenario(service, actor):
+        service.session.add(PluginSwitch(plugin_key="later", tenant_id=PLATFORM, enabled=True))
+        await service.session.flush()
+        view = next(v for v in await service.for_platform() if v.meta.key == "later")
+        return view.enabled, view.locked
+
+    assert run(scenario, disabled="later") == (False, True)
+
+
+def test_what_needs_a_plugin_that_starts_off_waits_with_it(starts_off, monkeypatch):
+    needs = PluginMeta("needs", "Needs", "", requires=("later",))
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), Plugin(needs)])
+
+    async def scenario(service, actor):
+        before = await service.is_on("needs", ACME), (await service.paused("needs")).everywhere
+        refused = await refusal(service.switch("needs", enabled=True, tenant_id=PLATFORM, actor=actor))
+        await service.switch("later", enabled=True, tenant_id=PLATFORM, actor=actor)
+        return before, refused[1], await service.is_on("needs", ACME)
+
+    assert run(scenario) == ((False, True), "Needs needs Later.", True)

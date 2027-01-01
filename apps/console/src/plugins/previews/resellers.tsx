@@ -4,18 +4,17 @@ import { useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup } from "@/components/ui/input-group"
 import { Meter } from "@/components/ui/meter"
 import { Cell, Row, Table } from "@/components/ui/table"
 
-import { Line, Lines, Part, pretend, Preview } from "./preview"
+import { Line, Lines, Part, pretend, Preview, PreviewDialog } from "./preview"
 
 const RESELLERS = [
-  { name: "Brightside Hosting", address: "panel.brightside.example", customers: 42, apps: 118, room: 64, active: true },
-  { name: "Lakeview Web", address: "host.lakeview.example", customers: 9, apps: 21, room: 93, active: true },
+  { name: "Brightside Hosting", address: "panel.brightside.example", customers: 3, apps: 9, room: 64, active: true },
+  { name: "Lakeview Web", address: "host.lakeview.example", customers: 2, apps: 3, room: 93, active: true },
   { name: "Old Town Media", address: "No address yet", customers: 0, apps: 0, room: 0, active: false },
 ]
 const CUSTOMERS: Record<string, [name: string, about: string][]> = {
@@ -52,9 +51,9 @@ export function ResellersScreen() {
           <Lines label={`Customers of ${open}`}>{CUSTOMERS[open].map(([name, about]) => <Line key={name} title={name} about={about} />)}</Lines>
         )}
       </Part>
-      <Dialog
+      <PreviewDialog
         open={adding} onClose={() => setAdding(false)} title="Add a reseller" text="They make plans and accounts of their own, within the share you give them."
-        footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" onClick={() => { setAdding(false); pretend("nobody was invited.") }}>Invite</Button></>}
+        confirm="Invite" onConfirm={() => { setAdding(false); pretend("nobody was invited.") }}
       >
         <div className="mt-[18px] grid gap-[18px]">
           <Field label="Company"><Input autoComplete="off" /></Field>
@@ -64,7 +63,7 @@ export function ResellersScreen() {
             <Field label="Disk"><InputGroup end="GB"><Input inputMode="numeric" defaultValue="400" autoComplete="off" /></InputGroup></Field>
           </div>
         </div>
-      </Dialog>
+      </PreviewDialog>
     </Preview>
   )
 }

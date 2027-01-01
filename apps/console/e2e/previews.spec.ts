@@ -6,18 +6,18 @@ import { expect, test } from "./start"
 const APP = "/projects/harbor-cafe/apps/web/settings"
 /** Each planned screen: its address, its title, and a button that opens a window, where there is one. */
 const SCREENS: [path: string, title: string, opens?: string][] = [
-  ["/settings/access", "Roles and access", "Harbor Cafe, Field Notes, projects of Ada Lind"],
+  ["/settings/access", "Roles", "Harbor Cafe, Field Notes, projects of Ada Lind"],
   ["/settings/sign-in", "Sign-in rules", "Sign out everywhere"],
   ["/settings/alerts", "Alerts"],
   ["/settings/billing", "Billing", "Change plan"],
-  ["/settings/company", "Company sign-in"],
+  ["/settings/company", "Company"],
   ["/admin/recovery", "Recovery", "Bring it back"],
   ["/admin/servers", "Servers", "Move Harbor Cafe, web"],
   ["/admin/resellers", "Resellers", "Add a reseller"],
   ["/admin/branding", "Branding"],
   ["/admin/availability", "Availability", "Tell customers"],
   ["/projects/harbor-cafe/settings/approvals", "Approvals"],
-  [`${APP}/wordpress`, "WordPress and files"],
+  [`${APP}/wordpress`, "WordPress"],
 ]
 /** Where pictures of them go, for somebody who wants to look: `PICTURES=dir`. */
 const PICTURES = process.env.PICTURES
@@ -32,13 +32,13 @@ async function expectToBeWell(page: Page, width: number) {
 
 test("planned screens wait until a platform admin switches them on", async ({ page }) => {
   await page.goto("/settings/access")
-  await expect(page.getByRole("heading", { name: "Roles and access" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Roles" })).toHaveCount(0)
   await page.goto("/admin/plugins")
   const on = page.getByRole("switch", { name: "Enterprise previews" })
   await expect(on).not.toBeChecked()
   await on.click()
   await expect(on).toBeChecked()
-  await expect(page.getByRole("navigation", { name: "Platform admin" }).getByRole("link", { name: "Servers" })).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Platform admin" }).getByRole("link", { name: "Servers (preview)" })).toBeVisible()
 })
 
 test.describe("switched on", () => {
@@ -53,7 +53,7 @@ test.describe("switched on", () => {
         for (const width of [1280, 375]) {
           await page.setViewportSize({ width, height: 900 })
           await page.goto(path)
-          await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible()
+          await expect(page.getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible()
           await expect(page.getByText("nothing is saved and nothing changes")).toBeVisible()
           // The frame around an app's page loads on its own.
           await expect(page.getByText("Loading", { exact: true })).toHaveCount(0)

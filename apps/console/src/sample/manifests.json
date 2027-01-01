@@ -1510,7 +1510,7 @@
       "project_settings": [
         {
           "id": "previews.approvals",
-          "label": "Approvals",
+          "label": "Approvals (preview)",
           "order": 200,
           "description": "",
           "roles": [],
@@ -1523,7 +1523,7 @@
       "app_settings": [
         {
           "id": "previews.wordpress",
-          "label": "WordPress and files",
+          "label": "WordPress (preview)",
           "order": 200,
           "description": "",
           "roles": [],
@@ -1539,7 +1539,7 @@
       "team_settings": [
         {
           "id": "previews.access",
-          "label": "Roles and access",
+          "label": "Roles (preview)",
           "order": 200,
           "description": "",
           "roles": [],
@@ -1549,7 +1549,7 @@
         },
         {
           "id": "previews.sign-in",
-          "label": "Sign-in rules",
+          "label": "Sign-in rules (preview)",
           "order": 201,
           "description": "",
           "roles": [],
@@ -1559,7 +1559,7 @@
         },
         {
           "id": "previews.alerts",
-          "label": "Alerts",
+          "label": "Alerts (preview)",
           "order": 202,
           "description": "",
           "roles": [],
@@ -1569,7 +1569,7 @@
         },
         {
           "id": "previews.billing",
-          "label": "Billing",
+          "label": "Billing (preview)",
           "order": 203,
           "description": "",
           "roles": [],
@@ -1579,7 +1579,7 @@
         },
         {
           "id": "previews.company",
-          "label": "Company sign-in",
+          "label": "Company (preview)",
           "order": 204,
           "description": "",
           "roles": [],
@@ -1591,7 +1591,7 @@
       "admin_sections": [
         {
           "id": "previews.recovery",
-          "label": "Recovery",
+          "label": "Recovery (preview)",
           "order": 200,
           "description": "",
           "roles": [],
@@ -1601,7 +1601,7 @@
         },
         {
           "id": "previews.servers",
-          "label": "Servers",
+          "label": "Servers (preview)",
           "order": 201,
           "description": "",
           "roles": [],
@@ -1611,7 +1611,7 @@
         },
         {
           "id": "previews.resellers",
-          "label": "Resellers",
+          "label": "Resellers (preview)",
           "order": 202,
           "description": "",
           "roles": [],
@@ -1621,7 +1621,7 @@
         },
         {
           "id": "previews.branding",
-          "label": "Branding",
+          "label": "Branding (preview)",
           "order": 203,
           "description": "",
           "roles": [],
@@ -1631,7 +1631,7 @@
         },
         {
           "id": "previews.availability",
-          "label": "Availability",
+          "label": "Availability (preview)",
           "order": 204,
           "description": "",
           "roles": [],

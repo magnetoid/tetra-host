@@ -5,7 +5,6 @@ import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Dialog } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
@@ -13,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Totals } from "@/components/ui/totals"
 import { cn } from "@/lib/cn"
 
-import { Line, Lines, Part, pretend, Preview } from "./preview"
+import { Line, Lines, Part, pretend, Preview, PreviewDialog } from "./preview"
 
 const DAYS = 30
 /** `broken` are days counted back from today, with the minutes that each took. */
@@ -24,9 +23,9 @@ const SERVICES: { name: string; up: string; broken: Record<number, number> }[] =
   { name: "This panel", up: "99.95%", broken: { 11: 22 } },
 ]
 const INCIDENTS = [
-  { title: "Mail arrived late", about: "25 February, 12 minutes. A filter was restarted and mail waited. None was lost.", state: "Solved" },
-  { title: "The panel didn't answer", about: "18 February, 22 minutes. The disk was full. Sites were down for the first 9 of them.", state: "Solved" },
-  { title: "Mail couldn't be sent", about: "10 February, 27 minutes. Another provider refused our address. It was taken off their list.", state: "Solved" },
+  { title: "Mail arrived late", about: "4 days ago, 12 minutes. A filter was restarted and mail waited. None was lost.", state: "Solved" },
+  { title: "The panel didn't answer", about: "11 days ago, 22 minutes. The disk was full. Sites were down for the first 9 of them.", state: "Solved" },
+  { title: "Mail couldn't be sent", about: "19 days ago, 27 minutes. Another provider refused our address. It was taken off their list.", state: "Solved" },
 ]
 
 function Days({ name, broken }: { name: string; broken: Record<number, number> }) {
@@ -47,7 +46,7 @@ export function AvailabilityScreen() {
   return (
     <Preview title="Availability" text="What you promised, what really happened, and what your customers are told.">
       <Card aria-label="In short">
-        <Totals label="Availability in short" values={[["Promised", "99.9%"], ["Last 30 days", "99.96%"], ["Down in that time", "17 min"], ["Still allowed", "26 min"]]} />
+        <Totals label="Availability in short" values={[["Promised", "99.9%"], ["Last 30 days", "99.96%"], ["Down, on average", "17 min"], ["Still allowed", "26 min"]]} />
       </Card>
       <Part title="Last 30 days" text="A short bar is a day with an interruption.">
         <ul aria-label="Services" className="grid gap-5">
@@ -72,16 +71,16 @@ export function AvailabilityScreen() {
           <Button variant="primary" onClick={() => pretend("nothing was promised to anybody.")}>Save promise</Button>
         </div>
       </Part>
-      <Dialog
+      <PreviewDialog
         open={writing} onClose={() => setWriting(false)} title="Tell customers" text="It goes on the status page, and by email to those who asked for it."
-        footer={<><Button onClick={() => setWriting(false)}>Cancel</Button><Button variant="primary" onClick={() => { setWriting(false); pretend("nobody was told.") }}>Publish</Button></>}
+        confirm="Publish" onConfirm={() => { setWriting(false); pretend("nobody was told.") }}
       >
         <div className="mt-[18px] grid gap-[18px]">
           <Field label="What is going on"><Input autoComplete="off" placeholder="Mail arrives late" /></Field>
           <Field label="What is affected"><Select>{SERVICES.map(({ name }) => <option key={name}>{name}</option>)}</Select></Field>
           <Field label="Details"><Textarea rows={4} /></Field>
         </div>
-      </Dialog>
+      </PreviewDialog>
     </Preview>
   )
 }

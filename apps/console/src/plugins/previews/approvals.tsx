@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,24 +20,33 @@ const DONE = [
 
 export function ApprovalsScreen() {
   const [needed, setNeeded] = useState(true)
-  const [who, setWho] = useState("admins")
+  const [who, setWho] = useState("other")
   const [waiting, setWaiting] = useState(WAITING)
   const [done, setDone] = useState(DONE)
+  /** What has one yes of the two it needs. */
+  const [half, setHalf] = useState<string[]>([])
+  const list = useRef<HTMLHeadingElement>(null)
   function answer(ask: (typeof WAITING)[number], ok: boolean) {
+    list.current?.focus()
+    if (ok && needed && who === "two") {
+      setHalf([...half, ask.id])
+      return pretend("nobody was asked for the second yes.")
+    }
     setWaiting(waiting.filter((w) => w !== ask))
     setDone([{ id: ask.id, what: ask.what, about: `${ok ? "Approved" : "Declined"} by you just now`, ok }, ...done])
     pretend(ok ? "nothing was deployed." : "nobody was told.")
   }
   return (
     <Preview title="Approvals" text="Somebody else looks before a new version goes live.">
-      <Part title={`Waiting for a yes (${waiting.length})`}>
+      <Part title={`Waiting for a yes (${waiting.length})`} heading={list}>
         {waiting.length === 0 ? <p className="text-muted-foreground">Nothing is waiting.</p> : (
           <Lines label="Waiting for a yes">
             {waiting.map((ask) => (
               <Line key={ask.id} title={ask.what} about={ask.about}>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
+                  {half.includes(ask.id) && <Badge>1 of 2 said yes</Badge>}
                   <Button aria-label={`Decline ${ask.what}`} onClick={() => answer(ask, false)}>Decline</Button>
-                  <Button variant="primary" aria-label={`Approve ${ask.what}`} onClick={() => answer(ask, true)}>Approve</Button>
+                  {!half.includes(ask.id) && <Button variant="primary" aria-label={`Approve ${ask.what}`} onClick={() => answer(ask, true)}>Approve</Button>}
                 </div>
               </Line>
             ))}

@@ -40,7 +40,7 @@ export function AlertsScreen() {
                 {connected ? (
                   <Button aria-label={`Send a test to ${channel}`} onClick={() => pretend("no test was sent.")}>Send a test</Button>
                 ) : (
-                  <Button aria-label={`Connect ${channel}`} onClick={() => setOn([...on, channel])}>Connect</Button>
+                  <Button aria-label={`Connect ${channel}`} onClick={() => { setOn([...on, channel]); pretend(`${channel} isn't connected.`) }}>Connect</Button>
                 )}
               </Line>
             )

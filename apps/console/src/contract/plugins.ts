@@ -90,7 +90,7 @@ export type Capabilities = {
 }
 
 /** One entry of `GET /plugins`. */
-export type PluginState = PluginManifest & {
+export type PluginState = Omit<PluginManifest, "starts_off"> & {
   enabled: boolean
   /** Off in the server's settings, so the panel can't switch it on. */
   locked: boolean

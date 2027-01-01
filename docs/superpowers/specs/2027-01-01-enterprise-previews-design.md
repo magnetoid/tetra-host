@@ -5,14 +5,14 @@ Odobreno 1. januara 2027. ("Da, svih 12").
 **Zašto:** videti celinu enterprise panela pre nego što se išta od toga pravi u pozadini.
 
 **Šta:** jedan dodatak, `previews`, sa 12 ekrana na izmišljenim podacima. Svaki na vrhu piše da je "Preview" i da ništa ne
-čuva. Dugmad i polja rade samo na strani.
+čuva, a „(preview)“ stoji i u meniju i u svakom prozoru. Dugmad i polja rade samo na strani.
 
 | Gde | Ekrani |
 |---|---|
-| Settings | Roles and access, Sign-in rules, Alerts, Billing, Company sign-in |
+| Settings | Roles, Sign-in rules, Alerts, Billing, Company |
 | Platform admin | Recovery, Servers, Resellers, Branding, Availability |
 | Podešavanja projekta | Approvals |
-| Podešavanja aplikacije | WordPress and files |
+| Podešavanja aplikacije | WordPress |
 
 **Ko vidi:** samo platform admini (`audience="platform_admin"`), i to tek kad ga uključe. Kupac ne sme da pomisli da
 neko pravilo bezbednosti važi ako ne važi. Zato opis dodatka dobija `starts_off`: bez reda u bazi je isključen.

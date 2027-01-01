@@ -4,13 +4,12 @@ import { useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Meter } from "@/components/ui/meter"
 import { Select } from "@/components/ui/select"
 
-import { Line, Lines, Part, pretend, Preview } from "./preview"
+import { Line, Lines, Part, pretend, Preview, PreviewDialog } from "./preview"
 
 const SERVERS = [
   { name: "falcon", place: "Falkenstein", about: "16 CPUs, 64 GB. The panel runs here.", use: [["CPU", 38], ["Memory", 71], ["Disk", 92]] as const },
@@ -62,15 +61,15 @@ export function ServersScreen() {
           onMove={(to) => { setApps(apps.map((a) => (a.name === moving.name ? { ...a, on: to } : a))); setMoving(null); pretend("the app didn't move.") }}
         />
       )}
-      <Dialog
+      <PreviewDialog
         open={adding} onClose={() => setAdding(false)} title="Add a server" text="It needs Docker and a way in with an SSH key. The panel checks both first."
-        footer={<><Button onClick={() => setAdding(false)}>Cancel</Button><Button variant="primary" onClick={() => { setAdding(false); pretend("no server was added.") }}>Check and add</Button></>}
+        confirm="Check and add" onConfirm={() => { setAdding(false); pretend("no server was added.") }}
       >
         <div className="mt-[18px] grid gap-[18px]">
           <Field label="Name"><Input autoComplete="off" placeholder="heron" /></Field>
           <Field label="Address"><Input autoComplete="off" placeholder="203.0.113.40" /></Field>
         </div>
-      </Dialog>
+      </PreviewDialog>
     </Preview>
   )
 }
@@ -79,11 +78,11 @@ function MoveApp({ app, onMove, onClose }: { app: (typeof APPS)[number]; onMove:
   const others = SERVERS.filter((server) => server.name !== app.on)
   const [to, setTo] = useState(others[0].name)
   return (
-    <Dialog
+    <PreviewDialog
       open onClose={onClose} title={`Move ${app.name}`} text={`Its ${app.size} of data is copied first. Visitors wait only for the last changes, usually less than a minute.`}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => onMove(to)}>Move it</Button></>}
+      confirm="Move it" onConfirm={() => onMove(to)}
     >
       <Field label="To" className="mt-[18px]"><Select value={to} onChange={(event) => setTo(event.target.value)}>{others.map(({ name, place }) => <option key={name} value={name}>{`${name}, ${place}`}</option>)}</Select></Field>
-    </Dialog>
+    </PreviewDialog>
   )
 }
