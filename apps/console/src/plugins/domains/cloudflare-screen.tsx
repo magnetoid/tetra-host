@@ -13,7 +13,7 @@ export async function CloudflareScreen() {
     <section>
       <h2 className="mb-1.5 text-base font-semibold">Cloudflare</h2>
       <p className="mb-5 max-w-[640px] text-muted-foreground">
-        The panel&apos;s key for Cloudflare can see these accounts. The domains of an account that is off aren&apos;t shown anywhere
+        The panel's key for Cloudflare can see these accounts. The domains of an account that is off aren't shown anywhere
         in the panel, except those that are already in use. Nothing changes at Cloudflare.
       </p>
       {accounts.length > 0 ? (
