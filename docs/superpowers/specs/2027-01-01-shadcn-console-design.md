@@ -1,6 +1,6 @@
 # shadcn/ui u celoj konzoli
 
-Stanje: predlog, čeka odobrenje.
+Stanje: odobreno 1. januara 2027.
 
 ## Šta se traži
 shadcn/ui na celom dashboardu: analiza njihovog sajta i mesta gde se kod nas može dodati. Cilj je moderniji i
