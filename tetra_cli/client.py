@@ -458,6 +458,12 @@ class TetraClient:
     def marketplace_app(self, app_id: str) -> Any:
         return self._request("GET", f"/marketplace/{quote(app_id, safe='')}")
 
+    def marketplace_popular(self) -> Any:
+        return self._request("GET", "/marketplace/popular")
+
+    def marketplace_hide(self, repo: str, hidden: bool) -> Any:
+        return self._request("PUT", "/marketplace/popular/hidden", json_body={"repo": repo, "hidden": hidden})
+
     def apps(self) -> Any:
         return self._request("GET", "/apps")
 

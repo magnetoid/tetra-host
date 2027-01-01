@@ -122,6 +122,8 @@ const SAID: Record<string, string> = {
   "plugin.switch_on": "turned on {t}",
   "plugin.switch_off": "turned off {t}",
   "plugin.settings": "changed the settings of {t}",
+  "marketplace.hide": "hid {t} from the marketplace's popular lists",
+  "marketplace.unhide": "showed {t} in the marketplace's popular lists again",
   "account.create": "made this account",
   "account.update": "changed their own profile",
   "account.email_change": "changed their email to {t}",

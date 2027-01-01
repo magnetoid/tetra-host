@@ -27,6 +27,8 @@ const SCREENS = {
   Domains: "/domains",
   Marketplace: "/marketplace",
   "An app in the marketplace": "/marketplace?app=wordpress",
+  "Popular today": "/marketplace?list=today",
+  "Top 100": "/marketplace?list=top",
   "All analytics": "/analytics",
   "Analytics of some visitors": "/analytics?country=RS&show=sources",
   "An app's analytics": "/projects/harbor-cafe/analytics?show=failed",

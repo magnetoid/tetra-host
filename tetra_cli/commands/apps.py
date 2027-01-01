@@ -72,6 +72,31 @@ def cmd_apps_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_apps_popular(args: argparse.Namespace) -> int:
+    client = panel.client()
+    if args.hide or args.unhide:
+        print(client.marketplace_hide(args.hide or args.unhide, bool(args.hide))["message"])
+        return 0
+    found = client.marketplace_popular()
+    if not found["counted_at"]:
+        print("Nothing was counted yet. The first count is made within an hour.")
+        return 0
+    apps = found[args.list]
+    if apps:
+        rows = [
+            [str(place), app["repo"], str(app["stars"]), "" if app["gained"] is None else f"{app['gained']:+}", app["app"] or ""]
+            for place, app in enumerate(apps, 1)
+        ]
+        print_table(["", "ON GITHUB", "STARS", "IN A DAY", "APP"], rows)
+    else:
+        print("Today's list needs two counts, a day apart.")
+    if any(app["app"] for app in apps):
+        print(c("  What has a name under APP can be installed: tetra apps show APP", "90"))
+    if found["hidden"]:
+        print(c(f"  Hidden: {', '.join(found['hidden'])}", "90"))
+    return 0
+
+
 def _port(port: dict) -> str:
     where = port["server"] or f"a free port for {port['app']}"
     return f"{where}{' (UDP)' if port['protocol'] == 'udp' else ''}"
@@ -278,6 +303,12 @@ def add_to(commands: Any) -> None:
     sp.add_argument("words", nargs="*", help="what it's called or what it does; all apps without them")
     sp.add_argument("--category", help="such as Websites")
     sp.set_defaults(func=cmd_apps_search)
+    sp = apps.add_parser("popular", help="apps to host yourself that are popular on GitHub")
+    sp.add_argument("list", nargs="?", choices=["today", "top"], default="today", help="of the last day, or the 100 with the most stars")
+    which = sp.add_mutually_exclusive_group()
+    which.add_argument("--hide", metavar="OWNER/NAME", help="hide one for everybody (platform admins)")
+    which.add_argument("--unhide", metavar="OWNER/NAME", help="show it again (platform admins)")
+    sp.set_defaults(func=cmd_apps_popular)
     sp = apps.add_parser("show", help="what an app of the marketplace is made of, and what to install")
     sp.add_argument("app", help="its id from `tetra apps search`, such as wordpress")
     sp.set_defaults(func=cmd_apps_show)

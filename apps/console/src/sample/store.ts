@@ -99,6 +99,8 @@ export type Store = {
   off: Set<string>
   /** The platform's. */
   offEverywhere: Set<string>
+  /** Projects on GitHub that a platform admin hid from the marketplace's popular lists. */
+  hiddenRepos: Set<string>
   /** What the team set for its plugins, by plugin and setting. */
   pluginSettings: Record<string, Record<string, string>>
   projects: StoredProject[]
@@ -153,6 +155,7 @@ export function createStore(now: Date): Store {
   const store: Store = {
     off: new Set(STARTS_OFF),
     offEverywhere: new Set(MANIFESTS.filter((m) => m.starts_off).map((m) => m.key)),
+    hiddenRepos: new Set(),
     pluginSettings: {},
     seen: null,
     projects: [],

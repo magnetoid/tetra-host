@@ -1,0 +1,29 @@
+{
+ "topics": ["self-hosted", "selfhosted"],
+ "left_out": {
+  "AlexxIT/go2rtc": "a program for cameras, not an app with a page",
+  "Dokploy/dokploy": "a hosting panel",
+  "Ebony-Vinyl/dsh-our-free-model": "promises paid models for free",
+  "IceWhaleTech/CasaOS": "a system for a whole server",
+  "LewisOrton/tailremote": "a program for a computer",
+  "Zackriya-Solutions/meetily": "a program for a computer",
+  "caprover/caprover": "a hosting panel",
+  "community-scripts/ProxmoxVE": "scripts",
+  "coollabsio/coolify": "a hosting panel",
+  "dokku/dokku": "a hosting panel",
+  "enescingoz/awesome-n8n-templates": "a list",
+  "ersinkoc/phonebox": "a program for a phone",
+  "hwdsl2/docker-ipsec-vpn-server": "a VPN for a whole server",
+  "hwdsl2/setup-ipsec-vpn": "a script",
+  "janhq/jan": "a program for a computer",
+  "jub0t/Concat": "a program for a computer",
+  "louislam/dockge": "manages Docker on a whole server",
+  "mikeroyal/Self-Hosting-Guide": "a guide",
+  "n8n-io/self-hosted-ai-starter-kit": "a template",
+  "oblien/openship": "a hosting panel",
+  "qier222/YesPlayMusic": "a program for a computer",
+  "runtipi/runtipi": "a hosting panel",
+  "tteck/Proxmox": "scripts",
+  "unslothai/unsloth": "a library"
+ }
+}
