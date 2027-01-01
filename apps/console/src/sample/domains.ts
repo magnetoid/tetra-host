@@ -3,7 +3,7 @@ import type {
 } from "@/contract/domains"
 
 import { ok, refuse, type Answer } from "./answer"
-import { mailSummaries } from "./mail"
+import { brings, mailSummaries } from "./mail"
 import type { Store, StoredAddress, StoredProject, StoredZone } from "./store"
 
 const TARGET = "edge.tetra.example"
@@ -253,8 +253,8 @@ export function projectDns(store: Store, project: StoredProject, method: string,
   const zoneNamed = (domain: string) => store.zones.find((z) => z.name === domain)
   const entries = overview(store).domains
   const users = (d: DomainEntry) => [
-    ...d.hostnames.map((h) => h.service?.project_slug),
-    ...d.mail.map((m) => store.mail.domains.find((s) => s.name === m.domain_name)?.project),
+    ...d.hostnames.filter((h) => !d.zone || brings(h.hostname) === d.name).map((h) => h.service?.project_slug),
+    ...d.mail.filter((m) => !d.zone || m.domain_name === d.name).map((m) => store.mail.domains.find((s) => s.name === m.domain_name)?.project),
   ].filter(Boolean)
   if (method === "GET" && !name) {
     const kept = (d: DomainEntry) => (d.zone ? "cloudflare" as const : "elsewhere" as const)

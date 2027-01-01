@@ -21,7 +21,7 @@ from app.modules.console.view import Out
 from app.modules.dns.service import DnsService
 from app.modules.dns.uses import RecordUses
 from app.modules.domains import dns_lookup
-from app.modules.domains.overview import DomainEntry, DomainsOverviewService
+from app.modules.domains.overview import DomainEntry, DomainsOverviewService, brings
 from app.services.audit import record
 from app.services.http import ProviderAPIError
 
@@ -61,9 +61,13 @@ class ProjectDns(Out):
 
 
 def _users(entry: DomainEntry, mail_projects: dict[str, str]) -> set[str]:
-    """The projects whose apps the domain opens or whose mail is on it."""
-    users = {h.service.project_slug for h in entry.hostnames if h.service}
-    return users | {mail_projects[m.domain_name] for m in entry.mail if m.domain_name in mail_projects}
+    """The projects whose apps the domain opens or whose mail is on it. One that has only a part of it,
+    portal.shop.example, isn't shown the records of the rest. Of a domain that is kept elsewhere the
+    panel has none, and says only where to go."""
+    whole = entry.zone is None
+    users = {h.service.project_slug for h in entry.hostnames if h.service and (whole or brings(h.hostname) == entry.name)}
+    mail = {m.domain_name for m in entry.mail if whole or m.domain_name == entry.name}
+    return users | {mail_projects[name] for name in mail & set(mail_projects)}
 
 
 class ProjectDnsService:

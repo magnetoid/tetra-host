@@ -53,7 +53,7 @@ export async function ProjectDnsTab({ project: { slug }, searchParams }: Project
         <section aria-labelledby="no-project-dns">
           <h2 id="no-project-dns" className="text-base font-semibold">No domain in this project yet</h2>
           <p className="mt-1.5 text-muted-foreground">
-            {"A domain shows here as soon as it opens one of this project's apps. "}
+            {"A domain shows here as soon as it opens one of this project's apps. An address on a part of one, such as app.example.com, doesn't bring the whole domain. "}
             <Link href={`/projects/${encodeURIComponent(slug)}/domains`} className="text-link underline">Add one</Link>
           </p>
         </section>
