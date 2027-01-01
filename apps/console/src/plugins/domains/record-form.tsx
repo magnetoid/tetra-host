@@ -1,11 +1,13 @@
 "use client"
 
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
+import { SwitchField } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { DnsRecord } from "@/contract/domains"
 
@@ -39,7 +41,6 @@ export function RecordForm({
   onSave: (change: RecordChange) => Promise<string | null>
   onClose: () => void
 }) {
-  const id = useId()
   const [type, setType] = useState(record?.type ?? "A")
   const [name, setName] = useState(record?.name ?? "")
   const [content, setContent] = useState(record?.content ?? "")
@@ -75,51 +76,40 @@ export function RecordForm({
       className="mb-5 grid max-w-[640px] gap-3.5 rounded-lg border border-border p-4"
     >
       {record ? <p className="font-medium wrap-anywhere">{type} record of {record.name}</p> : (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-type`} className="font-medium">Type</label>
-          <Select id={`${id}-type`} value={type} autoFocus onChange={(event) => setType(event.target.value)}>
+        <Field label="Type">
+          <Select value={type} autoFocus onChange={(event) => setType(event.target.value)}>
             {Object.keys(KINDS).map((t) => <option key={t}>{t}</option>)}
           </Select>
-        </div>
+        </Field>
       )}
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name</label>
+      <Field label="Name" help={<>This record is for {whole}. Leave the name empty for the domain itself.</>}>
         <Input
-          id={`${id}-name`} value={name} autoFocus={!!record} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="www"
-          aria-describedby={`${id}-name-help`} onChange={(event) => setName(event.target.value)}
+          value={name} autoFocus={!!record} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="www"
+          onChange={(event) => setName(event.target.value)}
         />
-        <p id={`${id}-name-help`} className="text-[13px] wrap-anywhere text-muted-foreground">
-          This record is for {whole}. Leave the name empty for the domain itself.
-        </p>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-content`} className="font-medium">{kind.label}</label>
+      </Field>
+      <Field label={kind.label}>
         {type === "TXT" ? (
-          <Textarea id={`${id}-content`} value={content} placeholder={kind.example} onChange={(event) => setContent(event.target.value)} />
+          <Textarea value={content} placeholder={kind.example} onChange={(event) => setContent(event.target.value)} />
         ) : (
           <Input
-            id={`${id}-content`} value={content} autoComplete="off" autoCapitalize="none" spellCheck={false}
+            value={content} autoComplete="off" autoCapitalize="none" spellCheck={false}
             placeholder={kind.example} className="font-mono text-[13px]" onChange={(event) => setContent(event.target.value)}
           />
         )}
-      </div>
+      </Field>
       {WITH_PRIORITY.has(type) && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-priority`} className="font-medium">Priority</label>
+        <Field label="Priority" help="The lowest number is tried first.">
           <Input
-            id={`${id}-priority`} value={priority} inputMode="numeric" autoComplete="off" className="w-28"
-            aria-describedby={`${id}-priority-help`} onChange={(event) => setPriority(event.target.value)}
+            value={priority} inputMode="numeric" autoComplete="off" className="w-28"
+            onChange={(event) => setPriority(event.target.value)}
           />
-          <p id={`${id}-priority-help`} className="text-[13px] text-muted-foreground">The lowest number is tried first.</p>
-        </div>
+        </Field>
       )}
       {THROUGH_CLOUDFLARE.has(type) && (
-        <div className="flex items-center gap-2.5">
-          <Switch id={`${id}-proxied`} checked={proxied} onCheckedChange={setProxied} />
-          <label htmlFor={`${id}-proxied`}>Send traffic through Cloudflare</label>
-        </div>
+        <SwitchField label="Send traffic through Cloudflare" checked={proxied} onCheckedChange={setProxied} />
       )}
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy}>{record ? "Save" : "Add record"}</Button>
         <Button onClick={onClose}>Cancel</Button>

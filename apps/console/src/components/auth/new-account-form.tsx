@@ -2,7 +2,9 @@
 
 import { useId, useRef, useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { leaveFor } from "@/lib/leave-for"
 
@@ -58,17 +60,15 @@ export function NewAccountForm({ address, fields, more, button }: {
     // "post", so that a password can't end up in the address if this is sent before the script has loaded.
     <form method="post" noValidate onSubmit={send} className="grid gap-[18px]">
       {fields.map(({ name, label, type = "text", autoComplete, help, value }) => (
-        <div key={name} className="grid gap-1.5">
-          <label htmlFor={`${id}-${name}`} className="font-medium">{label}</label>
+        <Field key={name} label={label} help={help}>
           <Input
-            id={`${id}-${name}`} name={name} type={type} autoComplete={autoComplete} required
-            autoFocus={name === first?.name} aria-describedby={help && `${id}-${name}-help`}
+            name={name} type={type} autoComplete={autoComplete} required
+            autoFocus={name === first?.name}
             {...(value === undefined ? {} : { value, readOnly: true })}
           />
-          {help && <p id={`${id}-${name}-help`} className="text-[13px] text-muted-foreground">{help}</p>}
-        </div>
+        </Field>
       ))}
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <Button type="submit" variant="primary" disabled={busy}>{button}</Button>
     </form>
   )

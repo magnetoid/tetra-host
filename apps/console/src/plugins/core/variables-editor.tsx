@@ -1,14 +1,16 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
+import { SwitchField } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { Variable, Variables } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -157,7 +159,6 @@ function VariableForm({
   onSave,
   onClose,
 }: FormProps & { variable?: Variable; references: Variables["references"]; taken?: string[] }) {
-  const id = useId()
   const [key, setKey] = useState(variable?.key ?? "")
   const [value, setValue] = useState(variable?.value ?? "")
   const [secret, setSecret] = useState(variable?.secret ?? false)
@@ -180,20 +181,20 @@ function VariableForm({
       {variable ? (
         <p className="font-mono text-[13px] font-medium wrap-anywhere">{variable.key}</p>
       ) : (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-key`} className="font-medium">Name</label>
+        <Field label="Name">
           <Input
-            id={`${id}-key`} value={key} autoFocus autoComplete="off" spellCheck={false} className="font-mono text-[13px]"
+            value={key} autoFocus autoComplete="off" spellCheck={false} className="font-mono text-[13px]"
             onChange={(event) => setKey(event.target.value)}
           />
-        </div>
+        </Field>
       )}
       <div className="grid gap-1.5">
-        <label htmlFor={`${id}-value`} className="font-medium">{variable?.secret ? "New value" : "Value"}</label>
-        <Textarea
-          id={`${id}-value`} value={value} autoFocus={!!variable} autoComplete="off"
-          onChange={(event) => setValue(event.target.value)}
-        />
+        <Field label={variable?.secret ? "New value" : "Value"}>
+          <Textarea
+            value={value} autoFocus={!!variable} autoComplete="off"
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </Field>
         {references.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -211,14 +212,13 @@ function VariableForm({
           </DropdownMenu>
         )}
       </div>
-      <SecretSwitch id={`${id}-secret`} checked={secret} onChange={setSecret} />
+      <SecretSwitch checked={secret} onChange={setSecret} />
       <FormEnd problem={problem} busy={busy} label="Save" onClose={onClose} />
     </form>
   )
 }
 
 function PasteForm({ onSave, onClose }: FormProps) {
-  const id = useId()
   const [text, setText] = useState("")
   const [secret, setSecret] = useState(true)
   const [problem, setProblem] = useState<string | null>(null)
@@ -235,35 +235,29 @@ function PasteForm({ onSave, onClose }: FormProps) {
 
   return (
     <form noValidate onSubmit={save} className="mb-4 grid gap-3.5 rounded-lg border border-border p-4">
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-text`} className="font-medium">Paste your .env file</label>
+      <Field
+        label="Paste your .env file"
+        help="One NAME=value on each line. A variable that is already there gets the new value."
+      >
         <Textarea
-          id={`${id}-text`} value={text} rows={8} autoFocus placeholder="NAME=value"
-          aria-describedby={`${id}-help`} onChange={(event) => setText(event.target.value)}
+          value={text} rows={8} autoFocus placeholder="NAME=value"
+          onChange={(event) => setText(event.target.value)}
         />
-        <p id={`${id}-help`} className="text-[13px] text-muted-foreground">
-          One NAME=value on each line. A variable that is already there gets the new value.
-        </p>
-      </div>
-      <SecretSwitch id={`${id}-secret`} checked={secret} onChange={setSecret} />
+      </Field>
+      <SecretSwitch checked={secret} onChange={setSecret} />
       <FormEnd problem={problem} busy={busy} label="Save all" onClose={onClose} />
     </form>
   )
 }
 
-function SecretSwitch({ id, checked, onChange }: { id: string; checked: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
-      <label htmlFor={id}>Secret. Nobody can read it here after it is saved.</label>
-    </div>
-  )
+function SecretSwitch({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+  return <SwitchField label="Secret. Nobody can read it here after it is saved." checked={checked} onCheckedChange={onChange} />
 }
 
 function FormEnd({ problem, busy, label, onClose }: { problem: string | null; busy: boolean; label: string; onClose: () => void }) {
   return (
     <>
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy}>{label}</Button>
         <Button onClick={onClose}>Cancel</Button>

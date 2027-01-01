@@ -1,3 +1,4 @@
+import { Alert } from "@/components/ui/alert"
 import type { Address, DnsAnswer } from "@/contract/domains"
 import type { Role } from "@/contract/plugins"
 import { api } from "@/lib/api-server"
@@ -17,9 +18,9 @@ export async function DnsTab({ domain, silent, role }: DomainScreenProps) {
   return (
     <>
       {zone.status !== "active" && (
-        <p role="status" className="mb-6 max-w-[760px] rounded-lg bg-status-warn-soft px-4 py-3 text-status-warn">
+        <Alert tone="warn" live="status" className="mb-6 max-w-[760px]">
           These records don't count yet. Set the name servers that Cloudflare gave you for {name} where you bought it.
-        </p>
+        </Alert>
       )}
       <ZoneRecords zone={zone.id} name={name} role={role} />
     </>

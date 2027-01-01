@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
 import type { Item, Place, PluginState } from "@/contract/plugins"
@@ -190,9 +191,9 @@ export function PluginManager(props: Props) {
                   onCheckedChange={(enabled) => flip(p, enabled)}
                 />
                 {problems[p.key] && (
-                  <p role="alert" className="mt-1.5 w-full text-[13px] text-status-err">
+                  <Problem className="mt-1.5 w-full text-[13px]">
                     {p.label} wasn't changed. {problems[p.key]}
-                  </p>
+                  </Problem>
                 )}
               </li>
             ))}

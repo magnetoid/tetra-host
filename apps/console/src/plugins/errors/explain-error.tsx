@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import type { ErrorExplanation } from "@/contract/errors"
 import { api, reasonOf } from "@/lib/api-client"
@@ -35,7 +36,7 @@ export function ExplainError({ project, env, app, issue }: { project: string; en
       <Button className="h-8" onClick={explain} disabled={busy} aria-expanded={open}>
         {busy ? "Explaining…" : open ? "Hide" : "Explain"}
       </Button>
-      {problem && <p role="alert" className="basis-full text-[13px] text-status-err">{problem}</p>}
+      <Problem className="basis-full text-[13px]">{problem}</Problem>
       {answer && open && (
         <div className="order-last basis-full border-t border-border pt-2.5 text-[13px]">
           <p>{answer.summary}</p>

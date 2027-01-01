@@ -2,6 +2,7 @@ import { Globe } from "lucide-react"
 import Link from "next/link"
 
 import { PageHeader } from "@/components/shell/page-header"
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Empty } from "@/components/ui/empty"
 import type { DomainsOverview } from "@/contract/domains"
@@ -29,9 +30,9 @@ export async function DomainsPage() {
       </PageHeader>
       <RoutingNotice />
       {silent.map((name) => (
-        <p key={name} role="status" className="mb-4 rounded-lg bg-status-warn-soft px-4 py-3 text-status-warn">
+        <Alert key={name} tone="warn" live="status" className="mb-4">
           {MISSING[name] ?? `${name} doesn't answer right now.`}
-        </p>
+        </Alert>
       ))}
       {domains.length > 0 ? (
         <DomainList domains={domains} dnsKnown={!silent.includes("Cloudflare")} />

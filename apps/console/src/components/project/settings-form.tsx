@@ -1,10 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field as FieldOf } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { api, reasonOf } from "@/lib/api-client"
@@ -33,7 +35,6 @@ export function SettingsForm({
   sendAll?: boolean
 }) {
   const router = useRouter()
-  const id = useId()
   const sending = useRef(false)
   const [saved, setSaved] = useState(values)
   const [typed, setTyped] = useState(values)
@@ -67,13 +68,10 @@ export function SettingsForm({
   return (
     <form noValidate onSubmit={save} className="grid max-w-[560px] gap-[18px]">
       {fields.map(({ name, label, help, type = "text", options }) => (
-        <div key={name} className="grid gap-1.5">
-          <label htmlFor={`${id}-${name}`} className="font-medium">{label}</label>
+        <FieldOf key={name} label={label} help={help}>
           {options ? (
             <Select
-              id={`${id}-${name}`}
               value={typed[name]}
-              aria-describedby={help && `${id}-${name}-help`}
               onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
             >
               {options.map((option) => {
@@ -83,17 +81,14 @@ export function SettingsForm({
             </Select>
           ) : (
             <Input
-              id={`${id}-${name}`}
               type={type}
               value={typed[name] ?? ""}
-              aria-describedby={help && `${id}-${name}-help`}
               onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
             />
           )}
-          {help && <p id={`${id}-${name}-help`} className="text-[13px] text-muted-foreground">{help}</p>}
-        </div>
+        </FieldOf>
       ))}
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div>
         <Button type="submit" variant="primary" disabled={same || busy}>Save changes</Button>
       </div>

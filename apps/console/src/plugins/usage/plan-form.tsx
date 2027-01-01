@@ -2,11 +2,12 @@
 
 import { useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Plan, PlanInput } from "@/contract/usage"
 import { reasonOf } from "@/lib/api-client"
-import { cn } from "@/lib/cn"
 
 import { fromPlan, LABELS, NEW_PLAN, toInput, type PlanForm as Form } from "./numbers"
 
@@ -42,14 +43,13 @@ export function PlanForm({ plan, onSave, onCancel }: {
     <form onSubmit={save} aria-label={plan ? `Change ${plan.name}` : "New plan"} className="grid w-full gap-4 py-3">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {fields.map((field, i) => (
-          <label key={field} className={cn("grid min-w-0 content-start gap-1.5", field === "description" && "col-span-2")}>
-            {LABELS[field]}
+          <Field key={field} label={LABELS[field]} className={field === "description" ? "col-span-2" : undefined}>
             <Input autoFocus={i === 0} inputMode={TEXT.includes(field) ? undefined : "decimal"} value={form[field]}
               onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
-          </label>
+          </Field>
         ))}
       </div>
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy}>Save</Button>
         <Button onClick={onCancel}>Cancel</Button>

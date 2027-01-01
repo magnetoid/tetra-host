@@ -1,7 +1,8 @@
 "use client"
 
-import { useId, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
+import { Radio, RadioGroup } from "@/components/ui/choice"
 import type { Environment } from "@/contract/projects"
 import type { MarketplaceApp, MarketplaceKind } from "@/contract/templates"
 import { formatSize } from "@/lib/format"
@@ -60,16 +61,11 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 }
 
 function Kinds({ kinds, chosen, onChoose }: { kinds: MarketplaceKind[]; chosen: string; onChoose: (slug: string) => void }) {
-  const id = useId()
   return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-1.5 font-medium">Choose how to install it</legend>
+    <RadioGroup legend="Choose how to install it" value={chosen} onChange={onChoose}>
       {kinds.map((kind) => (
-        <label key={kind.slug} className="flex items-center gap-2">
-          <input type="radio" name={id} checked={kind.slug === chosen} onChange={() => onChoose(kind.slug)} />
-          {`${kind.label}${kind.recommended ? ", recommended" : ""}`}
-        </label>
+        <Radio key={kind.slug} value={kind.slug} label={`${kind.label}${kind.recommended ? ", recommended" : ""}`} />
       ))}
-    </fieldset>
+    </RadioGroup>
   )
 }

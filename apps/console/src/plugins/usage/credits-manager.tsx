@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { InputGroup } from "@/components/ui/input-group"
 import type { TeamCredit } from "@/contract/usage"
 import { api, reasonOf } from "@/lib/api-client"
 import { ApiError } from "@/lib/errors"
@@ -74,15 +76,14 @@ function Row({ team }: { team: TeamCredit }) {
         </p>
       </div>
       <form onSubmit={ask} className="flex items-center gap-2">
-        <span aria-hidden="true">$</span>
-        <Input className="w-24" inputMode="decimal" aria-label={`Credit to add to ${who}, in dollars`} value={typed}
-          aria-invalid={wrong || undefined} aria-describedby={wrong ? problem : undefined}
-          onChange={(event) => { setTyped(event.target.value); setWrong(false) }} />
+        <InputGroup start="$" className="w-28">
+          <Input inputMode="decimal" aria-label={`Credit to add to ${who}, in dollars`} value={typed}
+            aria-invalid={wrong || undefined} aria-describedby={wrong ? problem : undefined}
+            onChange={(event) => { setTyped(event.target.value); setWrong(false) }} />
+        </InputGroup>
         <Button type="submit" aria-label={`Add credit to ${who}`} disabled={busy}>Add credit</Button>
       </form>
-      {wrong && (
-        <p id={problem} role="alert" className="basis-full text-[13px] text-status-err">Type an amount above 0, in dollars and cents.</p>
-      )}
+      <Problem id={problem} className="basis-full text-[13px]">{wrong && "Type an amount above 0, in dollars and cents."}</Problem>
       {asking !== null && (
         <ConfirmDialog open title={`Add ${formatUsd(asking)} to ${who}?`}
           text="The team can spend it at once. It can't be taken back here." confirm="Add credit"

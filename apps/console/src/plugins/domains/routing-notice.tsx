@@ -1,5 +1,6 @@
 import { unstable_rethrow } from "next/navigation"
 
+import { Alert } from "@/components/ui/alert"
 import type { Routing } from "@/contract/domains"
 import { api } from "@/lib/api-server"
 
@@ -15,9 +16,8 @@ export async function RoutingNotice() {
   }
   if (routing.works !== false) return null
   return (
-    <div role="status" className="mb-6 rounded-lg bg-status-warn-soft px-4 py-3 text-status-warn">
-      <p className="font-medium">Visitors can't reach apps on this server right now.</p>
-      {routing.reason && <p className="mt-0.5 wrap-anywhere">{routing.reason}</p>}
-    </div>
+    <Alert tone="warn" live="status" title="Visitors can't reach apps on this server right now." className="mb-6">
+      {routing.reason}
+    </Alert>
   )
 }

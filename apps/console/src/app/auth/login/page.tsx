@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 import { AuthPage } from "@/components/auth/auth-page"
 import { SignInForm } from "@/components/auth/sign-in-form"
 import { SsoForm } from "@/components/auth/sso-form"
+import { Problem } from "@/components/ui/alert"
 import type { SignInWays } from "@/contract/panel-mail"
 import { askWithoutSession, usesSampleData } from "@/lib/api-server"
 import { safeNext } from "@/lib/safe-next"
@@ -29,7 +30,7 @@ export default async function SignInPage({ searchParams }: Props) {
   const forgot = await canMailALink()
   return (
     <AuthPage title="Sign in">
-      {problem && <p role="alert" className="mb-5 text-status-err">{problem}</p>}
+      <Problem className="mb-5">{problem}</Problem>
       <SignInForm next={safeNext(next)} />
       {forgot && (
         <p className="mt-3"><Link href={andThen("/auth/forgot", somewhere(next))} className="text-link underline">Forgot your password?</Link></p>

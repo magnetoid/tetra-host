@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ShownOnce } from "@/components/ui/shown-once"
 import { api, reasonOf } from "@/lib/api-client"
@@ -52,14 +54,13 @@ export function SetupKey({ made: madeBefore }: { made: boolean }) {
       </p>
       {made && (
         <form noValidate onSubmit={confirm} className="mb-4 flex max-w-[640px] flex-wrap items-end gap-2">
-          <label className="grid min-w-0 flex-1 basis-[260px] gap-1.5">
-            <span className="font-medium">Type the key you wrote down</span>
+          <Field label="Type the key you wrote down" className="flex-1 basis-[260px]">
             <Input value={typed} autoComplete="off" spellCheck={false} onChange={(event) => setTyped(event.target.value)} />
-          </label>
+          </Field>
           <Button type="submit" variant="primary" disabled={busy || !typed.trim()}>Confirm</Button>
         </form>
       )}
-      {problem && <p role="alert" className="mb-3 text-status-err">{problem}</p>}
+      <Problem className="mb-3">{problem}</Problem>
       <Button variant={made ? undefined : "primary"} disabled={busy} onClick={make}>
         {made ? "Make another key" : "Make the recovery key"}
       </Button>

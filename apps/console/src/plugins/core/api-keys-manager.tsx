@@ -5,7 +5,9 @@ import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/choice"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { ShownOnce } from "@/components/ui/shown-once"
@@ -83,21 +85,16 @@ export function ApiKeysManager({ keys }: { keys: ApiKey[] }) {
       <form onSubmit={make} aria-labelledby="new-key" className="grid gap-3">
         <h3 id="new-key" className="font-semibold">New key</h3>
         <div className="flex flex-wrap items-end gap-2.5">
-          <label className="grid min-w-[220px] flex-1 gap-1.5">
-            Name
+          <Field label="Name" className="min-w-[220px] flex-1">
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Deploys from CI" />
-          </label>
-          <label className="grid gap-1.5">
-            Expires
+          </Field>
+          <Field label="Expires">
             <Select value={days} onChange={(event) => setDays(event.target.value)}>
               {LASTS.map((l) => <option key={l.days} value={l.days}>{l.label}</option>)}
             </Select>
-          </label>
+          </Field>
         </div>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} className="size-4 accent-primary" />
-          Only looks: it can read, but not change anything
-        </label>
+        <Checkbox label="Only looks: it can read, but not change anything" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />
         <div>
           <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Make key</Button>
         </div>

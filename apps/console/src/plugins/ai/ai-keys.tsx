@@ -1,12 +1,15 @@
 "use client"
 
 import Link from "next/link"
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { InputGroup } from "@/components/ui/input-group"
 import { Meter } from "@/components/ui/meter"
 import type { AiAccess, AiKey } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -148,7 +151,6 @@ export function AiKeys({ project, initial, canChange }: { project: string; initi
 function ChangeLimit({
   keyItem, path, onChanged, onCancel,
 }: { keyItem: AiKey; path: string; onChanged: (key: AiKey) => void; onCancel: () => void }) {
-  const id = useId()
   const [limit, setLimit] = useState(String(keyItem.limit ?? ""))
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -170,16 +172,16 @@ function ChangeLimit({
 
   return (
     <form noValidate onSubmit={save} className="mt-3 grid max-w-[420px] gap-2">
-      <label htmlFor={`${id}-limit`} className="font-medium">Monthly limit for {keyItem.label}</label>
-      <div className="flex flex-wrap gap-2">
-        <Input
-          id={`${id}-limit`} className="max-w-[160px]" inputMode="decimal" value={limit} autoComplete="off"
-          onChange={(event) => setLimit(event.target.value)}
-        />
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={<>Monthly limit for {keyItem.label}</>} className="w-full">
+          <InputGroup start="$" className="max-w-[160px]">
+            <Input inputMode="decimal" value={limit} autoComplete="off" onChange={(event) => setLimit(event.target.value)} />
+          </InputGroup>
+        </Field>
         <Button type="submit" variant="primary" disabled={busy}>Save</Button>
         <Button type="button" onClick={onCancel}>Cancel</Button>
       </div>
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
     </form>
   )
 }

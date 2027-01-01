@@ -44,10 +44,14 @@ it("asks for the code only when the account needs one", async () => {
   expect(code).toHaveFocus()
   // Being asked is the next step, not a failure.
   expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-  await userEvent.type(code, "000000{Enter}")
+  // Full, so it is sent. Enter out of habit sends nothing more.
+  await userEvent.type(code, "000000")
   expect(await screen.findByRole("alert")).toHaveTextContent("Invalid two-factor code.")
-  await userEvent.clear(screen.getByLabelText("Code"))
-  await userEvent.type(screen.getByLabelText("Code"), "123456{Enter}")
+  await userEvent.keyboard("{Enter}")
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(screen.getByLabelText("Code")).toHaveValue("")
+  expect(screen.getByLabelText("Code")).toHaveFocus()
+  await userEvent.keyboard("123456")
   expect(sent(fetch, 2)).toEqual({ email: "owner@acme.example", password: "a-long-password", code: "123456" })
   expect(leaveFor).toHaveBeenCalledWith("/projects")
 })
@@ -67,4 +71,36 @@ it("says so when the connection is gone", async () => {
   render(<SignInForm next="/projects" />)
   await fillIn()
   expect(await screen.findByRole("alert")).toHaveTextContent("Check your connection and try again.")
+})
+
+const ASKS = () => Response.json({ needsCode: true }, { status: 401 })
+
+it("takes a backup code instead, which isn't six digits", async () => {
+  const fetch = answers(ASKS(), new Response(null, { status: 204 }))
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await userEvent.click(await screen.findByRole("button", { name: "Use a backup code" }))
+  expect(screen.queryByLabelText("Code")).not.toBeInTheDocument()
+  expect(screen.getByLabelText("Backup code")).toHaveFocus()
+  await userEvent.type(screen.getByLabelText("Backup code"), "ab12-cd34{Enter}")
+  expect(sent(fetch, 1)).toMatchObject({ code: "ab12-cd34" })
+  expect(leaveFor).toHaveBeenCalledWith("/projects")
+})
+
+it("goes back from a backup code to the app's", async () => {
+  answers(ASKS())
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await userEvent.click(await screen.findByRole("button", { name: "Use a backup code" }))
+  await userEvent.click(screen.getByRole("button", { name: "Use the app's code" }))
+  expect(screen.getByLabelText("Code")).toHaveFocus()
+})
+
+it("says so when a part of the code is missing, and sends nothing", async () => {
+  const fetch = answers(ASKS())
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await userEvent.type(await screen.findByLabelText("Code"), "123{Enter}")
+  expect(screen.getByRole("alert")).toHaveTextContent("The code has six digits.")
+  expect(fetch).toHaveBeenCalledTimes(1)
 })

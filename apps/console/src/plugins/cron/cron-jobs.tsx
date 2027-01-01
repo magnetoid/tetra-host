@@ -1,10 +1,12 @@
 "use client"
 
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { Loading, Skeleton } from "@/components/ui/skeleton"
@@ -145,7 +147,6 @@ type JobBody = { name?: string; schedule: string; url: string; method: CronJob["
 
 /** Adds a job, or with `job` changes its schedule and address. Its name stays. */
 function JobForm({ job, onSend, onClose }: { job?: CronJob; onSend: (body: JobBody) => Promise<void>; onClose?: () => void }) {
-  const id = useId()
   const sending = useRef(false)
   const [name, setName] = useState("")
   const [schedule, setSchedule] = useState(job?.schedule ?? "")
@@ -179,30 +180,27 @@ function JobForm({ job, onSend, onClose }: { job?: CronJob; onSend: (body: JobBo
   return (
     <form noValidate onSubmit={send} className={`grid max-w-[560px] gap-[18px] ${job ? "mt-4" : ""}`}>
       {!job && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-name`} className="font-medium">Name</label>
-          <Input id={`${id}-name`} value={name} autoComplete="off" placeholder="Send reminders" onChange={(event) => setName(event.target.value)} />
-        </div>
+        <Field label="Name">
+          <Input value={name} autoComplete="off" placeholder="Send reminders" onChange={(event) => setName(event.target.value)} />
+        </Field>
       )}
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-schedule`} className="font-medium">Schedule</label>
-        <Input id={`${id}-schedule`} value={schedule} autoComplete="off" spellCheck={false} placeholder="0 3 * * *"
-          className="font-mono" aria-describedby={`${id}-schedule-help`} onChange={(event) => setSchedule(event.target.value)} />
-        <p id={`${id}-schedule-help`} aria-live="polite" className="text-[13px] text-muted-foreground">
-          {words ?? "Five parts: minute, hour, day, month and weekday. 0 3 * * * is every day at 03:00."}
-        </p>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-url`} className="font-medium">Address to open</label>
+      <Field
+        label="Schedule"
+        help={<span aria-live="polite">{words ?? "Five parts: minute, hour, day, month and weekday. 0 3 * * * is every day at 03:00."}</span>}
+      >
+        <Input value={schedule} autoComplete="off" spellCheck={false} placeholder="0 3 * * *"
+          className="font-mono" onChange={(event) => setSchedule(event.target.value)} />
+      </Field>
+      <Field label="Address to open">
         <div className="flex gap-2">
           <Select aria-label="Method" value={method} onChange={(event) => setMethod(event.target.value as CronJob["method"])}>
             {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
           </Select>
-          <Input id={`${id}-url`} value={url} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
+          <Input value={url} inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false}
             placeholder="https://www.example.com/tasks/nightly" onChange={(event) => setUrl(event.target.value)} />
         </div>
-      </div>
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      </Field>
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" variant="primary">{job ? "Save" : "Add cron job"}</Button>
         {onClose && <Button onClick={onClose}>Cancel</Button>}

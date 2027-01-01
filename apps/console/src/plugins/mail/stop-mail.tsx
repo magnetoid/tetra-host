@@ -1,17 +1,17 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { api, reasonOf } from "@/lib/api-client"
 
 /** Removes the mail of a domain, after its name is typed. */
 export function StopMail({ domain }: { domain: string }) {
-  const id = useId()
   const router = useRouter()
   const [asking, setAsking] = useState(false)
   const [typed, setTyped] = useState("")
@@ -41,10 +41,9 @@ export function StopMail({ domain }: { domain: string }) {
         confirm="Stop mail" disabled={busy || typed.trim().toLowerCase() !== domain} onConfirm={stop}
         onClose={() => setAsking(false)}
       >
-        <div className="mt-4 grid gap-1.5">
-          <label htmlFor={id} className="font-medium">Type the domain to stop its mail</label>
-          <Input id={id} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
-        </div>
+        <Field label="Type the domain to stop its mail" className="mt-4">
+          <Input autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </Field>
       </ConfirmDialog>
     </section>
   )

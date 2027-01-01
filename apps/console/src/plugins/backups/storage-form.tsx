@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { BackupStorage } from "@/contract/backups"
 import { api, reasonOf } from "@/lib/api-client"
@@ -49,20 +51,19 @@ export function StorageForm({ connected, bucket }: { connected: boolean; bucket:
   if (!open) return <Button onClick={() => setOpen(true)}>Change the key</Button>
 
   const field = (name: keyof typeof EMPTY, label: string, type = "text") => (
-    <label className="grid gap-1.5">
-      <span className="font-medium">{label}</span>
+    <Field label={label}>
       <Input
         type={type} value={typed[name]} autoComplete="off" spellCheck={false} disabled={busy}
         onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
       />
-    </label>
+    </Field>
   )
   return (
     <form noValidate onSubmit={submit} className="grid max-w-[560px] gap-[18px]">
       {field("bucket", "Bucket")}
       {field("key_id", "Key ID")}
       {field("secret", "Application key", "password")}
-      {problem && <p role="alert" className="text-status-err wrap-anywhere">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy || Object.values(typed).some((text) => !text.trim())}>
           {busy ? "Checking" : "Connect"}

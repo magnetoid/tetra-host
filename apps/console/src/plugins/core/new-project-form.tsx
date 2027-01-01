@@ -1,10 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 
 import { PlaceText } from "@/components/project/place-picker"
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { AppAdded, Environment } from "@/contract/projects"
@@ -32,7 +34,6 @@ export function NewProjectForm({
   canChangeKeys?: boolean
 }) {
   const router = useRouter()
-  const id = useId()
   const sending = useRef(false)
   const [target, setTarget] = useState(into ?? "")
   const [repository, setRepository] = useState("")
@@ -83,38 +84,34 @@ export function NewProjectForm({
     <form noValidate onSubmit={create} className="grid max-w-[560px] gap-[18px]">
       <h2 className="text-base font-semibold">{into ? "App from Git" : "Project from Git"}</h2>
       {into && <PlaceText project={projects.find((p) => p.slug === into)?.name} environment={environment?.name} />}
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-repository`} className="font-medium">Git repository</label>
+      <Field
+        label="Git repository"
+        help="It is built with its Dockerfile. Without one, the way to build it is worked out from the code."
+      >
         <Input
-          id={`${id}-repository`} value={repository} autoFocus autoComplete="off" spellCheck={false}
-          placeholder="github.com/acme/shop" aria-describedby={`${id}-repository-help`}
+          value={repository} autoFocus autoComplete="off" spellCheck={false}
+          placeholder="github.com/acme/shop"
           onChange={(event) => {
             setRepository(event.target.value)
             setUnread(null)
           }}
         />
-        <p id={`${id}-repository-help`} className="text-[13px] text-muted-foreground">
-          It is built with its Dockerfile. Without one, the way to build it is worked out from the code.
-        </p>
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-branch`} className="font-medium">Branch to deploy</label>
-        <Input id={`${id}-branch`} value={branch} autoComplete="off" spellCheck={false} onChange={(event) => setBranch(event.target.value)} />
-      </div>
+      </Field>
+      <Field label="Branch to deploy">
+        <Input value={branch} autoComplete="off" spellCheck={false} onChange={(event) => setBranch(event.target.value)} />
+      </Field>
       {!into && projects.length > 0 && (
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-target`} className="font-medium">Add it to</label>
-          <Select id={`${id}-target`} value={target} onChange={(event) => setTarget(event.target.value)}>
+        <Field label="Add it to">
+          <Select value={target} onChange={(event) => setTarget(event.target.value)}>
             <option value="">A new project</option>
             {projects.map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
           </Select>
-        </div>
+        </Field>
       )}
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">{target ? "App name" : "Project name"}</label>
-        <Input id={`${id}-name`} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
-      </div>
-      {problem && <p role="alert" className="wrap-anywhere text-status-err">{problem}</p>}
+      <Field label={target ? "App name" : "Project name"}>
+        <Input value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
+      </Field>
+      <Problem>{problem}</Problem>
       {unread && ["no_access", "host_changed", "key_lost"].includes(unread.reason) && (
         <RepositoryKeyPart
           key={checks} // starts again from what each check found

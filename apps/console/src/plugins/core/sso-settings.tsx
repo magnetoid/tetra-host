@@ -4,12 +4,14 @@ import { useRouter } from "next/navigation"
 import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { CopyButton } from "@/components/ui/copy-button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
+import { SwitchField } from "@/components/ui/switch"
 import type { SsoChange, SsoConfig } from "@/contract/sso"
 import { ROLES } from "@/contract/team"
 import { api, reasonOf } from "@/lib/api-client"
@@ -70,15 +72,13 @@ export function SsoSettings({ config, callback, link }: { config: SsoConfig; cal
   }
 
   const field = (name: Text, label: string, help?: string, more: { type?: string; placeholder?: string } = {}) => (
-    <div className="grid gap-1.5">
-      <label htmlFor={`${id}-${name}`} className="font-medium">{label}</label>
+    <Field label={label} help={help}>
       <Input
-        id={`${id}-${name}`} value={typed[name]} autoComplete="off" spellCheck={false}
-        aria-describedby={help && `${id}-${name}-help`} {...more}
+        value={typed[name]} autoComplete="off" spellCheck={false}
+        {...more}
         onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
       />
-      {help && <p id={`${id}-${name}-help`} className="text-[13px] text-muted-foreground">{help}</p>}
-    </div>
+    </Field>
   )
 
   return (
@@ -98,18 +98,14 @@ export function SsoSettings({ config, callback, link }: { config: SsoConfig; cal
           {field("client_id", "Client ID")}
           {field("client_secret", "Client secret", config.has_secret ? "One is stored. Leave this empty to keep it." : undefined, { type: "password" })}
           {field("allowed_domains", "Email domains that may join", "Separated by commas. When it is empty, everybody your identity provider signs in can join.", { placeholder: "example.com, example.org" })}
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-role`} className="font-medium">Role of new people</label>
-            <Select id={`${id}-role`} value={typed.default_role} onChange={(event) => setTyped({ ...typed, default_role: event.target.value })}>
+          <Field label="Role of new people">
+            <Select value={typed.default_role} onChange={(event) => setTyped({ ...typed, default_role: event.target.value })}>
               {ROLES.map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
             </Select>
-          </div>
-          <div className="flex items-center gap-3">
-            <Switch id={`${id}-on`} checked={typed.enabled} onCheckedChange={(enabled) => setTyped({ ...typed, enabled })} />
-            <label htmlFor={`${id}-on`} className="font-medium">People can sign in this way</label>
-          </div>
+          </Field>
+          <SwitchField label="People can sign in this way" checked={typed.enabled} onCheckedChange={(enabled) => setTyped({ ...typed, enabled })} />
           {config.enabled && <Address label="Sign-in link for your team" value={link} what="Sign-in link" />}
-          {problem && <p role="alert" className="text-status-err">{problem}</p>}
+          <Problem>{problem}</Problem>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" disabled={busy}>Save single sign-on</Button>
             {config.configured && <Button variant="danger" disabled={busy} onClick={() => setRemoving(true)}>Remove</Button>}

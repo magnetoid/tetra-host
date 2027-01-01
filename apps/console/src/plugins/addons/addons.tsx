@@ -1,10 +1,11 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import type { AddonService, AddonZone, AddonZones, ZonePlan } from "@/contract/addons"
 import { api, reasonOf } from "@/lib/api-client"
@@ -121,7 +122,6 @@ function ZoneRow({
   onPlan: (plan: ZonePlan) => void
   onService: (service: AddonService) => void
 }) {
-  const id = useId()
   const [plans, setPlans] = useState<ZonePlan[] | null>(null)
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState("")
@@ -177,12 +177,11 @@ function ZoneRow({
 
       {canChange && chosen && (
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-service`} className="sr-only">Service for {zone.name}</label>
-            <Select id={`${id}-service`} value={chosen.key} onChange={(event) => setPicked(event.target.value)}>
+          <Field label={<>Service for {zone.name}</>}>
+            <Select value={chosen.key} onChange={(event) => setPicked(event.target.value)}>
               {extras.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
             </Select>
-          </div>
+          </Field>
           <Button onClick={() => onService(chosen)}>Turn on</Button>
         </div>
       )}

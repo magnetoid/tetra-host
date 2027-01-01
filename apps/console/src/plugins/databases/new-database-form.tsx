@@ -1,11 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useCallback, useId, useRef, useState, type FormEvent } from "react"
+import { useCallback, useRef, useState, type FormEvent } from "react"
 
 import { PlacePicker, type Place } from "@/components/project/place-picker"
 import { StartProblem } from "@/components/project/start-problem"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { Database, DatabaseEngine } from "@/contract/databases"
@@ -26,7 +27,6 @@ export function NewDatabaseForm({
   engines: DatabaseEngine[]
 }) {
   const router = useRouter()
-  const id = useId()
   const sending = useRef(false)
   const [place, setPlace] = useState<Place | null>(null)
   const [name, setName] = useState("")
@@ -70,32 +70,26 @@ export function NewDatabaseForm({
     <form noValidate onSubmit={create} className="grid max-w-[560px] gap-[18px]">
       <h2 className="text-base font-semibold">Database</h2>
       <PlacePicker projects={projects} project={project} environments={environments} env={env} fixed={Boolean(project)} onChange={placeChanged} />
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-name`} className="font-medium">Name</label>
+      <Field
+        label="Name" help={nameIsBad ? undefined : "Apps of the project reach it by this name."}
+        problem={nameIsBad && "Use 3 to 32 lowercase letters, digits and single dashes, starting with a letter."}
+      >
         <Input
-          id={`${id}-name`} value={name} autoComplete="off" spellCheck={false} placeholder="orders"
-          aria-describedby={`${id}-name-help`} aria-invalid={nameIsBad}
+          value={name} autoComplete="off" spellCheck={false} placeholder="orders"
           onChange={(event) => setName(event.target.value.toLowerCase())}
         />
-        <p id={`${id}-name-help`} className={nameIsBad ? "text-[13px] text-status-err" : "text-[13px] text-muted-foreground"}>
-          {nameIsBad
-            ? "Use 3 to 32 lowercase letters, digits and single dashes, starting with a letter."
-            : "Apps of the project reach it by this name."}
-        </p>
-      </div>
+      </Field>
       <div className="flex flex-wrap gap-4">
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-engine`} className="font-medium">Engine</label>
-          <Select id={`${id}-engine`} value={engine} onChange={(event) => pickEngine(event.target.value)}>
+        <Field label="Engine">
+          <Select value={engine} onChange={(event) => pickEngine(event.target.value)}>
             {engines.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}
           </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-version`} className="font-medium">Version</label>
-          <Select id={`${id}-version`} value={version} onChange={(event) => setVersion(event.target.value)}>
+        </Field>
+        <Field label="Version">
+          <Select value={version} onChange={(event) => setVersion(event.target.value)}>
             {offered?.versions.map((v) => <option key={v}>{v}</option>)}
           </Select>
-        </div>
+        </Field>
       </div>
       {offered && !offered.supports_backup && (
         <p className="text-muted-foreground">{offered.label} can't be backed up yet.</p>

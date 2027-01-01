@@ -2,7 +2,10 @@
 
 import { useRef, useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { CodeInput, isFullCode } from "@/components/ui/code-input"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { leaveFor } from "@/lib/leave-for"
 
@@ -10,11 +13,16 @@ export function SignInForm({ next }: { next: string }) {
   const sending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [needsCode, setNeedsCode] = useState(false)
+  const [code, setCode] = useState("")
+  const [withBackup, setWithBackup] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (sending.current) return
+    // Nothing typed yet, such as an Enter out of habit after the last digit already sent it.
+    if (sending.current || (needsCode && !code.trim())) return
+    if (needsCode && !withBackup && !isFullCode(code)) return setProblem("The code has six digits.")
     sending.current = true
     setBusy(true)
     setProblem(null)
@@ -29,7 +37,10 @@ export function SignInForm({ next }: { next: string }) {
       if (answer.ok) return leaveFor(next)
       const body = (await answer.json().catch(() => null)) as { detail?: string; needsCode?: boolean } | null
       if (body?.needsCode && !needsCode) setNeedsCode(true)
-      else setProblem(body?.detail ?? "Something went wrong. Try again.")
+      else {
+        setProblem(body?.detail ?? "Something went wrong. Try again.")
+        if (!withBackup) setCode("")
+      }
     } catch {
       setProblem("The server didn't answer. Check your connection and try again.")
     }
@@ -39,25 +50,30 @@ export function SignInForm({ next }: { next: string }) {
 
   return (
     // "post", so that a password can't end up in the address if this is sent before the script has loaded.
-    <form method="post" noValidate onSubmit={signIn} className="grid gap-[18px]">
-      <div className="grid gap-1.5">
-        <label htmlFor="email" className="font-medium">Email</label>
-        <Input id="email" name="email" type="email" autoComplete="username" autoFocus required />
-      </div>
-      <div className="grid gap-1.5">
-        <label htmlFor="password" className="font-medium">Password</label>
-        <Input id="password" name="password" type="password" autoComplete="current-password" required />
-      </div>
+    <form ref={form} method="post" noValidate onSubmit={signIn} className="grid gap-[18px]">
+      <Field label="Email" id="email">
+        <Input name="email" type="email" autoComplete="username" autoFocus required />
+      </Field>
+      <Field label="Password" id="password">
+        <Input name="password" type="password" autoComplete="current-password" required />
+      </Field>
       {needsCode && (
-        <div className="grid gap-1.5">
-          <label htmlFor="code" className="font-medium">Code</label>
-          <Input id="code" name="code" autoComplete="one-time-code" autoFocus aria-describedby="code-help" required />
-          <p id="code-help" className="text-[13px] text-muted-foreground">
-            From your authenticator app, or one of your backup codes.
-          </p>
+        <div className="grid justify-items-start gap-2">
+          {withBackup ? (
+            <Field label="Backup code" id="code" className="w-full">
+              <Input name="code" autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus value={code} onChange={(event) => setCode(event.target.value)} />
+            </Field>
+          ) : (
+            <Field label="Code" id="code" help="From your authenticator app.">
+              <CodeInput name="code" autoFocus value={code} onChange={setCode} onFull={() => form.current?.requestSubmit()} />
+            </Field>
+          )}
+          <Button variant="link" onClick={() => (setWithBackup(!withBackup), setCode(""), setProblem(null))}>
+            {withBackup ? "Use the app's code" : "Use a backup code"}
+          </Button>
         </div>
       )}
-      {problem && <p role="alert" className="text-status-err">{problem}</p>}
+      <Problem>{problem}</Problem>
       <Button type="submit" variant="primary" disabled={busy}>Sign in</Button>
     </form>
   )

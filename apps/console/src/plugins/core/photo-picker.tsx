@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import type { Me } from "@/contract/account"
@@ -56,7 +57,7 @@ export function PhotoPicker({ name, photo }: { name: string; photo: string }) {
           {shown && <Button disabled={busy} onClick={() => run(() => keep(""))}>Remove photo</Button>}
         </div>
         <p className="text-[13px] text-muted-foreground">Your team sees it beside your name.</p>
-        {problem && <p role="alert" className="text-status-err">{problem}</p>}
+        <Problem>{problem}</Problem>
       </div>
       <input
         ref={input}

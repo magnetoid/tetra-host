@@ -1,10 +1,11 @@
 "use client"
 
-import * as Dialog from "@radix-ui/react-dialog"
-import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { useGoBack } from "@/components/ui/go-back"
+import { Dialog } from "@/components/ui/dialog"
+import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import { number } from "@/components/ui/totals"
 import type { MailboxBackup, MailboxBackups as Seen, MailboxRestore, MailboxRestoreStarted } from "@/contract/mail"
@@ -32,7 +33,6 @@ export function MailboxBackups({
   onEnd?: () => void
   onClose: () => void
 }) {
-  const id = useId()
   const base = `/mail/mailboxes/${encodeURIComponent(address)}`
   const [seen, setSeen] = useState<Seen | null>(null)
   const [chosen, setChosen] = useState("")
@@ -55,7 +55,6 @@ export function MailboxBackups({
   const busy = isBusy(newest)
   // How it went before says nothing of a mailbox that isn't there any more.
   const last = deleted && !busy ? undefined : newest
-  const goBack = useGoBack()
 
   const was = useRef(false)
   useEffect(() => {
@@ -88,39 +87,32 @@ export function MailboxBackups({
   }
 
   return (
-    <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim fade-in-out" />
-        <Dialog.Content {...goBack} className="pop-in-out fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none">
-          <Dialog.Title className="text-base font-semibold wrap-anywhere">
-            {deleted ? `Bring back ${address}` : `Backups of ${address}`}
-          </Dialog.Title>
-          <Dialog.Description className="mt-1.5 text-muted-foreground">
-            {deleted
-              ? "The mailbox is made again with a new password, and its mail is put in a folder named after the backup. Calendars and contacts aren't brought back here."
-              : "Mail is put in a new folder, named after the backup, such as “Restored 20 Dec”. Nothing that is there now changes. Calendars and contacts aren't brought back here."}
-          </Dialog.Description>
-          {seen === null ? !silent && <p className="mt-4">Reading…</p> : !backup ? (
-            <p className="mt-4">{seen.ready ? "This mailbox isn't backed up yet." : "Mail isn't backed up yet."}</p>
-          ) : (
-            <>
-              {last && <p role="status" className="mt-4 wrap-anywhere"><Restored restore={last} /></p>}
-              <div className="mt-4 grid gap-1.5">
-                <label htmlFor={id} className="font-medium">Bring back mail from</label>
-                <Select id={id} value={backup.id} disabled={busy || sending} onChange={(e) => setChosen(e.target.value)}>
-                  {backups.map((b) => <option key={b.id} value={b.id}>{choice(b)}</option>)}
-                </Select>
-              </div>
-            </>
-          )}
-          {(problem || silent) && <p role="alert" className="mt-3 text-status-err wrap-anywhere">{problem || silent}</p>}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <Button onClick={onClose}>Close</Button>
-            {backup && <Button variant="primary" disabled={busy || sending} onClick={bringBack}>Bring back</Button>}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Dialog
+      open size="middle" title={deleted ? `Bring back ${address}` : `Backups of ${address}`} onClose={onClose}
+      text={deleted
+        ? "The mailbox is made again with a new password, and its mail is put in a folder named after the backup. Calendars and contacts aren't brought back here."
+        : "Mail is put in a new folder, named after the backup, such as “Restored 20 Dec”. Nothing that is there now changes. Calendars and contacts aren't brought back here."}
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          {backup && <Button variant="primary" disabled={busy || sending} onClick={bringBack}>Bring back</Button>}
+        </>
+      }
+    >
+      {seen === null ? !silent && <p className="mt-4">Reading…</p> : !backup ? (
+        <p className="mt-4">{seen.ready ? "This mailbox isn't backed up yet." : "Mail isn't backed up yet."}</p>
+      ) : (
+        <>
+          {last && <p role="status" className="mt-4 wrap-anywhere"><Restored restore={last} /></p>}
+          <Field label="Bring back mail from" className="mt-4">
+            <Select value={backup.id} disabled={busy || sending} onChange={(e) => setChosen(e.target.value)}>
+              {backups.map((b) => <option key={b.id} value={b.id}>{choice(b)}</option>)}
+            </Select>
+          </Field>
+        </>
+      )}
+      {(problem || silent) && <Problem className="mt-3">{problem || silent}</Problem>}
+    </Dialog>
   )
 }
 

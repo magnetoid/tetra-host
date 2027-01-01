@@ -1,10 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useId, useState } from "react"
+import { useState } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { OwnerLink } from "@/contract/accounts"
 import { api, reasonOf } from "@/lib/api-client"
@@ -19,7 +21,6 @@ export function MakeOwnerLink({ account, email, another = false }: {
   another?: boolean
 }) {
   const router = useRouter()
-  const id = useId()
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
@@ -56,13 +57,12 @@ export function MakeOwnerLink({ account, email, another = false }: {
         text={email ? "The old link stops working." : "They choose their own name and password."}
         confirm={email ? "Make a new link" : "Make link"}>
         {!email && (
-          <div className="mt-4 grid gap-1.5">
-            <label htmlFor={id} className="text-[13px] font-medium">{"Owner's email"}</label>
-            <Input id={id} type="email" value={typed} autoFocus autoComplete="off" spellCheck={false}
+          <Field label={"Owner's email"} className="mt-4">
+            <Input type="email" value={typed} autoFocus autoComplete="off" spellCheck={false}
               onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => event.key === "Enter" && void make()} />
-          </div>
+          </Field>
         )}
-        {problem && <p role="alert" className="mt-3 wrap-anywhere text-status-err">{problem}</p>}
+        <Problem className="mt-3">{problem}</Problem>
       </ConfirmDialog>
       {link && <OwnerLinkShown link={link} onDone={() => { setLink(null); router.refresh() }} />}
     </>

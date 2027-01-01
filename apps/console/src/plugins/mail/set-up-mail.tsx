@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useId, useState } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import type { MailSetup } from "@/contract/mail"
 import { api, reasonOf } from "@/lib/api-client"
@@ -52,7 +53,7 @@ export function SetUpMail({
           {canChange ? (
             <div className="mt-4">
               <Button variant="primary" disabled={busy} onClick={setUp}>Set up mail</Button>
-              {refusal && <p role="alert" className="mt-3 text-status-err">{refusal}</p>}
+              <Problem className="mt-3">{refusal}</Problem>
             </div>
           ) : (
             <p className="mt-4">Owners and admins of the team can set up mail here.</p>

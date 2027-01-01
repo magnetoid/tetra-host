@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { PlacePicker, type Place } from "@/components/project/place-picker"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Select } from "@/components/ui/select"
 import type { ProjectDetail } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -60,12 +61,11 @@ export function MoveService({ project, projects }: { project: ProjectDetail; pro
       <h2 id={`${id}-title`} className="text-base font-semibold">Move a service</h2>
       <p className="mt-1 mb-3 text-muted-foreground">To another environment or project. Its data and addresses go with it.</p>
       <form noValidate onSubmit={move} className="grid gap-[18px]">
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-service`} className="font-medium">Service</label>
-          <Select id={`${id}-service`} value={service} onChange={(event) => { setService(event.target.value); setBlocked(null) }}>
+        <Field label="Service">
+          <Select value={service} onChange={(event) => { setService(event.target.value); setBlocked(null) }}>
             {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </Select>
-        </div>
+        </Field>
         <PlacePicker projects={projects} project={slug} environments={project.environments} env={environment.slug} onChange={placeChanged} />
         {blocked && (
           <div role="alert">

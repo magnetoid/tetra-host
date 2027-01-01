@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import { AuthPage } from "@/components/auth/auth-page"
 import { AiAppMayChoice } from "@/components/connect/ai-app-may-choice"
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { AiAppApproved, AiAppRequest } from "@/contract/ai-app-request"
 import type { AiAppMay } from "@/contract/ai-apps"
@@ -93,7 +95,7 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
       <AuthPage title={`${asked.app} can't connect`}>
         <dl className="mb-4"><Fact name="Website">{asked.host}</Fact></dl>
         <p className="mb-6">{asked.problem}</p>
-        {problem && <p role="alert" className="mb-4 text-status-err">{problem}</p>}
+        <Problem className="mb-4">{problem}</Problem>
         <Button onClick={() => leave(asked.cancel)}>Go back</Button>
       </AuthPage>
     )
@@ -120,10 +122,9 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
         </Fact>
       </dl>
       <form onSubmit={connect} className="mt-6 grid gap-[18px]">
-        <label className="grid gap-1.5 font-medium">
-          Name
+        <Field label="Name" className="font-medium">
           <Input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} className="font-normal" />
-        </label>
+        </Field>
         <div>
           <AiAppMayChoice only={asked.may} value={may} onChange={setMay} />
           {!asked.may.includes("change") && (
@@ -134,7 +135,7 @@ export function ConnectApp({ asked, query }: { asked: AiAppRequest; query: strin
           <p>What it reads, such as names, addresses and logs, goes to the company that runs it.</p>
           <p>{"It ends when you disconnect it, when it isn't used for 90 days, or after a year."}</p>
         </div>
-        {problem && <p role="alert" className="text-status-err">{problem}</p>}
+        <Problem>{problem}</Problem>
         <div className="flex gap-2">
           <Button type="submit" variant="primary" disabled={!seen || busy || !name.trim()}>Connect</Button>
           <Button disabled={busy} onClick={() => leave(asked.cancel)}>Cancel</Button>

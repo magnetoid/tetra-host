@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 
+import { Checkbox } from "@/components/ui/choice"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Service } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
@@ -59,18 +61,14 @@ export function RemoveService({ project, env, service, leadsTo, onClose }: {
       onClose={onClose}
     >
       {dataBox && (
-        <label className="mt-4 flex items-center gap-2">
-          <input type="checkbox" checked={data} onChange={(event) => setData(event.target.checked)} />
-          Also delete its data
-        </label>
+        <Checkbox className="mt-4" label="Also delete its data" checked={data} onChange={(event) => setData(event.target.checked)} />
       )}
       {dataBox && !data && <p className="mt-1.5 text-[13px] text-muted-foreground">{stays}</p>}
       {data && <p className="mt-1.5 text-[13px] text-muted-foreground">Its backups on this server go too. Those off the server stay until their date.</p>}
-      <label className="mt-4 grid gap-1.5 wrap-anywhere">
-        Type {name} to confirm
+      <Field label={<>Type {name} to confirm</>} className="mt-4 wrap-anywhere">
         <Input value={typed} autoComplete="off" onChange={(event) => setTyped(event.target.value)}
           onKeyDown={(event) => event.key === "Enter" && void remove()} />
-      </label>
+      </Field>
     </ConfirmDialog>
   )
 }

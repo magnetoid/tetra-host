@@ -5,8 +5,10 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { StatusDot } from "@/components/project/status-dot"
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import type { Address } from "@/contract/domains"
 import { api, reasonOf } from "@/lib/api-client"
@@ -108,7 +110,7 @@ export function AddressList({
                 )}
               </div>
               {a.reason && <p className="mt-2 text-muted-foreground">{a.reason}</p>}
-              {refusal?.id === a.id && <p role="alert" className="mt-2 wrap-anywhere text-status-err">{refusal.text}</p>}
+              {refusal?.id === a.id && <Problem className="mt-2">{refusal.text}</Problem>}
               {(a.state === "waiting" || (a.state === "connecting" && a.points_here === false)) && (
                 <div className="mt-3 max-w-[640px]"><RecordsToAdd address={a} /></div>
               )}
@@ -126,14 +128,13 @@ export function AddressList({
         onConfirm={remove}
         onClose={() => setRemoving(null)}
       >
-        <label className="mt-4 grid gap-1.5 wrap-anywhere">
-          Type {removing?.hostname} to confirm
+        <Field label={<>Type {removing?.hostname} to confirm</>} className="mt-4 wrap-anywhere">
           <Input
             value={typed} autoComplete="off" spellCheck={false} autoCapitalize="none"
             onChange={(event) => setTyped(event.target.value)}
             onKeyDown={(event) => event.key === "Enter" && void remove()}
           />
-        </label>
+        </Field>
       </ConfirmDialog>
     </>
   )

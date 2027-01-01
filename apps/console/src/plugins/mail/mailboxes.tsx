@@ -1,12 +1,15 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { InputGroup } from "@/components/ui/input-group"
 import { Meter } from "@/components/ui/meter"
 import type { MailboxChanged, Mailbox, MailDomainDetail } from "@/contract/mail"
 import { formatSize } from "@/lib/format"
@@ -131,7 +134,6 @@ function AddMailbox({
 }
 
 function ChangeSize({ mailbox, send, onClose }: { mailbox: Mailbox; send: Send; onClose: () => void }) {
-  const id = useId()
   const [size, setSize] = useState(String(Number((mailbox.quota_bytes / 1024 ** 3).toFixed(1))))
   const [problem, setProblem] = useState("")
   async function save() {
@@ -144,12 +146,16 @@ function ChangeSize({ mailbox, send, onClose }: { mailbox: Mailbox; send: Send; 
   }
   return (
     <ConfirmDialog open title={`Size of ${mailbox.username}`} confirm="Save" onConfirm={save} onClose={onClose}>
-      <div className="mt-4 grid gap-1.5">
-        <label htmlFor={id} className="font-medium">Size in GB</label>
-        <Input id={id} type="number" min={0.1} step={0.1} value={size} className="w-28" onChange={(e) => setSize(e.target.value)} />
-        <p className="text-[13px] text-muted-foreground">It has {formatSize(mailbox.quota_used_bytes)} of mail now.</p>
-      </div>
-      {problem && <p role="alert" className="mt-3 text-status-err">{problem}</p>}
+      <Field
+        label="Size in GB"
+        className="mt-4"
+        help={<>It has {formatSize(mailbox.quota_used_bytes)} of mail now.</>}
+      >
+        <InputGroup end="GB" className="w-28">
+          <Input type="number" min={0.1} step={0.1} value={size} onChange={(e) => setSize(e.target.value)} />
+        </InputGroup>
+      </Field>
+      <Problem className="mt-3">{problem}</Problem>
     </ConfirmDialog>
   )
 }
@@ -181,13 +187,12 @@ function NewPassword({
       confirm="Set the new password" onConfirm={save} onClose={onClose}
     >
       <div className="mt-4"><PasswordChoice value={password} onChange={setPassword} /></div>
-      {problem && <p role="alert" className="mt-3 text-status-err">{problem}</p>}
+      <Problem className="mt-3">{problem}</Problem>
     </ConfirmDialog>
   )
 }
 
 function DeleteMailbox({ mailbox, lastBackup, send, onClose }: { mailbox: Mailbox; lastBackup: string | null; send: Send; onClose: () => void }) {
-  const id = useId()
   const [typed, setTyped] = useState("")
   const [problem, setProblem] = useState("")
   async function remove() {
@@ -206,11 +211,10 @@ function DeleteMailbox({ mailbox, lastBackup, send, onClose }: { mailbox: Mailbo
         : "This can't be undone."}`}
       confirm="Delete" disabled={typed.trim().toLowerCase() !== mailbox.username} onConfirm={remove} onClose={onClose}
     >
-      <div className="mt-4 grid gap-1.5">
-        <label htmlFor={id} className="font-medium">Type the address to delete it</label>
-        <Input id={id} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
-      </div>
-      {problem && <p role="alert" className="mt-3 text-status-err">{problem}</p>}
+      <Field label="Type the address to delete it" className="mt-4">
+        <Input autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+      </Field>
+      <Problem className="mt-3">{problem}</Problem>
     </ConfirmDialog>
   )
 }

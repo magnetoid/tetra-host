@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import type { DatabaseAction } from "@/contract/databases"
@@ -34,16 +35,14 @@ export function UseInApp({ id, apps }: { id: string; apps: { name: string; ref: 
       <h3 id={`${field}-title`} className="text-base font-semibold">Use in an app</h3>
       <p className="mt-1 text-muted-foreground">Adds a variable to the app that always holds this database's address. The app needs a new deployment to use it.</p>
       <form onSubmit={connect} className="mt-3 flex flex-wrap items-end gap-3">
-        <label className="grid gap-1.5">
-          App
+        <Field label="App">
           <Select value={app} onChange={(event) => setApp(event.target.value)}>
             {apps.map((a) => <option key={a.ref} value={a.ref}>{a.name}</option>)}
           </Select>
-        </label>
-        <label className="grid gap-1.5">
-          Variable
+        </Field>
+        <Field label="Variable">
           <Input value={key} onChange={(event) => setKey(event.target.value.toUpperCase())} />
-        </label>
+        </Field>
         <Button type="submit" disabled={busy || !key}>Connect</Button>
       </form>
     </section>

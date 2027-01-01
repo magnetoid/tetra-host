@@ -1,17 +1,19 @@
 "use client"
 
-import { useId, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 
+import { Problem } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { InputGroup } from "@/components/ui/input-group"
 import type { MailAlias, MailDomainDetail } from "@/contract/mail"
 
 import type { Send } from "./mail-domain"
 
 /** Addresses that send their mail on to others. */
 export function Aliases({ detail, canChange, send }: { detail: MailDomainDetail; canChange: boolean; send: Send }) {
-  const id = useId()
   const [adding, setAdding] = useState(false)
   const [local, setLocal] = useState("")
   const [goto, setGoto] = useState("")
@@ -53,19 +55,15 @@ export function Aliases({ detail, canChange, send }: { detail: MailDomainDetail;
       <p className="mb-3 text-muted-foreground">Mail to an alias goes on to the addresses it names.</p>
       {adding && (
         <form aria-label="New alias" onSubmit={add} className="mb-5 grid max-w-[560px] gap-3.5 rounded-lg border border-border p-4">
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-local`} className="font-medium">Alias</label>
-            <div className="flex items-center gap-2">
-              <Input id={`${id}-local`} required autoFocus autoComplete="off" value={local} className="w-48" onChange={(e) => setLocal(e.target.value)} />
-              <span className="text-muted-foreground wrap-anywhere">@{domain}</span>
-            </div>
-          </div>
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-goto`} className="font-medium">Goes to</label>
-            <Input id={`${id}-goto`} required autoComplete="off" placeholder="ann@example.com, bob@example.com" value={goto} onChange={(e) => setGoto(e.target.value)} />
-            <p className="text-[13px] text-muted-foreground">One address or more, with commas between them.</p>
-          </div>
-          {problem && <p role="alert" className="text-status-err">{problem}</p>}
+          <Field label="Alias">
+            <InputGroup end={`@${domain}`}>
+              <Input required autoFocus autoComplete="off" value={local} onChange={(e) => setLocal(e.target.value)} />
+            </InputGroup>
+          </Field>
+          <Field label="Goes to" help="One address or more, with commas between them.">
+            <Input required autoComplete="off" placeholder="ann@example.com, bob@example.com" value={goto} onChange={(e) => setGoto(e.target.value)} />
+          </Field>
+          <Problem>{problem}</Problem>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary">Add alias</Button>
             <Button onClick={() => setAdding(false)}>Cancel</Button>
@@ -85,7 +83,7 @@ export function Aliases({ detail, canChange, send }: { detail: MailDomainDetail;
           ))}
         </ul>
       )}
-      {!adding && problem && <p role="alert" className="mt-3 text-status-err">{problem}</p>}
+      {!adding && problem && <Problem className="mt-3">{problem}</Problem>}
       <ConfirmDialog
         open={removing !== null} danger title={`Delete ${removing?.address}?`}
         text="Mail sent to it is refused from then on." confirm="Delete"
