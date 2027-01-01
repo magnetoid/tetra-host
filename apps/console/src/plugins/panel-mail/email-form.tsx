@@ -78,7 +78,7 @@ export function EmailForm({ setup, own }: { setup: MailSetup; own: string }) {
           <Input type="number" min={1} max={65535} value={typed.port} onChange={(e) => set("port", Number(e.target.value))} />
         </Field>
         <Field label="Security">
-                    <Select value={typed.security} onChange={(e) => secure(e.target.value as MailSecurity)}>
+          <Select value={typed.security} onChange={(e) => secure(e.target.value as MailSecurity)}>
             <option value="starttls">STARTTLS</option>
             <option value="tls">TLS</option>
             <option value="none">None</option>

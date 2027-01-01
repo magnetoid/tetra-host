@@ -71,11 +71,13 @@ export function NewDatabaseForm({
       <h2 className="text-base font-semibold">Database</h2>
       <PlacePicker projects={projects} project={project} environments={environments} env={env} fixed={Boolean(project)} onChange={placeChanged} />
       <Field
-        label="Name" help={nameIsBad ? undefined : "Apps of the project reach it by this name."}
-        problem={nameIsBad && "Use 3 to 32 lowercase letters, digits and single dashes, starting with a letter."}
+        label="Name"
+        help={nameIsBad
+          ? <span className="text-status-err">Use 3 to 32 lowercase letters, digits and single dashes, starting with a letter.</span>
+          : "Apps of the project reach it by this name."}
       >
         <Input
-          value={name} autoComplete="off" spellCheck={false} placeholder="orders"
+          value={name} autoComplete="off" spellCheck={false} placeholder="orders" aria-invalid={nameIsBad}
           onChange={(event) => setName(event.target.value.toLowerCase())}
         />
       </Field>

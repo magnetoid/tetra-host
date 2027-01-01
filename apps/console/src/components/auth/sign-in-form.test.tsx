@@ -82,8 +82,8 @@ it("takes a backup code instead, which isn't six digits", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Use a backup code" }))
   expect(screen.queryByLabelText("Code")).not.toBeInTheDocument()
   expect(screen.getByLabelText("Backup code")).toHaveFocus()
-  await userEvent.type(screen.getByLabelText("Backup code"), "ab12-cd34{Enter}")
-  expect(sent(fetch, 1)).toMatchObject({ code: "ab12-cd34" })
+  await userEvent.type(screen.getByLabelText("Backup code"), "12345-67890{Enter}")
+  expect(sent(fetch, 1)).toMatchObject({ code: "12345-67890" })
   expect(leaveFor).toHaveBeenCalledWith("/projects")
 })
 
@@ -103,4 +103,54 @@ it("says so when a part of the code is missing, and sends nothing", async () => 
   await userEvent.type(await screen.findByLabelText("Code"), "123{Enter}")
   expect(screen.getByRole("alert")).toHaveTextContent("The code has six digits.")
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ["pasted", () => userEvent.paste("12345-67890")],
+  ["typed", () => userEvent.keyboard("12345-67890")],
+])("keeps a backup code whole that is %s where the app's code goes", async (_, put) => {
+  const fetch = answers(ASKS(), new Response(null, { status: 204 }))
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await userEvent.click(await screen.findByLabelText("Code"))
+  await put()
+  expect(await screen.findByLabelText("Backup code")).toHaveValue("12345-67890")
+  expect(screen.getByLabelText("Backup code")).toHaveFocus()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  await userEvent.keyboard("{Enter}")
+  expect(sent(fetch, 1)).toMatchObject({ code: "12345-67890" })
+})
+
+it("starts again for another account, which may need no code", async () => {
+  const fetch = answers(ASKS(), new Response(null, { status: 204 }))
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await userEvent.type(await screen.findByLabelText("Code"), "12")
+  await userEvent.type(screen.getByLabelText("Email"), ".au")
+  expect(screen.queryByLabelText("Code")).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
+  expect(sent(fetch, 1)).toEqual({ email: "owner@acme.example.au", password: "a-long-password" })
+})
+
+it("asks for the code when there is none", async () => {
+  const fetch = answers(ASKS())
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await screen.findByLabelText("Code")
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter the code.")
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it("keeps a code that wasn't the problem, and doesn't switch while it waits", async () => {
+  let answer: (response: Response) => void = () => {}
+  const fetch = vi.fn().mockResolvedValueOnce(ASKS()).mockReturnValueOnce(new Promise<Response>((done) => { answer = done }))
+  vi.stubGlobal("fetch", fetch)
+  render(<SignInForm next="/projects" />)
+  await fillIn()
+  await userEvent.type(await screen.findByLabelText("Code"), "123456")
+  expect(screen.getByRole("button", { name: "Use a backup code" })).toBeDisabled()
+  answer(Response.json({ detail: "The panel doesn't answer." }, { status: 503 }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("The panel doesn't answer.")
+  expect(screen.getByLabelText("Code")).toHaveValue("123456")
 })

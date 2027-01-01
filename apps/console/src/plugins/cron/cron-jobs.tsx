@@ -227,7 +227,7 @@ function Runs({ path }: { path: string }) {
     <details className="mt-2 text-[13px]" onToggle={(event) => void load(event.currentTarget.open)}>
       <summary className="cursor-pointer text-link">Last runs</summary>
       {problem ? (
-        <p className="mt-2 text-status-err">{problem}</p>
+        <Problem className="mt-2">{problem}</Problem>
       ) : runs === null ? (
         <Loading className="mt-2"><Skeleton className="w-56" /><Skeleton className="w-44" /></Loading>
       ) : runs.length === 0 ? (

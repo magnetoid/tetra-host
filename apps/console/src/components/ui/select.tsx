@@ -19,7 +19,7 @@ export function Select({ className, ...props }: ComponentProps<"select">) {
   }, [])
   const field = useField(props)
   return (
-    <span className={cn("relative grid min-w-0 has-disabled:opacity-50", className)}>
+    <span className={cn("relative inline-grid min-w-0 has-[select:disabled]:opacity-50", className)}>
       <select
         ref={ref}
         className="h-9 w-full min-w-0 appearance-none truncate rounded-md border border-input bg-background pr-8 pl-2.5 shadow-xs aria-invalid:border-status-err forced-colors:appearance-auto"

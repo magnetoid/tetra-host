@@ -20,6 +20,27 @@ type WindowProps = {
   children: ReactNode
 }
 
+/**
+ * Keeps a window in the part of the page that can be seen while a phone's keyboard is open. The page doesn't get shorter
+ * then, so CSS alone can't know. Somebody who zooms in sees less too, and there the window stays as it is.
+ */
+function stayInSight(window_: HTMLElement | null) {
+  const seen = window.visualViewport
+  if (!window_ || !seen) return
+  const fit = () => {
+    if (seen.scale > 1.01) return
+    window_.style.setProperty("--seen-height", `${seen.height}px`)
+    window_.style.setProperty("--seen-middle", `${seen.offsetTop + seen.height / 2}px`)
+  }
+  fit()
+  seen.addEventListener("resize", fit)
+  seen.addEventListener("scroll", fit)
+  return () => {
+    seen.removeEventListener("resize", fit)
+    seen.removeEventListener("scroll", fit)
+  }
+}
+
 /** The frame of every window over the page. Its head is made with `DialogTitle` and `DialogText`, unless it is a `Dialog`. */
 export function DialogWindow({ open, onClose, onClosed, role, size = "small", described = true, className, children }: WindowProps & {
   described?: boolean
@@ -35,8 +56,9 @@ export function DialogWindow({ open, onClose, onClosed, role, size = "small", de
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onClosed ? (event) => (event.preventDefault(), onClosed()) : onCloseAutoFocus}
           {...(described ? {} : { "aria-describedby": undefined })}
+          ref={stayInSight}
           className={cn(
-            "pop-in-out fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none",
+            "pop-in-out fixed top-[var(--seen-middle,50%)] left-1/2 z-50 max-h-[calc(var(--seen-height,100dvh)-32px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-popover p-5 text-popover-foreground shadow-lg outline-none",
             SIZES[size],
             className,
           )}

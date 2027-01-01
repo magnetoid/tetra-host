@@ -172,15 +172,15 @@ function ChangeLimit({
 
   return (
     <form noValidate onSubmit={save} className="mt-3 grid max-w-[420px] gap-2">
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label={<>Monthly limit for {keyItem.label}</>} className="w-full">
-          <InputGroup start="$" className="max-w-[160px]">
+      <Field label={<>Monthly limit for {keyItem.label}</>}>
+        <div className="flex flex-wrap gap-2">
+          <InputGroup start="$" className="w-40">
             <Input inputMode="decimal" value={limit} autoComplete="off" onChange={(event) => setLimit(event.target.value)} />
           </InputGroup>
-        </Field>
-        <Button type="submit" variant="primary" disabled={busy}>Save</Button>
-        <Button type="button" onClick={onCancel}>Cancel</Button>
-      </div>
+          <Button type="submit" variant="primary" disabled={busy}>Save</Button>
+          <Button type="button" onClick={onCancel}>Cancel</Button>
+        </div>
+      </Field>
       <Problem>{problem}</Problem>
     </form>
   )

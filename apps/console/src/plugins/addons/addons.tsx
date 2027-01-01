@@ -177,7 +177,7 @@ function ZoneRow({
 
       {canChange && chosen && (
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <Field label={<>Service for {zone.name}</>}>
+          <Field label={<>Service for {zone.name}</>} hideLabel>
             <Select value={chosen.key} onChange={(event) => setPicked(event.target.value)}>
               {extras.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
             </Select>

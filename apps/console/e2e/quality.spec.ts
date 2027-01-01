@@ -141,22 +141,30 @@ test.describe("on a phone", () => {
     })
   }
 
-  test("the buttons of a tall window stay in sight with the keyboard open", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 420 })
+  test("the buttons of a window stay above an open keyboard", async ({ page }) => {
+    // What a phone says while its keyboard covers the lower part of the page: the page itself stays as tall.
+    await page.addInitScript(() => {
+      const seen = Object.assign(new EventTarget(), { width: 375, height: 740, offsetTop: 0, offsetLeft: 0, scale: 1 })
+      Object.defineProperty(window, "visualViewport", { value: seen })
+      addEventListener("keyboard", () => { seen.height = 400; seen.dispatchEvent(new Event("resize")) })
+    })
     await open(page, "/projects/old-journal/apps/web/settings/remove")
     await page.getByRole("button", { name: /^Remove/ }).last().click()
-    const window_ = page.getByRole("alertdialog")
-    for (const name of ["Cancel", "Remove"]) await expect(window_.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
-    await window_.getByRole("textbox").focus()
-    await expect(window_.getByRole("textbox")).toBeInViewport({ ratio: 1 })
+    const dialog = page.getByRole("alertdialog")
+    await page.evaluate(() => dispatchEvent(new Event("keyboard")))
+    for (const part of [dialog.getByRole("button", { name: "Remove", exact: true }), dialog.getByRole("textbox")]) {
+      await part.scrollIntoViewIfNeeded()
+      await expect.poll(async () => { const box = (await part.boundingBox())!; return box.y >= 0 && box.y + box.height <= 400 }).toBe(true)
+    }
   })
 
   test("a refusal in one long word fits", async ({ page }) => {
-    await open(page, "/projects/harbor-cafe/settings/general")
-    await page.route("**/api/proxy/**", (route) =>
-      route.request().method() === "PATCH" ? route.fulfill({ status: 422, json: { detail: "x".repeat(300) } }) : route.continue())
-    await page.getByLabel("Name", { exact: true }).fill("Harbor")
-    await page.getByRole("button", { name: "Save changes" }).click()
+    await open(page, "/settings/notifications")
+    await page.route("**/api/**", (route) =>
+      route.request().method() === "POST" ? route.fulfill({ status: 422, json: { detail: "x".repeat(300) } }) : route.continue())
+    await page.getByLabel("Name", { exact: true }).fill("Team chat")
+    await page.getByLabel("Address", { exact: true }).fill("https://hooks.example.com/team")
+    await page.getByRole("button", { name: "Add webhook" }).click()
     await expect(page.getByText("x".repeat(300))).toBeVisible()
     await expectToFit(page)
   })

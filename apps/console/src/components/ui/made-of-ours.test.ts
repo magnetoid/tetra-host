@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { join, relative } from "node:path"
+import { join } from "node:path"
 import { expect, it } from "vitest"
 
 const SRC = join(process.cwd(), "src")
 
-/** What a form, a window or a notice isn't made of outside `components/ui`, and what it is made of instead. */
+/** The usual marks of a form, a window or a notice made by hand outside `components/ui`, and what to use instead. */
 const INSTEAD: [RegExp, string][] = [
   [/<label\b/, "Field"],
   [/<input\b/, "Input, Checkbox or Radio"],
@@ -13,7 +13,7 @@ const INSTEAD: [RegExp, string][] = [
   [/<fieldset\b/, "FieldSet or RadioGroup"],
   [/@radix-ui\/react-dialog/, "Dialog"],
   [/role="alert"[^>]*text-status-err|text-status-err[^>]*role="alert"/, "Problem"],
-  [/rounded[^"]*bg-status-(warn|err)-soft|bg-status-(warn|err)-soft[^"]*rounded/, "Alert"],
+  [/rounded[^"]*bg-status-(warn|err|live)-soft|bg-status-(warn|err|live)-soft[^"]*rounded/, "Alert"],
 ]
 
 /** The browser's own way to pick a file, which a button of ours opens. */
@@ -24,12 +24,15 @@ function screens(): string[] {
     .filter((file) => file.endsWith(".tsx") && !file.includes(".test.") && !file.startsWith(join("components", "ui")))
 }
 
-it("makes every form, window and notice of the elements in components/ui", () => {
+it("has none of the usual marks of a hand-made form, window or notice", () => {
   const files = screens()
   expect(files.length).toBeGreaterThan(200)
   const found = files.flatMap((file) => {
     const text = readFileSync(join(SRC, file), "utf8")
-    return INSTEAD.filter(([pattern]) => pattern.test(text)).map(([, use]) => `${relative(".", file)}: ${use}`)
+    return INSTEAD.flatMap(([pattern, use]) => {
+      const at = pattern.exec(text)?.index
+      return at === undefined ? [] : [{ what: `${file}: ${use}`, line: text.slice(0, at).split("\n").length }]
+    })
   })
-  expect(found.filter((line) => !ALLOWED.includes(line))).toEqual([])
+  expect(found.filter(({ what }) => !ALLOWED.includes(what))).toEqual([])
 })
