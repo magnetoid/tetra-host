@@ -35,6 +35,9 @@ class LlmModels(BaseModel):
     """``source`` is for who ``manages`` the models. Everybody else gets only those that are on."""
 
     manages: bool
+    # Whether the person's account may ask them, and where its apps do.
+    usable: bool
+    address: str
     source: SourceOut | None
     models: list[LlmModel]
 
@@ -48,3 +51,29 @@ class ModelSwitch(BaseModel):
 
     id: str
     on: bool
+
+
+class AiAccountOut(BaseModel):
+    """``always``: the platform's own account, which can't be switched off."""
+
+    account: str
+    name: str
+    on: bool
+    always: bool
+
+
+class AiAccountSwitch(BaseModel):
+    account: str
+    on: bool
+
+
+class Try(BaseModel):
+    id: str
+    text: str
+
+
+class Tried(BaseModel):
+    """``cost`` is in dollars."""
+
+    text: str
+    cost: float

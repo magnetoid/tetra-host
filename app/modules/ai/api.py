@@ -3,10 +3,24 @@
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_api_admin, require_platform_admin, require_plugin
+from app.api.deps import (
+    get_current_api_admin,
+    require_platform_admin,
+    require_plugin,
+    require_team_manager,
+)
 from app.db import DB_SESSION
 from app.models import AdminUser
-from app.modules.ai.schemas import LlmModels, ModelSwitch, SourceIn, SourceOut
+from app.modules.ai.schemas import (
+    AiAccountOut,
+    AiAccountSwitch,
+    LlmModels,
+    ModelSwitch,
+    SourceIn,
+    SourceOut,
+    Tried,
+    Try,
+)
 from app.modules.ai.service import LlmModelsService
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
@@ -24,6 +38,25 @@ def models(
 async def llm_models(service: LlmModelsService = Depends(models)) -> LlmModels:
     """Those that are on. A platform admin gets all there are."""
     return await service.show()
+
+
+@router.post(
+    "/console/llm-models/try", response_model=Tried,
+    dependencies=[Depends(require_plugin("ai")), Depends(require_team_manager)],
+)
+async def try_llm_model(body: Try, service: LlmModelsService = Depends(models)) -> Tried:
+    """One short question, counted as the account's use."""
+    return await service.try_it(body.id, body.text)
+
+
+@router.get("/admin/ai/accounts", response_model=list[AiAccountOut], dependencies=_ADMIN)
+async def ai_accounts(service: LlmModelsService = Depends(models)) -> list[AiAccountOut]:
+    return await service.accounts()
+
+
+@router.put("/admin/ai/accounts", response_model=AiAccountOut, dependencies=_ADMIN)
+async def let_ai_account_in(body: AiAccountSwitch, service: LlmModelsService = Depends(models)) -> AiAccountOut:
+    return await service.let_in(body)
 
 
 @router.put("/admin/ai/source", response_model=SourceOut, dependencies=_ADMIN)

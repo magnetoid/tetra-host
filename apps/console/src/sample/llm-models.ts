@@ -1,8 +1,8 @@
-import type { LlmModel, LlmModels, LlmSource } from "@/contract/llm-models"
+import type { AiAccount, LlmModel, LlmModels, LlmSource } from "@/contract/llm-models"
 
 import { ok, refuse, type Answer } from "./answer"
 
-export type SampleLlm = { source: LlmSource | null; models: LlmModel[] }
+export type SampleLlm = { source: LlmSource | null; models: LlmModel[]; accounts: AiAccount[] }
 
 const model = (id: string, maker: string, name: string, price: [number, number] | null, more: Partial<LlmModel> = {}): LlmModel => ({
   id, name, maker, kind: "chat", about: `${name} is a model of ${maker} for everyday questions, writing and code.`,
@@ -11,6 +11,10 @@ const model = (id: string, maker: string, name: string, price: [number, number] 
 })
 
 export const sampleLlm = (): SampleLlm => ({
+  accounts: [
+    { account: "northlight", name: "Northlight Studio", on: true, always: true },
+    { account: "juniper", name: "Juniper Books", on: false, always: false },
+  ],
   source: { ends_in: "7f3a", from_server: false, readable: true },
   models: [
     model("anthropic/claude-large-sample", "Anthropic", "Claude Large Sample", [5, 25], { context: 1_000_000, takes: ["text", "image", "file"], can: ["tools", "reasoning", "json"], on: true }),
@@ -28,7 +32,23 @@ export const sampleLlm = (): SampleLlm => ({
 export function llmModels(store: SampleLlm, method: string, parts: string[], data: Record<string, unknown>): Answer {
   const at = `${method} ${parts.join("/")}`
   if (at === "GET console/llm-models") {
-    return ok({ manages: true, source: store.source, models: store.source ? store.models : [] } satisfies LlmModels)
+    return ok({
+      manages: true, usable: store.source !== null, address: "https://panel.example/ai/v1", source: store.source, models: store.source ? store.models : [],
+    } satisfies LlmModels)
+  }
+  if (at === "POST console/llm-models/try") {
+    const text = String(data.text ?? "")
+    if (!text.trim() || text.length > 4000) return refuse(422, "Write something, up to 4,000 letters.")
+    if (!store.models.some((m) => m.id === data.id && m.on)) return refuse(404, "There is no model like that, or it isn't switched on.")
+    return ok({ text: `You asked: ${text.trim()}`, cost: 0.00042 })
+  }
+  if (at === "GET admin/ai/accounts") return ok(store.accounts)
+  if (at === "PUT admin/ai/accounts") {
+    const found = store.accounts.find((a) => a.account === data.account)
+    if (!found) return refuse(404, "There is no account like that.")
+    if (found.always && !data.on) return refuse(409, "The platform's own account always may.")
+    found.on = data.on === true
+    return ok(found)
   }
   if (at === "PUT admin/ai/source") {
     const key = String(data.key ?? "").trim()

@@ -132,6 +132,12 @@ class TetraClient:
     def llm_switch(self, model: str, *, on: bool) -> Any:
         return self._request("PUT", "/admin/ai/models", json_body={"id": model, "on": on})
 
+    def llm_accounts(self) -> Any:
+        return self._request("GET", "/admin/ai/accounts")
+
+    def llm_account(self, account: str, *, on: bool) -> Any:
+        return self._request("PUT", "/admin/ai/accounts", json_body={"account": account, "on": on})
+
     def llm_source(self, key: str) -> Any:
         """Sets the key that models are asked with."""
         return self._request("PUT", "/admin/ai/source", json_body={"key": key})

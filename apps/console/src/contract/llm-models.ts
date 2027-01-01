@@ -27,4 +27,15 @@ export type LlmModel = {
 export type LlmSource = { ends_in: string; from_server: boolean; readable: boolean }
 
 /** `GET /console/llm-models`. Who doesn't manage the models gets only those that are on. */
-export type LlmModels = { manages: boolean; source: LlmSource | null; models: LlmModel[] }
+export type LlmModels = {
+  manages: boolean
+  /** Whether your account may ask them. */
+  usable: boolean
+  /** Where apps do. */
+  address: string
+  source: LlmSource | null
+  models: LlmModel[]
+}
+
+/** An account, and whether it may use the models. `always`: the platform's own. */
+export type AiAccount = { account: string; name: string; on: boolean; always: boolean }

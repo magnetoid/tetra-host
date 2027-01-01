@@ -97,6 +97,7 @@ const SAID: Record<string, string> = {
   "ai.resume": "turned the AI key {d} on again{in}",
   "ai.revoke": "deleted the AI key {d}{in}",
   "ai.source": "changed the key for AI models: {d}",
+  "ai.account": "switched AI models {d} for the account {t}",
   "ai.model": "switched the AI model {t} {d}",
   "ai.move": "moved the AI key {d}{in}",
   "cron.create": "added a cron job{in}: {d}",

@@ -9,7 +9,7 @@ export type SampleReseller = { buckets: SampleBucket[]; aiKeys: SampleKey[] }
 
 const ENDPOINT = "https://sample-account.r2.cloudflarestorage.com"
 const PREFIX = "acme"
-const BASE_URL = "https://openrouter.ai/api/v1"
+const BASE_URL = "https://panel.example/ai/v1"
 
 export function sampleReseller(): SampleReseller {
   const bucket = (label: string, project: string | null): SampleBucket => ({
@@ -124,7 +124,7 @@ function aiAccess(
     if (!(limit > 0)) return refuse(422, "Set a monthly limit above $0.")
     const made: SampleKey = { hash: `key-${++store.counter}`, label, limit, used: 0, disabled: false, known: true, project }
     store.aiKeys.push(made)
-    return ok({ key: viewKey(made), secret: `sk-or-v1-sample-${store.counter}`, baseUrl: BASE_URL }, 201)
+    return ok({ key: viewKey(made), secret: `tai_sample-${store.counter}`, baseUrl: BASE_URL }, 201)
   }
   const found = store.aiKeys.find((k) => k.hash === id)
   if (!found) return refuse(404, "Key not found.")

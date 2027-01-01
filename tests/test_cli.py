@@ -3548,3 +3548,18 @@ def test_ai_models_are_listed_switched_and_given_a_key(monkeypatch, capsys):
     assert main(["ai", "source", "set"]) == 0
     assert asked[-1] == ("PUT", "/api/v1/admin/ai/source", {"key": "sk-secret-7f3a"})
     assert "sk-secret" not in capsys.readouterr().out
+
+
+def test_ai_accounts_are_listed_and_let_in(monkeypatch, capsys):
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[{"account": "acme", "name": "Acme", "on": False, "always": False}])
+        asked.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"account": "acme", "name": "Acme", "on": True, "always": False})
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["ai", "accounts"]) == 0 and "Acme" in capsys.readouterr().out
+    assert main(["ai", "accounts", "on", "acme"]) == 0 and "Acme may use AI models" in capsys.readouterr().out
+    assert asked == [("/api/v1/admin/ai/accounts", {"account": "acme", "on": True})]

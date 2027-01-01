@@ -21,9 +21,11 @@ from app.models.billing import (
 )
 from app.models.tenant_resource import (
     PROVIDER_OPENROUTER,
+    PROVIDER_PANEL,
     RESOURCE_TYPE_AI_KEY,
     TenantResource,
 )
+from app.modules.ai import keys as panel_keys
 from app.modules.billing.credits import CreditService
 from app.modules.reseller.service import ResellerError
 from app.services.http import ProviderAPIError
@@ -194,17 +196,27 @@ class AiResellerService:
         rows = await session.scalars(
             select(TenantResource.external_id).where(
                 TenantResource.tenant_id == tenant_id,
-                TenantResource.provider == PROVIDER_OPENROUTER,
                 TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
             )
         )
         return {r for r in rows.all() if r}
 
+    @staticmethod
+    async def _maker(session: AsyncSession, key_hash: str) -> str:
+        """Who made a key: the panel itself, or OpenRouter for the older ones."""
+        ours = await session.scalar(
+            select(TenantResource.id).where(
+                TenantResource.provider == PROVIDER_PANEL, TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
+                TenantResource.external_id == key_hash,
+            )
+        )
+        return PROVIDER_PANEL if ours else PROVIDER_OPENROUTER
+
     async def _ensure_key_owned(
         self, session: AsyncSession, tenant_id: str | None, key_hash: str
     ) -> None:
         allowed = await TenantResourceFilter(session, tenant_id).is_resource_accessible(
-            provider=PROVIDER_OPENROUTER, resource_type=RESOURCE_TYPE_AI_KEY, external_id=key_hash,
+            provider=await self._maker(session, key_hash), resource_type=RESOURCE_TYPE_AI_KEY, external_id=key_hash,
         )
         if not allowed:
             raise ResellerError("Key not found.", status_code=404)
@@ -217,17 +229,21 @@ class AiResellerService:
             await session.scalars(
                 select(TenantResource).where(
                     TenantResource.tenant_id == tenant_id,
-                    TenantResource.provider == PROVIDER_OPENROUTER,
                     TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
                 ).order_by(TenantResource.created_at)
             )
         ).all()
         keys: list[dict] = []
+        ours = await panel_keys.told(session, [r.external_id for r in rows if r.provider == PROVIDER_PANEL])
         for row in rows:
-            try:
-                data = await self.client.get_key(row.external_id)
-            except ProviderAPIError:
-                data = {"hash": row.external_id, "label": row.display_name, "unknown": True}
+            unknown = {"hash": row.external_id, "label": row.display_name, "unknown": True}
+            if row.provider == PROVIDER_PANEL:
+                data = {"label": row.display_name, **ours.get(row.external_id, unknown)}
+            else:
+                try:
+                    data = await self.client.get_key(row.external_id)
+                except ProviderAPIError:
+                    data = unknown
             keys.append({**data, "hash": row.external_id, "project_id": row.project_id})
         return keys
 
@@ -239,6 +255,19 @@ class AiResellerService:
         self._require_actions()
         await self._within_the_teams_limit(session, tenant_id, limit)
         name = label.strip() or f"tenant-{tenant_id}"
+        if tenant_id and await panel_keys.can_make(session, tenant_id):
+            if limit_reset != "monthly":
+                raise ResellerError("A key's limit is for a month.", status_code=422)
+            secret, told = await panel_keys.make(session, tenant_id, limit)
+            session.add(
+                TenantResource(
+                    tenant_id=tenant_id, provider=PROVIDER_PANEL, resource_type=RESOURCE_TYPE_AI_KEY,
+                    external_id=told["hash"], display_name=name, project_id=project_id,
+                )
+            )
+            await session.flush()
+            return {"key": secret, "hash": told["hash"], "label": name, "limit": told["limit"],
+                    "address": panel_keys.base_address()}
         result = await self.client.create_key(name, limit=limit, limit_reset=limit_reset)
         data = result.get("data") if isinstance(result.get("data"), dict) else {}
         key_hash = str(data.get("hash") or "")
@@ -271,6 +300,9 @@ class AiResellerService:
         limit_reset = None
         if limit is not None:
             await self._within_the_teams_limit(session, tenant_id, limit)
+        if await self._maker(session, key_hash) == PROVIDER_PANEL:
+            return await panel_keys.change(session, key_hash, limit=limit, disabled=disabled)
+        if limit is not None:
             # Older keys have no reset, so their limit is for good. A new limit is a month's.
             now = await self.client.get_key(key_hash)
             limit_reset = str(now.get("limit_reset") or "monthly")
@@ -282,7 +314,7 @@ class AiResellerService:
     async def key_of_tenant(session: AsyncSession, tenant_id: str | None, key_hash: str) -> TenantResource | None:
         """What the panel has about a key. Platform admins may change one that it has nothing about."""
         return await resource_of(
-            session, tenant_id, provider=PROVIDER_OPENROUTER, resource_type=RESOURCE_TYPE_AI_KEY,
+            session, tenant_id, provider=await AiResellerService._maker(session, key_hash), resource_type=RESOURCE_TYPE_AI_KEY,
             external_id=key_hash,
         )
 
@@ -292,12 +324,15 @@ class AiResellerService:
         """What the panel had about it."""
         self._require_actions()
         await self._ensure_key_owned(session, tenant_id, key_hash)
-        try:
-            await self.client.delete_key(key_hash)
-        except ProviderAPIError as exc:
-            if exc.status_code != 404:
-                raise
-            logger.info("OpenRouter key %s was already gone", key_hash)
+        if await self._maker(session, key_hash) == PROVIDER_PANEL:
+            await panel_keys.remove(session, key_hash)
+        else:
+            try:
+                await self.client.delete_key(key_hash)
+            except ProviderAPIError as exc:
+                if exc.status_code != 404:
+                    raise
+                logger.info("OpenRouter key %s was already gone", key_hash)
         existing = await self.key_of_tenant(session, tenant_id, key_hash)
         if existing is not None:
             await session.delete(existing)

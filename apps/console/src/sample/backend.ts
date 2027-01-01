@@ -484,7 +484,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     return wanted.length === given.length && given.every((g, i) => g === "*" || g === wanted[i])
   }
 
-  if (parts.join("/") === "console/llm-models" || (parts[0] === "admin" && parts[1] === "ai")) {
+  if ((parts[0] === "console" && parts[1] === "llm-models") || (parts[0] === "admin" && parts[1] === "ai")) {
     const on = parts[0] === "admin" ? !store.offEverywhere.has("ai") : isPluginOn(store, "ai")
     return on ? llmModels(store.llm, method, parts, data) : refuse(404, "plugin_disabled")
   }

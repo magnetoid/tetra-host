@@ -8,10 +8,12 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AiSource, AuditEvent
-from tests.ai_source import KEY, source_fixture  # noqa: F401
+from tests.ai_source import KEY, model, source_fixture  # noqa: F401
 from tests.test_audit_sign_in import events
 
 PAGE, SOURCE, SWITCH = "/api/v1/console/llm-models", "/api/v1/admin/ai/source", "/api/v1/admin/ai/models"
+
+NOBODY = {"manages": False, "usable": False, "address": "http://127.0.0.1:8088/ai/v1", "source": None, "models": []}
 
 
 def put(source, path, body, who="platform"):
@@ -31,8 +33,8 @@ def ready(source):
 
 
 def test_without_a_key_there_is_nothing_to_choose(source):
-    assert page(source) == {"manages": True, "source": None, "models": []}
-    assert page(source, "owner") == {"manages": False, "source": None, "models": []}
+    assert page(source) == {**NOBODY, "manages": True}
+    assert page(source, "owner") == NOBODY
     assert source.asked == []
     assert put(source, SWITCH, {"id": "acme/wise-1", "on": True}).status_code == 409
 
@@ -140,3 +142,11 @@ def test_a_removed_key_stops_everything_and_keeps_the_choice(ready):
     assert page(ready, "owner")["models"] == []
     put(ready, SOURCE, {"key": KEY})
     assert [m["id"] for m in page(ready, "owner")["models"]] == ["acme/wise-1"]
+
+
+def test_one_that_searches_by_itself_has_no_fixed_price(ready):
+    searching = model("acme/seeker", "Acme: Seeker", supported_parameters=["max_tokens", "web_search_options"])
+    searching["pricing"] = {**searching["pricing"], "web_search": "0.01"}
+    ready.models = [searching]
+    asyncio.run(ready.client.app.state.cache.delete("ai:models"))
+    assert {m["id"]: m["fixed_price"] for m in page(ready)["models"]} == {"acme/embed": True, "acme/seeker": False}

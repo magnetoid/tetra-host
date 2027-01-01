@@ -86,6 +86,8 @@ class AiKeyProvisionRequest(BaseModel):
 
 
 class AiKeyCreated(BaseModel):
+    # Where apps use it. Empty for a key of OpenRouter itself.
+    address: str = ""
     key: str  # the runtime-key secret — surfaced ONCE, never stored
     hash: str
     label: str

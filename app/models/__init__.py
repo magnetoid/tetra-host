@@ -1,5 +1,5 @@
 from app.models.admin import AdminUser
-from app.models.ai import AiModelOn, AiSource
+from app.models.ai import AiAccount, AiKey, AiModelOn, AiSource
 from app.models.ai_app import AiAppCode, AiAppToken
 from app.models.analytics import (
     AnalyticsDay,
@@ -55,6 +55,8 @@ from app.models.usage import RemovedTraffic, UsageDay, UsageHour
 from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 
 __all__ = [
+    "AiAccount",
+    "AiKey",
     "AiModelOn",
     "AiSource",
     "AnalyticsSecret",

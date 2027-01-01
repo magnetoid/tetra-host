@@ -205,7 +205,7 @@ export type BucketMade = { bucket: Bucket; accessKeyId: string; secretAccessKey:
 /** `GET /storage/buckets`: all the team's buckets. */
 export type TeamBucket = { name: string; display_name: string; endpoint: string; project: string }
 
-/** An AI key. `used` is this month's spending in dollars; `known` is false when OpenRouter didn't answer. */
+/** An AI key. `used` is this month's spending in dollars; `known` is false when that couldn't be read. */
 export type AiKey = { hash: string; label: string; limit: number | null; used: number; disabled: boolean; known: boolean }
 export type AiAccess = { keys: AiKey[]; unlinked: AiKey[]; configured: boolean }
 /** The secret is shown this once. Apps send it to `baseUrl`. */

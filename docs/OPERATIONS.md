@@ -683,6 +683,37 @@ keeps which models are on.
 
 Teams aren't told where the models come from: what they get says neither the source's name nor its own models.
 
+### Asking them
+
+Apps ask at `BASE_URL/ai/v1`, in the form of OpenAI's API: `GET /models`, `POST /chat/completions` (also as a stream) and
+`POST /embeddings`. Each app uses a key from its project's AI access. The key starts with `tai_`, is shown once, and has a
+monthly limit. It needs `ENABLE_PROVIDER_ACTIONS=true`, and the account let in under "Who may use them" (or with
+`tetra ai accounts on ACCOUNT`). The platform's own account always may. Let in only accounts of your own: OpenRouter's terms
+forbid selling access on, unless it agrees in writing. Keys that OpenRouter made before still work, at its own address.
+
+- **The limit.** Before a request is sent, the most that it can cost is held back from the key's month; afterwards the true
+  cost is charged and the rest let go. A request that could pass the limit gets 402. One that doesn't say how long its answer
+  may be gets as much as the limit affords. Restarting the panel lets go of everything held, and requests cut off by it aren't
+  charged to the key. So set a limit on the key at OpenRouter as well.
+- **Who hangs up** pays for the whole answer, because the source charges for it.
+- **Refused** is whatever would choose another model, buy a web search, or send files, sound or video.
+- **Kept** are the model, the number of tokens, the cost and the time, in `ai_usage_events`. Questions and answers are neither
+  stored nor logged.
+- **How much at once:** 120 requests a minute and 10 at the same moment for a key, and 50 at the same moment in all.
+
+A proxy in front of the panel has to let 10 MB through, not buffer `/ai/v1/`, and wait for an answer for some minutes:
+
+```nginx
+location /ai/v1/ {
+    proxy_pass http://127.0.0.1:8088;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 10m;
+    proxy_buffering off;
+    proxy_read_timeout 900s;
+}
+```
+
 ## AI apps (MCP)
 
 Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: Your account → AI apps, or

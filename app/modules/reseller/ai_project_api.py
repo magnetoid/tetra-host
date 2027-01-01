@@ -1,8 +1,7 @@
-"""`/api/v1/console/projects/{slug}/ai-access`: a project's AI keys, OpenRouter runtime keys with a
-monthly spending limit.
+"""`/api/v1/console/projects/{slug}/ai-access`: a project's AI keys with a monthly spending limit.
 
-A new key is answered once and kept nowhere; only its hash is recorded. What a key has used and its
-limit are OpenRouter's, read on every listing.
+The panel makes them itself and counts what they spend (``app/modules/ai/keys.py``). Older ones are OpenRouter's, which
+then is asked about their use on every listing. A new key is answered once and kept nowhere.
 """
 
 import asyncio
@@ -14,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_plugin
 from app.db import DB_SESSION
-from app.models.tenant_resource import PROVIDER_OPENROUTER, RESOURCE_TYPE_AI_KEY, TenantResource
+from app.models.tenant_resource import PROVIDER_PANEL, RESOURCE_TYPE_AI_KEY, TenantResource
+from app.modules.ai import keys as panel_keys
 from app.modules.console.api import get_console
 from app.modules.console.service import ConsoleService
 from app.modules.console.view import Out
@@ -84,12 +84,18 @@ class AiAccess:
         self.team = console.team
         self.service = AiResellerService(console.request)
 
-    @property
-    def configured(self) -> bool:
+    async def configured(self) -> bool:
+        if await panel_keys.can_make(self.session, self.team):
+            return True
         return self.service.mode() == MODE_KEYS and bool(self.service.settings.enable_provider_actions)
 
+    async def _views(self, rows: list[TenantResource]) -> list[KeyOut]:
+        """Those of OpenRouter are asked about all at once, so a slow answer costs one wait."""
+        ours = await panel_keys.told(self.session, [r.external_id for r in rows if r.provider == PROVIDER_PANEL])
+        return list(await asyncio.gather(*(self._view(r, ours.get(r.external_id)) for r in rows)))
+
     async def _view(self, row: TenantResource, data: dict | None = None) -> KeyOut:
-        if data is None:
+        if data is None and row.provider != PROVIDER_PANEL:
             try:
                 data = await self.service.client.get_key(row.external_id)
             except ProviderAPIError:
@@ -118,7 +124,6 @@ class AiAccess:
                 select(TenantResource)
                 .where(
                     TenantResource.tenant_id == self.team,
-                    TenantResource.provider == PROVIDER_OPENROUTER,
                     TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
                     linked,
                 )
@@ -130,7 +135,6 @@ class AiAccess:
         row = await self.session.scalar(
             select(TenantResource).where(
                 TenantResource.tenant_id == self.team,
-                TenantResource.provider == PROVIDER_OPENROUTER,
                 TenantResource.resource_type == RESOURCE_TYPE_AI_KEY,
                 TenantResource.external_id == key_hash,
             )
@@ -151,10 +155,9 @@ class AiAccess:
     async def listing(self, slug: str) -> AiAccessOut:
         project_id = await self.project_id(slug)
         return AiAccessOut(
-            # OpenRouter is asked about every key at once, so a slow answer costs one wait.
-            keys=list(await asyncio.gather(*(self._view(r) for r in await self._rows(project_id)))),
-            unlinked=list(await asyncio.gather(*(self._view(r) for r in await self._rows(None)))),
-            configured=self.configured,
+            keys=await self._views(await self._rows(project_id)),
+            unlinked=await self._views(await self._rows(None)),
+            configured=await self.configured(),
         )
 
     async def add(self, slug: str, payload: KeyIn) -> KeyMade:
@@ -165,19 +168,19 @@ class AiAccess:
             raise HTTPException(status_code=422, detail=NO_NAME)
         if payload.limit <= 0:
             raise HTTPException(status_code=422, detail=NO_LIMIT)
-        if not self.configured:
+        if not await self.configured():
             raise HTTPException(status_code=503, detail=NOT_SET_UP)
         out = await self.service.provision_key_for_tenant(
             self.session, self.team, label=label, limit=payload.limit, limit_reset="monthly",
             project_id=project_id,
         )
         if not out["hash"] or not out["key"]:
-            raise HTTPException(status_code=502, detail="OpenRouter made no key. Try again.")
+            raise HTTPException(status_code=502, detail="The key couldn't be made. Try again.")
         row = await self._owned(out["hash"])
         self._record("ai.create", slug, f"{label}, {money(payload.limit)} a month")
         key = KeyOut(hash=row.external_id, label=label, limit=payload.limit, used=0.0,
                      disabled=False, known=True)
-        return KeyMade(key=key, secret=out["key"], base_url=OPENROUTER_API)
+        return KeyMade(key=key, secret=out["key"], base_url=out.get("address") or OPENROUTER_API)
 
     async def change(self, slug: str, key_hash: str, payload: KeyChange) -> KeyOut:
         row = await self._in(slug, key_hash)
@@ -185,7 +188,7 @@ class AiAccess:
         if payload.limit is not None:
             if payload.limit <= 0:
                 raise HTTPException(status_code=422, detail=NO_LIMIT)
-            used = _used(await self.service.client.get_key(key_hash))
+            used = (await self._views([row]))[0].used
             if payload.limit < used:
                 raise HTTPException(
                     status_code=422,
@@ -209,7 +212,7 @@ class AiAccess:
         row.project_id = project_id
         await self.session.flush()
         self._record("ai.move", slug, row.display_name)
-        return await self._view(row)
+        return (await self._views([row]))[0]
 
     async def remove(self, slug: str, key_hash: str) -> None:
         row = await self._in(slug, key_hash)

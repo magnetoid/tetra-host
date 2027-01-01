@@ -22,6 +22,7 @@ PROVIDER_CLOUDFLARE = "cloudflare"
 PROVIDER_DOCKER = "docker"
 PROVIDER_HETZNER = "hetzner"
 PROVIDER_OPENROUTER = "openrouter"
+PROVIDER_PANEL = "panel"  # made by the panel itself, such as its own AI keys
 
 
 class TenantResource(Base):

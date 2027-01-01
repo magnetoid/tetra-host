@@ -107,4 +107,7 @@ class AiUsageEvent(Base):
     cost_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     billed_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     request_id: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    # The key that asked, of those the panel makes, and how long the answer took.
+    key_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    took_ms: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True, nullable=False)

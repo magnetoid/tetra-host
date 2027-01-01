@@ -49,6 +49,8 @@ class Model:
     about: str
     context: int
     most_answer: int
+    # Whether an answer can be told to stop. If not, it can be as long as ``most_answer``.
+    stops: bool
     takes: tuple[str, ...]
     can: tuple[str, ...]
     leaves: str | None
@@ -110,11 +112,14 @@ def _read(entry: dict[str, Any], kind: str) -> Model | None:
     context = _whole(entry.get("context_length")) or _whole(top.get("context_length"))
     price_in = _price(prices, "prompt")
     price_out = _price(prices, "completion") if kind == CHAT else Decimal(0)
-    fixed = price_in is not None and price_out is not None
     able = entry.get("supported_parameters") or []
+    # One that searches the web by itself pays for as many searches as it likes.
+    searches = bool(_price(prices, "web_search")) and "web_search_options" in able
+    fixed = price_in is not None and price_out is not None and context > 0 and not searches
     return Model(
         id=id, name=name, maker=maker, kind=kind, about=_about(str(entry.get("description") or "")),
         context=context, most_answer=_whole(top.get("max_completion_tokens")) or context,
+        stops="max_tokens" in able or "max_completion_tokens" in able,
         takes=tuple(str(m) for m in shape.get("input_modalities") or ["text"]),
         can=tuple(word for theirs, word in _CAN.items() if theirs in able),
         leaves=str(entry["expiration_date"])[:10] if entry.get("expiration_date") else None,

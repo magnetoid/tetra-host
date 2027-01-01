@@ -20,7 +20,7 @@ const AT_ONCE = 50
 const ANY: Wanted = { words: "", maker: "", ability: "", price: "" }
 
 /** Models to look through. Who `manages` them has a switch for each. */
-export function ModelList({ models, manages }: { models: LlmModel[]; manages: boolean }) {
+export function ModelList({ models, manages, canTry }: { models: LlmModel[]; manages: boolean; canTry: boolean }) {
   const [changed, setChanged] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const [onlyOn, setOnlyOn] = useState(false)
@@ -120,7 +120,7 @@ export function ModelList({ models, manages }: { models: LlmModel[]; manages: bo
         </Table>
       )}
       {found.length > most && <div><Button onClick={() => setMost(most + AT_ONCE)}>Show more</Button></div>}
-      <ModelDialog model={open} on={open ? isOn(open) : false} manages={manages} onClose={() => setOpen(null)} />
+      <ModelDialog key={open?.id} model={open} on={open ? isOn(open) : false} manages={manages} canTry={canTry} onClose={() => setOpen(null)} />
     </div>
   )
 }

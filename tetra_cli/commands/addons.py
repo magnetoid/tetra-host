@@ -101,6 +101,17 @@ def cmd_ai_switch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ai_accounts(args: argparse.Namespace) -> int:
+    client = panel.client()
+    if args.to:
+        r = client.llm_account(args.account, on=args.to == "on")
+        print(c("✓", "32") + f" {r['name']} {'may use AI models' if r['on'] else 'can no longer use AI models'}")
+        return 0
+    for a in client.llm_accounts():
+        print(f"{c('on ', '32') if a['on'] else c('off', '90')}  {c(a['account'], '1;36')}  {a['name']}")
+    return 0
+
+
 def cmd_ai_source_set(_: argparse.Namespace) -> int:
     """Asked for on the terminal, so that the key stays out of the shell's history."""
     r = panel.client().llm_source(getpass.getpass("API key for AI models: "))
@@ -143,6 +154,8 @@ def cmd_ai_provision(args: argparse.Namespace) -> int:
     print(c("✓ AI key provisioned", "1;32") + f"  {r.get('label', '')} (hash {r.get('hash', '')})")
     if r.get("key"):
         print(c(f"  key: {r['key']}  (shown once — hand it to the tenant now)", "33"))
+    if r.get("address"):
+        print(f"  address: {r['address']}  (in the form of OpenAI's API)")
     return 0
 
 
@@ -353,6 +366,13 @@ def add_to(commands: Any) -> None:
         sp = ai.add_parser(word, help=f"switch a model {word} (platform admins)")
         sp.add_argument("model", help="its id, as in: tetra ai models")
         sp.set_defaults(func=cmd_ai_switch, to=to)
+    accounts = ai.add_parser("accounts", help="the accounts that may use the models (platform admins)")
+    accounts.set_defaults(func=cmd_ai_accounts, to="")
+    who = accounts.add_subparsers(dest="accounts_cmd")
+    for to in ("on", "off"):
+        sp = who.add_parser(to, help="let an account use them" if to == "on" else "stop an account from using them")
+        sp.add_argument("account", help="its address")
+        sp.set_defaults(func=cmd_ai_accounts, to=to)
     source = ai.add_parser("source", help="the key that models are asked with (platform admins)").add_subparsers(
         dest="source_cmd", required=True
     )

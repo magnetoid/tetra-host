@@ -124,7 +124,7 @@ async def api_ai_provision_key(
     record(session, current_admin, "ai.create", place, _limited(label, payload.limit, payload.limit_reset))
     return AiKeyCreated(
         key=str(out.get("key") or ""), hash=str(out.get("hash") or ""),
-        label=label, limit=out.get("limit"),
+        label=label, limit=out.get("limit"), address=str(out.get("address") or ""),
     )
 
 

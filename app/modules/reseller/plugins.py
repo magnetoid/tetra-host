@@ -1,5 +1,6 @@
 from app.models.team import TEAM_MANAGERS
 from app.modules.ai.api import router as models_router
+from app.modules.ai.gateway_api import router as gateway_router
 from app.modules.reseller.addons_api import router as addons_router
 from app.modules.reseller.ai_api import router as ai_router
 from app.modules.reseller.ai_project_api import router as ai_project_router
@@ -47,6 +48,7 @@ ai = Plugin(
     ai_router,
     ai_project_router,
     models_router,
+    gateway_router,
 )
 
 addons = Plugin(

@@ -447,6 +447,12 @@
     "request": null,
     "response": null
   },
+  "GET /ai/v1/models": {
+    "operationId": "ai_gateway_models_ai_v1_models_get",
+    "parameters": [],
+    "request": null,
+    "response": null
+  },
   "GET /api/v1/account/2fa": {
     "operationId": "api_two_factor_status_api_v1_account_2fa_get",
     "parameters": [
@@ -505,6 +511,14 @@
     ],
     "request": null,
     "response": "AccountDetail"
+  },
+  "GET /api/v1/admin/ai/accounts": {
+    "operationId": "ai_accounts_api_v1_admin_ai_accounts_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "list[AiAccountOut]"
   },
   "GET /api/v1/admin/backups": {
     "operationId": "all_backups_api_v1_admin_backups_get",
@@ -2129,6 +2143,18 @@
     "request": "Body_deactivate_tenant_admin_tenants__tenant_slug__deactivate_post",
     "response": null
   },
+  "POST /ai/v1/chat/completions": {
+    "operationId": "ai_gateway_chat_ai_v1_chat_completions_post",
+    "parameters": [],
+    "request": null,
+    "response": null
+  },
+  "POST /ai/v1/embeddings": {
+    "operationId": "ai_gateway_embeddings_ai_v1_embeddings_post",
+    "parameters": [],
+    "request": null,
+    "response": null
+  },
   "POST /api/v1/account/2fa/disable": {
     "operationId": "api_two_factor_disable_api_v1_account_2fa_disable_post",
     "parameters": [
@@ -2434,6 +2460,14 @@
     ],
     "request": "AiAppApprovalIn",
     "response": "AiAppApprovedOut"
+  },
+  "POST /api/v1/console/llm-models/try": {
+    "operationId": "try_llm_model_api_v1_console_llm_models_try_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "Try",
+    "response": "Tried"
   },
   "POST /api/v1/console/projects": {
     "operationId": "api_console_create_project_api_v1_console_projects_post",
@@ -3113,6 +3147,14 @@
     ],
     "request": "PhotoRequest",
     "response": "MeSummary"
+  },
+  "PUT /api/v1/admin/ai/accounts": {
+    "operationId": "let_ai_account_in_api_v1_admin_ai_accounts_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "AiAccountSwitch",
+    "response": "AiAccountOut"
   },
   "PUT /api/v1/admin/ai/models": {
     "operationId": "switch_ai_model_api_v1_admin_ai_models_put",

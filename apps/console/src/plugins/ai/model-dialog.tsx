@@ -6,10 +6,11 @@ import { Dialog } from "@/components/ui/dialog"
 import type { LlmModel } from "@/contract/llm-models"
 
 import { abilities, priceOf, tokens } from "./model-words"
+import { TryModel } from "./try-model"
 
 /** One model in a window over the list. */
-export function ModelDialog({ model, on, manages, onClose }: {
-  model: LlmModel | null; on: boolean; manages: boolean; onClose: () => void
+export function ModelDialog({ model, on, manages, canTry, onClose }: {
+  model: LlmModel | null; on: boolean; manages: boolean; canTry: boolean; onClose: () => void
 }) {
   if (!model) return null
   const facts: [string, string][] = [
@@ -40,6 +41,7 @@ export function ModelDialog({ model, on, manages, onClose }: {
         <p className="mt-3 text-[13px] text-muted-foreground">{"It can't be switched on: without a fixed price a spending limit couldn't hold."}</p>
       )}
       <div className="mt-4 flex flex-wrap gap-1.5">{abilities(model).map((ability) => <Badge key={ability}>{ability}</Badge>)}</div>
+      {canTry && on && model.kind === "chat" && model.fixed_price && <TryModel id={model.id} />}
     </Dialog>
   )
 }
