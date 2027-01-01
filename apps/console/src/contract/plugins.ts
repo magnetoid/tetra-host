@@ -71,6 +71,8 @@ export type PluginManifest = {
   audience: "team" | "platform_admin"
   /** Core can't be switched off. */
   core: boolean
+  /** Off for everyone until a platform admin switches it on for the platform. */
+  starts_off: boolean
   /** What stops or goes on when it is switched off, shown before confirming. Empty when nothing does. */
   pauses: string
   contributes: Record<Place, Item[]>

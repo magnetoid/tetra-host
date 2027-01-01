@@ -73,7 +73,7 @@ don't bolt routes onto existing modules. `auth`, `public`, `dashboard`, `account
 
 **Plugins are switched at runtime**, by platform admins only: for everyone, or for their own team.
 [app/services/plugin_state.py](app/services/plugin_state.py) is the only place that answers whether a plugin is on;
-`PLUGINS_DISABLED` wins over both levels. Every way in is guarded with `require_plugin(key)` from `app/api/deps.py`
+`PLUGINS_DISABLED` wins over both levels. One with `starts_off` in its manifest is off until it is switched on for everyone (`previews`: screens of what is planned, for platform admins, without a backend). Every way in is guarded with `require_plugin(key)` from `app/api/deps.py`
 (`level="platform"` for platform admins' work), and answers 404
 `plugin_disabled` when off. **Sort every new `/api/v1` route in `tests/test_plugin_guards.py`** (it fails until you
 do), and after changing a manifest run `UPDATE_SNAPSHOTS=1 pytest tests/test_plugin_manifests.py`, which writes the

@@ -19,6 +19,8 @@ from app.services.plugin_state import (
 )
 
 ACME, OTHER = "tenant-acme", "tenant-other"
+# On only once a platform admin says so.
+STARTS_OFF = ["previews"]
 
 
 def run(scenario, *, disabled: str = ""):
@@ -68,7 +70,8 @@ def state(views) -> dict[str, bool]:
 def test_everything_is_on_without_rows():
     async def scenario(service, actor):
         team, platform = await service.for_team(ACME), await service.for_platform()
-        assert all(state(team).values()) and all(state(platform).values())
+        assert all(state(team).values())
+        assert [key for key, on in state(platform).items() if not on] == STARTS_OFF
         assert "importers" not in state(team) and "importers" in state(platform)
         assert "core" not in state(platform)
 
@@ -211,7 +214,7 @@ def test_unknown_names_in_the_server_setting_are_logged_and_ignored(caplog, monk
 
     async def scenario(service, actor):
         off = [key for key, on in state(await service.for_platform()).items() if not on]
-        assert off == ["cron"]
+        assert off == ["cron", *STARTS_OFF]
         assert await service.is_on("core", ACME)
 
     run(scenario, disabled=" uptme, core ,Cron,")
@@ -236,7 +239,8 @@ def test_a_row_for_a_removed_plugin_is_ignored():
         service.session.add(PluginSwitch(plugin_key="gone", enabled=False))
         await service.session.flush()
         platform = state(await service.for_platform())
-        assert "gone" not in platform and all(platform.values())
+        assert "gone" not in platform
+        assert [key for key, on in platform.items() if not on] == STARTS_OFF
 
     run(scenario)
 
@@ -374,3 +378,38 @@ def test_plans_leave_platform_admin_when_usage_is_off():
     assert "usage.plans" in on
     assert "core.accounts" in off
     assert not [item for item in off if item.startswith("usage.")]
+
+
+@pytest.fixture
+def starts_off(monkeypatch):
+    item = Item("later.later", "Later", 1)
+    meta = PluginMeta("later", "Later", "", starts_off=True, contributes=Contributes(admin_sections=(item,)))
+    monkeypatch.setattr(registry, "_plugins", [*registry.plugins(), Plugin(meta)])
+
+
+def test_a_plugin_that_starts_off_waits_for_the_platform(starts_off):
+    async def scenario(service, actor):
+        before = await service.is_on("later", PLATFORM), await service.is_on("later", ACME)
+        # A team can't be first: to it, the plugin isn't there.
+        refused = await refusal(service.switch("later", enabled=True, tenant_id=ACME, actor=actor))
+        await service.switch("later", enabled=True, tenant_id=PLATFORM, actor=actor)
+        on = await service.is_on("later", PLATFORM), await service.is_on("later", ACME)
+        await service.switch("later", enabled=False, tenant_id=ACME, actor=actor)
+        own = await service.is_on("later", ACME), await service.is_on("later", OTHER)
+        await service.switch("later", enabled=False, tenant_id=PLATFORM, actor=actor)
+        return before, refused, on, own, await service.is_on("later", OTHER)
+
+    assert run(scenario) == ((False, False), (404, "Plugin not found."), (True, True), (False, True), False)
+
+
+def test_previews_are_for_platform_admins_who_switched_them_on():
+    async def scenario(service, actor):
+        def shown(items):
+            return {i.id for place in items.values() for i in place if i.id.startswith("previews.")}
+
+        before = shown(await service.items(ACME, "platform_admin"))
+        await service.switch("previews", enabled=True, tenant_id=PLATFORM, actor=actor)
+        everyone = [shown(await service.items(ACME, role)) for role in ("owner", "admin", "member")]
+        return before, everyone, len(shown(await service.items(ACME, "platform_admin")))
+
+    assert run(scenario) == (set(), [set(), set(), set()], 12)
