@@ -669,6 +669,20 @@ install.
 - A project's Overview and an app's show the last 24 hours of the same numbers, in every environment except previews.
 - CLI: `tetra usage [--period 24h|7d|30d]`, and `--account <slug>` for platform admins.
 
+## LLM models
+
+The page "LLM models" (from the plugin `ai`) lists the AI models that the panel offers. A platform admin enters an ordinary
+OpenRouter API key there, or with `tetra ai source set`. A management key is refused, since it can't ask models. The key is
+checked with a request that costs nothing, kept encrypted with `APP_SECRET`, and never shown again.
+`OPENROUTER_RUNTIME_KEY` from the server's settings is used until a key is entered.
+
+Nothing is on at first. Platform admins switch models on, there or with `tetra ai on ID`; everybody else sees only those.
+A model without a fixed price can't be switched on, because a spending limit couldn't hold. The list is read anew every ten
+minutes. One that is on and disappears from it stays in the list of platform admins, to be switched off. Removing the key
+keeps which models are on.
+
+Teams aren't told where the models come from: what they get says neither the source's name nor its own models.
+
 ## AI apps (MCP)
 
 Each person can connect their own AI apps, such as Claude, at `{BASE_URL}/mcp`: Your account → AI apps, or

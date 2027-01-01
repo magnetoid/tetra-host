@@ -9,4 +9,4 @@ import manifests from "./manifests.json"
 export const MANIFESTS = manifests as PluginManifest[]
 
 /** Off at first, so that the sample has something to switch on. */
-export const STARTS_OFF = ["storage", "ai"]
+export const STARTS_OFF = ["storage"]

@@ -36,6 +36,14 @@
     "request": null,
     "response": "object"
   },
+  "DELETE /api/v1/admin/ai/source": {
+    "operationId": "remove_ai_source_api_v1_admin_ai_source_delete",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": null
+  },
   "DELETE /api/v1/admin/backups/{backup_id}": {
     "operationId": "delete_backup_api_v1_admin_backups__backup_id__delete",
     "parameters": [
@@ -901,6 +909,14 @@
     ],
     "request": null,
     "response": null
+  },
+  "GET /api/v1/console/llm-models": {
+    "operationId": "llm_models_api_v1_console_llm_models_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "LlmModels"
   },
   "GET /api/v1/console/projects": {
     "operationId": "api_console_projects_api_v1_console_projects_get",
@@ -3097,6 +3113,22 @@
     ],
     "request": "PhotoRequest",
     "response": "MeSummary"
+  },
+  "PUT /api/v1/admin/ai/models": {
+    "operationId": "switch_ai_model_api_v1_admin_ai_models_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "ModelSwitch",
+    "response": "ModelSwitch"
+  },
+  "PUT /api/v1/admin/ai/source": {
+    "operationId": "set_ai_source_api_v1_admin_ai_source_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "SourceIn",
+    "response": "SourceOut"
   },
   "PUT /api/v1/admin/backups/mail": {
     "operationId": "set_mail_backups_api_v1_admin_backups_mail_put",

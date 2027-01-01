@@ -1278,7 +1278,18 @@
     "core": false,
     "pauses": "Existing keys keep working and costing money.",
     "contributes": {
-      "menu": [],
+      "menu": [
+        {
+          "id": "ai.llm-models",
+          "label": "LLM models",
+          "order": 17,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "project_tabs": [],
       "overview_services": [],
       "overview_cards": [],

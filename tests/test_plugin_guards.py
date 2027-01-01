@@ -37,6 +37,8 @@ PLUGIN_ROUTES = [
     (r"PUT /marketplace/popular/hidden$", "templates", "platform"),
     (r"\w+ /storage/", "storage", "team"),
     (r"\w+ /ai/(models|keys|status|usage)(/|$)", "ai", "team"),
+    (r"GET /console/llm-models$", "ai", "team"),
+    (r"\w+ /admin/ai/", "ai", "platform"),
     (r"\w+ /cloudflare/", "addons", "team"),
     (r"GET (/console)?/usage$", "usage", "team"),
     (r"GET /console/projects/\{slug\}/cards/usage$", "usage", "team"),

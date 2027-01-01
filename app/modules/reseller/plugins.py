@@ -1,4 +1,5 @@
 from app.models.team import TEAM_MANAGERS
+from app.modules.ai.api import router as models_router
 from app.modules.reseller.addons_api import router as addons_router
 from app.modules.reseller.ai_api import router as ai_router
 from app.modules.reseller.ai_project_api import router as ai_project_router
@@ -28,6 +29,7 @@ ai = Plugin(
         "ai", "AI models", "Model access and spending limits for your apps",
         pauses="Existing keys keep working and costing money.",
         contributes=Contributes(
+            menu=(Item("ai.llm-models", "LLM models", 17),),
             project_settings=(Item("ai.ai-access", "AI access", 80),),
             # The team's keys of no project, made before projects had them.
             team_settings=(Item("ai.ai-access", "AI access", 65),),
@@ -44,6 +46,7 @@ ai = Plugin(
     ),
     ai_router,
     ai_project_router,
+    models_router,
 )
 
 addons = Plugin(

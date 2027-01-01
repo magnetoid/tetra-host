@@ -1,6 +1,7 @@
 """What teams can add: AI models, file storage and Cloudflare."""
 
 import argparse
+import getpass
 from typing import Any
 
 from tetra_cli import panel
@@ -65,15 +66,51 @@ def cmd_cf_activate_service(args: argparse.Namespace) -> int:
     return 0
 
 
+def _price(model: dict) -> str:
+    if model.get("gone"):
+        return "not available any more"
+    if not model.get("fixed_price"):
+        return "no fixed price"
+    more = "from " if model.get("rises") else ""
+    return f"{more}${model['price_in']:g} in, ${model['price_out']:g} out"
+
+
 def cmd_ai_models(args: argparse.Namespace) -> int:
-    rows = panel.client().ai_models()
-    if not isinstance(rows, list) or not rows:
-        print(c("no models (or OpenRouter not configured)", "90"))
+    r = panel.client().llm_models()
+    words = args.words.lower().split()
+    rows = [
+        m for m in r.get("models", [])
+        if (m["on"] or not args.on) and all(w in f"{m['id']} {m['name']} {m['maker']}".lower() for w in words)
+    ]
+    if r.get("manages") and not r.get("source"):
+        print(c("There is no key for AI models yet. Set it with: tetra ai source set", "33"))
+        return 0
+    if not rows:
+        print(c("no models", "90"))
         return 0
     for m in rows[: args.limit]:
-        print(f"{c(m.get('id', ''), '1;36')}  {m.get('name', '')}  "
-              f"{c('ctx ' + str(m.get('context_length', 0)), '90')}")
-    print(c(f"\n{min(len(rows), args.limit)} of {len(rows)} models", "90"))
+        mark = c("on ", "32") if m["on"] else c("off", "90")
+        print(f"{mark}  {c(m['id'], '1;36')}  {m['name']}  {c(_price(m), '90')}")
+    print(c(f"\n{min(len(rows), args.limit)} of {len(rows)} models. Prices are for a million tokens.", "90"))
+    return 0
+
+
+def cmd_ai_switch(args: argparse.Namespace) -> int:
+    r = panel.client().llm_switch(args.model, on=args.to)
+    print(c("✓", "32") + f" {r['id']} is {'on' if r['on'] else 'off'}")
+    return 0
+
+
+def cmd_ai_source_set(_: argparse.Namespace) -> int:
+    """Asked for on the terminal, so that the key stays out of the shell's history."""
+    r = panel.client().llm_source(getpass.getpass("API key for AI models: "))
+    print(c("✓", "32") + f" the key that ends in {r['ends_in']} works")
+    return 0
+
+
+def cmd_ai_source_remove(_: argparse.Namespace) -> int:
+    panel.client().llm_source_remove()
+    print(c("✓", "32") + " the key is removed. Which models are on is kept")
     return 0
 
 
@@ -307,9 +344,20 @@ def add_to(commands: Any) -> None:
     sp.add_argument("project", help="engine app (compose project) name")
     sp.add_argument("issue_id", help="the GlitchTip issue id (from `tetra` errors / the Errors tab)")
     sp.set_defaults(func=cmd_ai_explain_error)
-    sp = ai.add_parser("models", help="list the resellable model catalog")
+    sp = ai.add_parser("models", help="the AI models that are on (platform admins: all there are)")
+    sp.add_argument("words", nargs="?", default="", help="words from the name, the maker or the id")
+    sp.add_argument("--on", action="store_true", help="only those that are switched on")
     sp.add_argument("--limit", type=int, default=30, help="max models to show")
     sp.set_defaults(func=cmd_ai_models)
+    for word, to in (("on", True), ("off", False)):
+        sp = ai.add_parser(word, help=f"switch a model {word} (platform admins)")
+        sp.add_argument("model", help="its id, as in: tetra ai models")
+        sp.set_defaults(func=cmd_ai_switch, to=to)
+    source = ai.add_parser("source", help="the key that models are asked with (platform admins)").add_subparsers(
+        dest="source_cmd", required=True
+    )
+    source.add_parser("set", help="enter the key; it is checked first").set_defaults(func=cmd_ai_source_set)
+    source.add_parser("remove", help="remove the key").set_defaults(func=cmd_ai_source_remove)
     sp = ai.add_parser("keys", help="list this tenant's provisioned AI keys")
     sp.add_argument("--project", default="", help=panel.PROJECT_FILTER_HELP)
     sp.set_defaults(func=cmd_ai_keys)

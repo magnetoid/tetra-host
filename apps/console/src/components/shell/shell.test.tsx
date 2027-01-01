@@ -34,11 +34,11 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe("main menu", () => {
-  it("links the seven parts in order", () => {
+  it("links the eight parts in order", () => {
     render(<MainMenu items={capabilities.items.menu} pathname="/projects" />)
     const links = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link")
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Projects", "/projects"], ["Marketplace", "/marketplace"], ["Domains", "/domains"], ["Analytics", "/analytics"], ["Activity", "/activity"],
+      ["Projects", "/projects"], ["Marketplace", "/marketplace"], ["LLM models", "/llm-models"], ["Domains", "/domains"], ["Analytics", "/analytics"], ["Activity", "/activity"],
       ["Usage", "/usage"], ["Settings", "/settings"],
     ])
   })

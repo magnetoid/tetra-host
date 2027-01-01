@@ -61,6 +61,13 @@ TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.app_at_cloudflare(a["project"], period=a.get("period") or "7d"),
     },
     {
+        "name": "llm_models",
+        "description": "The AI models that are on, with what a million tokens cost in dollars.",
+        "inputSchema": schema({}),
+        "write": False,
+        "handler": lambda c, a: [m for m in c.llm_models()["models"] if m["on"]],
+    },
+    {
         "name": "usage",
         "description": "What the plan allows, and how much of it is given to apps. For real use, see measured_usage.",
         "inputSchema": schema(),

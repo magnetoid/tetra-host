@@ -3516,3 +3516,35 @@ def test_a_failed_deploy_of_a_private_repository_leads_to_the_key(monkeypatch, c
     assert main(["deploys", "git", "github.com/acme/shop", "--name", "shop"]) == 1
     err = capsys.readouterr().err
     assert f"tetra deploys key {command} github.com/acme/shop" in err and err.count("tetra deploys key") == 1
+
+
+def test_ai_models_are_listed_switched_and_given_a_key(monkeypatch, capsys):
+    asked = []
+    models = [
+        {"id": "acme/wise-1", "name": "Wise 1", "maker": "Acme", "on": True, "gone": False, "fixed_price": True,
+         "rises": False, "price_in": 1.0, "price_out": 2.5},
+        {"id": "acme/varies", "name": "Varies", "maker": "Acme", "on": False, "gone": False, "fixed_price": False,
+         "rises": False, "price_in": None, "price_out": None},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.method, request.url.path, json.loads(request.content or b"null")))
+        if request.method == "GET":
+            return httpx.Response(200, json={"manages": True, "source": {"ends_in": "7f3a"}, "models": models})
+        if request.url.path.endswith("/source"):
+            return httpx.Response(200, json={"ends_in": "7f3a", "from_server": False, "readable": True})
+        return httpx.Response(200, json=json.loads(request.content))
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["ai", "models"]) == 0
+    out = capsys.readouterr().out
+    assert "acme/wise-1" in out and "$1 in, $2.5 out" in out and "no fixed price" in out
+    assert main(["ai", "models", "--on"]) == 0
+    assert "acme/varies" not in capsys.readouterr().out
+    assert main(["ai", "off", "acme/wise-1"]) == 0
+    assert asked[-1] == ("PUT", "/api/v1/admin/ai/models", {"id": "acme/wise-1", "on": False})
+    monkeypatch.setattr("getpass.getpass", lambda _: "sk-secret-7f3a")
+    capsys.readouterr()
+    assert main(["ai", "source", "set"]) == 0
+    assert asked[-1] == ("PUT", "/api/v1/admin/ai/source", {"key": "sk-secret-7f3a"})
+    assert "sk-secret" not in capsys.readouterr().out

@@ -1,6 +1,6 @@
 # LLM models: design
 
-Status: waiting for the owner's approval. Asked for on 2027-01-01: a page "LLM models" on the left; once an OpenRouter key
+Status: approved on 2027-01-01. Asked for on 2027-01-01: a page "LLM models" on the left; once an OpenRouter key
 is added it shows every model there is, and the ones switched on can be used for inference.
 
 It is the first part of the AI gateway planned on 2026-12-26, made smaller. Decisions from then that stay: apps call our own

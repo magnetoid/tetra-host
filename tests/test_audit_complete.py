@@ -60,6 +60,8 @@ LEAVES = [
     (r"PUT /billing/pricing/\{offering_key\}$", "price.change"),
     (r"\w+ /infra/servers(/|$)", "server."),
     (r"\w+ /ai/keys(/|$)", "ai."),
+    (r"\w+ /admin/ai/source$", "ai.source"),
+    (r"PUT /admin/ai/models$", "ai.model"),
     (r"\w+ /console/projects/\{slug\}/ai-access(/|$)", "ai."),
     (r"\w+ /storage/buckets(/|$)", "storage."),
     (r"\w+ /console/projects/\{slug\}/storage(/|$)", "storage."),

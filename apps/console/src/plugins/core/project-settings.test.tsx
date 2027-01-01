@@ -33,7 +33,7 @@ const save = () => screen.getByRole("button", { name: "Save changes" })
 describe("sections", () => {
   it("follow the plugins that are on", async () => {
     const { unmount } = await open("harbor-cafe", "general")
-    expect(sections()).toEqual(["General", "Backups", "Database backups", "Uptime", "Cron jobs"])
+    expect(sections()).toEqual(["General", "Backups", "Database backups", "Uptime", "Cron jobs", "AI access"])
     unmount()
     await backend("/plugins/databases", { method: "PUT", body: { enabled: false } })
     await open("harbor-cafe", "general")

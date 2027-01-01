@@ -125,8 +125,19 @@ class TetraClient:
         )
 
     # ── Reseller (AI models — OpenRouter runtime keys) ─────────────────────
-    def ai_models(self) -> Any:
-        return self._request("GET", "/ai/models")
+    def llm_models(self) -> Any:
+        """The AI models that are on. A platform admin gets all there are."""
+        return self._request("GET", "/console/llm-models")
+
+    def llm_switch(self, model: str, *, on: bool) -> Any:
+        return self._request("PUT", "/admin/ai/models", json_body={"id": model, "on": on})
+
+    def llm_source(self, key: str) -> Any:
+        """Sets the key that models are asked with."""
+        return self._request("PUT", "/admin/ai/source", json_body={"key": key})
+
+    def llm_source_remove(self) -> Any:
+        return self._request("DELETE", "/admin/ai/source")
 
     def ai_keys(self) -> Any:
         return self._request("GET", "/ai/keys")

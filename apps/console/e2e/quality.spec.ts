@@ -27,6 +27,7 @@ const SCREENS = {
   Domains: "/domains",
   Marketplace: "/marketplace",
   "An app in the marketplace": "/marketplace?app=wordpress",
+  "LLM models": "/llm-models",
   "Popular today": "/marketplace?list=today",
   "Top 100": "/marketplace?list=top",
   "All analytics": "/analytics",
