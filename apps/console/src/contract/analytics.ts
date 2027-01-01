@@ -11,6 +11,50 @@ export const PERIODS: { value: AnalyticsPeriod; label: string; points: number }[
 export const periodOf = (raw: string | undefined | null): AnalyticsPeriod =>
   PERIODS.find((p) => p.value === raw)?.value ?? "7d"
 
+/** Only Analytics itself knows a year: it is added up from finished days. */
+export type ReportPeriod = AnalyticsPeriod | "12m"
+export const REPORT_PERIODS: { value: ReportPeriod; label: string; points: number }[] = [
+  ...PERIODS, { value: "12m", label: "12 months", points: 365 },
+]
+export const reportPeriodOf = (raw: string | undefined | null): ReportPeriod =>
+  REPORT_PERIODS.find((p) => p.value === raw)?.value ?? "7d"
+
+/** An hour or a day. `requests` is null in a report that is narrowed down. */
+export type ReportPoint = { date: string; visits: number; pageviews: number; requests: number | null }
+
+/** What a report can be narrowed down to. Empty is everything. */
+export const NARROWS = ["page", "source", "country", "device"] as const
+export type Narrow = (typeof NARROWS)[number]
+
+/** What `/console/analytics/report` and `/console/projects/{slug}/analytics/report` answer. */
+export type AnalyticsReport = {
+  note: string
+  period: ReportPeriod
+  app: string | null
+  counted: boolean
+  /** People on the sites in the last five minutes. */
+  online: number
+  /** What is null isn't known of some visitors only. */
+  totals: {
+    visitors: number; pageviews: number; visits: number; bounceRate: number; averageSeconds: number
+    requests: number | null; robots: number | null; failed: number | null; bytes: number | null
+    /** Half of all answers took less than so many milliseconds, or "more" than 3000. */
+    typical: "100" | "300" | "1000" | "3000" | "more" | null
+  }
+  /** In percent against the time as long before. Null when it can't be told. */
+  change: Record<"visitors" | "pageviews" | "visits" | "requests" | "failed", number | null>
+  days: ReportPoint[]
+  daysBefore: ReportPoint[] | null
+  pages: AnalyticsCount[]
+  sources: AnalyticsCount[]
+  /** Two letters each, "" for unknown. */
+  countries: AnalyticsCount[]
+  devices: AnalyticsCount[]
+  robots: AnalyticsCount[]
+  /** Such as "404 /old". */
+  failedAddresses: AnalyticsCount[]
+}
+
 export type AnalyticsDay = { date: string; requests: number; pageviews: number; visits: number }
 export type AnalyticsCount = { label: string; count: number }
 
@@ -64,4 +108,4 @@ export type AppVisitors = {
 }
 /** The sums of its apps. `days` are the visits of each day, or hour, and `requestsBy` the requests. */
 export type ProjectVisitors = { slug: string; name: string; requests: number; visitors: number; pageviews: number; days: number[]; requestsBy: number[]; apps: AppVisitors[] }
-export type AllAnalytics = { period: AnalyticsPeriod; requests: number; visitors: number; pageviews: number; projects: ProjectVisitors[] }
+export type AllAnalytics = { period: ReportPeriod; requests: number; visitors: number; pageviews: number; projects: ProjectVisitors[] }

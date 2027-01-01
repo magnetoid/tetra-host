@@ -7,7 +7,9 @@ from sqlalchemy import delete, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
+    AnalyticsDay,
     AnalyticsSite,
+    AnalyticsSum,
     AppEnvVar,
     AppRequests,
     AppSettings,
@@ -78,7 +80,8 @@ async def remove_app_data(session: AsyncSession, tenant_id: str | None, project:
         )
     )
     await session.execute(delete(PageView).where(PageView.site_id.in_(sites)))
-    await session.execute(delete(AppRequests).where(AppRequests.site_id.in_(sites)))
+    for table in (AppRequests, AnalyticsDay, AnalyticsSum):
+        await session.execute(delete(table).where(table.site_id.in_(sites)))
     await _delete_all(session, AnalyticsSite, tenant_id, project)
     # What was measured stays the team's too, under a name that no app can have. Another one each
     # time: the next app of this name may be removed today as well.

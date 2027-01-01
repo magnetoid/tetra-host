@@ -4,6 +4,7 @@ import type { Plan, TeamCredit } from "@/contract/usage"
 
 import { accounts, sampleAccounts, type SampleAccounts } from "./accounts"
 import { ok, refuse, type Answer } from "./answer"
+import { csv } from "./csv"
 import type { Store } from "./store"
 import { teamsUse } from "./usage"
 
@@ -92,9 +93,7 @@ function auditEvents(store: Store, action: string, actor: string, account: strin
 /** The same as the backend's file, which Python's csv writes. An apostrophe keeps a spreadsheet from running a cell. */
 function auditCsv(events: AuditEvent[]): string {
   const columns = ["created_at", "actor_email", "action", "target", "details", "team"] as const
-  const plain = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text)
-  const cell = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)
-  return [columns.join(","), ...events.map((e) => columns.map((c) => cell(plain(e[c]))).join(","))].map((line) => `${line}\r\n`).join("")
+  return csv([[...columns], ...events.map((e) => columns.map((c) => e[c]))])
 }
 
 function credits(p: SamplePlatform): TeamCredit[] {

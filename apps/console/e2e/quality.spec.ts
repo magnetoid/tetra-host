@@ -28,6 +28,8 @@ const SCREENS = {
   Marketplace: "/marketplace",
   "An app in the marketplace": "/marketplace?app=wordpress",
   "All analytics": "/analytics",
+  "Analytics of some visitors": "/analytics?country=RS&show=sources",
+  "An app's analytics": "/projects/harbor-cafe/analytics?show=failed",
   "DNS records": "/domains/harborcafe.example/dns",
   "DNS kept elsewhere": "/domains/oldshop.example/dns",
   "A domain's addresses": "/domains/harborcafe.example/web",

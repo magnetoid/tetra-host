@@ -6,6 +6,7 @@ from typing import Any
 from tetra_cli import panel
 from tetra_cli.client import TetraError
 from tetra_cli.output import c, die, print_table, size_text, status_color
+from tetra_cli.tools.monitoring import ANALYTICS_BY
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
@@ -18,6 +19,10 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+ANALYTICS_COUNTS = {
+    "page": "VIEWS", "source": "VISITS", "country": "VISITORS", "device": "VISITORS", "robot": "REQUESTS",
+    "failed": "REQUESTS",
+}
 NOT_COUNTED = (
     "Nothing counted yet. An app deployed before the panel counted requests starts with its next deployment."
 )
@@ -25,6 +30,11 @@ NOT_COUNTED = (
 
 def cmd_analytics(args: argparse.Namespace) -> int:
     client = panel.client()
+    if args.csv:
+        print(client.analytics_report(app=args.project, period=args.period, as_csv=True), end="")
+        return 0
+    if args.by:
+        return _print_analytics_by(client.analytics_report(app=args.project, period=args.period), args.by)
     if not args.project:
         return _print_all_analytics(client.analytics(period=args.period))
     data = client.app_analytics(args.project, period=args.period)
@@ -57,6 +67,23 @@ def cmd_analytics(args: argparse.Namespace) -> int:
             [[d["domain"], d["since"], str(d["requests"]), str(d["cached"]), str(d["visitorsADay"]),
               str(d["threats"])] for d in cloudflare["domains"]],
         )
+    return 0
+
+
+def _print_analytics_by(seen: dict, by: str) -> int:
+    def total(name: str) -> str:
+        changed = seen["change"].get(name)
+        return f"{name}={seen['totals'][name]}" + ("" if changed is None else f" ({changed:+d}%)")
+
+    print(c(f"Analytics ({seen['period']})", "1") + "".join(
+        f"  {total(name)}" for name in ("visitors", "pageviews", "requests", "failed")
+    ))
+    rows = [[row["label"] or "Unknown", str(row["count"])] for row in seen[ANALYTICS_BY[by]]]
+    print_table([by.upper(), ANALYTICS_COUNTS[by]], rows)
+    if by == "country" and rows:
+        print(c("IP Geolocation by DB-IP (https://db-ip.com)", "90"))
+    if not seen["counted"]:
+        print(c(NOT_COUNTED, "90"))
     return 0
 
 
@@ -276,7 +303,9 @@ def add_to(commands: Any) -> None:
 
     sp = commands.add_parser("analytics", help="requests and visitors of all your apps, or of one with its top pages")
     sp.add_argument("project", nargs="?", default="", help="an app's name; leave out for all of them")
-    sp.add_argument("--period", default="7d", choices=["24h", "7d", "30d", "90d"])
+    sp.add_argument("--period", default="7d", choices=["24h", "7d", "30d", "90d", "12m"])
+    sp.add_argument("--by", choices=list(ANALYTICS_BY), help="how much came from each, and what changed")
+    sp.add_argument("--csv", action="store_true", help="everything as CSV (for export/piping)")
     sp.set_defaults(func=cmd_analytics)
 
     sp = commands.add_parser("errors", help="show an engine app's unresolved errors (GlitchTip)")

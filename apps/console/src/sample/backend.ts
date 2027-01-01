@@ -1,5 +1,3 @@
-import type { AllAnalytics, Analytics, AtCloudflare } from "@/contract/analytics"
-import { PERIODS, periodOf } from "@/contract/analytics"
 import type { ErrorExplanation, ErrorIssue } from "@/contract/errors"
 import type { CardPlace } from "@/contract/map"
 import type { Capabilities, PluginManifest, PluginState } from "@/contract/plugins"
@@ -27,6 +25,7 @@ import { dependentsOf, isOn, isPluginOn, offFor, resolveItems, type Scope } from
 import { securityOf } from "./security"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject, type StoredService } from "./store"
 import { account } from "./account"
+import { allVisitors, atCloudflare, reportCsv, reportOf, visitorsOf } from "./analytics"
 import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
 import { forgetPlaces, projectMap, savePlaces } from "./map"
@@ -383,78 +382,6 @@ const EXPLAINED: Record<string, ErrorExplanation> = {
   },
 }
 
-/** Made-up but steady visitor counts: the same project and period always show the same. */
-function visitorsOf(project: StoredProject, env: string, app: string | null, period: string | null, now: Date): Analytics {
-  const chosen = periodOf(period)
-  const name = app ?? (env === "production" ? project.mainApp : null) ?? project.services.find((s) => s.env === env && s.kind === "app")?.name ?? null
-  const empty = {
-    period: chosen, app: name, counted: false, requests: 0, robots: 0, failed: 0, bytes: 0, visitors: 0, pageviews: 0, visits: 0, bounceRate: 0, averageSeconds: 0,
-    days: [], topPages: [], topReferrers: [],
-  }
-  if (!name) return { ...empty, note: "Add an app first. Visitors are counted per app." }
-  const { points } = PERIODS.find((p) => p.value === chosen)!
-  const hourly = chosen === "24h"
-  const step = hourly ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000
-  const base = (name === project.mainApp ? project.slug : name).length * (hourly ? 3 : 40)
-  const days = Array.from({ length: points }, (_, i) => {
-    const pageviews = Math.round(base * (0.7 + ((i * 7) % 6) / 10))
-    const at = new Date(now.getTime() - (points - 1 - i) * step).toISOString()
-    return { date: hourly ? `${at.slice(0, 13)}:00:00Z` : at.slice(0, 10), requests: pageviews * 9, pageviews, visits: Math.round(pageviews / 2.8) }
-  })
-  const pageviews = days.reduce((sum, d) => sum + d.pageviews, 0)
-  const visits = days.reduce((sum, d) => sum + d.visits, 0)
-  const requests = pageviews * 9
-  const share = (total: number, parts: [string, number][]) => parts.map(([label, f]) => ({ label, count: Math.round(total * f) }))
-  return {
-    ...empty, note: "", counted: true, requests, robots: Math.round(requests * 0.21), failed: Math.round(requests * 0.0004), bytes: requests * 14_200,
-    pageviews, visits, visitors: Math.round(visits * 0.85), bounceRate: 38, averageSeconds: 96, days,
-    topPages: share(pageviews, [["/menu", 0.33], ["/", 0.27], ["/opening-hours", 0.2], ["/contact", 0.1]]),
-    topReferrers: share(visits, [["(direct)", 0.45], ["google.com", 0.3], ["instagram.com", 0.15]]),
-  }
-}
-
-/** The zones at Cloudflare that hold the app's own addresses. */
-function atCloudflare(store: Store, project: StoredProject, env: string, app: string | null, period: string | null, now: Date): AtCloudflare {
-  const proven = store.addresses.filter((a) => a.step !== "waiting" && a.project === project.slug && a.env === env && a.app === (app ?? project.mainApp))
-  const zones = store.zones.filter((z) => proven.some((a) => a.hostname === z.name || a.hostname.endsWith(`.${z.name}`)))
-  if (zones.some((z) => z.broken)) return { note: "Cloudflare doesn't answer right now.", domains: [] }
-  const points = Math.max(2, periodOf(period) === "24h" ? 1 : PERIODS.find((p) => p.value === periodOf(period))!.points)
-  return {
-    note: "",
-    domains: zones.map((zone) => {
-      const days = Array.from({ length: points }, (_, i) => {
-        const requests = 3400 + ((i * 7) % 6) * 310
-        return { date: new Date(now.getTime() - (points - 1 - i) * 86_400_000).toISOString().slice(0, 10), requests, cached: Math.round(requests * 0.6) }
-      })
-      const requests = days.reduce((sum, d) => sum + d.requests, 0)
-      return {
-        domain: zone.name, since: days[0].date, requests, cached: days.reduce((sum, d) => sum + d.cached, 0),
-        bytes: requests * 21_000, threats: 3 * points, visitorsADay: 160, days,
-      }
-    }),
-  }
-}
-
-function allVisitors(store: Store, period: string | null, now: Date): AllAnalytics {
-  const projects = store.projects.flatMap((project) => {
-    const apps = project.services.filter((s) => s.env === "production" && s.kind === "app")
-    if (apps.length === 0) return []
-    const seen = apps.map((app) => visitorsOf(project, "production", app.name, period, now))
-    const sum = (key: "requests" | "visitors" | "pageviews") => seen.reduce((total, one) => total + one[key], 0)
-    return [{
-      slug: project.slug, name: project.name, requests: sum("requests"), visitors: sum("visitors"), pageviews: sum("pageviews"),
-      days: seen[0].days.map((_, i) => seen.reduce((total, one) => total + one.days[i].visits, 0)),
-      requestsBy: seen[0].days.map((_, i) => seen.reduce((total, one) => total + one.days[i].requests, 0)),
-      apps: apps.map((app, i) => ({
-        name: app.name, address: app.name === project.mainApp ? (project.address ?? "") : `${app.name}.apps.example`,
-        requests: seen[i].requests, visitors: seen[i].visitors, pageviews: seen[i].pageviews, counted: true,
-      })),
-    }]
-  }).sort((a, b) => a.name.localeCompare(b.name))
-  const sum = (key: "requests" | "visitors" | "pageviews") => projects.reduce((total, one) => total + one[key], 0)
-  return { period: periodOf(period), requests: sum("requests"), visitors: sum("visitors"), pageviews: sum("pageviews"), projects }
-}
-
 function volumes(project: StoredProject, env: string, name: string | null, now: Date): Answer {
   const apps = project.services.filter((s) => s.kind === "app" && s.env === env)
   const app = name ? apps.find((s) => s.name === name) : apps.find((s) => s.name === project.mainApp) ?? apps[0]
@@ -645,6 +572,12 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
     return ok(allVisitors(store, query("period"), now))
   }
+  if (at("GET console/analytics/report") || at("GET console/analytics/report.csv")) {
+    if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
+    const report = reportOf(store, { project: query("project"), app: query("app") }, query, now)
+    if (!report) return refuse(404, "App not found.")
+    return ok(at("GET console/analytics/report.csv") ? reportCsv(report) : report)
+  }
   if (at("GET console/projects")) return ok(store.projects.map((p) => summary(store, p, now)))
 
   if (at("POST console/projects")) return addApp(store, null, data, "production", now)
@@ -744,6 +677,10 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET console/projects/*/analytics")) {
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
     return ok(visitorsOf(project, query("env") ?? "production", query("app"), query("period"), now))
+  }
+  if (at("GET console/projects/*/analytics/report")) {
+    if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")
+    return ok(reportOf(store, { project: project.slug, app: query("app"), env: query("env") ?? "production" }, query, now))
   }
   if (at("GET console/projects/*/analytics/cloudflare")) {
     if (!isPluginOn(store, "analytics")) return refuse(404, "plugin_disabled")

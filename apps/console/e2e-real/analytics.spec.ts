@@ -15,7 +15,7 @@ function served(site: string, uri: string, { kind = "text/html", status = 200, a
   const about = {
     level: "info", ts: now.getTime() / 1000, logger: "http.log.access.log0", msg: "handled request",
     request: { remote_ip: "172.18.0.1", method: "GET", host: site, uri, headers: { "User-Agent": [agent], "X-Forwarded-For": ["203.0.113.7"] } },
-    status, size: 2048, resp_headers: { "Content-Type": [kind] },
+    status, size: 2048, duration: 0.04, resp_headers: { "Content-Type": [kind] },
   }
   appendFileSync(path.join(FOLDER, "docker-state/router.log"), `${now.toISOString().replace("Z", "000000Z")} ${JSON.stringify(about)}\n`)
 }
@@ -64,10 +64,14 @@ test("what the server answered is counted, with nothing added to the site", asyn
   count()
 
   await page.reload()
-  await expect(page.getByRole("list", { name: "Totals" }).getByRole("listitem")).toHaveText([
-    "Requests5", "From robots20%", "Failed1", "Sent10 KB", "Visitors1", "Page views2", /^Left after one page/, /^Average visit/,
-  ])
-  await expect(page.getByRole("list", { name: "Top pages" }).getByRole("listitem")).toHaveText(["/1", "/menu1"])
+  const totals = page.getByRole("list", { name: "Totals" }).getByRole("listitem")
+  await expect(totals).toHaveText(["Visitors1", "Page views2", "Requests5", "Failed1", "Typical answerUnder 0.1 s"])
+  await expect(page.getByRole("list", { name: "More numbers" })).toContainText("20%")
+  await expect(page.getByRole("list", { name: "Pages" }).getByRole("listitem")).toHaveCount(2)
+  await page.getByRole("link", { name: "Robots", exact: true }).click()
+  await expect(page.getByRole("list", { name: "Robots" })).toContainText("Googlebot")
+  await page.getByRole("link", { name: "Failed addresses" }).click()
+  await expect(page.getByRole("list", { name: "Failed addresses" })).toContainText("502 /broken")
   await menu.getByRole("link", { name: "Analytics" }).click()
   await expect(page.getByRole("region", { name: slug }).getByText("1 visitor", { exact: true })).toBeVisible()
   await expect(apps).toContainText("2 page views")

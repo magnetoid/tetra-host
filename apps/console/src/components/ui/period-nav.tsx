@@ -1,14 +1,16 @@
 import Link from "next/link"
 
-import { PERIODS, type AnalyticsPeriod } from "@/contract/analytics"
+import { PERIODS, type ReportPeriod } from "@/contract/analytics"
 import { cn } from "@/lib/cn"
 
 /** `href` with the period, which is left out when it is the usual one. */
-export function withPeriod(href: string, period: AnalyticsPeriod): string {
+export function withPeriod(href: string, period: ReportPeriod): string {
   return period === "7d" ? href : `${href}${href.includes("?") ? "&" : "?"}period=${period}`
 }
 
-export function PeriodNav({ href, period, periods = PERIODS }: { href: string; period: AnalyticsPeriod; periods?: typeof PERIODS }) {
+export function PeriodNav({ href, period, periods = PERIODS }: {
+  href: string; period: ReportPeriod; periods?: { value: ReportPeriod; label: string }[]
+}) {
   return (
     <nav aria-label="Period" className="inline-flex rounded-lg border border-border p-0.5">
       {periods.map((p) => (

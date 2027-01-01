@@ -3,6 +3,7 @@
 from typing import Any
 from urllib.parse import urlsplit
 
+from tetra_cli.client import TetraError
 from tetra_cli.tools.arguments import schema
 
 
@@ -15,17 +16,35 @@ def _without_addresses(channels: list[dict]) -> list[dict]:
     ]
 
 
+# What `by` is called, and what the panel calls it.
+ANALYTICS_BY = {
+    "page": "pages", "source": "sources", "country": "countries", "device": "devices", "robot": "robots",
+    "failed": "failedAddresses",
+}
+
+
+def _by(client: Any, asked: dict) -> dict:
+    if asked["by"] not in ANALYTICS_BY:
+        raise TetraError(f"by: choose one of {', '.join(ANALYTICS_BY)}.")
+    seen = client.analytics_report(app=asked.get("project") or "", period=asked.get("period") or "7d")
+    part = ANALYTICS_BY[asked["by"]]
+    return {name: seen[name] for name in ("period", "counted", "online", "totals", "change", part)}
+
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "analytics",
         "description": "Requests, visitors and page views of all apps in production, by project. With an app's "
-                       "name: that app's visits, top pages and where its visitors came from.",
+                       "name: that app's visits, top pages and where its visitors came from. With by: how much came "
+                       "from each page, source, country, device or robot, or which addresses failed, with the "
+                       "totals and their change in percent against the time before.",
         "inputSchema": schema({
             "project": {"type": "string", "description": "App name. Leave out for all apps"},
-            "period": {"type": "string", "enum": ["24h", "7d", "30d", "90d"], "description": "7d when left out"},
+            "period": {"type": "string", "enum": ["24h", "7d", "30d", "90d", "12m"], "description": "7d when left out"},
+            "by": {"type": "string", "enum": list(ANALYTICS_BY), "description": "One part of the numbers"},
         }),
         "write": False,
-        "handler": lambda c, a: (
+        "handler": lambda c, a: _by(c, a) if a.get("by") else (
             c.app_analytics(a["project"], period=a.get("period") or "7d") if a.get("project")
             else c.analytics(period=a.get("period") or "7d")
         ),

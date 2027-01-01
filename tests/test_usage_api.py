@@ -20,8 +20,8 @@ from app.models import (
     UsageHour,
     WorkspaceApp,
 )
-from app.modules.analytics import counting
 from app.modules.analytics import service as analytics
+from app.modules.analytics import summing
 from app.modules.mail.service import MailService
 from app.services.deployment_history import remove_app_data
 from app.services.http import ProviderAPIError
@@ -183,11 +183,11 @@ def test_traffic_of_removed_apps_goes_when_analytics_forgets(shop, acme, monkeyp
             await remove_app_data(session, acme, "gone")
             await remove_app_data(session, acme, "shop")
             session.add(PluginSettings(plugin_key="analytics", tenant_id=acme, values={"keep_days": "30"}))
-        await counting.delete_old_views()
+        await summing.delete_old()
         async with session_scope() as session:
             return sorted(await session.scalars(select(RemovedTraffic.bytes)))
 
-    monkeypatch.setattr(counting, "time", lambda: NOW.timestamp())
+    monkeypatch.setattr(summing, "time", lambda: NOW.timestamp())
     assert asyncio.run(go()) == [7, 50, 300, 1000]
 
 

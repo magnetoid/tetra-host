@@ -43,7 +43,7 @@ it("opens for every plugin", async () => {
 
 it("shows the settings, saves what changed and says what was refused", async () => {
   await open("analytics")
-  expect(screen.getByLabelText("Keep numbers for")).toHaveDisplayValue("90 days")
+  expect(screen.getByLabelText("Keep numbers for")).toHaveDisplayValue("A year")
   await userEvent.selectOptions(screen.getByLabelText("Keep numbers for"), "30 days")
   await userEvent.type(screen.getByLabelText("Don't count visits from"), "office")
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }))

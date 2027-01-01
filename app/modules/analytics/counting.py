@@ -6,20 +6,17 @@ What was read and how far are saved together, so nothing counts twice or is skip
 """
 
 import hashlib
-import json
 import logging
-import re
 import secrets
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from time import time
 from typing import Any
-from urllib.parse import urlsplit
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,13 +25,14 @@ from app.db import session_scope
 from app.models import (
     AnalyticsSecret,
     AnalyticsSite,
+    AnalyticsSum,
     AppRequests,
     Domain,
     PageView,
-    RemovedTraffic,
     RouterLogPlace,
 )
 from app.models.domain import DOMAIN_VERIFIED
+from app.modules.analytics.reading import Hit, read_line
 from app.modules.domains.verified import verified_hostnames
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import app_hostname, edge_enabled
@@ -45,32 +43,15 @@ from app.services.stack_names import stack_owner
 
 logger = logging.getLogger("tetra.analytics")
 
-KEEP_DAYS = 90
 HOUR = 3600
 DAY = 86_400
 # Pages of one site that are kept by themselves in a day, so that nobody can fill the disk.
 PER_DAY = 200_000
-_ROBOT = re.compile(
-    r"bot|crawl|spider|slurp|headless|lighthouse|preview|monitor|curl|wget|python|java/|go-http|axios|node",
-    re.IGNORECASE,
-)
-
-
-@dataclass(frozen=True)
-class Hit:
-    """One request that the router answered."""
-
-    at: int
-    host: str
-    path: str
-    status: int
-    size: int
-    robot: bool
-    # A page that a person opened, and not a picture, a script or a part of a page.
-    page: bool
-    came_from: str
-    address: str
-    agent: str
+# Names of robots, or of addresses that failed, that one site can get in an hour. The rest is one together.
+NAMES_AN_HOUR = 1000
+OTHER = "Other"
+# An answer counts in the first it took less milliseconds than, or in ms_more.
+STEPS = (100, 300, 1000, 3000)
 
 
 @dataclass
@@ -79,6 +60,7 @@ class _Sums:
     robots: int = 0
     failed: int = 0
     bytes: int = 0
+    steps: Counter[str] = field(default_factory=Counter)
 
 
 @dataclass(frozen=True)
@@ -93,68 +75,8 @@ class _App:
 class _Counted:
     sums: dict[tuple[str, int], _Sums] = field(default_factory=lambda: defaultdict(_Sums))
     views: dict[str, list[dict[str, Any]]] = field(default_factory=lambda: defaultdict(list))
-
-
-def read_line(text: str) -> Hit | None:
-    """A line of the router's log. None when it isn't about a request."""
-    try:
-        said = json.loads(text)
-        if not str(said["logger"]).startswith("http.log.access"):
-            return None
-        request = said["request"]
-        headers = {k.lower(): str(v[0]) for k, v in (request.get("headers") or {}).items() if v}
-        answered = {k.lower(): str(v[0]) for k, v in (said.get("resp_headers") or {}).items() if v}
-        status, method = int(said["status"]), str(request["method"])
-        agent = headers.get("user-agent", "")
-        robot = not agent or bool(_ROBOT.search(agent))
-        return Hit(
-            at=int(said["ts"]), host=_host(str(request["host"])), path=_path(str(request["uri"])),
-            status=status, size=int(said.get("size") or 0), robot=robot,
-            page=method == "GET" and not robot and _is_page(status, headers, answered),
-            came_from=_website(headers.get("referer", "")),
-            address=_address(headers, str(request.get("remote_ip") or "")), agent=agent,
-        )
-    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
-        return None
-
-
-def _is_page(status: int, headers: dict[str, str], answered: dict[str, str]) -> bool:
-    if "1" in (headers.get("dnt"), headers.get("sec-gpc")):
-        return False
-    if "prefetch" in headers.get("sec-purpose", "") + headers.get("purpose", ""):
-        return False
-    if headers.get("sec-fetch-dest", "document") != "document":
-        return False
-    if status == 304:
-        # The browser had the page already. The answer doesn't say what it was.
-        return "text/html" in headers.get("accept", "")
-    return status == 200 and answered.get("content-type", "").startswith("text/html")
-
-
-def _address(headers: dict[str, str], nearest: str) -> str:
-    """Cloudflare says whose request it passes on. Else it is the last that the web server before
-    the router added; what is in front of that anybody can write."""
-    if known := headers.get("cf-connecting-ip"):
-        return known
-    return headers.get("x-forwarded-for", "").split(",")[-1].strip() or nearest
-
-
-def _host(host: str) -> str:
-    return re.sub(r":\d+$", "", host.lower())
-
-
-def _path(uri: str) -> str:
-    # What follows ? or # can hold names and keys. A database refuses some of the unprintable.
-    path = "".join(c for c in re.split(r"[?#]", uri, maxsplit=1)[0] if c.isprintable())[:500]
-    return path if path.startswith("/") else "/"
-
-
-def _website(referer: str) -> str:
-    try:
-        website = urlsplit(referer).hostname or ""
-    except ValueError:
-        return ""
-    return "".join(c for c in website if c.isprintable())[:255]
+    # By site, kind and hour.
+    names: dict[tuple[str, str, int], Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
 
 
 async def count_new(engine: DockerEngine | None = None) -> int:
@@ -206,6 +128,12 @@ async def _save(session: AsyncSession, hits: Iterable[Hit]) -> None:
         sums.robots += hit.robot
         sums.failed += hit.status >= 500
         sums.bytes += hit.size
+        if hit.milliseconds is not None:
+            sums.steps[_step(hit.milliseconds)] += 1
+        if hit.robot:
+            counted.names[app.site_id, "robot", hit.at // HOUR][hit.robot_name] += 1
+        elif hit.status >= 400:
+            counted.names[app.site_id, "failed", hit.at // HOUR][f"{hit.status} {hit.path}"] += 1
         if hit.page and not _is_from(hit.address, app.own):
             day = datetime.fromtimestamp(hit.at, UTC).date().isoformat()
             known_by = "|".join((await _secret_of(session, day), app.site_id, hit.address, hit.agent))
@@ -213,16 +141,23 @@ async def _save(session: AsyncSession, hits: Iterable[Hit]) -> None:
                 "site_id": app.site_id, "at": hit.at, "path": hit.path,
                 "referrer": "" if hit.came_from in app.hosts else hit.came_from.removeprefix("www."),
                 "visitor": hashlib.sha256(known_by.encode("utf-8", "replace")).hexdigest()[:32],
+                "country": hit.country, "device": hit.device,
             })
     for (site_id, hour), sums in counted.sums.items():
         row = await session.get(AppRequests, (site_id, hour))
         if row is None:
             row = AppRequests(site_id=site_id, hour=hour, requests=0, robots=0, failed=0, bytes=0)
+            for step in _STEP_NAMES:
+                setattr(row, step, 0)
             session.add(row)
         row.requests += sums.requests
         row.robots += sums.robots
         row.failed += sums.failed
         row.bytes += sums.bytes
+        for step, count in sums.steps.items():
+            setattr(row, step, getattr(row, step) + count)
+    for (site_id, kind, hour), names in counted.names.items():
+        await _save_names(session, site_id, kind, hour, names)
     for site_id, views in counted.views.items():
         today = await session.scalar(
             select(func.count()).select_from(PageView).where(
@@ -231,6 +166,32 @@ async def _save(session: AsyncSession, hits: Iterable[Hit]) -> None:
         )
         if room := views[: max(0, PER_DAY - (today or 0))]:
             await session.execute(insert(PageView), room)
+
+
+async def _save_names(session: AsyncSession, site_id: str, kind: str, hour: int, names: Counter[str]) -> None:
+    there = {
+        row.name: row
+        for row in await session.scalars(select(AnalyticsSum).where(
+            AnalyticsSum.site_id == site_id, AnalyticsSum.kind == kind, AnalyticsSum.hour == hour
+        ))
+    }
+    room = NAMES_AN_HOUR - len(there.keys() - {OTHER})
+    for name, count in names.most_common():
+        if name not in there and name != OTHER and room <= 0:
+            name = OTHER
+        if row := there.get(name):
+            row.count += count
+        else:
+            there[name] = AnalyticsSum(site_id=site_id, kind=kind, hour=hour, name=name, count=count)
+            session.add(there[name])
+            room -= name != OTHER
+
+
+_STEP_NAMES = (*(f"ms_{step}" for step in STEPS), "ms_more")
+
+
+def _step(milliseconds: int) -> str:
+    return next((f"ms_{step}" for step in STEPS if milliseconds < step), "ms_more")
 
 
 async def _app_at(session: AsyncSession, host: str) -> _App | None:
@@ -294,35 +255,3 @@ async def _secret_of(session: AsyncSession, day: str) -> str:
     if row.day < day:
         row.day, row.secret = day, secrets.token_hex(32)
     return row.secret
-
-
-async def delete_old_views() -> int:
-    """What is older than the longest period that can be shown, or than a team wants to keep."""
-    now = int(time())
-    async with session_scope() as session:
-        before = now - KEEP_DAYS * DAY
-        await session.execute(delete(AppRequests).where(AppRequests.hour < before // HOUR))
-        await session.execute(delete(RemovedTraffic).where(RemovedTraffic.hour < before // HOUR))
-        gone = (await session.execute(delete(PageView).where(PageView.at < before))).rowcount
-        teams = await session.scalars(
-            select(AnalyticsSite.tenant_id).union(select(RemovedTraffic.tenant_id))
-        )
-        for tenant_id in teams.all():
-            chosen = await plugin_settings(session, "analytics", tenant_id)
-            if int(chosen["keep_days"]) >= KEEP_DAYS:
-                continue
-            before = now - int(chosen["keep_days"]) * DAY
-            sites = select(AnalyticsSite.id).where(AnalyticsSite.tenant_id == tenant_id)
-            await session.execute(
-                delete(AppRequests).where(AppRequests.site_id.in_(sites), AppRequests.hour < before // HOUR)
-            )
-            await session.execute(
-                delete(RemovedTraffic).where(
-                    RemovedTraffic.tenant_id == tenant_id, RemovedTraffic.hour < before // HOUR
-                )
-            )
-            views = await session.execute(
-                delete(PageView).where(PageView.site_id.in_(sites), PageView.at < before)
-            )
-            gone += views.rowcount
-    return gone

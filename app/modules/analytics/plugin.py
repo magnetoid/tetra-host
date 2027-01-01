@@ -14,8 +14,11 @@ plugin = Plugin(
         ),
         settings=(
             Setting(
-                "keep_days", "Keep numbers for", "90", help="Older ones are deleted every night.",
-                choices=(Choice("30", "30 days"), Choice("60", "60 days"), Choice("90", "90 days")),
+                "keep_days", "Keep numbers for", "365",
+                help="Older ones are deleted every night. Single visits go after 90 days at the latest.",
+                choices=(
+                    Choice("30", "30 days"), Choice("60", "60 days"), Choice("90", "90 days"), Choice("365", "A year"),
+                ),
             ),
             Setting(
                 "own_addresses", "Don't count visits from", "", kind="addresses",

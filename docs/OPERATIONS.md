@@ -620,8 +620,22 @@ install.
   run `scripts/install-edge.sh --renew`: it makes the router anew on the same addresses, for which apps can't be
   reached for some seconds, and keeps the old one, stopped, as `tetra-caddy-before`. After that, restart the
   panel for own domains; an app's own address follows with its next deployment.
-- **What is kept**: sums per hour of all requests, robots, failures (500 and above) and bytes; and for each page a person
-  opened, the page, the website they came from, the time and a hash of the visitor. All for 90 days. No addresses.
+- **What is kept, and for how long**: sums per hour of all requests, robots, failures (500 and above), bytes and how
+  long answers took; robots by name and failed addresses, up to 1,000 names an hour; and for each page a person
+  opened, the page, the website they came from, country, kind of device, the time and a hash of the visitor. No
+  addresses. Single page views stay for 90 days. At 03:17 UTC the finished days are added up
+  (`app/modules/analytics/summing.py`), with the 200 most frequent names of each part, and the sums stay for a year.
+  A team can keep less in the plugin's settings.
+- **What a year can't say.** Narrowing down to a page, source, country or device needs single page views, so it goes back
+  90 days. On a server with hundreds of thousands of views a month that takes some seconds; the answer is then kept for 5 minutes.
+- **Countries and robots** come from two files in `app/modules/analytics/open_data/`: which addresses are in which
+  country (DB-IP Lite, CC BY 4.0, whose name has to stay under the countries) and what robots call themselves
+  (crawler-user-agents, MIT). Nothing is asked over the network. To renew them, download both as
+  `open_data/NOTICE.md` says and run `scripts/make-analytics-data.py COUNTRIES.csv.gz ROBOTS.json`. Once or twice a
+  year is enough. Behind Cloudflare its own word about the country goes first.
+- **Against other log readers** (GoAccess, AWStats): requests, failures and bytes are the same. They count far more pages in
+  modern apps, because every part a page loads by itself looks like one to them. Here only what the browser
+  opened as a page counts.
 - **The router's own log** holds visitors' addresses and browsers until its files are full and overwritten. What follows
   `?` is cut off before it is written, and cookies are left out by the router.
 - **Page views and visitors** leave out robots, browsers that ask not to be tracked, and more than 200,000 pages a day
@@ -630,7 +644,7 @@ install.
 - **Cloudflare's numbers** are read for own domains whose zone the team has, when somebody opens Analytics. They are
   for the whole domain and in whole days, and hold what Cloudflare answered without this server.
 - **Switch it off** for everybody or one team like any plugin. Then nothing is counted.
-- Migrations `0018_analytics` and `0019_router_requests` add the tables. The line that sites had before
+- Migrations `0018_analytics`, `0019_router_requests` and `0034_analytics_sums` add the tables. The line that sites had before
   (`/static/count.js`) does nothing any more and can be removed from them.
 
 ## Usage

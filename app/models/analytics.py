@@ -36,11 +36,15 @@ class PageView(Base):
     # The website the visitor came from, without its page. Empty when unknown.
     referrer: Mapped[str] = mapped_column(String(255), nullable=False)
     visitor: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Two letters. Both are empty when unknown.
+    country: Mapped[str] = mapped_column(String(2), nullable=False, default="", server_default="")
+    device: Mapped[str] = mapped_column(String(10), nullable=False, default="", server_default="")
 
 
 class AppRequests(Base):
     """Everything the router answered for an app in one hour, robots, pictures and scripts too.
-    ``hour`` is in hours since 1970. ``failed`` are answers of 500 and above."""
+    ``hour`` is in hours since 1970. ``failed`` are answers of 500 and above. ``ms_…`` are those that
+    took less than so many milliseconds and not less than the one before; all 0 when it isn't known."""
 
     __tablename__ = "app_requests"
 
@@ -50,6 +54,38 @@ class AppRequests(Base):
     robots: Mapped[int] = mapped_column(BigInteger, nullable=False)
     failed: Mapped[int] = mapped_column(BigInteger, nullable=False)
     bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ms_100: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    ms_300: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    ms_1000: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    ms_3000: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    ms_more: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+
+
+class AnalyticsDay(Base):
+    """A finished day of an app, for when its single page views are gone. ``day`` is in days since 1970."""
+
+    __tablename__ = "analytics_days"
+
+    site_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    day: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    pageviews: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    visitors: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    visits: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    bounces: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    seconds: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class AnalyticsSum(Base):
+    """How often something of a ``kind`` was there. ``page``, ``source``, ``country`` and ``device`` are
+    of a finished day, at its first hour. ``robot`` and ``failed`` are counted by the hour."""
+
+    __tablename__ = "analytics_sums"
+
+    site_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    hour: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(String(510), primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class RouterLogPlace(Base):

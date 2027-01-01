@@ -120,12 +120,13 @@ async def run_database_backups(*minutes: datetime) -> int:
     return await run_scheduled_backups(*minutes)
 
 
-async def delete_old_page_views(now: datetime) -> None:
+async def add_up_visits(now: datetime) -> None:
     """Once a night."""
     if (now.hour, now.minute) == (3, 17):
-        from app.modules.analytics.counting import delete_old_views
+        from app.modules.analytics.summing import add_up_days, delete_old
 
-        logger.info("deleted %d old page view(s)", await delete_old_views())
+        logger.info("added up %d day(s) of visits", await add_up_days())
+        logger.info("deleted %d old page view(s)", await delete_old())
 
 
 async def forget_old_addresses(now: datetime) -> None:
@@ -276,7 +277,7 @@ async def _loop(
             logger.exception("old codes and tokens of AI apps couldn't be deleted")
         try:
             for minute in minutes:
-                await delete_old_page_views(minute)
+                await add_up_visits(minute)
         except Exception:  # noqa: BLE001 — cleaning up must never kill the loop
             logger.exception("old page views couldn't be deleted")
         try:

@@ -345,6 +345,13 @@ class TetraClient:
     def analytics(self, period: str = "7d") -> Any:
         return self._request("GET", "/console/analytics", params={"period": period})
 
+    def analytics_report(self, *, app: str = "", project: str = "", period: str = "7d", as_csv: bool = False) -> Any:
+        """Of all apps, of a project's, or of one. As CSV it is text."""
+        asked = {"period": period, "project": project, "app": app}
+        return self._request(
+            "GET", f"/console/analytics/report{'.csv' if as_csv else ''}", params={k: v for k, v in asked.items() if v}
+        )
+
     def app_errors(self, project: str) -> Any:
         return self._request("GET", f"/apps/{project}/errors")
 

@@ -696,6 +696,26 @@ def test_analytics_of_all_apps_or_of_one(arguments, path, period):
     assert not answer.get("isError") and "9" in answer["content"][0]["text"]
 
 
+def test_analytics_by_country_gives_only_that_part():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/console/analytics/report"
+        assert dict(request.url.params) == {"period": "7d", "app": "shop"}
+        parts = {"countries": [{"label": "RS", "count": 4}], "pages": [{"label": "/secret", "count": 1}]}
+        return httpx.Response(200, json={
+            "period": "7d", "counted": True, "online": 0, "totals": {}, "change": {}, "days": [], **parts,
+        })
+
+    server = MCPServer(make_client(handler))
+
+    def ask(**arguments):
+        return server.handle_message(_rpc("tools/call", {"name": "analytics", "arguments": arguments}))["result"]
+
+    text = ask(project="shop", by="country")["content"][0]["text"]
+    assert "RS" in text and "/secret" not in text
+    wrong = ask(project="shop", by="address")
+    assert wrong["isError"] and "by" in wrong["content"][0]["text"]
+
+
 def test_project_security_is_a_read_tool():
     def handler(request: httpx.Request) -> httpx.Response:
         assert (request.method, request.url.path) == ("GET", "/api/v1/console/projects/shop/security")
