@@ -3,43 +3,49 @@ import Link from "next/link"
 
 import { PageHeader } from "@/components/shell/page-header"
 import { Empty } from "@/components/ui/empty"
-import { PERIODS, periodOf, type AllAnalytics, type AnalyticsPeriod, type ProjectVisitors } from "@/contract/analytics"
+import { REPORT_PERIODS, type AllAnalytics, type AnalyticsReport, type ProjectVisitors, type ReportPeriod } from "@/contract/analytics"
 import { api } from "@/lib/api-server"
 import { projectLink } from "@/lib/project-link"
 
 import type { MenuScreenProps } from "../registry"
-import { PeriodNav, withPeriod } from "@/components/ui/period-nav"
+import { askedOf, chosenFrom, ReportTools, ReportView } from "./report-view"
+import { withPeriod } from "@/components/ui/period-nav"
 import { Sparkline } from "@/components/ui/sparkline"
-import { number, Totals } from "@/components/ui/totals"
+import { number } from "@/components/ui/totals"
 
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_72px_72px] items-baseline gap-x-4 px-2 sm:grid-cols-[minmax(0,1fr)_96px_96px]"
 
 export async function AnalyticsPage({ searchParams }: MenuScreenProps) {
-  const period = periodOf(searchParams.period)
-  const seen = await api<AllAnalytics>(`/console/analytics?period=${period}`)
+  const chosen = chosenFrom(searchParams)
+  const [report, { projects }] = await Promise.all([
+    api<AnalyticsReport>(`/console/analytics/report?${askedOf(chosen)}`),
+    api<AllAnalytics>(`/console/analytics?period=${chosen.period}`),
+  ])
   return (
     <>
       <PageHeader title="Analytics">
-        <PeriodNav href="/analytics" period={period} />
+        {projects.length > 0 && <ReportTools report={report} href="/analytics" chosen={chosen} />}
       </PageHeader>
-      {seen.projects.length === 0 ? (
+      {projects.length === 0 ? (
         <Empty icon={ChartLine} title="No apps yet">Requests and visitors are counted for each app in production.</Empty>
       ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-9">
-          <Totals label="All apps" values={[
-            ["Requests", number.format(seen.requests)], ["Visitors", number.format(seen.visitors)], ["Page views", number.format(seen.pageviews)],
-          ]} />
-          {seen.projects.map((project) => <ProjectNumbers key={project.slug} project={project} period={period} />)}
-        </div>
+        <ReportView report={report} href="/analytics" chosen={chosen} first={{
+          show: "projects", name: "Projects",
+          content: (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-9 pt-2">
+              {projects.map((project) => <ProjectNumbers key={project.slug} project={project} period={chosen.period} />)}
+            </div>
+          ),
+        }} />
       )}
     </>
   )
 }
 
-function ProjectNumbers({ project, period }: { project: ProjectVisitors; period: AnalyticsPeriod }) {
+function ProjectNumbers({ project, period }: { project: ProjectVisitors; period: ReportPeriod }) {
   const { slug, name, apps } = project
   const heading = `visitors-of-${slug}`
-  const label = PERIODS.find((p) => p.value === period)!.label
+  const label = REPORT_PERIODS.find((p) => p.value === period)!.label
   return (
     <section aria-labelledby={heading}>
       <div className="flex items-end gap-4 pr-2 pb-3">

@@ -28,9 +28,10 @@ it("adds up all apps, and each project's own", async () => {
   expect(screen.getByRole("heading", { name: "Analytics", level: 1 })).toBeInTheDocument()
   const seen = await server.api<AllAnalytics>("/console/analytics")
   const n = (value: number) => value.toLocaleString("en-GB")
-  expect(within(screen.getByRole("list", { name: "All apps" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    `Requests${n(seen.requests)}`, `Visitors${n(seen.visitors)}`, `Page views${n(seen.pageviews)}`,
-  ])
+  const totals = within(screen.getByRole("list", { name: "Totals" })).getAllByRole("listitem").map((l) => l.textContent)
+  expect(totals[0]).toContain(`Visitors${n(seen.visitors)}`)
+  expect(totals[1]).toContain(`Page views${n(seen.pageviews)}`)
+  expect(totals[2]).toContain(`Requests${n(seen.requests)}`)
   const atlas = seen.projects.find((p) => p.slug === "atlas-docs")!
   expect(atlas.apps.length).toBeGreaterThan(1)
   expect(atlas.visitors).toBe(atlas.apps.reduce((sum, a) => sum + a.visitors, 0))
@@ -51,7 +52,9 @@ it("opens an app's own numbers for the same period", async () => {
 })
 
 it("says which apps aren't counted yet", async () => {
+  const report = await server.api("/console/analytics/report")
   vi.spyOn(server, "api").mockImplementation(async (path: string) => {
+    if (path.startsWith("/console/analytics/report")) return report
     if (!path.startsWith("/console/analytics")) throw new Error(path)
     return {
       period: "7d", requests: 0, visitors: 0, pageviews: 0,
@@ -70,5 +73,5 @@ it("says what to do without any app", async () => {
   const { AnalyticsPage } = await import("./analytics-page")
   await renderServer(await AnalyticsPage({ searchParams: {} }))
   expect(screen.getByText("No apps yet")).toBeInTheDocument()
-  expect(screen.queryByRole("list", { name: "All apps" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("list", { name: "Totals" })).not.toBeInTheDocument()
 })
