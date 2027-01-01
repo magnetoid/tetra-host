@@ -17,8 +17,8 @@ API = "/api/v1"
 # (the operations, the plugin, at which level it is asked for). "platform" is for the work of
 # platform admins, which doesn't depend on what their own team switched off.
 PLUGIN_ROUTES = [
-    (r"GET /console/projects/\{slug\}/(analytics(/cloudflare)?|cards/visitors)$", "analytics", "team"),
-    (r"GET /console/analytics$", "analytics", "team"),
+    (r"GET /console/projects/\{slug\}/(analytics(/cloudflare|/report)?|cards/visitors)$", "analytics", "team"),
+    (r"GET /console/analytics(/report(\.csv)?)?$", "analytics", "team"),
     (r"GET /console/projects/\{slug\}/(cards/errors|errors/\{issue_id\}/explain)$", "errors", "team"),
     (r"\w+ /console/projects/\{slug\}/(cards/uptime|uptime(/.*)?)$", "uptime", "team"),
     (r"\w+ /console/projects/\{slug\}/cron-jobs(/.*)?$", "cron", "team"),

@@ -707,6 +707,42 @@ def test_main_analytics_renders(monkeypatch, capsys):
     assert "shop.example" in out and "900" in out and "Nothing counted" not in out
 
 
+def _report(**changed):
+    parts = dict.fromkeys(("pages", "sources", "devices", "robots", "failedAddresses"), [])
+    return {
+        "period": "30d", "counted": True, "online": 0, "countries": [{"label": "RS", "count": 7}, {"label": "", "count": 1}],
+        "totals": {"visitors": 8, "pageviews": 20, "requests": 90, "failed": 0},
+        "change": {"visitors": 8, "pageviews": -3, "requests": None, "failed": None}, **parts, **changed,
+    }
+
+
+def test_main_analytics_by_country_says_what_changed(monkeypatch, capsys):
+    asked = []
+
+    def handler(request):
+        asked.append((request.url.path, dict(request.url.params)))
+        return httpx.Response(200, json=_report())
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["analytics", "--by", "country", "--period", "30d"]) == 0
+    assert asked == [("/api/v1/console/analytics/report", {"period": "30d"})]
+    out = capsys.readouterr().out
+    assert "visitors=8 (+8%)  pageviews=20 (-3%)  requests=90  failed=0" in out
+    assert "RS" in out and "Unknown" in out and "DB-IP" in out
+
+
+def test_main_analytics_of_an_app_as_csv(monkeypatch, capsys):
+    def handler(request):
+        assert (request.url.path, dict(request.url.params)) == (
+            "/api/v1/console/analytics/report.csv", {"period": "12m", "app": "shop"}
+        )
+        return httpx.Response(200, text="part,name,count\n")
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["analytics", "shop", "--csv", "--period", "12m"]) == 0
+    assert capsys.readouterr().out == "part,name,count\n"
+
+
 def test_main_analytics_without_an_app_lists_all(monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/v1/console/analytics"

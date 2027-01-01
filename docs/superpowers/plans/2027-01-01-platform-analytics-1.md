@@ -44,7 +44,7 @@
 | `app/modules/analytics/reading.py` (new, from `counting.py`) | `Hit`, `read_line` and what a line says |
 | `app/modules/analytics/countries.py` (new) | `country_of(address)` |
 | `app/modules/analytics/robots.py` (new) | `robot_name(agent)` |
-| `app/modules/analytics/data/{countries.bin,robots.json,NOTICE.md}` (new) | The open data |
+| `app/modules/analytics/open_data/{countries.bin,robots.json,NOTICE.md}` (new) | The open data |
 | `scripts/make-analytics-data.py` (new) | Makes both files from the downloads |
 | `app/modules/analytics/summing.py` (new) | Nightly sums, deleting what is old |
 | `app/modules/analytics/report.py` (new) | `Report` of some sites over a span |

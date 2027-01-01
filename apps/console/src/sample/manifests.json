@@ -776,9 +776,9 @@
       {
         "key": "keep_days",
         "label": "Keep numbers for",
-        "default": "90",
+        "default": "365",
         "kind": "choice",
-        "help": "Older ones are deleted every night.",
+        "help": "Older ones are deleted every night. Single visits go after 90 days at the latest.",
         "choices": [
           {
             "value": "30",
@@ -791,6 +791,10 @@
           {
             "value": "90",
             "label": "90 days"
+          },
+          {
+            "value": "365",
+            "label": "A year"
           }
         ],
         "least": 0,

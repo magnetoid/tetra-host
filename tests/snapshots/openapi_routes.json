@@ -872,6 +872,36 @@
     "request": null,
     "response": "AllVisitorsOut"
   },
+  "GET /api/v1/console/analytics/report": {
+    "operationId": "api_console_analytics_report_api_v1_console_analytics_report_get",
+    "parameters": [
+      "header:authorization",
+      "query:app",
+      "query:country",
+      "query:device",
+      "query:page",
+      "query:period",
+      "query:project",
+      "query:source"
+    ],
+    "request": null,
+    "response": "AnalyticsReportOut"
+  },
+  "GET /api/v1/console/analytics/report.csv": {
+    "operationId": "api_console_analytics_report_csv_api_v1_console_analytics_report_csv_get",
+    "parameters": [
+      "header:authorization",
+      "query:app",
+      "query:country",
+      "query:device",
+      "query:page",
+      "query:period",
+      "query:project",
+      "query:source"
+    ],
+    "request": null,
+    "response": null
+  },
   "GET /api/v1/console/projects": {
     "operationId": "api_console_projects_api_v1_console_projects_get",
     "parameters": [
@@ -922,6 +952,22 @@
     ],
     "request": null,
     "response": "AtCloudflare"
+  },
+  "GET /api/v1/console/projects/{slug}/analytics/report": {
+    "operationId": "api_console_app_report_api_v1_console_projects__slug__analytics_report_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:country",
+      "query:device",
+      "query:env",
+      "query:page",
+      "query:period",
+      "query:source"
+    ],
+    "request": null,
+    "response": "AnalyticsReportOut"
   },
   "GET /api/v1/console/projects/{slug}/apps/{app}": {
     "operationId": "api_console_app_api_v1_console_projects__slug__apps__app__get",
