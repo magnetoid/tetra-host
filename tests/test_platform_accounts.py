@@ -356,10 +356,10 @@ def test_the_account_sees_what_was_done(client, world):
     )
     client.post(f"{API}/harbor/owner-link", headers=world.platform, json={"email": "eva@harbor.example"})
     events = client.get("/api/v1/console/activity", headers=world.owner).json()["events"]
-    admin = os.environ["ADMIN_BOOTSTRAP_EMAIL"]
+    # Who of the platform it was isn't told.
     assert [(e["actor"], e["action"], e["target"], e["details"]) for e in events[:2]] == [
-        (admin, "team.invite", "eva@harbor.example", "owner"),
-        (admin, "team.role", "max@harbor.example", "owner"),
+        ("Platform staff", "team.invite", "eva@harbor.example", "owner"),
+        ("Platform staff", "team.role", "max@harbor.example", "owner"),
     ]
 
 
