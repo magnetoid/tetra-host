@@ -42,6 +42,7 @@ from app.models.notification import NotificationChannel
 from app.models.panel_mail import OutgoingMail, PanelMail, PasswordReset
 from app.models.plan import Plan
 from app.models.plugin_state import PluginSettings, PluginSwitch
+from app.models.popular_repo import PopularRepo
 from app.models.preview_env import PreviewEnv
 from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
@@ -89,6 +90,7 @@ __all__ = [
     "JobRun",
     "ManagedDatabase",
     "NotificationChannel",
+    "PopularRepo",
     "OutgoingMail",
     "PanelMail",
     "PasswordReset",

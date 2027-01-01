@@ -35,6 +35,8 @@ class ShelfApp(BaseModel):
     tags: list[str] = []
     logo: str = ""
     popular: bool = False
+    # Its project on GitHub, as owner/name. Empty when it has none there.
+    repo: str = ""
     kinds: list[Kind]
 
 
@@ -51,6 +53,7 @@ def put_together(written: dict[str, dict], templates: Iterable[AppTemplate]) -> 
         apps.append(
             ShelfApp(
                 id=app_id, name=app["name"], category=app["category"], popular=app.get("popular", False),
+                repo=app.get("repo", ""),
                 description=app.get("description") or first.description,
                 tags=first.tags, logo=next((there[slug].logo for slug in kinds if there[slug].logo), ""),
                 kinds=[

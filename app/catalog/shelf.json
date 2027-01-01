@@ -18,15 +18,18 @@
  "apps": {
   "9router": {
    "name": "9Router",
-   "category": "AI"
+   "category": "AI",
+   "repo": "decolua/9router"
   },
   "activepieces": {
    "name": "Activepieces",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "activepieces/activepieces"
   },
   "actualbudget": {
    "name": "Actual Budget",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "actualbudget/actual"
   },
   "alexandrie": {
    "name": "Alexandrie",
@@ -34,47 +37,58 @@
   },
   "appsmith": {
    "name": "Appsmith",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "appsmithorg/appsmith"
   },
   "argilla": {
    "name": "Argilla",
-   "category": "AI"
+   "category": "AI",
+   "repo": "argilla-io/argilla"
   },
   "audiobookshelf": {
    "name": "Audiobookshelf",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "audiobookshelf/audiobookshelf"
   },
   "babybuddy": {
    "name": "Baby Buddy",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "babybuddy/babybuddy"
   },
   "bento-pdf": {
    "name": "BentoPDF",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "alam00000/bentopdf"
   },
   "bitcoin-core": {
    "name": "Bitcoin Core",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "bitcoin/bitcoin"
   },
   "bluesky-pds": {
    "name": "Bluesky PDS",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "bluesky-social/pds"
   },
   "bookstack": {
    "name": "BookStack",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "BookStackApp/BookStack"
   },
   "browserless": {
    "name": "Browserless",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "browserless/browserless"
   },
   "budibase": {
    "name": "Budibase",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "Budibase/budibase"
   },
   "calibre-web": {
    "name": "Calibre-Web",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "janeczku/calibre-web"
   },
   "calibre-web-automated-book-downloader": {
    "name": "Calibre-Web Book Downloader",
@@ -82,27 +96,33 @@
   },
   "cap-captcha": {
    "name": "Cap CAPTCHA",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "tiagozip/cap"
   },
   "castopod": {
    "name": "Castopod",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "ad-aures/castopod"
   },
   "chatwoot": {
    "name": "Chatwoot",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "chatwoot/chatwoot"
   },
   "checkmate": {
    "name": "Checkmate",
-   "category": "Monitoring"
+   "category": "Monitoring",
+   "repo": "bluewave-labs/Checkmate"
   },
   "chroma": {
    "name": "Chroma",
-   "category": "AI"
+   "category": "AI",
+   "repo": "chroma-core/chroma"
   },
   "classicpress": {
    "name": "ClassicPress",
    "category": "Websites",
+   "repo": "ClassicPress/ClassicPress",
    "kinds": {
     "classicpress-with-mariadb": "With MariaDB",
     "classicpress-with-mysql": "With MySQL",
@@ -111,47 +131,58 @@
   },
   "cloudbeaver": {
    "name": "CloudBeaver",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "dbeaver/cloudbeaver"
   },
   "cloudreve": {
    "name": "Cloudreve",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "cloudreve/cloudreve"
   },
   "cockpit": {
    "name": "Cockpit CMS",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "Cockpit-HQ/Cockpit"
   },
   "code-server": {
    "name": "code-server",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "coder/code-server"
   },
   "codimd": {
    "name": "CodiMD",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "hackmdio/codimd"
   },
   "convertx": {
    "name": "ConvertX",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "C4illin/ConvertX"
   },
   "cryptgeon": {
    "name": "Cryptgeon",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "cupcakearmy/cryptgeon"
   },
   "cyberchef": {
    "name": "CyberChef",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "gchq/CyberChef"
   },
   "dashy": {
    "name": "Dashy",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "lissy93/dashy"
   },
   "databasus": {
    "name": "Databasus",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "databasus/databasus"
   },
   "directus": {
    "name": "Directus",
    "category": "Websites",
+   "repo": "directus/directus",
    "kinds": {
     "directus-with-postgresql": "With PostgreSQL",
     "directus": "Built-in database"
@@ -159,15 +190,18 @@
   },
   "docling": {
    "name": "Docling",
-   "category": "AI"
+   "category": "AI",
+   "repo": "docling-project/docling-serve"
   },
   "documenso": {
    "name": "Documenso",
-   "category": "Business"
+   "category": "Business",
+   "repo": "documenso/documenso"
   },
   "docuseal": {
    "name": "DocuSeal",
    "category": "Business",
+   "repo": "docusealco/docuseal",
    "kinds": {
     "docuseal": "Built-in database",
     "docuseal-with-postgres": "With PostgreSQL"
@@ -175,11 +209,13 @@
   },
   "dokuwiki": {
    "name": "DokuWiki",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "dokuwiki/dokuwiki"
   },
   "dolibarr": {
    "name": "Dolibarr",
-   "category": "Business"
+   "category": "Business",
+   "repo": "Dolibarr/dolibarr"
   },
   "drizzle-gateway": {
    "name": "Drizzle Gateway",
@@ -187,15 +223,18 @@
   },
   "duplicati": {
    "name": "Duplicati",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "duplicati/duplicati"
   },
   "easyappointments": {
    "name": "Easy!Appointments",
-   "category": "Business"
+   "category": "Business",
+   "repo": "alextselegidis/easyappointments"
   },
   "elasticsearch": {
    "name": "Elasticsearch",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "elastic/elasticsearch"
   },
   "emby": {
    "name": "Emby",
@@ -208,7 +247,8 @@
   },
   "emqx-enterprise": {
    "name": "EMQX Enterprise",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "emqx/emqx"
   },
   "engram": {
    "name": "Engram",
@@ -216,23 +256,28 @@
   },
   "espocrm": {
    "name": "EspoCRM",
-   "category": "Business"
+   "category": "Business",
+   "repo": "espocrm/espocrm"
   },
   "evolution-api": {
    "name": "Evolution API",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "evolution-foundation/evolution-api"
   },
   "excalidraw": {
    "name": "Excalidraw",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "excalidraw/excalidraw"
   },
   "faraday": {
    "name": "Faraday",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "infobyte/faraday"
   },
   "fider": {
    "name": "Fider",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "getfider/fider"
   },
   "fileflows": {
    "name": "FileFlows",
@@ -244,15 +289,18 @@
   },
   "fizzy": {
    "name": "Fizzy",
-   "category": "Business"
+   "category": "Business",
+   "repo": "basecamp/fizzy"
   },
   "flipt": {
    "name": "Flipt",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "flipt-io/flipt"
   },
   "flowise": {
    "name": "Flowise",
    "category": "AI",
+   "repo": "FlowiseAI/Flowise",
    "kinds": {
     "flowise": "Built-in database",
     "flowise-with-databases": "With PostgreSQL, Redis and Qdrant"
@@ -270,11 +318,13 @@
   },
   "freescout": {
    "name": "FreeScout",
-   "category": "Business"
+   "category": "Business",
+   "repo": "freescout-help-desk/freescout"
   },
   "freshrss": {
    "name": "FreshRSS",
    "category": "Notes and office",
+   "repo": "FreshRSS/FreshRSS",
    "kinds": {
     "freshrss": "Built-in database",
     "freshrss-with-postgresql": "With PostgreSQL",
@@ -285,16 +335,19 @@
   "getoutline": {
    "name": "Outline",
    "category": "Notes and office",
+   "repo": "outline/outline",
    "description": "A knowledge base for your team."
   },
   "ghost": {
    "name": "Ghost",
    "category": "Websites",
+   "repo": "TryGhost/Ghost",
    "popular": true
   },
   "gitea": {
    "name": "Gitea",
    "category": "Developer tools",
+   "repo": "go-gitea/gitea",
    "popular": true,
    "kinds": {
     "gitea": "Built-in database",
@@ -313,27 +366,33 @@
   },
   "glpi": {
    "name": "GLPI",
-   "category": "Business"
+   "category": "Business",
+   "repo": "glpi-project/glpi"
   },
   "goatcounter": {
    "name": "GoatCounter",
-   "category": "Analytics"
+   "category": "Analytics",
+   "repo": "arp242/goatcounter"
   },
   "gotenberg": {
    "name": "Gotenberg",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "gotenberg/gotenberg"
   },
   "gotify": {
    "name": "Gotify",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "gotify/server"
   },
   "gowa": {
    "name": "GOWA",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "aldinokemal/go-whatsapp-web-multidevice"
   },
   "grafana": {
    "name": "Grafana",
    "category": "Monitoring",
+   "repo": "grafana/grafana",
    "kinds": {
     "grafana": "Built-in database",
     "grafana-with-postgresql": "With PostgreSQL"
@@ -341,7 +400,8 @@
   },
   "gramps-web": {
    "name": "Gramps Web",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "gramps-project/gramps-web"
   },
   "grimmory": {
    "name": "Grimmory",
@@ -349,15 +409,18 @@
   },
   "grocy": {
    "name": "Grocy",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "grocy/grocy"
   },
   "heimdall": {
    "name": "Heimdall",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "linuxserver/Heimdall"
   },
   "hermes-agent": {
    "name": "Hermes Agent",
    "category": "AI",
+   "repo": "NousResearch/hermes-agent",
    "kinds": {
     "hermes-agent-with-webui": "With a web page",
     "hermes-agent": "Without a web page"
@@ -365,44 +428,54 @@
   },
   "heyform": {
    "name": "HeyForm",
-   "category": "Business"
+   "category": "Business",
+   "repo": "heyform/heyform"
   },
   "hi-events": {
    "name": "Hi.Events",
-   "category": "Shops"
+   "category": "Shops",
+   "repo": "HiEventsDev/Hi.Events"
   },
   "homebox": {
    "name": "Homebox",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "sysadminsmedia/homebox"
   },
   "honcho": {
    "name": "Honcho",
-   "category": "AI"
+   "category": "AI",
+   "repo": "plastic-labs/honcho"
   },
   "imgcompress": {
    "name": "imgcompress",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "karimz1/imgcompress"
   },
   "immich": {
    "name": "Immich",
    "category": "Files and media",
+   "repo": "immich-app/immich",
    "popular": true
   },
   "infisical": {
    "name": "Infisical",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "Infisical/infisical"
   },
   "influxdb": {
    "name": "InfluxDB",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "influxdata/influxdb"
   },
   "inngest": {
    "name": "Inngest",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "inngest/inngest"
   },
   "it-tools": {
    "name": "IT Tools",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "CorentinTh/it-tools"
   },
   "jean": {
    "name": "Jean",
@@ -411,30 +484,36 @@
   "jellyfin": {
    "name": "Jellyfin",
    "category": "Files and media",
+   "repo": "jellyfin/jellyfin",
    "popular": true
   },
   "jitsi": {
    "name": "Jitsi Meet",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "jitsi/jitsi-meet"
   },
   "joomla": {
    "name": "Joomla",
    "category": "Websites",
+   "repo": "joomla/joomla-cms",
    "kinds": {
     "joomla-with-mariadb": "With MariaDB"
    }
   },
   "joplin": {
    "name": "Joplin",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "laurent22/joplin"
   },
   "karakeep": {
    "name": "Karakeep",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "karakeep-app/karakeep"
   },
   "keycloak": {
    "name": "Keycloak",
    "category": "Sign-in and security",
+   "repo": "keycloak/keycloak",
    "kinds": {
     "keycloak-with-postgres": "With PostgreSQL",
     "keycloak": "Built-in database"
@@ -442,19 +521,23 @@
   },
   "kimai": {
    "name": "Kimai",
-   "category": "Business"
+   "category": "Business",
+   "repo": "kimai/kimai"
   },
   "labelstudio": {
    "name": "Label Studio",
-   "category": "AI"
+   "category": "AI",
+   "repo": "HumanSignal/label-studio"
   },
   "langflow": {
    "name": "Langflow",
-   "category": "AI"
+   "category": "AI",
+   "repo": "langflow-ai/langflow"
   },
   "leantime": {
    "name": "Leantime",
-   "category": "Business"
+   "category": "Business",
+   "repo": "Leantime/leantime"
   },
   "libreoffice": {
    "name": "LibreOffice",
@@ -462,23 +545,28 @@
   },
   "librespeed": {
    "name": "LibreSpeed",
-   "category": "Monitoring"
+   "category": "Monitoring",
+   "repo": "librespeed/speedtest"
   },
   "libretranslate": {
    "name": "LibreTranslate",
-   "category": "AI"
+   "category": "AI",
+   "repo": "LibreTranslate/LibreTranslate"
   },
   "lidarr": {
    "name": "Lidarr",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "Lidarr/Lidarr"
   },
   "limesurvey": {
    "name": "LimeSurvey",
-   "category": "Business"
+   "category": "Business",
+   "repo": "LimeSurvey/LimeSurvey"
   },
   "linkding": {
    "name": "linkding",
    "category": "Notes and office",
+   "repo": "sissbruecker/linkding",
    "kinds": {
     "linkding": "Standard",
     "linkding-plus": "With saved copies of pages"
@@ -486,88 +574,109 @@
   },
   "linkwarden": {
    "name": "Linkwarden",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "linkwarden/linkwarden"
   },
   "listmonk": {
    "name": "listmonk",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "knadh/listmonk"
   },
   "lobe-chat": {
    "name": "LobeChat",
-   "category": "AI"
+   "category": "AI",
+   "repo": "lobehub/lobehub"
   },
   "logto": {
    "name": "Logto",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "logto-io/logto"
   },
   "lowcoder": {
    "name": "Lowcoder",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "lowcoder-org/lowcoder"
   },
   "mage-ai": {
    "name": "Mage AI",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "mage-ai/mage-ai"
   },
   "marimo": {
    "name": "marimo",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "marimo-team/marimo"
   },
   "martin": {
    "name": "Martin",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "maplibre/martin"
   },
   "mattermost": {
    "name": "Mattermost",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "mattermost/mattermost"
   },
   "mealie": {
    "name": "Mealie",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "mealie-recipes/mealie"
   },
   "mediawiki": {
    "name": "MediaWiki",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "wikimedia/mediawiki"
   },
   "meilisearch": {
    "name": "Meilisearch",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "meilisearch/meilisearch"
   },
   "memos": {
    "name": "Memos",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "usememos/memos"
   },
   "metabase": {
    "name": "Metabase",
-   "category": "Analytics"
+   "category": "Analytics",
+   "repo": "metabase/metabase"
   },
   "metamcp": {
    "name": "MetaMCP",
-   "category": "AI"
+   "category": "AI",
+   "repo": "metatool-ai/metamcp"
   },
   "metube": {
    "name": "MeTube",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "alexta69/metube"
   },
   "mindsdb": {
    "name": "MindsDB",
-   "category": "AI"
+   "category": "AI",
+   "repo": "mindsdb/mindshub"
   },
   "minecraft": {
    "name": "Minecraft server",
    "category": "Home and games",
+   "repo": "itzg/docker-minecraft-server",
    "description": "A game server for Minecraft."
   },
   "miniflux": {
    "name": "Miniflux",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "miniflux/v2"
   },
   "mosquitto": {
    "name": "Mosquitto",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "eclipse-mosquitto/mosquitto"
   },
   "n8n": {
    "name": "n8n",
    "category": "Automation",
+   "repo": "n8n-io/n8n",
    "popular": true,
    "kinds": {
     "n8n": "Built-in database",
@@ -577,7 +686,8 @@
   },
   "navidrome": {
    "name": "Navidrome",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "navidrome/navidrome"
   },
   "neon-ws-proxy": {
    "name": "Neon WebSocket Proxy",
@@ -586,7 +696,8 @@
   },
   "newapi": {
    "name": "New API",
-   "category": "AI"
+   "category": "AI",
+   "repo": "QuantumNous/new-api"
   },
   "next-image-transformation": {
    "name": "Next.js image optimizer",
@@ -595,6 +706,7 @@
   "nextcloud": {
    "name": "Nextcloud",
    "category": "Files and media",
+   "repo": "nextcloud/server",
    "popular": true,
    "kinds": {
     "nextcloud-with-postgres": "With PostgreSQL",
@@ -606,6 +718,7 @@
   "nexus": {
    "name": "Nexus Repository",
    "category": "Developer tools",
+   "repo": "sonatype/nexus-public",
    "description": "Keeps packages and Docker images for your team. First sign-in: admin, admin123. Change it at once.",
    "kinds": {
     "nexus": "For x86 servers",
@@ -622,23 +735,28 @@
   },
   "nocobase": {
    "name": "NocoBase",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "nocobase/nocobase"
   },
   "nocodb": {
    "name": "NocoDB",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "nocodb/nocodb"
   },
   "nodebb": {
    "name": "NodeBB",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "NodeBB/NodeBB"
   },
   "ntfy": {
    "name": "ntfy",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "binwiederhier/ntfy"
   },
   "odoo": {
    "name": "Odoo",
    "category": "Shops",
+   "repo": "odoo/odoo",
    "popular": true
   },
   "ollama-with-open-webui": {
@@ -647,36 +765,44 @@
   },
   "once-campfire": {
    "name": "Campfire",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "basecamp/once-campfire"
   },
   "onedev": {
    "name": "OneDev",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "theonedev/onedev"
   },
   "onetimesecret": {
    "name": "Onetime Secret",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "onetimesecret/onetimesecret"
   },
   "open-archiver": {
    "name": "Open Archiver",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "LogicLabs-OU/OpenArchiver"
   },
   "open-webui": {
    "name": "Open WebUI",
    "category": "AI",
+   "repo": "open-webui/open-webui",
    "popular": true
   },
   "openclaw": {
    "name": "OpenClaw",
-   "category": "AI"
+   "category": "AI",
+   "repo": "openclaw/openclaw"
   },
   "openobserve": {
    "name": "OpenObserve",
-   "category": "Monitoring"
+   "category": "Monitoring",
+   "repo": "openobserve/openobserve"
   },
   "openwa": {
    "name": "OpenWA",
    "category": "Chat and email",
+   "repo": "rmyndharis/OpenWA",
    "kinds": {
     "openwa": "Built-in database",
     "openwa-with-postgresql-and-redis": "With PostgreSQL and Redis"
@@ -689,39 +815,48 @@
   "organizr": {
    "name": "Organizr",
    "category": "Home and games",
+   "repo": "causefx/Organizr",
    "description": "One page with tabs for all your apps."
   },
   "overseerr": {
    "name": "Overseerr",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "sct/overseerr"
   },
   "pairdrop": {
    "name": "PairDrop",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "schlagmichdoch/PairDrop"
   },
   "paperless": {
    "name": "Paperless-ngx",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "paperless-ngx/paperless-ngx"
   },
   "passbolt": {
    "name": "Passbolt",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "passbolt/passbolt_api"
   },
   "paymenter": {
    "name": "Paymenter",
-   "category": "Shops"
+   "category": "Shops",
+   "repo": "Paymenter/Paymenter"
   },
   "penpot": {
    "name": "Penpot",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "penpot/penpot"
   },
   "phpmyadmin": {
    "name": "phpMyAdmin",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "phpmyadmin/phpmyadmin"
   },
   "plane": {
    "name": "Plane",
-   "category": "Business"
+   "category": "Business",
+   "repo": "makeplane/plane"
   },
   "plex": {
    "name": "Plex",
@@ -730,6 +865,7 @@
   "pocket-id": {
    "name": "Pocket ID",
    "category": "Sign-in and security",
+   "repo": "pocket-id/pocket-id",
    "kinds": {
     "pocket-id": "Built-in database",
     "pocket-id-with-postgresql": "With PostgreSQL"
@@ -737,7 +873,8 @@
   },
   "pocketbase": {
    "name": "PocketBase",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "pocketbase/pocketbase"
   },
   "portabase": {
    "name": "Portabase",
@@ -745,19 +882,23 @@
   },
   "postiz": {
    "name": "Postiz",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "gitroomhq/postiz-app"
   },
   "prefect": {
    "name": "Prefect",
-   "category": "Automation"
+   "category": "Automation",
+   "repo": "PrefectHQ/prefect"
   },
   "privatebin": {
    "name": "PrivateBin",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "PrivateBin/PrivateBin"
   },
   "prowlarr": {
    "name": "Prowlarr",
    "category": "Files and media",
+   "repo": "Prowlarr/Prowlarr",
    "description": "Keeps the list of indexers for Sonarr, Radarr and Lidarr in one place."
   },
   "proxyscotch": {
@@ -766,28 +907,34 @@
   },
   "pydio-cells": {
    "name": "Pydio Cells",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "pydio/cells"
   },
   "qbittorrent": {
    "name": "qBittorrent",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "qbittorrent/qBittorrent"
   },
   "qdrant": {
    "name": "Qdrant",
-   "category": "AI"
+   "category": "AI",
+   "repo": "qdrant/qdrant"
   },
   "rabbitmq": {
    "name": "RabbitMQ",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "rabbitmq/rabbitmq-server"
   },
   "radarr": {
    "name": "Radarr",
    "category": "Files and media",
+   "repo": "Radarr/Radarr",
    "description": "Finds, downloads and sorts films."
   },
   "reactive-resume": {
    "name": "Reactive Resume",
-   "category": "Business"
+   "category": "Business",
+   "repo": "reactive-resume/reactive-resume"
   },
   "readeck": {
    "name": "Readeck",
@@ -795,76 +942,94 @@
   },
   "redis-insight": {
    "name": "Redis Insight",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "redis/RedisInsight"
   },
   "redlib": {
    "name": "Redlib",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "redlib-org/redlib"
   },
   "redmine": {
    "name": "Redmine",
-   "category": "Business"
+   "category": "Business",
+   "repo": "redmine/redmine"
   },
   "rivet-engine": {
    "name": "Rivet",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "rivet-dev/rivet"
   },
   "rocketchat": {
    "name": "Rocket.Chat",
-   "category": "Chat and email"
+   "category": "Chat and email",
+   "repo": "RocketChat/Rocket.Chat"
   },
   "ryot": {
    "name": "Ryot",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "ignisda/ryot"
   },
   "seafile": {
    "name": "Seafile",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "haiwen/seafile"
   },
   "sequin": {
    "name": "Sequin",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "sequinstream/sequin"
   },
   "sessy": {
    "name": "Sessy",
-   "category": "Monitoring"
+   "category": "Monitoring",
+   "repo": "marckohlbrugge/sessy"
   },
   "sftpgo": {
    "name": "SFTPGo",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "drakkan/sftpgo"
   },
   "shlink": {
    "name": "Shlink",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "getshlink/shlink"
   },
   "silverbullet": {
    "name": "SilverBullet",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "silverbulletmd/silverbullet"
   },
   "siyuan": {
    "name": "SiYuan",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "siyuan-note/siyuan"
   },
   "slash": {
    "name": "Slash",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "yourselfhosted/slash"
   },
   "snipe-it": {
    "name": "Snipe-IT",
-   "category": "Business"
+   "category": "Business",
+   "repo": "grokability/snipe-it"
   },
   "soketi": {
    "name": "soketi",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "soketi/soketi"
   },
   "sonarr": {
    "name": "Sonarr",
    "category": "Files and media",
+   "repo": "Sonarr/Sonarr",
    "description": "Finds, downloads and sorts episodes of series that you follow."
   },
   "sparkyfitness": {
    "name": "SparkyFitness",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "CodeWithCJ/SparkyFitness"
   },
   "statusnook": {
    "name": "Statusnook",
@@ -872,15 +1037,18 @@
   },
   "stirling-pdf": {
    "name": "Stirling PDF",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "Stirling-Tools/Stirling-PDF"
   },
   "strapi": {
    "name": "Strapi",
-   "category": "Websites"
+   "category": "Websites",
+   "repo": "strapi/strapi"
   },
   "supertokens": {
    "name": "SuperTokens",
    "category": "Sign-in and security",
+   "repo": "supertokens/supertokens-core",
    "kinds": {
     "supertokens-with-postgresql": "With PostgreSQL",
     "supertokens-with-mysql": "With MySQL"
@@ -888,19 +1056,23 @@
   },
   "sure": {
    "name": "Sure",
-   "category": "Home and games"
+   "category": "Home and games",
+   "repo": "we-promise/sure"
   },
   "syncthing": {
    "name": "Syncthing",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "syncthing/syncthing"
   },
   "teable": {
    "name": "Teable",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "teableio/teable"
   },
   "termix": {
    "name": "Termix",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "Termix-SSH/Termix"
   },
   "terraria-server": {
    "name": "Terraria server",
@@ -909,43 +1081,52 @@
   },
   "tolgee": {
    "name": "Tolgee",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "tolgee/tolgee-platform"
   },
   "trailbase": {
    "name": "TrailBase",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "trailbaseio/trailbase"
   },
   "transmission": {
    "name": "Transmission",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "transmission/transmission"
   },
   "triliumnext": {
    "name": "TriliumNext Notes",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "TriliumNext/Trilium"
   },
   "twenty": {
    "name": "Twenty",
-   "category": "Business"
+   "category": "Business",
+   "repo": "twentyhq/twenty"
   },
   "umami": {
    "name": "Umami",
    "category": "Analytics",
+   "repo": "umami-software/umami",
    "popular": true
   },
   "unleash": {
    "name": "Unleash",
    "category": "Developer tools",
+   "repo": "Unleash/unleash",
    "kinds": {
     "unleash-with-postgresql": "With PostgreSQL"
    }
   },
   "unstructured": {
    "name": "Unstructured",
-   "category": "AI"
+   "category": "AI",
+   "repo": "Unstructured-IO/unstructured-api"
   },
   "uptime-kuma": {
    "name": "Uptime Kuma",
    "category": "Monitoring",
+   "repo": "louislam/uptime-kuma",
    "popular": true,
    "kinds": {
     "uptime-kuma": "Built-in database",
@@ -955,20 +1136,24 @@
   },
   "vault": {
    "name": "HashiCorp Vault",
-   "category": "Sign-in and security"
+   "category": "Sign-in and security",
+   "repo": "hashicorp/vault"
   },
   "vaultwarden": {
    "name": "Vaultwarden",
    "category": "Sign-in and security",
+   "repo": "dani-garcia/vaultwarden",
    "popular": true
   },
   "vert": {
    "name": "VERT",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "VERT-sh/VERT"
   },
   "vikunja": {
    "name": "Vikunja",
    "category": "Notes and office",
+   "repo": "go-vikunja/vikunja",
    "kinds": {
     "vikunja": "Built-in database",
     "vikunja-with-postgresql": "With PostgreSQL"
@@ -976,31 +1161,38 @@
   },
   "wakapi": {
    "name": "Wakapi",
-   "category": "Analytics"
+   "category": "Analytics",
+   "repo": "muety/wakapi"
   },
   "weaviate": {
    "name": "Weaviate",
-   "category": "AI"
+   "category": "AI",
+   "repo": "weaviate/weaviate"
   },
   "web-check": {
    "name": "Web Check",
-   "category": "Monitoring"
+   "category": "Monitoring",
+   "repo": "lissy93/web-check"
   },
   "weblate": {
    "name": "Weblate",
-   "category": "Developer tools"
+   "category": "Developer tools",
+   "repo": "WeblateOrg/weblate"
   },
   "whoogle": {
    "name": "Whoogle",
-   "category": "Databases and search"
+   "category": "Databases and search",
+   "repo": "benbusby/whoogle-search"
   },
   "wikijs": {
    "name": "Wiki.js",
-   "category": "Notes and office"
+   "category": "Notes and office",
+   "repo": "requarks/wiki"
   },
   "wordpress": {
    "name": "WordPress",
    "category": "Websites",
+   "repo": "WordPress/WordPress",
    "popular": true,
    "kinds": {
     "wordpress-with-mariadb": "With MariaDB",
@@ -1011,6 +1203,7 @@
   "yamtrack": {
    "name": "Yamtrack",
    "category": "Home and games",
+   "repo": "FuzzyGrim/Yamtrack",
    "kinds": {
     "yamtrack": "Built-in database",
     "yamtrack-with-postgresql": "With PostgreSQL"
@@ -1018,7 +1211,8 @@
   },
   "zipline": {
    "name": "Zipline",
-   "category": "Files and media"
+   "category": "Files and media",
+   "repo": "diced/zipline"
   }
  },
  "not_yet": {
