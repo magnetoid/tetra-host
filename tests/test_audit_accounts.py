@@ -43,7 +43,7 @@ def test_a_zone(acme, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(get_settings(), "enable_provider_actions", True)
     monkeypatch.setattr(get_settings(), "cloudflare_api_token", "cf")
-    monkeypatch.setattr(CloudflareClient, "list_zones", zones)
+    monkeypatch.setattr(CloudflareClient, "all_zones", zones)
     monkeypatch.setattr(CloudflareClient, "create_dns_record", create)
     record = {"type": "A", "name": "www", "content": "192.0.2.1"}
     acme.call("POST", "/dns/zones/z1/records", record, acme.people.platform)
@@ -97,7 +97,7 @@ def test_the_name_is_asked_before_cloudflare_changes_anything(acme, monkeypatch)
         order.append("change")
         return {}
 
-    monkeypatch.setattr(CloudflareClient, "list_zones", zones)
+    monkeypatch.setattr(CloudflareClient, "all_zones", zones)
     monkeypatch.setattr(ResellerService, "activate_plan_for_tenant", change)
     monkeypatch.setattr(ResellerService, "activate_service_for_tenant", change)
     acme.call("POST", "/cloudflare/zones/z1/subscription", {"rate_plan_id": "pro"})

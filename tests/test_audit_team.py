@@ -66,7 +66,7 @@ def people(client, monkeypatch):
     async def done(self, *args, **kwargs):
         return {"result": {"recs_added": 3}}
 
-    monkeypatch.setattr(CLIENT + "list_zones", zones)
+    monkeypatch.setattr(CLIENT + "all_zones", zones)
     monkeypatch.setattr(CLIENT + "list_dns_records", records)
     for name in (
         "create_dns_record", "update_dns_record", "delete_dns_record", "import_dns_records",

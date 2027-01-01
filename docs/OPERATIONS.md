@@ -521,6 +521,17 @@ the map arranges itself.
   Own domains don't open until each app was deployed again with the older version. Addresses from the
   panel (`*.APPS_BASE_DOMAIN`) keep working.
 
+## Cloudflare accounts
+
+`CLOUDFLARE_API_TOKEN` may see several Cloudflare accounts. A platform admin chooses which ones the panel uses under
+Platform admin, Cloudflare (`tetra dns accounts`, `tetra dns accounts off ACCOUNT`). All are used until one is switched off,
+also those that the token sees later.
+
+- The domains of an account that is off aren't shown anywhere in the panel. Nothing changes at Cloudflare.
+- A domain stays where somebody has it, or where an app's address, a mail domain or a name of the panel itself is in it.
+  While the mail server doesn't answer that can't be told, so all domains are shown.
+- An account is listed once it has a domain.
+
 ## Mail
 
 - One Mailcow serves every team (`MAILCOW_URL`, `MAILCOW_API_KEY`); each team sees and changes

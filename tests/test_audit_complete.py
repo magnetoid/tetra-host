@@ -275,7 +275,7 @@ def test_plans_and_services_at_cloudflare(acme, monkeypatch):
     async def answer(self, *args, **kwargs):
         return {"id": "s1", "state": "Paid"}
 
-    monkeypatch.setattr(CloudflareClient, "list_zones", zones)
+    monkeypatch.setattr(CloudflareClient, "all_zones", zones)
     for name in ("get_zone_subscription", "set_zone_subscription", "set_argo_smart_routing"):
         monkeypatch.setattr(CloudflareClient, name, answer)
     acme.call("POST", "/cloudflare/zones/z1/subscription", {"rate_plan_id": "pro"})
