@@ -11,6 +11,11 @@ const total = (d: StoredDeployment) =>
 const secondsSince = (d: StoredDeployment, now: Date) => (now.getTime() - d.startedAt.getTime()) / 1000
 
 const FAILURES = {
+  install_error: {
+    step: "check" as StepName,
+    title: "app keeps stopping.",
+    advice: "What it wrote last is at the end of the log.",
+  },
   build_error: {
     step: "build" as StepName,
     title: "The build stopped: a module is missing.",
@@ -29,14 +34,14 @@ function statusOf(d: StoredDeployment, now: Date): Deployment["status"] {
   const elapsed = secondsSince(d, now)
   if (d.outcome === "build_error") return elapsed >= d.timing.code + d.timing.build ? "error" : "building"
   if (elapsed < total(d)) return "building"
-  return d.outcome === "health_error" ? "error" : "ready"
+  return d.outcome === "ready" ? "ready" : "error"
 }
 
 export const isRunning = (d: StoredDeployment, now: Date) => statusOf(d, now) === "building"
 
 /** Cancelling stops being possible once the new version is starting. */
 export const canCancel = (d: StoredDeployment, now: Date) =>
-  isRunning(d, now) && d.kind !== "rollback" && secondsSince(d, now) < d.timing.code + d.timing.build
+  isRunning(d, now) && !d.installs && d.kind !== "rollback" && secondsSince(d, now) < d.timing.code + d.timing.build
 
 const liveAt = (d: StoredDeployment, now: Date): Date | null =>
   statusOf(d, now) !== "ready"
@@ -60,7 +65,10 @@ export function canRollBackTo(d: StoredDeployment, all: StoredDeployment[], now:
 function stepsOf(d: StoredDeployment, now: Date): Step[] {
   if (d.outcome === "imported") return []
   const plan: [StepName, number][] = [["code", d.timing.code], ["build", d.timing.build], ["health", d.timing.health], ["live", 0]]
-  const steps = d.kind === "rollback" ? plan.slice(2) : plan
+  const { code, build, health } = d.timing
+  const steps: [StepName, number][] = d.installs
+    ? [["prepare", 0], ["download", code], ["start", build], ["check", health]]
+    : d.kind === "rollback" ? plan.slice(2) : plan
   const failing = d.outcome === "ready" ? null : FAILURES[d.outcome].step
   const elapsed = secondsSince(d, d.cancelledAt ?? now)
   let begins = 0
@@ -97,6 +105,18 @@ function logOf(d: StoredDeployment, steps: Step[]): { log: string; steps: Step[]
 function saidBy(d: StoredDeployment, { name, state }: Step): string[] {
   const failed = state === "failed"
   switch (name) {
+    case "prepare":
+      return [`→ installing ${d.installs} as ${d.app}`, `  app: ${d.app}:2`, "  db: postgres:17", "✓ made 2 passwords for it, hidden in this log"]
+    case "download":
+      return [" db Pulling", " app Pulling", "4f4fb700ef54 Downloading", "a3ed95caeb02 Downloading", ...(state === "done" ? [" db Pulled", " app Pulled"] : [])]
+    case "start":
+      return [` Network ${d.app}_default  Created`, ` Container ${d.app}-db-1  Started`, ...(state === "done" ? [` Container ${d.app}-app-1  Started`] : [])]
+    case "check":
+      if (failed) return [
+        "→ looking whether it keeps running", "  app stopped with an error (1), started again 4 times, db runs",
+        "→ the last lines of app:", "  app | Error: the license key is missing", "✗ app keeps stopping.", "→ what was started is removed from the server",
+      ]
+      return ["→ looking whether it keeps running", "  app runs, db runs", ...(state === "done" ? ["✓ running"] : [])]
     case "code":
       return [`Getting commit ${d.commit} from ${d.branch}`, ...(state === "done" ? ["Got 412 files"] : [])]
     case "build":

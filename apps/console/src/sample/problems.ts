@@ -4,7 +4,10 @@ import { liveVersions, viewDeployment } from "./deployments"
 import type { StoredProject, StoredService } from "./store"
 
 export const CRASHES = "Keeps crashing"
-const FAILED = { code: "Couldn't get the code", build: "Build failed", health: "Didn't start", live: "Couldn't go live" }
+const FAILED = {
+  code: "Couldn't get the code", build: "Build failed", health: "Didn't start", live: "Couldn't go live",
+  prepare: "Couldn't be installed", download: "Couldn't be downloaded", start: "Couldn't be started", check: "Didn't keep running",
+}
 
 /** What is wrong with a service, as `state.py` in the backend says it. Nothing while something is on its way. */
 export function problemsOf(project: StoredProject, service: StoredService, now: Date): Problem[] {

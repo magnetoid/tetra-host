@@ -8,6 +8,7 @@ import type { MarketplaceApp, MarketplaceKind } from "@/contract/templates"
 import { formatSize } from "@/lib/format"
 
 import { InstallForm } from "./install-form"
+import { InstallProgress, type Begun } from "./install-progress"
 
 /** What an app is made of, and the form that installs it. */
 export function AppDetails({ app, places, env, mayInstall }: {
@@ -17,7 +18,9 @@ export function AppDetails({ app, places, env, mayInstall }: {
   mayInstall: boolean
 }) {
   const [slug, setSlug] = useState(app.kinds[0].slug)
+  const [begun, setBegun] = useState<Begun | null>(null)
   const kind = app.kinds.find((k) => k.slug === slug) ?? app.kinds[0]
+  if (begun) return <InstallProgress key={begun.answer.deployment_id} title={app.name} begun={begun} onAgain={setBegun} />
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       {app.kinds.length > 1 && <Kinds kinds={app.kinds} chosen={slug} onChoose={setSlug} />}
@@ -33,7 +36,7 @@ export function AppDetails({ app, places, env, mayInstall }: {
         )}
       </dl>
       {mayInstall
-        ? <InstallForm slug={slug} startName={app.id} title={app.name} {...places} env={env} />
+        ? <InstallForm slug={slug} startName={app.id} title={app.name} {...places} env={env} onBegun={setBegun} />
         : <p className="text-muted-foreground">Ask an owner or admin of your team to install it.</p>}
     </div>
   )
