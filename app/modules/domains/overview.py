@@ -102,6 +102,12 @@ def registrable_guess(hostname: str) -> str:
     return ".".join(labels[-2:])
 
 
+def brings(hostname: str) -> str:
+    """The domain that a project has through an address of its app: www.shop.example brings shop.example,
+    and portal.shop.example only itself, since shop.example may be another project's."""
+    return _normalize(hostname).removeprefix("www.")
+
+
 def _covering(name: str, apexes: list[str]) -> str | None:
     """The longest known apex that ``name`` equals or sits under."""
     best = None

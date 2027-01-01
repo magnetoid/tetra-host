@@ -221,3 +221,29 @@ def test_an_open_page_doesnt_wait_long_for_the_mail_server(shop, mailcow, cloudf
     mailcow.delay = 0.5
     answer = shop.call("GET", "/mail")
     assert (answer.status_code, answer.json()["detail"]) == (503, SILENT)
+
+
+def test_a_part_of_a_domain_brings_nothing_of_the_whole(shop, mailcow, cloudflare):  # noqa: F811
+    """portal.shop.example is a project of its own: the mail and the DNS of shop.example aren't its."""
+    cloudflare.add_zone("z1", "shop.example")
+    for name in ("shop.example", "news.portal.shop.example"):
+        mailcow.add_domain(name)
+    own("acme", "shop.example", "news.portal.shop.example", zone="z1")
+    address(shop, "portal.shop.example")
+    blog = second_project()
+
+    listed = shop.call("GET", "/mail").json()
+    assert (names(listed["domains"]), names(listed["unlinked"])) == (["news.portal.shop.example"], ["shop.example"])
+    assert listed["canSetUp"] == ["portal.shop.example"]
+    dns = shop.call("GET", "/dns").json()
+    assert (dns["domains"], dns["unlinked"], dns["open"]) == ([], ["shop.example"], None)
+
+    # The project that it does belong to takes both.
+    assert shop.call_api("POST", f"{blog}/mail/shop.example/move").status_code == 200
+    assert shop.call_api("POST", f"{blog}/dns/shop.example/move").status_code == 204
+    assert names(shop.call_api("GET", f"{blog}/mail").json()["domains"]) == ["shop.example"]
+    assert names(shop.call_api("GET", f"{blog}/dns").json()["domains"]) == ["shop.example"]
+    listed = shop.call("GET", "/mail").json()
+    assert (names(listed["domains"]), listed["unlinked"]) == (["news.portal.shop.example"], [])
+    dns = shop.call("GET", "/dns").json()
+    assert (dns["domains"], dns["unlinked"]) == ([], [])

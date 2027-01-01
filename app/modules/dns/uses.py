@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.models import TenantResource, WorkspaceProject
 from app.models.tenant_resource import PROVIDER_MAILCOW, RESOURCE_TYPE_MAIL_DOMAIN
 from app.models.workspace import ENV_PRODUCTION
-from app.modules.domains.overview import DomainEntry, DomainsOverviewService, ServiceRef
+from app.modules.domains.overview import DomainEntry, DomainsOverviewService, ServiceRef, brings
 from app.modules.workspaces.service import WorkspaceService
 from app.services.cloudflare import CloudflareDNSRecord
 
@@ -75,9 +75,12 @@ def use_of(
     return None
 
 
-def project_of(entry: DomainEntry) -> str:
-    """The first project with an app that the domain opens, or ""."""
-    return next((h.service.project_slug for h in entry.hostnames if h.service), "")
+def project_of(entry: DomainEntry, mail: str) -> str:
+    """The first project that has this mail domain through an address of its app, or ""."""
+    return next((
+        h.service.project_slug for h in entry.hostnames
+        if h.service and f".{mail}".endswith(f".{brings(h.hostname)}")
+    ), "")
 
 
 class RecordUses:
@@ -108,7 +111,7 @@ class RecordUses:
         for entry in entries:
             for domain in entry.mail:
                 name = domain.domain_name
-                slug = by_hand.get(name) or project_of(entry)
+                slug = by_hand.get(name) or project_of(entry, name)
                 page = f"/projects/{quote(slug)}/mail" if slug else f"/domains/{quote(entry.name)}/mail"
                 mail[name] = f"{page}?{urlencode({'mail': name})}"
             for host in entry.hostnames:
