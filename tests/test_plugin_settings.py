@@ -16,6 +16,7 @@ from app.models import (
     ScheduledJob,
     UptimeMonitor,
 )
+from app.modules.analytics import summing
 from app.plugins import registry
 from app.services.plugin_settings import plugin_settings
 from app.services.scheduler import run_due_jobs
@@ -63,7 +64,7 @@ def test_only_platform_admins_see_and_set_them(client, people):
         async with session_scope() as session:
             return await plugin_settings(session, "analytics", await team_id("acme"))
 
-    assert asyncio.run(of_acme())["keep_days"] == "90"
+    assert asyncio.run(of_acme())["keep_days"] == "365"
 
     async def recorded():
         async with session_scope() as session:
@@ -107,14 +108,15 @@ def test_analytics_leaves_out_the_teams_own_visits(router, client, shop):  # noq
     assert sums()[0][1] == 3
 
 
-def test_analytics_keeps_numbers_as_long_as_the_team_wants(router, client, shop):  # noqa: F811
+def test_analytics_keeps_numbers_as_long_as_the_team_wants(router, client, shop, monkeypatch):  # noqa: F811
     set_plugin("acme", "analytics", keep_days="30")
     for days in (29, 31):
         router.now = counted.NOON - days * counted.counting.DAY
         router.serves(f"/{days}")
     router.now = counted.NOON
+    monkeypatch.setattr(summing, "time", lambda: router.now)
     count(router)
-    assert asyncio.run(counted.counting.delete_old_views()) == 1
+    assert asyncio.run(summing.delete_old()) == 1
     assert [v.path for v in kept()] == ["/29"]
 
 

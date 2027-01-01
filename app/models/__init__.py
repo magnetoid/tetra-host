@@ -1,8 +1,10 @@
 from app.models.admin import AdminUser
 from app.models.ai_app import AiAppCode, AiAppToken
 from app.models.analytics import (
+    AnalyticsDay,
     AnalyticsSecret,
     AnalyticsSite,
+    AnalyticsSum,
     AppRequests,
     PageView,
     RouterLogPlace,
@@ -52,7 +54,9 @@ from app.models.workspace import Environment, WorkspaceApp, WorkspaceProject
 
 __all__ = [
     "AnalyticsSecret",
+    "AnalyticsDay",
     "AnalyticsSite",
+    "AnalyticsSum",
     "AppRequests",
     "RemovedTraffic",
     "RouterLogPlace",

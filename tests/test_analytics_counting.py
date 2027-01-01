@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AnalyticsSecret, AnalyticsSite, AppRequests, Domain, PageView, PluginSwitch
-from app.modules.analytics import counting
+from app.modules.analytics import counting, summing
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
@@ -43,14 +43,14 @@ class Router:
         self.lines.append(f"{at}.{len(self.lines):09d}Z {text}")
 
     def serves(self, uri="/", *, site="shop.apps.example", status=200, kind=HTML, method="GET", size=1000,
-               agent=FIREFOX, address="203.0.113.7", **headers) -> None:
+               agent=FIREFOX, address="203.0.113.7", duration=None, **headers) -> None:
         sent = {"User-Agent": [agent], "X-Forwarded-For": [address]}
         sent |= {name.replace("_", "-"): [value] for name, value in headers.items()}
         self.write(json.dumps({
             "level": "info", "ts": self.now + 0.25, "logger": "http.log.access.log0", "msg": "handled request",
             "request": {"remote_ip": "172.18.0.1", "method": method, "host": site, "uri": uri, "headers": sent},
             "status": status, "size": size, "resp_headers": {"Content-Type": [kind]} if kind else {},
-        }))
+        } | ({} if duration is None else {"duration": duration})))
 
     async def container_log(self, container, *, since=""):
         self.asked.append(since)
@@ -243,15 +243,16 @@ def test_without_a_router_nothing_is_asked(router, monkeypatch):
     assert (count(router), router.asked) == (0, [])
 
 
-def test_numbers_older_than_ninety_days_go(router):
-    for days in (0, 89, 91, 200):
+def test_single_visits_go_after_ninety_days_and_sums_after_a_year(router, monkeypatch):
+    monkeypatch.setattr(summing, "time", lambda: NOON)
+    for days in (0, 89, 91, 200, 366):
         router.now = NOON - days * counting.DAY
         router.serves(f"/{days}")
     router.now = NOON
     count(router)
-    assert asyncio.run(counting.delete_old_views()) == 2
+    assert asyncio.run(summing.delete_old()) == 3
     assert [v.path for v in kept()] == ["/0", "/89"]
-    assert len(sums()) == 2
+    assert len(sums()) == 4
 
 
 def test_an_app_that_is_removed_takes_its_numbers_with_it(router, shop):  # noqa: F811

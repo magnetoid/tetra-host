@@ -38,7 +38,7 @@ def loop(monkeypatch):
         (nightly, "tick"), (counting, "count_new"), (unfinished, "take_back_unfinished"),
         (apps_upkeep, "keep_installed_templates_up"), (domains_upkeep, "log_requests_of_own_domains"),
         (scheduler, "run_due_jobs"), (scheduler, "run_database_backups"), (scheduler, "run_uptime_checks"),
-        (scheduler, "delete_old_page_views"), (outbox, "send_due"),
+        (scheduler, "add_up_visits"), (outbox, "send_due"),
     ):
         monkeypatch.setattr(module, name, _nothing)
     monkeypatch.setattr(measuring, "tick", lambda _now: None)
