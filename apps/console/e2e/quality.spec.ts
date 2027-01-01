@@ -103,7 +103,7 @@ for (const theme of ["light", "dark"]) {
 /** Forms that open with a button. */
 const FORMS: [name: string, path: string, button: string, shows: string][] = [
   ["A new mailbox", "/projects/harbor-cafe/mail", "Add mailbox", "Address"],
-  ["A new DNS record", "/domains/harborcafe.example/dns", "Add a record", "Type"],
+  ["A new DNS record", "/domains/harborcafe.example/dns", "Add record", "Type"],
   ["Two-step sign-in", "/account/profile", "Set up two-step sign-in", "Type the 6 digits the app shows."],
 ]
 
