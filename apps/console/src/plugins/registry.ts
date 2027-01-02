@@ -5,7 +5,7 @@ import type { NumberSource } from "@/components/project/number-source"
 import type { PluginCards, ServiceRow } from "@/components/project/service-group"
 import type { DomainEntry } from "@/contract/domains"
 import type { Place, Role } from "@/contract/plugins"
-import type { ProjectDetail, Service } from "@/contract/projects"
+import type { Environment, ProjectDetail, Service } from "@/contract/projects"
 
 import * as addons from "./addons"
 import * as ai from "./ai"
@@ -16,6 +16,7 @@ import * as cron from "./cron"
 import * as databases from "./databases"
 import * as domains from "./domains"
 import * as errors from "./errors"
+import * as github from "./github"
 import * as mail from "./mail"
 import * as mcp from "./mcp"
 import * as panelMail from "./panel-mail"
@@ -69,6 +70,22 @@ export type ServicePageProps = ProjectScreenProps & { id: string }
  */
 export type NewItemProps = { project?: string; env?: string; searchParams?: Record<string, string | undefined> }
 
+/** Where the new app goes, and where else it can go. */
+export type GitSourceProps = {
+  projects: { slug: string; name: string }[]
+  /** The project this was started from, and the environment. The app goes there then. */
+  into?: string
+  environment?: Environment
+  role: Role
+}
+
+/** A way to pick the code of a new app. */
+export type GitSource = {
+  /** Whether people can pick something there now. Until then an address is asked for first. */
+  isReady(): Promise<boolean>
+  Screen: ComponentType<GitSourceProps>
+}
+
 /** `rest` is what follows the section in the address: /settings/{section}/{rest}, or /admin/{section}/{rest}. */
 export type SettingsScreenProps = { rest?: string }
 
@@ -99,6 +116,8 @@ export type Screens = {
   app_settings?: Record<string, ComponentType<AppScreenProps>>
   app_cards?: Record<string, ComponentType<AppScreenProps>>
   use_cards?: Record<string, ComponentType<UseCardProps>>
+  git_sources?: Record<string, GitSource>
+  git_settings?: Record<string, ComponentType<AppScreenProps>>
   project_numbers?: Record<string, NumberSource<unknown>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
   service_pages?: Record<string, ComponentType<ServicePageProps>>
@@ -106,7 +125,7 @@ export type Screens = {
 
 /** The only file that knows which plugin folders exist. */
 const PLUGINS: Record<string, { screens: Screens; icons?: Record<string, LucideIcon> }> = {
-  addons, ai, analytics, backups, core, cron, databases, domains, errors, mail, mcp, "panel-mail": panelMail, previews, security, storage, templates,
+  addons, ai, analytics, backups, core, cron, databases, domains, errors, github, mail, mcp, "panel-mail": panelMail, previews, security, storage, templates,
   uptime, usage,
 }
 

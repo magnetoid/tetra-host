@@ -9,6 +9,7 @@ that runs, and the row says how far it is. Needs ``ENABLE_PROVIDER_ACTIONS``.
 import asyncio
 import hashlib
 import logging
+from collections.abc import Awaitable, Callable
 
 from fastapi import Request
 from sqlalchemy import delete, func, select
@@ -61,6 +62,9 @@ from app.services.stack_names import LONGEST_NAME, STARTING
 
 logger = logging.getLogger(__name__)
 
+# Saves what belongs to a new app in the same transaction, given its stack's name.
+Together = Callable[[AsyncSession, str], Awaitable[None]]
+
 
 def preview_project_name(project: str, branch: str) -> str:
     """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``.
@@ -104,12 +108,14 @@ class DeploysService:
         port: int,
         environment_id: str | None = None,
         by: AdminUser | None = None,
+        together: Together | None = None,
     ) -> str:
         """Create + commit a queued Deployment, kick off the background build, return its id.
 
         Atomically reserves a quota slot BEFORE the background task is scheduled.
         QuotaExceeded propagates to the caller (→ 402 handler); no task is created.
         With ``environment_id`` the new service is recorded in that environment (ADR 0019).
+        ``together`` saves what belongs to the new app in the same transaction, given its stack's name.
         """
         self._require_actions()
         require_git_address(git_url)
@@ -129,6 +135,8 @@ class DeploysService:
             await quota.check_and_reserve(project, allocation, name)
             await forget_app(session, tenant_id, project)
             await drop_other_hooks(session, tenant_id, project, git_url)
+            if together is not None:
+                await together(session, project)
 
             deployment = Deployment(
                 tenant_id=tenant_id or "", project=project, git_url=git_url, ref=ref,

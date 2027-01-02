@@ -9,6 +9,7 @@ repo, generates a build, and produces a local image via the Docker daemon. Comma
 
 import asyncio
 import base64
+import copy
 import json
 import logging
 import os
@@ -206,6 +207,15 @@ class Builder:
         self.git = git_bin
         self.workdir = workdir.rstrip("/")
         self.github_token = github_token
+        # Set when the token isn't the panel's own but one for a single repository.
+        self.app_token = ""
+
+    def with_token(self, token: str) -> "Builder":
+        """One that reads github.com with this token, for one build. The shared one stays as it is,
+        because several builds can use it at once."""
+        other = copy.copy(self)
+        other.github_token = other.app_token = token
+        return other
 
     def _git_for(self, git_url: str, panel_access: bool) -> tuple[list[str], dict[str, str]]:
         """``git`` and its variables, with the panel's token for private repositories on
@@ -377,7 +387,9 @@ class Builder:
             if _reason(exc.message) == MOVED:
                 message = f"{WHY_NOT[MOVED]} ({message})"
             elif "could not read Username" in exc.message or "Authentication failed" in exc.message:
-                if panel_access and git_url.startswith(_GITHUB):
+                if self.app_token:
+                    hint = "GitHub didn't let the panel read this repository just now. Deploy again in a moment."
+                elif panel_access and git_url.startswith(_GITHUB):
                     hint = (
                         "GitHub didn't accept the panel's GITHUB_TOKEN. It may have expired."
                         if self.github_token else

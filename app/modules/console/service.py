@@ -38,7 +38,7 @@ from app.modules.deploys.app_settings import (
     DEFAULT_PORT,
     clean_setting,
 )
-from app.modules.deploys.service import DeploysService
+from app.modules.deploys.service import DeploysService, Together
 from app.modules.deploys.variables_seen import waiting
 from app.modules.deploys.volumes import VolumesOfApp, may_change
 from app.modules.workspaces.references import Reference, find_references
@@ -622,40 +622,45 @@ class ConsoleService:
 
     # ── Adding and deleting ───────────────────────────────────────
 
-    async def create(self, name: str, repository: str, branch: str) -> view.AppAddedOut:
+    async def create(
+        self, name: str, repository: str, branch: str, *, together: Together | None = None
+    ) -> view.AppAddedOut:
+        """``together`` saves more about the new app in the same transaction."""
         WorkspaceService.ensure_can_write(self.admin)
         source = self._clean_source(repository, branch)
         made = await self.workspaces.start_project(self.team, name=name, actor=self.admin.email)
         await self.session.commit()
         try:
-            return await self._add_app(made.slug, made.environment_id, made.slug, source)
+            return await self._add_app(made.slug, made.environment_id, made.slug, source, together)
         except Exception:
             # Nothing was started, so the project would stay empty.
             await never_mind(made, actor=self.admin.email)
             raise
 
     async def add_app(
-        self, slug: str, env_slug: str, name: str, repository: str, branch: str
+        self, slug: str, env_slug: str, name: str, repository: str, branch: str, *,
+        together: Together | None = None,
     ) -> view.AppAddedOut:
         env = await self._environment(await self._project(slug), env_slug)
         WorkspaceService.ensure_can_write(self.admin)
         if env.kind == ENV_PREVIEW:
             raise WorkspaceError("A preview holds only the app it was made from.", 409)
         source = self._clean_source(repository, branch)
-        return await self._add_app(slug, env.id, slugify(clean_name(name), fallback="app"), source)
+        return await self._add_app(slug, env.id, slugify(clean_name(name), fallback="app"), source, together)
 
     @staticmethod
     def _clean_source(repository: str, branch: str) -> tuple[str, str]:
         return str(clean_setting("repository", repository)), str(clean_setting("branch", branch))
 
     async def _add_app(
-        self, slug: str, environment_id: str, wanted: str, source: tuple[str, str]
+        self, slug: str, environment_id: str, wanted: str, source: tuple[str, str],
+        together: Together | None,
     ) -> view.AppAddedOut:
         app = await self._free_name(wanted)
         await self.session.commit()
         deployment_id = await self.deploys.start_deploy_for_tenant(
             self.team, git_url=source[0], ref=source[1], name=app, port=DEFAULT_PORT,
-            environment_id=environment_id, by=self.admin,
+            environment_id=environment_id, by=self.admin, together=together,
         )
         return view.AppAddedOut(slug=slug, app=app, deployment_id=deployment_id)
 

@@ -145,6 +145,15 @@ async def drop_unused_deploy_keys(now: datetime) -> None:
             logger.info("removed %d deploy key(s) that no app uses", dropped)
 
 
+async def _github_round() -> None:
+    from app.modules.github.missed import look
+
+    try:
+        await look()
+    except Exception:  # noqa: BLE001 — the next hour tries again
+        logger.exception("missed pushes couldn't be looked for")
+
+
 async def _popular_round(http_client: httpx.AsyncClient, now: datetime) -> None:
     from app.modules.apps.popular import count_when_due
 
@@ -227,6 +236,7 @@ async def _loop(
     mail_round: asyncio.Task | None = None
     popular_round: asyncio.Task | None = None
     start(_take_back(app, cut_off))
+    github_round = start(_github_round())
     try:
         from app.modules.apps.upkeep import keep_installed_templates_up
 
@@ -258,6 +268,8 @@ async def _loop(
             mail_round = start(_mail_round())
         if any(minute.minute == 47 for minute in minutes) and (popular_round is None or popular_round.done()):
             popular_round = start(_popular_round(app.state.http_client, tick))
+        if any(minute.minute == 29 for minute in minutes) and github_round.done():
+            github_round = start(_github_round())
         try:
             backups = await run_database_backups(*minutes)
             if backups:
@@ -291,6 +303,13 @@ async def _loop(
                 await tidy(tick)
         except Exception:  # noqa: BLE001 — as above
             logger.exception("old codes and tokens of AI apps couldn't be deleted")
+        try:
+            from app.modules.github.missed import tidy as tidy_github
+
+            if any(minute.minute == 17 for minute in minutes):
+                await tidy_github(tick)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("old trips to GitHub couldn't be deleted")
         try:
             for minute in minutes:
                 await add_up_visits(minute)

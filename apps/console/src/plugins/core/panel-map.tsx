@@ -12,6 +12,8 @@ export const PLACES: [Place, string][] = [
   ["use_cards", "What services use"],
   ["project_numbers", "Numbers on Projects"],
   ["app_settings", "An app's settings"],
+  ["git_settings", "An app's Git settings"],
+  ["git_sources", "A new app"],
   ["domain_tabs", "On a domain"],
   ["service_pages", "A service's page"],
   ["team_settings", "Settings"],

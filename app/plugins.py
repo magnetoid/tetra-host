@@ -62,6 +62,10 @@ class Contributes:
     # What services use: on a project's Overview about all of them, on an app's about that one, and
     # in every environment except previews. The other cards are only for production.
     use_cards: tuple[Item, ...] = ()
+    # Where the code of a new app can come from, besides an address that is typed.
+    git_sources: tuple[Item, ...] = ()
+    # More in the Git section of an app's settings.
+    git_settings: tuple[Item, ...] = ()
     # Numbers on Projects: one column of the list, and up to two totals above it.
     project_numbers: tuple[Item, ...] = ()
     # The tabs of one domain's page.

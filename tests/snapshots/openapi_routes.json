@@ -132,6 +132,17 @@
     "request": null,
     "response": null
   },
+  "DELETE /api/v1/console/projects/{slug}/github": {
+    "operationId": "api_console_end_app_github_api_v1_console_projects__slug__github_delete",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "AppGitHubOut"
+  },
   "DELETE /api/v1/console/projects/{slug}/kept-data/{kept_id}": {
     "operationId": "api_console_delete_kept_data_api_v1_console_projects__slug__kept_data__kept_id__delete",
     "parameters": [
@@ -276,6 +287,15 @@
     ],
     "request": null,
     "response": "ActionResponse"
+  },
+  "DELETE /api/v1/github/connections/{connection_id}": {
+    "operationId": "api_github_disconnect_api_v1_github_connections__connection_id__delete",
+    "parameters": [
+      "header:authorization",
+      "path:connection_id!"
+    ],
+    "request": null,
+    "response": null
   },
   "DELETE /api/v1/infra/servers/{server_id}": {
     "operationId": "api_infra_destroy_api_v1_infra_servers__server_id__delete",
@@ -505,6 +525,14 @@
     ],
     "request": null,
     "response": "AdminBackupsOut"
+  },
+  "GET /api/v1/admin/github": {
+    "operationId": "api_github_setup_api_v1_admin_github_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "SetupOut"
   },
   "GET /api/v1/admin/mail": {
     "operationId": "show_setup_api_v1_admin_mail_get",
@@ -1114,6 +1142,17 @@
     "request": null,
     "response": "ExplanationOut"
   },
+  "GET /api/v1/console/projects/{slug}/github": {
+    "operationId": "api_console_app_github_api_v1_console_projects__slug__github_get",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": null,
+    "response": "AppGitHubOut"
+  },
   "GET /api/v1/console/projects/{slug}/logs": {
     "operationId": "api_console_logs_api_v1_console_projects__slug__logs_get",
     "parameters": [
@@ -1452,6 +1491,24 @@
     ],
     "request": null,
     "response": "object"
+  },
+  "GET /api/v1/github": {
+    "operationId": "api_github_api_v1_github_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "GitHubOut"
+  },
+  "GET /api/v1/github/repositories": {
+    "operationId": "api_github_repositories_api_v1_github_repositories_get",
+    "parameters": [
+      "header:authorization",
+      "query:page",
+      "query:search"
+    ],
+    "request": null,
+    "response": "RepositoriesOut"
   },
   "GET /api/v1/importers/runs": {
     "operationId": "api_list_import_runs_api_v1_importers_runs_get",
@@ -2246,6 +2303,22 @@
     "request": "RecoveryKeyIn",
     "response": "BackupDone"
   },
+  "POST /api/v1/admin/github/setup": {
+    "operationId": "api_github_begin_setup_api_v1_admin_github_setup_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "SetupIn",
+    "response": "ToGitHubOut"
+  },
+  "POST /api/v1/admin/github/setup/finish": {
+    "operationId": "api_github_finish_setup_api_v1_admin_github_setup_finish_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "CameBackIn",
+    "response": "SetupOut"
+  },
   "POST /api/v1/admin/mail/test": {
     "operationId": "send_test_api_v1_admin_mail_test_post",
     "parameters": [
@@ -2754,6 +2827,30 @@
     "request": null,
     "response": "DomainSummary"
   },
+  "POST /api/v1/github/apps": {
+    "operationId": "api_github_make_app_api_v1_github_apps_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "AppIn",
+    "response": "AppAddedOut"
+  },
+  "POST /api/v1/github/connect": {
+    "operationId": "api_github_connect_api_v1_github_connect_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "ConnectIn",
+    "response": "ToGitHubOut"
+  },
+  "POST /api/v1/github/connect/finish": {
+    "operationId": "api_github_finish_connect_api_v1_github_connect_finish_post",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "CameBackIn",
+    "response": "ConnectedOut"
+  },
   "POST /api/v1/importers/coolify": {
     "operationId": "api_plan_coolify_import_api_v1_importers_coolify_post",
     "parameters": [
@@ -3036,6 +3133,12 @@
     "request": null,
     "response": "TenantSummary"
   },
+  "POST /api/v1/webhooks/github-app": {
+    "operationId": "api_github_app_webhook_api_v1_webhooks_github_app_post",
+    "parameters": [],
+    "request": null,
+    "response": null
+  },
   "POST /api/v1/webhooks/github/{hook_id}": {
     "operationId": "api_github_webhook_api_v1_webhooks_github__hook_id__post",
     "parameters": [
@@ -3148,6 +3251,17 @@
     ],
     "request": "PricingRuleRequest",
     "response": "PricingRuleSummary"
+  },
+  "PUT /api/v1/console/projects/{slug}/github": {
+    "operationId": "api_console_change_app_github_api_v1_console_projects__slug__github_put",
+    "parameters": [
+      "header:authorization",
+      "path:slug!",
+      "query:app",
+      "query:env"
+    ],
+    "request": "AppGitHubIn",
+    "response": "AppGitHubOut"
   },
   "PUT /api/v1/console/projects/{slug}/map/places": {
     "operationId": "api_console_arrange_map_api_v1_console_projects__slug__map_places_put",

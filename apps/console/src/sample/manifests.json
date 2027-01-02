@@ -205,6 +205,8 @@
       ],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -373,6 +375,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [
         {
@@ -473,6 +477,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [
         {
@@ -539,6 +545,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -591,6 +599,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -686,6 +696,8 @@
       ],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -760,6 +772,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [
         {
           "id": "analytics.visitors",
@@ -861,6 +875,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -941,6 +957,8 @@
         }
       ],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -982,6 +1000,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1058,6 +1078,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1121,6 +1143,8 @@
           "in_project": ""
         }
       ],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [
         {
           "id": "usage.memory",
@@ -1205,6 +1229,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1272,6 +1298,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1313,6 +1341,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1380,6 +1410,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1421,6 +1453,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1451,6 +1485,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1534,6 +1570,8 @@
       ],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1633,6 +1671,82 @@
           "id": "previews.availability",
           "label": "Availability (preview)",
           "order": 204,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    },
+    "settings": []
+  },
+  {
+    "key": "github",
+    "label": "GitHub",
+    "description": "Connect GitHub with one click, pick a repository, and every push is deployed",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "starts_off": false,
+    "pauses": "Apps go on running, but pushes aren't deployed. The connection is kept.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_services": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
+      "use_cards": [],
+      "git_sources": [
+        {
+          "id": "github.repositories",
+          "label": "From GitHub",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "git_settings": [
+        {
+          "id": "github.app",
+          "label": "GitHub",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "project_numbers": [],
+      "domain_tabs": [],
+      "team_settings": [
+        {
+          "id": "github.github",
+          "label": "GitHub",
+          "order": 45,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "admin_sections": [
+        {
+          "id": "github.github",
+          "label": "GitHub",
+          "order": 59,
           "description": "",
           "roles": [],
           "for_git_apps": false,

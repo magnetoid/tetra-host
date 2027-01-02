@@ -6,6 +6,7 @@ import {
   screenFor,
   type AppScreenProps,
   type DomainScreenProps,
+  type GitSource,
   type MenuScreenProps,
   type NewItemProps,
   type ProjectScreenProps,
@@ -18,10 +19,10 @@ import {
 import { findItem } from "./capabilities"
 
 type ProjectPlace = "project_tabs" | "overview_cards" | "project_settings"
-type AppPlace = "app_tabs" | "app_settings" | "app_cards"
+type AppPlace = "app_tabs" | "app_settings" | "app_cards" | "git_settings"
 
 /** The screen at an address, or null when no switched-on plugin has one there. */
-export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services" | "use_cards" | "project_numbers">, segment: string): ReactElement | null
+export function openScreen(capabilities: Capabilities, place: Exclude<Place, ProjectPlace | AppPlace | "menu" | "new_items" | "domain_tabs" | "service_pages" | "team_settings" | "admin_sections" | "overview_services" | "use_cards" | "project_numbers" | "git_sources">, segment: string): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "team_settings" | "admin_sections", segment: string, props: SettingsScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "menu", segment: string, props: MenuScreenProps): ReactElement | null
 export function openScreen(capabilities: Capabilities, place: "new_items", segment: string, props: NewItemProps): ReactElement | null
@@ -40,6 +41,14 @@ export function openScreen(capabilities: Capabilities, place: Place, segment: st
 export function serviceSources(capabilities: Capabilities): { item: Item; source: ServiceSource<unknown> }[] {
   return capabilities.items.overview_services.flatMap((item) => {
     const source = screenFor("overview_services", item.id)
+    return source ? [{ item, source }] : []
+  })
+}
+
+/** Where the code of a new app can come from, besides an address. */
+export function gitSources(capabilities: Capabilities): { item: Item; source: GitSource }[] {
+  return capabilities.items.git_sources.flatMap((item) => {
+    const source = screenFor("git_sources", item.id)
     return source ? [{ item, source }] : []
   })
 }

@@ -37,6 +37,7 @@ from app.services import kept_data
 from app.services.app_turns import one_at_a_time
 from app.services.app_volumes import AppVolumes, Volume
 from app.services.builder import BuildError, Source
+from app.services.code_hosts import host_of
 from app.services.deploy_keys import DeployKeys, KeyProblem
 from app.services.docker_engine import DockerEngineError
 from app.services.notifications import DEPLOY_FAILED, DEPLOY_SUCCEEDED, NotificationService
@@ -85,7 +86,7 @@ class DeploymentWork:
                 await save(status=STATUS_BUILDING)
                 # Resolve variables (and their service references) first, so a broken
                 # reference fails the deploy before a build is spent on it.
-                env, variables, left_out, config, live_port, platform, access, volumes = await running.to_the_end(
+                env, variables, left_out, config, live_port, platform, access, volumes, code_host = await running.to_the_end(
                     self._read(tenant_id, env_project or project, git_url)
                 )
                 if volumes and env_project is None:
@@ -97,6 +98,11 @@ class DeploymentWork:
                         f"! the build doesn't get {', '.join(left_out)}: secret variables and database "
                         "details would stay readable in the image, and some names aren't allowed"
                     )
+                builder = self.tools.builder
+                if code_host is not None:
+                    way = await code_host.way_in(tenant_id or "", env_project or project)
+                    # Nothing else is tried for such an app: what is at the old address may be somebody else's.
+                    builder, git_url = builder.with_token(way.token), way.address
                 await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
                 async def on_source(source: Source) -> None:
@@ -119,10 +125,11 @@ class DeploymentWork:
                         last_flush = now
                         await save()
 
-                build = await self.tools.builder.build_from_git(
+                build = await builder.build_from_git(
                     git_url, ref, project=project, commit=commit,
                     options=replace(config.build, variables=variables),
-                    on_line=_on_build_line, on_source=on_source, panel_access=platform and access is None,
+                    on_line=_on_build_line, on_source=on_source,
+                    panel_access=code_host is not None or (platform and access is None),
                     access=access,
                     wanted_ports=[p for p in (live_port, port) if p], build_id=deployment_id[:8],
                 )
@@ -221,10 +228,12 @@ class DeploymentWork:
             # Whose app it is counts, not who started it: its team reads what is built.
             owner = await session.get(Tenant, tenant_id) if tenant_id else None
             platform = owner is not None and owner.is_platform_scope
-            # The team's own key for this repository, if it has one, and then nothing else.
-            access = await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
+            code_host = await host_of(session, tenant_id, app)
+            # The team's own key for this repository, if it has one, and then nothing else. Not when a
+            # code host opens it: a key left from before, even a broken one, isn't in its way.
+            access = None if code_host else await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
             volumes = await AppVolumes(session).all(tenant_id, app)
-        return env, variables, left_out, config, live_port, platform, access, volumes
+        return env, variables, left_out, config, live_port, platform, access, volumes, code_host
 
     async def roll_back(
         self, deployment_id: str, tenant_id: str | None, *, project: str, image: str, port: int

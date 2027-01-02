@@ -829,3 +829,17 @@ def test_ai_apps_check_a_repository_and_make_a_key_but_dont_remove_or_accept():
         _rpc("tools/call", {"name": "make_deploy_key", "arguments": {"repository": address, "confirm": True}})
     )
     assert not made["result"].get("isError") and calls == [("POST", "/api/v1/repositories/key", {"repository": address})]
+
+
+def test_ai_apps_only_look_at_the_github_connection():
+    about_github = {tool["name"]: tool["write"] for tool in TOOLS if "github" in tool["name"]}
+    assert about_github == {"github_accounts": False}
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append((request.method, request.url.path))
+        return httpx.Response(200, json={"ready": True, "connections": []})
+
+    server = MCPServer(make_client(handler))
+    assert not server.handle_message(_rpc("tools/call", {"name": "github_accounts"}))["result"].get("isError")
+    assert asked == [("GET", "/api/v1/github")]

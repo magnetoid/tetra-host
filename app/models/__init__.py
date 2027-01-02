@@ -34,6 +34,14 @@ from app.models.deploy_hook import DeployHook
 from app.models.deploy_key import DeployKey
 from app.models.deployment import Deployment
 from app.models.domain import Domain
+from app.models.github import (
+    GitHubAppSetup,
+    GitHubConnection,
+    GitHubDelivery,
+    GitHubLink,
+    GitHubRepository,
+    GitHubTrip,
+)
 from app.models.import_run import ImportRun
 from app.models.job import JobRun, ScheduledJob
 from app.models.kept_data import KeptData
@@ -80,6 +88,12 @@ __all__ = [
     "DatabaseBackup",
     "DeployHook",
     "DeployKey",
+    "GitHubAppSetup",
+    "GitHubConnection",
+    "GitHubDelivery",
+    "GitHubLink",
+    "GitHubRepository",
+    "GitHubTrip",
     "Environment",
     "Deployment",
     "Domain",

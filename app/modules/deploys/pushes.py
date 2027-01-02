@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import DeployHook, Tenant
 from app.modules.deploys.service import DeploysService
+from app.services.code_hosts import host_of
 from app.services.github_webhook import branch_from_ref, push_ref
 from app.services.refusals import Refused
 
@@ -24,6 +25,9 @@ async def heard(
         payload = json.loads(body)
     except ValueError as exc:
         raise Refused("Invalid JSON.") from exc
+
+    if await host_of(session, hook.tenant_id, hook.project):
+        return 200, {**_IGNORED, "reason": "The app is deployed in another way."}
 
     # A deleted branch comes twice, as a `delete` and as a push with deleted=true. Removing its
     # preview again does nothing.

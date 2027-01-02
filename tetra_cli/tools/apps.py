@@ -246,6 +246,14 @@ TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.app_volume_add(a["project"], a["name"], a["path"]),
     },
     {
+        "name": "github_accounts",
+        "description": "The accounts at GitHub that the team connected, with the apps that are deployed on every push "
+                       "through them. Connecting and disconnecting is done by a person in the console.",
+        "inputSchema": schema({}),
+        "write": False,
+        "handler": lambda c, a: c.github(),
+    },
+    {
         "name": "make_deploy_key",
         "description": (
             "Make a new deploy key for a private repository and return its public half, which a person "

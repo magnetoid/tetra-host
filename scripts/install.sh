@@ -199,6 +199,14 @@ server {
     listen 80;
     listen [::]:80;
     server_name ${domain};
+    # What GitHub tells of a push can be this large.
+    location = /api/v1/webhooks/github-app {
+        client_max_body_size 25m;
+        proxy_pass http://127.0.0.1:${port};
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
     location / {
         proxy_pass http://127.0.0.1:${port};
         proxy_http_version 1.1;

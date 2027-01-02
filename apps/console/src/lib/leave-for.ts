@@ -18,3 +18,20 @@ export function appAddress(address: string, here: string): string {
 export function leaveForApp(address: string): void {
   leaveFor(appAddress(address, window.location.href))
 }
+
+/** To GitHub, or to a page of this panel. `manifest` is what GitHub makes the panel's app from, and only a form can bring it there. */
+export function leaveForGitHub({ address, manifest }: { address: string; manifest: string }): void {
+  const to = new URL(address, window.location.href)
+  if (to.origin !== "https://github.com" && to.origin !== window.location.origin) throw new Error("Not an address of GitHub.")
+  if (!manifest) return leaveFor(to.href)
+  const form = document.createElement("form")
+  form.method = "post"
+  form.action = to.href
+  const field = document.createElement("input")
+  field.type = "hidden"
+  field.name = "manifest"
+  field.value = manifest
+  form.append(field)
+  document.body.append(form)
+  form.submit()
+}
