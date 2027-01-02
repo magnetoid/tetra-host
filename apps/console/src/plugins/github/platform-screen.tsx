@@ -37,7 +37,7 @@ export async function PlatformScreen() {
             ))}
           </dl>
           {teams === 0 && (
-            <p className="mt-5">Next: <Link href="/settings/github" className="text-link hover:underline">connect your team's GitHub</Link>. Other teams do the same in their Settings.</p>
+            <p className="mt-5">Next: <Link href="/settings/github" className="text-link underline">connect your team's GitHub</Link>. Other teams do the same in their Settings.</p>
           )}
           <section aria-labelledby="again" className="mt-9 border-t border-border pt-6">
             <h3 id="again" className="font-semibold">Set up again</h3>

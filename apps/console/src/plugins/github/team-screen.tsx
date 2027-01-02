@@ -27,7 +27,7 @@ export async function TeamScreen() {
       {!ready ? (
         <p className="text-muted-foreground">
           {"GitHub isn't set up on this panel yet. "}
-          {person.role === "platform_admin" ? <Link href="/admin/github" className="text-link hover:underline">Set up GitHub</Link> : "A platform admin does that once."}
+          {person.role === "platform_admin" ? <Link href="/admin/github" className="text-link underline">Set up GitHub</Link> : "A platform admin does that once."}
         </p>
       ) : (
         <>
