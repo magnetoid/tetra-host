@@ -11,7 +11,7 @@ test("an attack leads to who did it, and Back to the list", async ({ page }) => 
   await expect(page).toHaveURL("/security?show=attacks&tried=Guessing+passwords")
   await page.getByRole("table", { name: "Attacks" }).getByRole("link", { name: "198.51.100.213" }).first().click()
   const window_ = page.getByRole("dialog", { name: "198.51.100.213" })
-  await expect(window_.getByText("POST /login 401").first()).toBeVisible()
+  await expect(window_.getByText("POST /login").first()).toBeVisible()
   await page.goBack()
   await expect(window_).toBeHidden()
   await expect(page).toHaveURL("/security?show=attacks&tried=Guessing+passwords")

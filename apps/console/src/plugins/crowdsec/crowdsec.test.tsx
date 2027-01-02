@@ -38,13 +38,17 @@ it("says who was attacked, how, and that nobody is blocked", async () => {
   expect(screen.getByText("Watching only")).toBeInTheDocument()
   expect(part("Aimed at").getByRole("link", { name: /Harbor Cafe, web/ })).toHaveAttribute("href", "/security?show=attacks&search=harbor-cafe.example")
   expect(part("What they tried").getByRole("link", { name: "Guessing passwords" })).toHaveAttribute("href", "/security?show=attacks&tried=Guessing+passwords")
-  expect(screen.getByText("Nobody is blocked yet. What you see here is only watched.")).toBeInTheDocument()
+  expect(screen.getByText(/They are only watched: nobody is blocked/)).toBeInTheDocument()
+  expect(part("What they tried").getByText("Tried many passwords on a sign-in page.")).toBeInTheDocument()
   expect(screen.queryByRole("link", { name: "Blocked" })).not.toBeInTheDocument()
 })
 
-it("lists what to put right in all projects, with the way there", async () => {
+it("starts with what needs somebody in all projects, with the way there", async () => {
   await open()
-  const all = part("To put right")
+  const [first, second] = screen.getAllByRole("heading", { level: 2 })
+  expect([first, second].map((h) => h.textContent)).toEqual(["Needs attention", "Attacks on the whole server"])
+  const all = part("Needs attention")
+  expect(all.getByText("2 things to put right")).toBeInTheDocument()
   expect(all.getByRole("link", { name: "Field Notes" })).toHaveAttribute("href", "/projects/field-notes/security")
   expect(all.getByRole("heading", { name: "Apps share a network with other apps" })).toBeInTheDocument()
   // What counts for the whole team is there once.
@@ -102,6 +106,7 @@ it("opens one address in a window with what it asked for", async () => {
   const window_ = within(await screen.findByRole("dialog", { name: "203.0.113.24" }))
   expect(window_.getByText("Netherlands")).toBeInTheDocument()
   expect(window_.getAllByRole("list", { name: "What it asked for" })[0]).toHaveTextContent(/GET|POST/)
+  expect(window_.getAllByText("nothing there").length).toBeGreaterThan(0)
   expect(window_.queryByRole("button", { name: /Block/ })).not.toBeInTheDocument()
 })
 

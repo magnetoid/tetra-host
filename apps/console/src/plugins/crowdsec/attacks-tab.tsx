@@ -20,7 +20,7 @@ import { formatDayTime } from "@/lib/format"
 import type { MenuScreenProps } from "../registry"
 import { AddressDialog } from "./address-dialog"
 import { SearchAttacks } from "./search-attacks"
-import { attacksLink, attacksWord, targetName } from "./words"
+import { answerWord, attacksLink, attacksWord, MEANS, targetName } from "./words"
 
 const requests = (count: number) => `${number.format(count)} ${count === 1 ? "request" : "requests"}`
 
@@ -127,11 +127,15 @@ async function OneAddress({ address }: { address: string }) {
                 <span className="font-medium">{attack.tried}</span>
                 <span className="text-[13px] text-muted-foreground">{formatDayTime(attack.at)}</span>
               </p>
+              {MEANS[attack.tried] && <p className="text-[13px] text-muted-foreground">{MEANS[attack.tried]}</p>}
               <div><Target attack={attack} /></div>
               {attack.asked.length > 0 && (
                 <ul aria-label="What it asked for" className="mt-2 grid gap-0.5 font-mono text-[12px] text-muted-foreground">
                   {attack.asked.map(({ method, path, status }, i) => (
-                    <li key={i} className="wrap-anywhere">{`${method} ${path} ${status}`.trim()}</li>
+                    <li key={i} className="flex flex-wrap justify-between gap-x-4">
+                      <span className="min-w-0 wrap-anywhere">{`${method} ${path}`.trim()}</span>
+                      {status && <span className="font-sans">{answerWord(status) || status}</span>}
+                    </li>
                   ))}
                 </ul>
               )}

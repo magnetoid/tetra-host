@@ -18,7 +18,7 @@ import { formatDayTime, pointName } from "@/lib/format"
 
 import type { SecurityCardProps } from "../registry"
 import { AttacksChart } from "./attacks-chart-card"
-import { attacksLink, attacksWord, targetName, WATCH } from "./words"
+import { attacksLink, attacksWord, MEANS, targetName, WATCH } from "./words"
 
 const START = "/admin/security"
 
@@ -61,6 +61,9 @@ function Everything({ summary, period, mayStart, mayOpen }: {
         <Badge tone={WATCH[watch.state].tone} className="mr-auto">{WATCH[watch.state].name}</Badge>
         <PeriodNav href="/security" period={period} />
       </div>
+      <p className="-mt-2 max-w-[640px] text-muted-foreground">
+        Robots try this on every site, all day, and being listed here doesn't mean that they got in. They are only watched: nobody is blocked.
+      </p>
       {(watch.state === "stopped" || watch.state === "off") && (
         <Alert
           tone={watch.state === "stopped" ? "error" : "warn"}
@@ -74,7 +77,7 @@ function Everything({ summary, period, mayStart, mayOpen }: {
       )}
       <Totals label="Attacks in numbers" values={[
         ["Attacks", number.format(summary.attacks)], ["From addresses", number.format(summary.addresses)],
-        ["Apps attacked", number.format(summary.apps)], ["Blocked", "0"],
+        ["Apps attacked", number.format(summary.apps)],
       ]} />
       <AttacksChart points={points.map((p) => ({ name: pointName(p.date, period), attacks: p.attacks }))} each={period === "24h" ? "hour" : "day"} periodName={periodName} />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 wide:grid-cols-2">
@@ -89,12 +92,11 @@ function Everything({ summary, period, mayStart, mayOpen }: {
         <Counts
           title="What they tried" none="Nobody tried anything in this time."
           rows={tried.map(({ label, attacks }) => ({
-            key: label, name: label, note: "", count: attacks,
+            key: label, name: label, note: MEANS[label] ?? "", count: attacks,
             href: mayOpen ? withPeriod(attacksLink({ tried: label }), period) : undefined,
           }))}
         />
       </div>
-      <p className="text-[13px] text-muted-foreground">Nobody is blocked yet. What you see here is only watched.</p>
     </section>
   )
 }
@@ -113,7 +115,7 @@ function Counts({ title, none, rows }: {
               <span aria-hidden="true" className="absolute inset-y-0 left-0 rounded-md bg-chart-1/10" style={{ width: `${(count / highest) * 100}%` }} />
               <span className="relative mr-auto min-w-0">
                 {href ? <Link href={href} className="block truncate after:absolute after:inset-0 hover:underline">{name}</Link> : <span className="block truncate">{name}</span>}
-                {note && note !== name && <span className="block truncate text-[13px] text-muted-foreground">{note}</span>}
+                {note && note !== name && <span className="block text-[13px] wrap-anywhere text-muted-foreground">{note}</span>}
               </span>
               <span className="relative tabular-nums">{number.format(count)}<span className="sr-only"> attacks</span></span>
             </li>
