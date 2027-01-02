@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -49,6 +49,8 @@ class TenantInvite(Base):
     role: Mapped[str] = mapped_column(String(20), default=ROLE_MEMBER, nullable=False)
     # SHA-256 hex of the raw invite token — never the token itself.
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # What they will reach, as JSON (``app/services/reach.py``). Empty for everything.
+    reach: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
     status: Mapped[str] = mapped_column(String(20), default=INVITE_PENDING, nullable=False)
     invited_by_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     accepted_admin_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

@@ -102,6 +102,7 @@ class AppPage:
         hook, secret = await DeployHooks(self.session, self.team).create(
             stack, git_url=config.repository, ref=config.branch,
             port=await settings.port(self.team, stack), previews=previews,
+            by=self.console.admin, in_the_log=False,
         )
         record(self.session, self.console.admin, "app.pushes.on", stack, "previews" if previews else "branch only")
         await self.session.commit()
