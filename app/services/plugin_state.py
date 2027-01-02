@@ -1,7 +1,7 @@
 """Which plugins are on, and switching them.
 
 A plugin is off for a team when the server's settings, the platform or the team switched it
-off, or when a plugin it needs is off. No row means on. Everything that has to know asks this
+off, or when a plugin it needs is off. No row means on, unless the plugin ``starts_off``. Everything that has to know asks this
 file: the route guard, GraphQL, the old pages, the scheduler and the panel itself.
 """
 
@@ -118,12 +118,16 @@ class PluginStateService:
     # ── Questions ────────────────────────────────────────────────────────
     async def off(self, tenant_id: str) -> frozenset[str]:
         """What is switched off for a team, at any level. ``PLATFORM``: for everyone."""
-        rows = await self.session.scalars(
-            select(PluginSwitch.plugin_key).where(
-                PluginSwitch.tenant_id.in_({PLATFORM, tenant_id}), PluginSwitch.enabled.is_(False)
+        rows = (
+            await self.session.execute(
+                select(PluginSwitch.plugin_key, PluginSwitch.tenant_id, PluginSwitch.enabled).where(
+                    PluginSwitch.tenant_id.in_({PLATFORM, tenant_id})
+                )
             )
-        )
-        return _off_by_server(self.settings) | frozenset(rows)
+        ).all()
+        switched_on = {key for key, team, enabled in rows if enabled and team == PLATFORM}
+        waiting = {meta.key for meta in registry.switchable() if meta.starts_off} - switched_on
+        return _off_by_server(self.settings) | waiting | {key for key, _, enabled in rows if not enabled}
 
     async def is_on(self, key: str, tenant_id: str) -> bool:
         return works(key, await self.off(tenant_id))

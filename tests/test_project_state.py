@@ -24,6 +24,7 @@ from app.services import app_turns
 from app.services.app_catalog import AppTemplate
 from app.services.docker_engine import DockerEngine, DockerEngineError, StackPart
 from tests.deploy_fakes import GIT, host  # noqa: F401
+from tests.installs import installs_are_quick  # noqa: F401
 from tests.plugin_people import team_id
 from tests.test_console_map import _database, _deployed
 from tests.test_console_projects import API, never_live, shop  # noqa: F401
@@ -274,7 +275,7 @@ def test_a_template_that_is_installed_for_the_first_time(client, shop, docker, m
             services = client.get(f"{API}/{project}", headers=who).json()["services"]
             seen[project] = next(s for s in services if s["name"] == "wiki")
 
-    async def up(self, project, compose, env=None):
+    async def up(self, project, compose, env=None, **_):
         await asyncio.to_thread(look)
 
     monkeypatch.setattr(DockerEngine, "deploy_stack", up)

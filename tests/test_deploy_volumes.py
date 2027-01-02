@@ -51,7 +51,7 @@ def disks(host, monkeypatch):  # noqa: F811
         monkeypatch.setattr(DockerEngine, name, as_method(getattr(server, name)))
     up, down = DockerEngine.deploy_stack, DockerEngine.remove_stack
 
-    async def start(self, project, compose, env=None):
+    async def start(self, project, compose, env=None, **_):
         await up(self, project, compose, env)
         if refused := server.broken.get(("up", project)):
             raise refused
@@ -396,7 +396,7 @@ def test_when_going_back_fails_too_both_reasons_are_in_the_log(client, host, dis
         host.dies = {SECOND}
         start = DockerEngine.deploy_stack
 
-        async def refuses(self, project, compose, env=None):
+        async def refuses(self, project, compose, env=None, **_):
             if project == "blog" and FIRST[:12] in compose:
                 raise DockerEngineError("the port is taken")
             await start(self, project, compose, env)
@@ -423,7 +423,7 @@ def test_when_docker_is_silent_after_that_nobody_says_that_the_old_version_runs(
         host.dies = {SECOND}
         start, silent = DockerEngine.deploy_stack, []
 
-        async def refuses(self, project, compose, env=None):
+        async def refuses(self, project, compose, env=None, **_):
             if project == "blog" and FIRST[:12] in compose:
                 silent.append(True)
                 raise DockerEngineError("Docker didn't answer in time")
@@ -455,7 +455,7 @@ def test_an_old_version_that_is_there_again_is_told_as_running(client, host, dis
         host.dies = {SECOND}
         start = DockerEngine.deploy_stack
 
-        async def complains(self, project, compose, env=None):
+        async def complains(self, project, compose, env=None, **_):
             await start(self, project, compose, env)
             if project == "blog" and FIRST[:12] in compose:
                 raise DockerEngineError("Docker didn't answer in time")

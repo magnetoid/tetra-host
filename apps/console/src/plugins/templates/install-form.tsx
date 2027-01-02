@@ -1,6 +1,5 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { useCallback, useRef, useState, type FormEvent } from "react"
 
 import { PlacePicker, type Place } from "@/components/project/place-picker"
@@ -11,11 +10,12 @@ import { Input } from "@/components/ui/input"
 import type { Environment } from "@/contract/projects"
 import type { AppInstalled } from "@/contract/templates"
 import { api } from "@/lib/api-client"
-import { projectLink } from "@/lib/project-link"
+
+import type { Begun } from "./install-progress"
 
 /** Name the app and say where it goes. */
 export function InstallForm({
-  slug, startName, title, projects, project, environments, env,
+  slug, startName, title, projects, project, environments, env, onBegun,
 }: {
   /** The template of the kind that is chosen. */
   slug: string
@@ -26,8 +26,8 @@ export function InstallForm({
   project?: string
   environments?: Environment[]
   env?: string
+  onBegun: (begun: Begun) => void
 }) {
-  const router = useRouter()
   const sending = useRef(false)
   const [place, setPlace] = useState<Place | null>(null)
   const [making, setMaking] = useState(!projects.length)
@@ -47,11 +47,12 @@ export function InstallForm({
     setBusy(true)
     setProblem(null)
     try {
-      const { placed_in } = await api<AppInstalled>("/apps/install", {
-        method: "POST",
-        body: { slug, name: name.trim(), domain: address.trim() || null, ...where },
+      const app = { slug, name: name.trim(), domain: address.trim() || null }
+      const answer = await api<AppInstalled>("/apps/install", { method: "POST", body: { ...app, wait: false, ...where } })
+      return onBegun({
+        app, answer,
+        ...(place && !making ? { project: place.project, env: place.environment.slug } : { project: answer.placed_in, env: "production" }),
       })
-      return router.push(place && !making ? projectLink(place.project, "overview", { env: place.environment.slug }) : projectLink(placed_in, "overview"))
     } catch (error) {
       setProblem(error)
     }

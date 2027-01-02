@@ -74,6 +74,8 @@ export type PluginManifest = {
   audience: "team" | "platform_admin"
   /** Core can't be switched off. */
   core: boolean
+  /** Off for everyone until a platform admin switches it on for the platform. */
+  starts_off: boolean
   /** What stops or goes on when it is switched off, shown before confirming. Empty when nothing does. */
   pauses: string
   contributes: Record<Place, Item[]>
@@ -101,7 +103,7 @@ export type Capabilities = {
 }
 
 /** One entry of `GET /plugins`. */
-export type PluginState = PluginManifest & {
+export type PluginState = Omit<PluginManifest, "starts_off"> & {
   enabled: boolean
   /** Off in the server's settings, so the panel can't switch it on. */
   locked: boolean

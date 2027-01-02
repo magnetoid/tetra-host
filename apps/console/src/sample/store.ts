@@ -14,7 +14,7 @@ import { sampleMail, type SampleMail } from "./mail"
 import { sampleAddons, type SampleAddons } from "./addons"
 import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
 import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
-import { STARTS_OFF } from "./manifests"
+import { MANIFESTS, STARTS_OFF } from "./manifests"
 import type { SampleDeployKey } from "./repositories"
 import type { StoredVolume } from "./volumes"
 
@@ -32,10 +32,12 @@ export type StoredDeployment = {
   startedAt: Date
   cancelledAt: Date | null
   /** What happens once enough time has passed. */
-  outcome: "ready" | "build_error" | "health_error" | "imported"
+  outcome: "ready" | "build_error" | "health_error" | "install_error" | "imported"
   timing: { code: number; build: number; health: number }
   /** The variables that it gave the app. Null when nobody knows, and not there while none of them were changed. */
   got?: string | null
+  /** An installation from the marketplace: the app's name there. `timing` is then of its download, start and check. */
+  installs?: string
   /** The repository it came from. Not there while that is the one in the app's settings. */
   repository?: string
 }
@@ -154,7 +156,7 @@ const database = (id: string, name: string, detail: string) => ({
 export function createStore(now: Date): Store {
   const store: Store = {
     off: new Set(STARTS_OFF),
-    offEverywhere: new Set(),
+    offEverywhere: new Set(MANIFESTS.filter((m) => m.starts_off).map((m) => m.key)),
     hiddenRepos: new Set(),
     pluginSettings: {},
     seen: null,

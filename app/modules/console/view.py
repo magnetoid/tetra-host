@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
 from app.models import Deployment
-from app.models.deployment import STATUS_ERROR, STATUS_READY
+from app.models.deployment import BUILDER_TEMPLATE, STATUS_ERROR, STATUS_READY
 from app.modules.console.state import how_parts_are
+from app.modules.deploys.steps import StepName
 from app.services.app_logs import Level
 from app.services.app_origin import Origin
 from app.services.build_diagnostics import analyze_build_log
@@ -24,7 +25,7 @@ class Out(BaseModel):
 
 
 class StepOut(Out):
-    name: Literal["code", "build", "health", "live"]
+    name: StepName
     state: Literal["done", "running", "failed", "waiting"]
     seconds: float | None
     # The line of the log it began at, counted from 0. None when it never began, or from before this was kept.
@@ -279,7 +280,17 @@ def view_parts(containers: Sequence[dict], *, runs: bool, pausing: bool = False)
     ]
 
 
+FROM_MARKETPLACE = "Installed from the marketplace"
 _TRY_AGAIN = "Try again, or look at the log."
+
+
+# Of an app from the marketplace, by the step that failed.
+_INSTALL_FAILED = {
+    "prepare": ("", _TRY_AGAIN),
+    "download": ("The app couldn't be downloaded.", "The end of the log says why. Often it works a few minutes later."),
+    "start": ("Docker couldn't start the app.", "The end of the log says why."),
+    "check": ("", "What it wrote last is at the end of the log."),
+}
 
 
 def failure_of(d: Deployment) -> FailureOut | None:
@@ -290,6 +301,9 @@ def failure_of(d: Deployment) -> FailureOut | None:
         # It has nothing to do with what the step is about.
         return FailureOut(title=d.error, advice=_TRY_AGAIN)
     failed = step.get("name")
+    if failed in _INSTALL_FAILED:
+        title, advice = _INSTALL_FAILED[failed]
+        return FailureOut(title=title or d.error, advice=advice)
     if failed == "health":
         return FailureOut(
             title=d.error, advice="Check that the app starts, and that it listens on the port it is given."
@@ -313,7 +327,7 @@ def view_deployment(d: Deployment, *, can_roll_back: bool, whole: bool = False) 
         app=d.project,
         kind=d.kind,
         status=d.status,
-        message=d.commit_message or None,
+        message=d.commit_message or (FROM_MARKETPLACE if d.builder == BUILDER_TEMPLATE else None),
         author=d.started_by or d.commit_author or None,
         branch=d.ref if d.git_url else "",
         commit=d.commit,

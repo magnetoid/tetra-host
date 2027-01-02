@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.models import AdminUser, PreviewEnv, TenantResource, WorkspaceApp
 from app.models.deployment import (
+    BUILDER_TEMPLATE,
     KIND_DEPLOYMENT,
     KIND_MADE_LIVE,
     KIND_ROLLBACK,
@@ -168,6 +169,10 @@ class DeploysService:
             deployment = await session.get(Deployment, deployment_id)
             if deployment is None or deployment.tenant_id != (tenant_id or ""):
                 raise DockerEngineError(message="Deployment not found.", code=404)
+            if deployment.builder == BUILDER_TEMPLATE and deployment.status not in running.TERMINAL_STATES:
+                raise DockerEngineError(
+                    message="An installation can't be cancelled. Remove the app when it is done.", code=409
+                )
             if deployment.status in running.TERMINAL_STATES:
                 raise DockerEngineError(
                     message=f"Deployment already finished ({deployment.status}).", code=409

@@ -7,6 +7,7 @@ from app.services.docker_engine import (
     DockerEngine,
     DockerEngineError,
     Mount,
+    Standing,
     _parse_json_objects,
     sanitize_project_name,
 )
@@ -803,3 +804,66 @@ def test_the_labels_of_an_image_are_read_from_its_configuration():
     said = _server("", "", {"image": '{"Labels":{"tetra_1":"http://other.example"}}\n'})
     assert asyncio.run(LABELS_OF(said, "blog:1")) == {"tetra_1": "http://other.example"}
     assert asyncio.run(LABELS_OF(_server("", "", {"image": '{"Labels":null}'}), "blog:1")) == {}
+
+
+def test_images_are_pulled_and_a_stack_is_started_line_by_line():
+    asked, heard = [], []
+
+    async def by_line(argv, stdin, env, on_line):
+        asked.append((argv[4:], stdin, env))
+        await on_line(f"line {len(asked)}")
+        return 0, ""
+
+    async def on_line(line):
+        heard.append(line)
+
+    engine = DockerEngine(runner=_engine(None)._run, line_runner=by_line)
+    asyncio.run(engine.pull_images("blog", "services: {}", {"A": "1"}, on_line))
+    asyncio.run(engine.deploy_stack("blog", "services: {}", {"A": "1"}, on_line=on_line))
+    file = ["-f", "-", "--env-file", "/dev/null"]
+    assert asked == [
+        ([*file, "pull", "--policy", "missing"], "services: {}", {"A": "1"}),
+        ([*file, "up", "-d", "--remove-orphans"], "services: {}", {"A": "1"}),
+    ]
+    assert heard == ["line 1", "line 2"]
+
+
+def test_a_command_that_fails_is_named_by_its_last_line():
+    async def by_line(argv, stdin, env, on_line):
+        return 1, " web Pulling \nError response from daemon: no such image\n\n"
+
+    async def nothing(line): ...
+
+    with pytest.raises(DockerEngineError) as error:
+        asyncio.run(DockerEngine(line_runner=by_line).pull_images("blog", "{}", {}, nothing))
+    assert (error.value.code, error.value.message) == (
+        502, "Error response from daemon: no such image (docker exit 1)",
+    )
+
+
+def test_how_a_stack_stands():
+    def one(name, once="False", **state):
+        return {
+            "Id": f"id-{name}", "RestartCount": 2, "State": {"Status": "running", "ExitCode": 0} | state,
+            "Config": {"Labels": {"com.docker.compose.service": name, "com.docker.compose.oneoff": once}},
+        }
+
+    async def runner(argv, stdin, env):
+        if "ps" in argv:
+            return 0, '[{"ID": "a"}, {"ID": "b"}, {"ID": "c"}]', ""
+        assert argv[1:] == ["inspect", "a", "b", "c"]
+        return 0, json.dumps([
+            one("web", Health={"Status": "starting"}), one("db", Status="restarting", ExitCode=1), one("web", once="True"),
+        ]), ""
+
+    assert asyncio.run(_engine(runner).how_it_stands("blog")) == [
+        Standing("id-db", "db", "restarting", 1, 2), Standing("id-web", "web", "running", 0, 2, "starting"),
+    ]
+
+
+def test_the_last_lines_of_a_container_with_its_errors():
+    async def runner(argv, stdin, env):
+        assert argv[1:] == ["logs", "--tail", "2", "c1"]
+        return 0, "a\nb\n", "c\n"
+
+    assert asyncio.run(_engine(runner).last_lines("c1", 2)) == ["b", "c"]

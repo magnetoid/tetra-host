@@ -81,12 +81,12 @@ def _of_an_app(place: str) -> list[tuple[str, bool]]:
 
 def test_what_the_page_of_an_app_has():
     assert _of_an_app("app_tabs") == [
-        ("core.overview", False), ("core.deployments", True), ("core.logs", False), ("domains.domains", False),
+        ("core.overview", False), ("core.deployments", False), ("core.logs", False), ("domains.domains", False),
         ("core.variables", False), ("core.settings", False),
     ]
     assert _of_an_app("app_settings") == [
         ("core.git", True), ("core.build", True), ("core.health-check", True), ("core.volumes", False),
-        ("backups.backups", False), ("core.remove", False),
+        ("backups.backups", False), ("core.remove", False), ("previews.wordpress", False),
     ]
     assert _of_an_app("app_cards") == [("errors.errors", False)]
 
@@ -116,7 +116,7 @@ def test_plugins_cannot_need_each_other_in_a_circle():
 def test_switchable_plugins():
     assert {m.key for m in registry.switchable()} == {
         "backups", "databases", "analytics", "errors", "uptime", "cron", "templates",
-        "storage", "security", "ai", "addons", "usage", "importers", "mcp",
+        "storage", "security", "ai", "addons", "usage", "importers", "mcp", "previews",
     }
 
 

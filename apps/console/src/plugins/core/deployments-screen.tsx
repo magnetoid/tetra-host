@@ -22,7 +22,7 @@ export async function DeploymentsScreen({ project, service, searchParams }: AppS
     return (
       <Empty
         icon={Rocket} title="Nothing deployed yet"
-        action={canDeploy && <DeployButton project={slug} env={env} app={service.name} label="Deploy" />}
+        action={canDeploy && service.origin === "git" && <DeployButton project={slug} env={env} app={service.name} label="Deploy" />}
       >
         The first deployment puts {service.name} online.
       </Empty>
@@ -46,6 +46,7 @@ export async function DeploymentsScreen({ project, service, searchParams }: AppS
       deployments={deployments}
       chosen={chosen}
       canDeploy={canDeploy}
+      origin={service.origin}
     />
   )
 }

@@ -370,18 +370,8 @@ class DeploymentWork:
                 logger.warning("'%s' couldn't be started again: %s", project, exc)
             raise
 
-    async def _set(self, deployment_id: str, log: list[str], *, status: str | None = None, **fields) -> None:
-        if running.panel_stops():
-            return
-        async with session_scope() as session:
-            deployment = await session.get(Deployment, deployment_id)
-            if deployment is None:
-                return
-            if status:
-                deployment.status = status
-            for key, value in fields.items():
-                setattr(deployment, key, value)
-            deployment.log = "\n".join(log)
+    async def _set(self, deployment_id: str, log: list[str], **fields) -> None:
+        await running.write_down(deployment_id, log, **fields)
 
     async def _notify_deploy(
         self, tenant_id: str | None, project: str, deployment_id: str, event: str,

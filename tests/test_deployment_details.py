@@ -537,7 +537,7 @@ def test_an_app_removed_during_a_deployment_stays_removed(client, host, monkeypa
         reached, go = asyncio.Event(), asyncio.Event()
         start = DockerEngine.deploy_stack
 
-        async def slow(self, project, compose, env=None):
+        async def slow(self, project, compose, env=None, **_):
             if (moment == "check" and project != "blog") or (moment == "replace" and project == "blog"):
                 reached.set()
                 await go.wait()
