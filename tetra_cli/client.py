@@ -963,6 +963,13 @@ class TetraClient:
     def panel_mail_log(self) -> Any:
         return self._request("GET", "/admin/mail/messages")
 
+    def github(self) -> Any:
+        """The accounts at GitHub that the team connected, and their apps."""
+        return self._request("GET", "/github")
+
+    def github_disconnect(self, connection_id: str) -> Any:
+        return self._request("DELETE", f"/github/connections/{connection_id}")
+
     def account_cancel_link(self, slug: str, invite_id: str) -> Any:
         return self._request("DELETE", f"/admin/accounts/{slug}/invites/{invite_id}")
 
