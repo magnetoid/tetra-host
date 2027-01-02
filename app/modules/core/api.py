@@ -44,6 +44,7 @@ class PluginItemOut(BaseModel):
     for_git_apps: bool
     kind: str
     in_project: str
+    for_limited: str
 
 
 class PluginItemsOut(BaseModel):

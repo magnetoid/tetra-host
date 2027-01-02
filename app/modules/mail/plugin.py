@@ -10,9 +10,9 @@ plugin = Plugin(
         "mail", "Mail", "Mailboxes and forwarding on your domains",
         core=True,
         contributes=Contributes(
-            project_tabs=(Item("mail.mail", "Mail", 57, for_limited=True),),
-            overview_services=(Item("mail.mail", "Mail", 10, for_limited=True),),
-            domain_tabs=(Item("mail.mail", "Mail", 30, for_limited=True),),
+            project_tabs=(Item("mail.mail", "Mail", 57, for_limited="mail"),),
+            overview_services=(Item("mail.mail", "Mail", 10, for_limited="mail"),),
+            domain_tabs=(Item("mail.mail", "Mail", 30),),
             new_items=(
                 Item(
                     "mail.mailbox", "Mailbox", 30, "Create an address on your domain",

@@ -1,5 +1,7 @@
 """What `/api/v1/sso` takes and answers."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -13,6 +15,8 @@ class SSOConfigResponse(BaseModel):
     has_secret: bool = False
     allowed_domains: str = ""
     default_role: str = "member"
+    # What new members reach: "all", or "chosen", which is nothing until an owner gives them projects.
+    new_people_reach: str = "chosen"
 
 
 class SSOConfigRequest(BaseModel):
@@ -24,6 +28,8 @@ class SSOConfigRequest(BaseModel):
     default_role: str = "member"
     provider_label: str = Field("OpenID Connect", max_length=80)
     enabled: bool = False
+    # Without it: as it was, and "chosen" when it is set up now.
+    new_people_reach: Literal["all", "chosen"] | None = None
 
 
 class SSOAuthorizeResponse(BaseModel):

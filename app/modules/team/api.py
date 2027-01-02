@@ -10,11 +10,13 @@ from app.db import DB_SESSION
 from app.models import AdminUser, Tenant
 from app.models.admin import ROLE_OWNER, ROLE_PLATFORM_ADMIN
 from app.models.api_token import KIND_MCP
+from app.modules.team.reach import ProjectToGive, ReachIn, ReachOut, TeamReach, in_words
 from app.modules.team.schemas import (
     AcceptInviteRequest,
     InviteCreateRequest,
     InviteCreateResponse,
     InvitePreviewResponse,
+    ReachChangeResponse,
     RoleChangeRequest,
     TeamInviteSummary,
     TeamMemberSummary,
@@ -28,7 +30,7 @@ from app.services.sign_in_limits import SignInLimits
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
 
-def _team_member_summary(m: AdminUser, ai_apps: int = 0) -> TeamMemberSummary:
+def _team_member_summary(m: AdminUser, ai_apps: int = 0, reach: ReachOut | None = None) -> TeamMemberSummary:
     return TeamMemberSummary(
         id=m.id,
         email=m.email,
@@ -39,10 +41,11 @@ def _team_member_summary(m: AdminUser, ai_apps: int = 0) -> TeamMemberSummary:
         created_at=when(m.created_at),
         photo=m.photo or "",
         ai_apps=ai_apps,
+        reach=reach,
     )
 
 
-def _team_invite_summary(i) -> TeamInviteSummary:
+def _team_invite_summary(i, reach: ReachOut | None = None) -> TeamInviteSummary:
     return TeamInviteSummary(
         id=i.id,
         email=i.email,
@@ -50,7 +53,13 @@ def _team_invite_summary(i) -> TeamInviteSummary:
         status=i.status,
         created_at=when(i.created_at),
         expires_at=when(i.expires_at),
+        reach=reach,
     )
+
+
+def _say_written_down(session: AsyncSession, admin: AdminUser, reaches: TeamReach) -> None:
+    for project, domain in reaches.written_down:
+        record(session, admin, "mail.project_add", f"{admin.tenant_id}/{project}", domain)
 
 
 @router.get("/team", response_model=TeamResponse)
@@ -62,11 +71,18 @@ async def api_team(
     members = await service.list_members(current_admin.tenant_id)
     invites = await service.list_invites(current_admin.tenant_id)
     ai_apps: dict[str, int] = {}
+    reach: dict[str, ReachOut] = {}
+    invited: dict[str, ReachOut] = {}
+    projects: list[ProjectToGive] = []
     if current_admin.role in {ROLE_OWNER, ROLE_PLATFORM_ADMIN}:
         ai_apps = await ApiTokenService(session, KIND_MCP).count_by_person(current_admin.tenant_id)
+        reaches = TeamReach(session, current_admin.tenant_id)
+        reach, invited = await reaches.of(members), await reaches.invited(invites)
+        projects = await reaches.to_give()
     return TeamResponse(
-        members=[_team_member_summary(m, ai_apps.get(m.id, 0)) for m in members],
-        invites=[_team_invite_summary(i) for i in invites],
+        members=[_team_member_summary(m, ai_apps.get(m.id, 0), reach.get(m.id)) for m in members],
+        invites=[_team_invite_summary(i, invited.get(i.id)) for i in invites],
+        projects=projects,
     )
 
 
@@ -76,17 +92,21 @@ async def api_create_invite(
     session: AsyncSession = DB_SESSION,
     current_admin: AdminUser = Depends(require_tenant_owner),
 ) -> InviteCreateResponse:
-    team = TeamService(session)
+    team, reaches = TeamService(session), TeamReach(session, current_admin.tenant_id)
+    kept = await reaches.to_keep(payload.role.strip().lower(), payload.reach) if payload.reach else ""
     invite, raw_token = await team.create_invite(
-        current_admin.tenant_id, current_admin, payload.email, payload.role
+        current_admin.tenant_id, current_admin, payload.email, payload.role, reach=kept
     )
-    record(session, current_admin, "team.invite", invite.email, invite.role)
+    reach = (await reaches.invited([invite]))[invite.id]
+    what = f"{invite.role}, {in_words(reach)}" if kept else invite.role
+    record(session, current_admin, "team.invite", invite.email, what)
+    _say_written_down(session, current_admin, reaches)
     # Saved now: the session commits only after the answer has gone out, and the link may be used
     # at once.
     await session.commit()
     # Relative path — the console prepends its own origin to build the share URL.
     return InviteCreateResponse(
-        invite=_team_invite_summary(invite),
+        invite=_team_invite_summary(invite, reach),
         token=raw_token,
         accept_url=f"/auth/accept-invite?token={raw_token}",
         emailed=team.emailed,
@@ -115,7 +135,26 @@ async def api_change_member_role(
         current_admin.tenant_id, member_id, payload.role
     )
     record(session, current_admin, "team.role", member.email, member.role)
-    return _team_member_summary(member)
+    reach = await TeamReach(session, current_admin.tenant_id).of([member])
+    return _team_member_summary(member, reach=reach[member.id])
+
+
+@router.put("/team/members/{member_id}/reach", response_model=ReachChangeResponse)
+async def api_change_member_reach(
+    member_id: str,
+    payload: ReachIn,
+    session: AsyncSession = DB_SESSION,
+    current_admin: AdminUser = Depends(require_tenant_owner),
+) -> ReachChangeResponse:
+    """What a member can reach from now on: everything, or only some projects."""
+    reaches = TeamReach(session, current_admin.tenant_id)
+    member, pushes_off, pushes_unknown = await reaches.give(member_id, payload)
+    reach = (await reaches.of([member]))[member.id]
+    record(session, current_admin, "team.reach", member.email, in_words(reach))
+    _say_written_down(session, current_admin, reaches)
+    return ReachChangeResponse(
+        member=_team_member_summary(member, reach=reach), pushes_off=pushes_off, pushes_unknown=pushes_unknown
+    )
 
 
 @router.delete("/team/members/{member_id}", response_model=TeamMemberSummary)

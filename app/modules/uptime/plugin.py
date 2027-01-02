@@ -9,7 +9,7 @@ plugin = Plugin(
         "uptime", "Uptime", "Checks your sites and alerts you when one is down",
         pauses="Checks and alerts stop until you switch it on again.",
         contributes=Contributes(
-            overview_cards=(Item("uptime.uptime", "Uptime", 20, for_limited=True),),
+            overview_cards=(Item("uptime.uptime", "Uptime", 20, for_limited="look"),),
             project_settings=(Item("uptime.alerts", "Uptime", 60),),
             # The team's checks of no project, made before projects had them.
             team_settings=(Item("uptime.uptime", "Uptime", 50),),

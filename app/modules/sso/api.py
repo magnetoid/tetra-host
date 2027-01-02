@@ -32,6 +32,7 @@ def _sso_config_response(config) -> SSOConfigResponse:
         has_secret=bool(config.client_secret_enc),
         allowed_domains=config.allowed_domains,
         default_role=config.default_role,
+        new_people_reach=config.new_people_reach,
     )
 
 
@@ -59,6 +60,7 @@ async def api_put_sso(
         default_role=payload.default_role,
         provider_label=payload.provider_label,
         enabled=payload.enabled,
+        new_people_reach=payload.new_people_reach,
     )
     return _sso_config_response(config)
 

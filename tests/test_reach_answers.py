@@ -79,6 +79,8 @@ def test_no_answer_names_what_they_dont_have(client, team):
         if "mail" not in operation:
             text = text.replace(f"www.{NOWHERE}", "")  # An address of Shop's own app.
         # Who deployed something in their project is part of it. Addresses of people aren't.
+        # Every app of these tests comes from the same repository, Shop's too.
+        text = text.replace("github.com/example/blog.git", "")
         for mark in ("blog", NOWHERE, "owner@acme", "admin@acme"):
             assert mark.lower() not in text.lower(), (operation, mark, text)
     # The same is found when everything is asked for, so the marks are where they should be.
@@ -198,7 +200,6 @@ def test_the_menu_has_only_what_works(client):
         "app_tabs": ["core.overview", "core.deployments", "core.logs", "domains.domains", "core.variables"],
         "app_cards": ["errors.errors"],
         "use_cards": ["usage.usage"],
-        "domain_tabs": ["mail.mail"],
         "account_sections": ["core.profile", "mcp.ai-apps"],
     }
     owner = client.get(f"{API}/meta/capabilities", headers=people.owner).json()

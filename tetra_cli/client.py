@@ -242,8 +242,13 @@ class TetraClient:
     def team(self) -> Any:
         return self._request("GET", "/team")
 
-    def team_invite(self, email: str, role: str = "member") -> Any:
-        return self._request("POST", "/team/invites", json_body={"email": email, "role": role})
+    def team_invite(self, email: str, role: str = "member", reach: dict | None = None) -> Any:
+        body = {"email": email, "role": role} | ({"reach": reach} if reach else {})
+        return self._request("POST", "/team/invites", json_body=body)
+
+    def team_reach(self, member_id: str, reach: dict) -> Any:
+        """What a member can reach: everything, or only some projects."""
+        return self._request("PUT", f"/team/members/{member_id}/reach", json_body=reach)
 
     def team_revoke(self, invite_id: str) -> Any:
         return self._request("DELETE", f"/team/invites/{invite_id}")

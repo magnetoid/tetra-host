@@ -8,8 +8,8 @@ plugin = Plugin(
         "analytics", "Analytics", "Requests, visitors and top pages, counted from the server's log",
         contributes=Contributes(
             menu=(Item("analytics.analytics", "Analytics", 25),),
-            project_tabs=(Item("analytics.analytics", "Analytics", 40, for_limited=True),),
-            overview_cards=(Item("analytics.visitors", "Visitors", 10, for_limited=True),),
+            project_tabs=(Item("analytics.analytics", "Analytics", 40, for_limited="look"),),
+            overview_cards=(Item("analytics.visitors", "Visitors", 10, for_limited="look"),),
             project_numbers=(Item("analytics.visitors", "Visitors", 10),),
         ),
         settings=(

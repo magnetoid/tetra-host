@@ -1,7 +1,10 @@
 """What somebody who was given only some projects can open: what has a rule, and only for those projects."""
 
 import json
+import os
 import re
+from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
@@ -46,6 +49,7 @@ CLOSED = [
     r"\w+ /(admin|platform|tenants|tenant-admins|tenant-resources|plans|plugins|infra|importers)(/|$)",
     r"GET /audit/export\.csv$",
 ]
+CONSOLE_COPY = Path(__file__).parents[1] / "apps/console/src/sample/reach-rules.json"
 CLOSED_OPERATIONS = [o for o in operations() if o not in RULES and not any(re.match(p, o) for p in PUBLIC)]
 
 
@@ -247,3 +251,14 @@ def test_taking_a_project_away_works_at_once(client, team):
 def test_signing_in_is_checked_first(client):
     assert client.get(f"{API}/apps").status_code == 401
     assert deps.AI_APP  # The mark that only the panel itself sets.
+
+
+def test_the_console_reads_these_rules():
+    """Its sample data refuses what the panel refuses, so a button that leads nowhere is found without a server.
+
+    After an intended change: UPDATE_SNAPSHOTS=1 pytest tests/test_reach_rules.py
+    """
+    current = {operation: asdict(rule) for operation, rule in RULES.items()}
+    if os.environ.get("UPDATE_SNAPSHOTS"):
+        CONSOLE_COPY.write_text(json.dumps(current, indent=2) + "\n")
+    assert json.loads(CONSOLE_COPY.read_text()) == current

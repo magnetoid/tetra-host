@@ -27,12 +27,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.models import AdminUser, Tenant, TenantSSOConfig
+from app.models.admin import REACH_ALL
+from app.models.team import ROLE_MEMBER
 from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
+from app.modules.team.service import TeamService
 from app.services import secrets as secret_box
 from app.services.audit import record
 from app.services.http import ProviderAPIError, request_json
+from app.services.reach_given import set_as_invited, set_reach
 from app.services.refusals import Refused
+from app.times import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +77,7 @@ class SSOService:
         default_role: str,
         provider_label: str,
         enabled: bool,
+        new_people_reach: str | None = None,
     ) -> TenantSSOConfig:
         issuer = (issuer or "").strip().rstrip("/")
         if enabled and (not issuer or not client_id):
@@ -94,6 +100,8 @@ class SSOService:
         config.default_role = default_role
         config.provider_label = (provider_label or "OpenID Connect").strip()
         config.enabled = enabled
+        if new_people_reach is not None:
+            config.new_people_reach = new_people_reach
         state = "on" if enabled else "off"
         record(self.session, by, "sso.update", config.provider_label, ", ".join(filter(None, (state, issuer))))
         await self.session.flush()
@@ -258,6 +266,9 @@ class SSOService:
         if self.auth.is_reserved_email(email):
             raise SSOError("That email is already registered to another workspace.", status_code=409)
 
+        # Who was invited has what the invitation says, whichever way they come.
+        invite = await TeamService(self.session).invitation_for(tenant.id, email)
+        role = invite.role if invite else config.default_role
         # JIT provision. SSO users have no usable password (random hash); they can
         # only sign in through the IdP.
         admin = AdminUser(
@@ -267,13 +278,20 @@ class SSOService:
             password_hash=self.auth.hash_password(secretslib.token_urlsafe(32)),
             has_password=False,
             is_active=True,
-            role=config.default_role,
+            role=role,
         )
         self.session.add(admin)
+        await self.session.flush()
+        if invite is not None:
+            invite.accepted_admin_id, invite.accepted_at = admin.id, utc_now()
+            await set_as_invited(self.session, admin, invite)
+        else:
+            gets_all = role != ROLE_MEMBER or config.new_people_reach == REACH_ALL
+            await set_reach(self.session, admin, everything=gets_all)
         record(self.session, admin, "team.join", email, f"{admin.role}, team sign-in")
         await self.session.flush()
         logger.info(
             "SSO member %s provisioned in tenant %s (role %s)",
-            admin.id, tenant.id, config.default_role,
+            admin.id, tenant.id, role,
         )
         return await self.auth.get_admin_by_id(admin.id)

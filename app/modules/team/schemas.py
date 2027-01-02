@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.modules.team.reach import ProjectToGive, ReachIn, ReachOut
+
 
 class TeamMemberSummary(BaseModel):
     id: str
@@ -14,6 +16,8 @@ class TeamMemberSummary(BaseModel):
     photo: str = ""
     # How many AI apps they have connected. Only told to those who can disconnect them.
     ai_apps: int = 0
+    # What they can reach. Only told to owners.
+    reach: ReachOut | None = None
 
 
 class TeamInviteSummary(BaseModel):
@@ -23,16 +27,21 @@ class TeamInviteSummary(BaseModel):
     status: str
     created_at: str = ""
     expires_at: str = ""
+    reach: ReachOut | None = None
 
 
 class TeamResponse(BaseModel):
     members: list[TeamMemberSummary]
     invites: list[TeamInviteSummary]
+    # What a member can be given. Only told to owners.
+    projects: list[ProjectToGive] = []
 
 
 class InviteCreateRequest(BaseModel):
     email: str = Field(..., max_length=254)
     role: str = "member"
+    # Without it: everything.
+    reach: ReachIn | None = None
 
 
 class InviteCreateResponse(BaseModel):
@@ -58,3 +67,11 @@ class AcceptInviteRequest(BaseModel):
 
 class RoleChangeRequest(BaseModel):
     role: str
+
+
+class ReachChangeResponse(BaseModel):
+    member: TeamMemberSummary
+    # Apps that a push no longer deploys, because this person had set that up.
+    pushes_off: list[str]
+    # Those that a push deploys, set up before the panel kept by whom.
+    pushes_unknown: list[str]
