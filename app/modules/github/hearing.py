@@ -70,7 +70,9 @@ async def signed_by_github(session: AsyncSession, body: bytes, signature: str | 
     if not verify_signature(decrypt(row.webhook_secret_enc), body, signature):
         raise Refused("Invalid signature.", 401)
     await session.execute(
-        update(GitHubAppSetup).values(heard_at=utc_now()).execution_options(synchronize_session=False)
+        # GitHub found the panel, so it knows this address.
+        update(GitHubAppSetup).values(heard_at=utc_now(), base_url=get_settings().base_url)
+        .execution_options(synchronize_session=False)
     )
 
 

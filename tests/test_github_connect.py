@@ -198,7 +198,7 @@ def test_signing_in_comes_first(client, ready, github):
     assert address.startswith("https://github.com/login/oauth/authorize?")
     assert said["client_id"] == "Iv1.abc" and said["code_challenge_method"] == "S256"
     assert said["redirect_uri"] == "https://console.example/auth/github/callback"
-    assert connect_by(client, ready.owner, github, backTo="/new").json() == {"backTo": "/new", "install": ""}
+    assert connect_by(client, ready.owner, github, backTo="/new").json() == {"backTo": "/new", "install": "", "nothing": False}
     assert names(client, ready.owner) == ["acme/shop"]
     assert github.given_back == ["ghu_ada"]
 
@@ -212,14 +212,14 @@ def test_without_anything_to_read_people_go_on_to_choose(client, ready, github):
     back = client.post(
         f"{TEAM}/connect/finish", headers=ready.owner, json={"code": "good", "state": state_of(went_on["install"])}
     )
-    assert back.json() == {"backTo": "/new", "install": ""} and names(client, ready.owner) == ["acme/shop"]
+    assert back.json() == {"backTo": "/new", "install": "", "nothing": False} and names(client, ready.owner) == ["acme/shop"]
     exchanged = [parse_qs(r.content.decode()) for r in github.asked if r.url.path.endswith("access_token")]
     assert ["code_verifier" in one for one in exchanged] == [True, False]
 
 
 def test_somebody_who_gives_nothing_isnt_sent_round_and_round(client, ready, github):
     answer = connect_by(client, ready.owner, github, "eve", choose=True)
-    assert answer.status_code == 409 and "administer" in answer.json()["detail"]
+    assert answer.status_code == 200 and answer.json() == {"backTo": "/", "install": "", "nothing": True}
     assert saved(GitHubConnection) == saved(GitHubRepository) == []
 
 
@@ -282,6 +282,15 @@ def test_a_key_cant_go_to_github(client, ready):
     who = {"Authorization": f"Bearer {key['token']}"}
     assert client.get(TEAM, headers=who).status_code == 200
     assert client.post(f"{TEAM}/connect", headers=who, json={}).status_code == 403
+
+
+def test_a_key_can_end_a_connection_as_tetra_does(client, ready, github):
+    connect_by(client, ready.owner, github)
+    key = client.post("/api/v1/account/tokens", headers=ready.owner, json={"name": "x", "scope": "full"}).json()
+    who = {"Authorization": f"Bearer {key['token']}"}
+    (shown,) = client.get(TEAM, headers=who).json()["connections"]
+    assert client.delete(f"{TEAM}/connections/{shown['id']}", headers=who).status_code == 204
+    assert client.get(TEAM, headers=who).json()["connections"] == []
 
 
 def test_before_the_setup(client, people):

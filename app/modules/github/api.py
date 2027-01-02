@@ -101,9 +101,11 @@ async def api_github_repositories(
     "/github/connections/{connection_id}", status_code=204, response_class=Response, dependencies=_MANAGER
 )
 async def api_github_disconnect(
-    connection_id: str, who: Traveller = Depends(traveller), session: AsyncSession = DB_SESSION
+    connection_id: str, person: AdminUser = Depends(get_current_api_admin),
+    session: AsyncSession = DB_SESSION,
 ) -> Response:
-    await connecting.disconnect(session, who, connection_id)
+    """Also with an API key, as `tetra` has one: it only takes access away."""
+    await connecting.disconnect(session, person, connection_id)
     return Response(status_code=204)
 
 

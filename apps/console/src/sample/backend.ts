@@ -10,6 +10,7 @@ import { VARIABLE_NAME } from "@/lib/parse-variables"
 import { ok, refuse, type Answer } from "./answer"
 import { mailReady, panelMail } from "./panel-mail"
 import { canCancel, canRollBackTo, isRunning, liveVersions, viewDeployment } from "./deployments"
+import { appOnGitHub, github } from "./github"
 import { adminBackups, backups } from "./backups"
 import { adoptSchedule, databases, forgetDatabase } from "./databases"
 import { domains, projectDns, projectDomains } from "./domains"
@@ -485,6 +486,8 @@ export function handle(store: Store, method: string, path: string, body: unknown
 
   const mailed = panelMail(store, method, parts, data, now)
   if (mailed) return mailed
+  const atGitHub = github(store, method, parts, query, data, now, (into, from, env) => addApp(store, into, from, env, now))
+  if (atGitHub) return atGitHub
   const joined = newcomers(store.team, method, parts, query, data)
   if (joined) return joined
   const me = store.team.members.find((m) => m.email === PERSON.email)
@@ -613,6 +616,9 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("POST console/projects/*/deployments/*/*")) return deploymentAction(store, project, parts[4], parts[5], now)
   if (at("POST console/projects/*/deploy")) return deploy(store, project, data, now)
   if (at("POST console/projects/*/make-live")) return makeLive(store, project, String(data.env ?? ""), now)
+  if (["GET", "PUT", "DELETE"].some((verb) => at(`${verb} console/projects/*/github`))) {
+    return appOnGitHub(store, project, method, query("app") ?? project.mainApp ?? "", data)
+  }
   if (at("POST console/projects/*/settings/git/pushes") || at("DELETE console/projects/*/settings/git/pushes")) {
     const app = query("app") ?? project.mainApp ?? ""
     const git = project.settings[`git:${app}`]

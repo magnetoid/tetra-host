@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.models import PreviewEnv, Tenant
-from app.models.github import GitHubConnection, GitHubDelivery, GitHubRepository
+from app.models.github import GitHubAppSetup, GitHubConnection, GitHubDelivery, GitHubRepository
 from tests.deploy_fakes import host  # noqa: F401 (a fixture)
 from tests.github_fakes import connect_by
 from tests.github_shop import A, B, C, Shop, do, one
@@ -201,3 +201,18 @@ def test_github_was_heard(shop):
     assert shop.call("GET", "/admin/github", who=shop.people.platform).json()["heardAt"] is None
     shop.send("ping", {})
     assert shop.call("GET", "/admin/github", who=shop.people.platform).json()["heardAt"]
+
+
+def test_a_moved_panel_says_so_until_github_finds_it(shop):
+    def moved() -> bool:
+        return shop.call("GET", "/admin/github", who=shop.people.platform).json()["moved"]
+
+    assert not moved()
+    do(update(GitHubAppSetup).values(base_url="https://old.example", console_url="https://old.example"))
+    shop.send("ping", {}, secret="wrong")
+    assert moved()
+    # Its addresses were changed at GitHub: messages arrive, and people come back.
+    shop.send("ping", {})
+    assert moved()
+    assert connect_by(shop.client, shop.people.owner, shop.github).status_code == 200
+    assert not moved()

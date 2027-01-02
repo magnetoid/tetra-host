@@ -12,13 +12,20 @@ from secrets import token_urlsafe
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models.github import TRIP_CONNECT, GitHubConnection, GitHubLink, GitHubRepository
+from app.models import AdminUser
+from app.models.github import (
+    TRIP_CONNECT,
+    GitHubAppSetup,
+    GitHubConnection,
+    GitHubLink,
+    GitHubRepository,
+)
 from app.modules.github import trips
 from app.modules.github.schemas import (
     ConnectedOut,
@@ -39,10 +46,6 @@ from app.times import aware, utc_now
 # So long a proof is good for making a new app. Apps that are there go on.
 FRESH = timedelta(days=7)
 _PAGE = 30
-NOTHING_YET = (
-    "GitHub gave the panel no repository that you administer. If the account belongs to a company, "
-    "an owner there has to allow it, and then you connect again."
-)
 
 
 def _within_the_console(path: str) -> str:
@@ -83,7 +86,7 @@ async def finish(session: AsyncSession, who: Traveller, code: str, state: str) -
     if not theirs:
         if trip.verifier_enc:  # They only signed in so far.
             return ConnectedOut(back_to="", install=await _way_to_choose(row.slug, who, trip.back_to))
-        raise Refused(NOTHING_YET, 409)
+        return ConnectedOut(back_to=trip.back_to, nothing=True)
     await _keep(who, login, theirs)
     return ConnectedOut(back_to=trip.back_to)
 
@@ -105,6 +108,8 @@ async def _keep(who: Traveller, login: str, found: list[Installation]) -> None:
              "default_branch": repository.default_branch[:255], "pushed_at": repository.pushed_at, "proven_at": now}
             for one in found for repository in one.repositories
         ], ["tenant_id", "repository_id"])
+        # They came back, so GitHub knows the console's address.
+        await session.execute(update(GitHubAppSetup).values(console_url=get_settings().console_url))
         counted = await _proofs(session, team)
         await save(GitHubConnection, [
             {"id": str(uuid4()), "tenant_id": team, "installation_id": one.id, "account": one.account[:100],
@@ -195,10 +200,10 @@ async def repositories(session: AsyncSession, team: str, search: str, page: int)
     ])
 
 
-async def disconnect(session: AsyncSession, who: Traveller, connection_id: str) -> None:
+async def disconnect(session: AsyncSession, person: AdminUser, connection_id: str) -> None:
     """Only for this team. At GitHub nothing changes, because other teams may have the same account,
     and the apps go on running. They say why at the next deployment."""
-    team = who.person.tenant_id or ""
+    team = person.tenant_id or ""
     row = await session.scalar(
         select(GitHubConnection).where(GitHubConnection.id == connection_id, GitHubConnection.tenant_id == team)
     )
@@ -209,4 +214,4 @@ async def disconnect(session: AsyncSession, who: Traveller, connection_id: str) 
             delete(model).where(model.tenant_id == team, model.installation_id == row.installation_id)
             .execution_options(synchronize_session=False)
         )
-    record(session, who.person, "github_app.disconnect", row.account)
+    record(session, person, "github_app.disconnect", row.account)

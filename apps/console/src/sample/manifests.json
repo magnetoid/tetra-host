@@ -204,6 +204,8 @@
       ],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -371,6 +373,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [
         {
@@ -470,6 +474,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [
         {
@@ -535,6 +541,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -586,6 +594,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -680,6 +690,8 @@
       ],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -753,6 +765,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [
         {
           "id": "analytics.visitors",
@@ -853,6 +867,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -932,6 +948,8 @@
         }
       ],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -972,6 +990,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1047,6 +1067,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1109,6 +1131,8 @@
           "in_project": ""
         }
       ],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [
         {
           "id": "usage.memory",
@@ -1192,6 +1216,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1258,6 +1284,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1298,6 +1326,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1364,6 +1394,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [
@@ -1404,6 +1436,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1433,6 +1467,8 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [],
+      "git_settings": [],
       "project_numbers": [],
       "domain_tabs": [],
       "team_settings": [],
@@ -1493,10 +1529,56 @@
       "app_settings": [],
       "app_cards": [],
       "use_cards": [],
+      "git_sources": [
+        {
+          "id": "github.repositories",
+          "label": "From GitHub",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "git_settings": [
+        {
+          "id": "github.app",
+          "label": "GitHub",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "project_numbers": [],
       "domain_tabs": [],
-      "team_settings": [],
-      "admin_sections": [],
+      "team_settings": [
+        {
+          "id": "github.github",
+          "label": "GitHub",
+          "order": 45,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "admin_sections": [
+        {
+          "id": "github.github",
+          "label": "GitHub",
+          "order": 59,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "account_sections": [],
       "new_items": [],
       "service_pages": []

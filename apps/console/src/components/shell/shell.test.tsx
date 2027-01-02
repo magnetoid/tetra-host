@@ -64,7 +64,7 @@ describe("bottom of the menu", () => {
     const menu = within(screen.getByRole("navigation", { name: "Platform admin" }))
     expect(menu.getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Overview", "/admin/overview"], ["Accounts", "/admin/accounts"], ["Admins", "/admin/admins"], ["Plans", "/admin/plans"],
-      ["AI credits", "/admin/ai-credits"], ["Backups", "/admin/backups"], ["Email", "/admin/email"], ["Audit log", "/admin/audit-log"], ["Plugins", "/admin/plugins"],
+      ["AI credits", "/admin/ai-credits"], ["Backups", "/admin/backups"], ["Email", "/admin/email"], ["GitHub", "/admin/github"], ["Audit log", "/admin/audit-log"], ["Plugins", "/admin/plugins"],
     ])
     expect(menu.getByRole("link", { current: "page" })).toHaveTextContent("Accounts")
     expect(screen.getByRole("link", { name: "Back to Projects" })).toHaveAttribute("href", "/projects")

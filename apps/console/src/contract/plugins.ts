@@ -16,6 +16,10 @@ export const PLACES = [
   "app_cards",
   /** What services use, on a project's Overview and an app's, in every environment except previews. */
   "use_cards",
+  /** Where the code of a new app can come from, besides an address that is typed. */
+  "git_sources",
+  /** More in the Git section of an app's settings. */
+  "git_settings",
   /** Numbers on Projects: one column of the list, and up to two totals above it. */
   "project_numbers",
   "domain_tabs",

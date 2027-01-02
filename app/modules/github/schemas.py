@@ -54,6 +54,8 @@ class ConnectedOut(Out):
     back_to: str
     # Where the browser has to go on to, because nothing was given to the panel yet.
     install: str = ""
+    # GitHub gave the panel no repository that this person administers.
+    nothing: bool = False
 
 
 class ConnectionOut(Out):
