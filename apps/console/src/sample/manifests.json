@@ -7,6 +7,7 @@
     "requires": [],
     "audience": "team",
     "core": true,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -338,6 +339,7 @@
     "requires": [],
     "audience": "team",
     "core": true,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -415,6 +417,7 @@
     "requires": [],
     "audience": "team",
     "core": true,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -524,6 +527,7 @@
     "requires": [],
     "audience": "team",
     "core": true,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -564,6 +568,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -647,6 +652,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "No app is backed up while this is off. Backups that exist are kept until their date.",
     "contributes": {
       "menu": [],
@@ -709,6 +715,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -820,6 +827,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "Checks and alerts stop until you switch it on again.",
     "contributes": {
       "menu": [],
@@ -910,6 +918,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -950,6 +959,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "Scheduled jobs stop running until you switch it on again.",
     "contributes": {
       "menu": [],
@@ -1025,6 +1035,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -1076,6 +1087,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [
@@ -1159,6 +1171,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -1236,6 +1249,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -1276,6 +1290,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "Existing keys keep working and costing money.",
     "contributes": {
       "menu": [],
@@ -1353,6 +1368,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -1393,6 +1409,7 @@
     "requires": [],
     "audience": "platform_admin",
     "core": false,
+    "starts_off": false,
     "pauses": "",
     "contributes": {
       "menu": [],
@@ -1422,6 +1439,7 @@
     "requires": [],
     "audience": "team",
     "core": false,
+    "starts_off": false,
     "pauses": "Every connected AI app stops at once. They work again when you switch it on.",
     "contributes": {
       "menu": [],
@@ -1473,5 +1491,159 @@
         "most": 0
       }
     ]
+  },
+  {
+    "key": "previews",
+    "label": "Enterprise previews",
+    "description": "How planned screens will look, with invented examples. Nothing in them works yet",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "platform_admin",
+    "core": false,
+    "starts_off": true,
+    "pauses": "",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_services": [],
+      "overview_cards": [],
+      "project_settings": [
+        {
+          "id": "previews.approvals",
+          "label": "Approvals (preview)",
+          "order": 200,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "app_tabs": [],
+      "app_settings": [
+        {
+          "id": "previews.wordpress",
+          "label": "WordPress (preview)",
+          "order": 200,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "app_cards": [],
+      "use_cards": [],
+      "project_numbers": [],
+      "domain_tabs": [],
+      "team_settings": [
+        {
+          "id": "previews.access",
+          "label": "Roles (preview)",
+          "order": 200,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.sign-in",
+          "label": "Sign-in rules (preview)",
+          "order": 201,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.alerts",
+          "label": "Alerts (preview)",
+          "order": 202,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.billing",
+          "label": "Billing (preview)",
+          "order": 203,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.company",
+          "label": "Company (preview)",
+          "order": 204,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "admin_sections": [
+        {
+          "id": "previews.recovery",
+          "label": "Recovery (preview)",
+          "order": 200,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.servers",
+          "label": "Servers (preview)",
+          "order": 201,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.resellers",
+          "label": "Resellers (preview)",
+          "order": 202,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.branding",
+          "label": "Branding (preview)",
+          "order": 203,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        },
+        {
+          "id": "previews.availability",
+          "label": "Availability (preview)",
+          "order": 204,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    },
+    "settings": []
   }
 ]

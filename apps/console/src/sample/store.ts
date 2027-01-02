@@ -14,7 +14,7 @@ import { sampleMail, type SampleMail } from "./mail"
 import { sampleAddons, type SampleAddons } from "./addons"
 import { sampleReseller, type SampleBucket, type SampleKey } from "./reseller"
 import { sampleSchedules, type SampleJob, type SampleCheck } from "./schedules"
-import { STARTS_OFF } from "./manifests"
+import { MANIFESTS, STARTS_OFF } from "./manifests"
 import type { SampleDeployKey } from "./repositories"
 import type { StoredVolume } from "./volumes"
 
@@ -154,7 +154,7 @@ const database = (id: string, name: string, detail: string) => ({
 export function createStore(now: Date): Store {
   const store: Store = {
     off: new Set(STARTS_OFF),
-    offEverywhere: new Set(),
+    offEverywhere: new Set(MANIFESTS.filter((m) => m.starts_off).map((m) => m.key)),
     hiddenRepos: new Set(),
     pluginSettings: {},
     seen: null,

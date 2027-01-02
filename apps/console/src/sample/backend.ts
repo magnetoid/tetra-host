@@ -58,9 +58,11 @@ const viewAll = (project: StoredProject, env: string, app: string | null, now: D
 /** A team is offered only what the platform has. */
 function pluginStates(store: Store, scope: Scope): PluginState[] {
   const offered = (m: PluginManifest) => m.audience === "team" && isOn(m, MANIFESTS, store.offEverywhere)
-  return MANIFESTS.filter((m) => !m.core && (scope === "platform" || offered(m))).map((m) => ({
-    ...m, enabled: isOn(m, MANIFESTS, offFor(store, scope)), locked: false,
-  }))
+  return MANIFESTS.filter((m) => !m.core && (scope === "platform" || offered(m))).map((m) => {
+    // The panel doesn't say how a plugin started.
+    const { starts_off: _, ...shown } = m
+    return { ...shown, enabled: isOn(m, MANIFESTS, offFor(store, scope)), locked: false }
+  })
 }
 
 function switchPlugin(store: Store, scope: Scope, key: string, body: { enabled?: boolean; with?: string[] }): Answer {
