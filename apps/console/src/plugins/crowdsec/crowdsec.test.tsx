@@ -124,6 +124,20 @@ it("puts a line only on projects that were attacked", async () => {
   expect(rows["harbor-cafe"].phone).toMatch(/^\d+ attacks$/)
 })
 
+it("keeps the way to older attacks when nobody watches and the week was quiet", async () => {
+  Object.assign(stage.store.attacks, { wanted: false, list: stage.store.attacks.list.filter((a) => Date.now() - a.at.getTime() > 10 * 86_400_000) })
+  await open()
+  expect(screen.getByRole("link", { name: "30 days" })).toBeInTheDocument()
+  expect(screen.getByText("Watching is turned off")).toBeInTheDocument()
+})
+
+it("says why it can't start", async () => {
+  Object.assign(stage.store.attacks, { since: new Date(), stopped: false })
+  stage.answer = (path, body) => (path === "/admin/security" ? { ...(body as object), problem: "Docker says: no space left on device" } : body)
+  await openAdmin("security")
+  expect(screen.getByText(/no space left on device/)).toBeInTheDocument()
+})
+
 it("is stopped only after a question, and started with one click", async () => {
   await openAdmin("security")
   await userEvent.click(screen.getByRole("switch", { name: "Watch for attacks" }))

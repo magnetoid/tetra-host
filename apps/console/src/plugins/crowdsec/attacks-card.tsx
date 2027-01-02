@@ -31,7 +31,7 @@ export async function AttacksCard({ project, searchParams }: SecurityCardProps) 
   ])
   const mayStart = person.role === "platform_admin"
   const mayOpen = person.role !== "member"
-  const never = summary.watch.state === "off" && summary.attacks === 0
+  const never = summary.watch.state === "off" && !summary.ever
   if (project) return <OfProject summary={summary} slug={project.slug} mayOpen={mayOpen} never={never} />
   if (never) {
     return (

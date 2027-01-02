@@ -65,6 +65,20 @@ def test_switching(asked, capsys):
     assert "CrowdSec is starting." in capsys.readouterr().out
 
 
+def test_without_the_plugin_what_to_put_right_is_still_said(monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "attacks" in request.url.path:
+            return httpx.Response(404, json={"detail": "plugin_disabled"})
+        return httpx.Response(200, json=ANSWERS["GET /api/v1/console/security"])
+
+    monkeypatch.setattr("tetra_cli.panel.client", lambda require_auth=True: make_client(handler))
+    assert main(["security"]) == 0
+    assert "Shop: Plain passwords" in capsys.readouterr().out
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "security_overview", "arguments": {}}}
+    answer = MCPServer(make_client(handler)).handle_message(call)["result"]
+    assert answer.get("isError") is not True and "Plain passwords" in answer["content"][0]["text"]
+
+
 @pytest.mark.parametrize(("name", "arguments"), [
     ("security_overview", {}), ("security_attacks", {"project": "shop", "page": 2}),
 ])

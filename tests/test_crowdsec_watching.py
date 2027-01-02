@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import yaml
+from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import session_scope
@@ -17,7 +18,8 @@ from app.services.docker_engine import DockerEngineError
 from app.services.http import ProviderAPIError
 from app.services.stack_names import is_cleared_away
 
-NOON = datetime(2027, 1, 2, 12, tzinfo=UTC)
+# Long ago, because lines from the future aren't believed.
+NOON = datetime(2026, 12, 2, 12, tzinfo=UTC)
 AT = "%Y-%m-%dT%H:%M:%S"
 
 
@@ -27,6 +29,7 @@ class Docker:
         self.started: list[str] = []
         self.removed: list[tuple[str, bool]] = []
         self.fails = ""
+        self.restarted: list[str] = []
 
     def asked(self, when: datetime, path="/", address="198.51.100.9") -> None:
         line = json.dumps({
@@ -40,6 +43,12 @@ class Docker:
         if self.fails == "log":
             raise DockerEngineError(message="no such container", code=502)
         return "\n".join(line for line in self.lines if line.split(" ")[0] >= since)
+
+    async def gateways_of(self, container):
+        return {"172.18.0.1"}
+
+    async def restart_stack(self, project):
+        self.restarted.append(project)
 
     async def deploy_stack(self, project, compose_yaml, env=None):
         if self.fails == "start":
@@ -58,6 +67,7 @@ class Engine:
         self.alerts: list[dict] = []
         self.down = False
         self.full_after: int | None = None
+        self.refuses = ""
 
     def __call__(self, password, feed_key):
         return self
@@ -65,6 +75,8 @@ class Engine:
     async def feed(self, lines):
         if self.down or (self.full_after is not None and len(self.parts) >= self.full_after):
             raise ProviderAPIError(service="CrowdSec", message="CrowdSec request failed.")
+        if self.refuses and any(self.refuses in line for line in lines):
+            raise ProviderAPIError(service="CrowdSec", message="body size exceeds", status_code=413)
         self.parts.append(lines)
 
     async def attacks_since(self, seconds):
@@ -157,6 +169,50 @@ def test_it_is_started_again_when_it_doesnt_answer(server):
     assert len(docker.started) == 2
 
 
+def test_one_that_hangs_is_restarted_but_not_while_it_starts(server):
+    docker, engine = server
+    change()
+    engine.down = True
+    for minutes in range(1, 10):
+        after(server, minutes)
+    assert docker.restarted == []
+    for minutes in range(10, 19):
+        after(server, minutes)
+    assert docker.restarted == ["tetra-crowdsec"]
+    for minutes in range(19, 24):
+        after(server, minutes)
+    assert len(docker.restarted) == 2
+
+
+def test_switched_off_and_on_it_begins_anew(server):
+    docker, engine = server
+    change()
+    after(server)
+
+    def switch(enabled: bool) -> None:
+        async def inside():
+            async with session_scope() as session:
+                switched = await session.scalar(select(PluginSwitch).where(PluginSwitch.plugin_key == "crowdsec"))
+                if switched is None:
+                    session.add(switched := PluginSwitch(plugin_key="crowdsec", tenant_id="", changed_by="x"))
+                switched.enabled = enabled
+
+        asyncio.run(inside())
+
+    switch(False)
+    after(server, 1)
+    docker.asked(NOON + timedelta(days=3, minutes=-5), "/while-it-was-off")
+    switch(True)
+    engine.down = True
+    after(server, 3 * 24 * 60)
+    began = row()
+    assert watching.aware(began.wanted_at) == NOON + timedelta(days=3) and not began.told
+    engine.down = False
+    docker.asked(NOON + timedelta(days=3, seconds=5), "/now")
+    after(server, 3 * 24 * 60 + 1)
+    assert engine.paths == ["/now"]
+
+
 @pytest.mark.parametrize("how", ["unwanted", "switched off"])
 def test_it_stops_and_keeps_its_data(server, how):
     docker, engine = server
@@ -202,11 +258,33 @@ def test_what_it_didnt_take_is_sent_again(server):
         docker.asked(NOON + timedelta(seconds=1), f"/{n}")
     engine.full_after = 1
     after(server, 1)
-    assert len(engine.parts) == 1 and row().problem
+    assert len(engine.parts) == 1 and row().seen_at is None
     engine.full_after = None
     after(server, 2)
     assert engine.paths == [f"/{n}" for n in range(watching.PART * 2 + 1)]
     assert row().problem == ""
+
+
+def test_a_line_that_it_refuses_doesnt_keep_the_others_back(server):
+    docker, engine = server
+    change()
+    engine.refuses = "/bad"
+    for n in range(20):
+        docker.asked(NOON + timedelta(seconds=1), "/bad" if n == 7 else f"/{n}")
+    after(server, 1)
+    assert sorted(engine.paths) == sorted(f"/{n}" for n in range(20) if n != 7)
+    assert row().problem == ""
+
+
+def test_a_part_is_never_larger_than_it_takes(server, monkeypatch):
+    docker, engine = server
+    change()
+    monkeypatch.setattr(watching, "PART_BYTES", 2000)
+    for n in range(50):
+        docker.asked(NOON + timedelta(seconds=1), f"/{n}")
+    after(server, 1)
+    assert len(engine.paths) == 50
+    assert all(len("\n".join(part).encode()) <= 2000 for part in engine.parts)
 
 
 def test_after_a_long_time_without_it_only_the_last_hour_is_sent(server):

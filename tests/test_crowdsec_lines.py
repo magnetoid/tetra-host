@@ -7,6 +7,8 @@ import pytest
 from app.modules.crowdsec.lines import for_engine
 
 CLOUDFLARE = "172.68.10.20"
+# Where the web server arrives from: the gateway of the router's network.
+GATEWAY = "172.18.0.1"
 
 
 def line(*, remote_ip="172.18.0.1", uri="/wp-login.php", logger="http.log.access.log0", status=404, answered=None, **headers):
@@ -20,7 +22,7 @@ def line(*, remote_ip="172.18.0.1", uri="/wp-login.php", logger="http.log.access
 
 
 def who(**said) -> str | None:
-    made = for_engine(line(**said))
+    made = for_engine(line(**said), {GATEWAY})
     return made and json.loads(made)["request"]["client_ip"]
 
 
@@ -41,6 +43,16 @@ def test_nobody_can_put_the_blame_on_somebody_else():
     assert who(remote_ip="198.51.100.9", X_Forwarded_For="192.0.2.1") == "198.51.100.9"
 
 
+def test_an_app_on_the_same_server_cant_blame_anybody():
+    assert who(remote_ip="172.18.0.7", X_Forwarded_For="198.51.100.9") is None
+    assert who(remote_ip="172.18.0.7", X_Forwarded_For=CLOUDFLARE, Cf_Connecting_Ip="198.51.100.9") is None
+
+
+def test_a_line_has_an_end():
+    made = for_engine(line(uri="/" + "\U0001f600" * 9000, X_Forwarded_For="198.51.100.9", User_Agent="\U0001f600" * 9000), {GATEWAY})
+    assert len(made.encode()) < 50_000
+
+
 @pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.4", "172.18.0.5", "fd00::1", "nonsense", "", "169.254.1.1"])
 def test_an_address_that_leads_to_nobody_is_left_out(address):
     assert who(X_Forwarded_For=address) is None
@@ -56,7 +68,7 @@ def test_only_what_is_needed_goes_on():
         uri="/reset?token=abc#part", X_Forwarded_For="198.51.100.9", User_Agent="sqlmap/1.8", Cookie="session=abc",
         Referer="https://private.example/abc", Authorization="Bearer abc", Cf_Ray="abc",
         answered={"Www-Authenticate": ["Basic realm=x"], "Set-Cookie": ["session=abc"]},
-    ))
+    ), {GATEWAY})
     assert "abc" not in made
     assert json.loads(made) == {
         "ts": 1798000000.25, "logger": "http.log.access.log0", "status": 404,
@@ -70,8 +82,8 @@ def test_only_what_is_needed_goes_on():
 
 @pytest.mark.parametrize("text", ["", "not json", "[]", "{}", "null", '{"logger": "http.log.access"}'])
 def test_what_isnt_a_request_is_left_out(text):
-    assert for_engine(text) is None
+    assert for_engine(text, {GATEWAY}) is None
 
 
 def test_other_lines_of_the_router_are_left_out():
-    assert for_engine(line(logger="tls", X_Forwarded_For="198.51.100.9")) is None
+    assert for_engine(line(logger="tls", X_Forwarded_For="198.51.100.9"), {GATEWAY}) is None

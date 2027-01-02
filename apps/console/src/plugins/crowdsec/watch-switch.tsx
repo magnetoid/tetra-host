@@ -50,6 +50,9 @@ export function WatchSwitch({ watch }: { watch: AttackWatch }) {
       {watch.state === "starting" && (
         <Alert tone="info" live="status" title="CrowdSec is starting">The first time it is downloaded, which can take a few minutes.</Alert>
       )}
+      {watch.state === "starting" && watch.problem && (
+        <Alert tone="error" title="It couldn't be started">{watch.problem} The panel tries again every minute.</Alert>
+      )}
       {watch.state === "stopped" && (
         <Alert tone="error" title="Nobody watches for attacks now">{watch.problem || "CrowdSec doesn't answer. The panel tries again every minute."}</Alert>
       )}

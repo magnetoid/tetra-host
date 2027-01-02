@@ -25,12 +25,8 @@ def _when(at: str) -> str:
 
 def cmd_security(args: argparse.Namespace) -> int:
     client = panel.client()
-    found = client.attacks_summary(period=args.period)
-    print(c(WATCH[found["watch"]["state"]], "1"))
-    print(f"{found['attacks']} attacks from {found['addresses']} addresses on {found['apps']} apps ({found['period']})")
-    if found["targets"]:
-        print_table(["AIMED AT", "ATTACKS"], [[_target(t), str(t["attacks"])] for t in found["targets"]])
-        print_table(["WHAT THEY TRIED", "ATTACKS"], [[t["label"], str(t["attacks"])] for t in found["tried"]])
+    if found := client.attacks_if_watched(args.period):
+        _print_attacks(found)
     to_fix = client.security()
     print(c("To put right", "1"))
     for name, checks in [("Your team", to_fix["team"]), *((p["name"], p["checks"]) for p in to_fix["projects"])]:
@@ -39,6 +35,14 @@ def cmd_security(args: argparse.Namespace) -> int:
     if not to_fix["team"] and not to_fix["projects"]:
         print("  Nothing.")
     return 0
+
+
+def _print_attacks(found: dict) -> None:
+    print(c(WATCH[found["watch"]["state"]], "1"))
+    print(f"{found['attacks']} attacks from {found['addresses']} addresses on {found['apps']} apps ({found['period']})")
+    if found["targets"]:
+        print_table(["AIMED AT", "ATTACKS"], [[_target(t), str(t["attacks"])] for t in found["targets"]])
+        print_table(["WHAT THEY TRIED", "ATTACKS"], [[t["label"], str(t["attacks"])] for t in found["tried"]])
 
 
 def cmd_attacks(args: argparse.Namespace) -> int:

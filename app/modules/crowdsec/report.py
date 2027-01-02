@@ -115,9 +115,10 @@ class AttackReport:
         span = Span.of(period)
         begins = span.first * span.unit
         # A project is always one of the own team, for a platform admin too.
-        where = [*self._seen(own=bool(project)), Attack.at >= begins]
+        anytime = self._seen(own=bool(project))
         if project:
-            where.append(Attack.project.in_(await self._stacks_of(project)))
+            anytime.append(Attack.project.in_(await self._stacks_of(project)))
+        where = [*anytime, Attack.at >= begins]
 
         bucket = (Attack.at // span.unit).label("bucket")
         points: Counter[int] = Counter()
@@ -138,6 +139,7 @@ class AttackReport:
         most = [targets[key].model_copy(update={"attacks": count}) for key, count in aimed.most_common(_TARGETS)]
         return SummaryOut(
             watch=await self._watch(now), period=period, whole_server=self.whole_server and not project,
+            ever=total > 0 or await self.session.scalar(select(Attack.id).where(*anytime).limit(1)) is not None,
             attacks=total, addresses=addresses, apps=len({(t, s) for t, s, _ in aimed if s}),
             points=[
                 PointOut(date=name, attacks=points[span.first + i]) for i, name in enumerate(span.names())

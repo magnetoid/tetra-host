@@ -53,7 +53,7 @@ class SecurityChecks:
         self.console = console
         self.session = session
         self.team = console.team
-        self._shared: set[str] | None = None
+        self._shared: set[str] | DockerEngineError | None = None
 
     async def run(self, slug: str) -> list[Check]:
         await self.console.refresh_index()
@@ -90,8 +90,14 @@ class SecurityChecks:
     async def _on_shared_network(self) -> set[str]:
         """Of the team's apps. Docker is asked once, for however many projects."""
         if self._shared is None:
-            routed = await self.console.deploys.tools.engine.edge_containers()
-            self._shared = {c.stack for c in routed if c.on_shared_network} & await self.console.own_stacks()
+            try:
+                routed = await self.console.deploys.tools.engine.edge_containers()
+            except DockerEngineError as exc:
+                self._shared = exc
+            else:
+                self._shared = {c.stack for c in routed if c.on_shared_network} & await self.console.own_stacks()
+        if isinstance(self._shared, DockerEngineError):
+            raise self._shared
         return self._shared
 
     @staticmethod

@@ -356,6 +356,15 @@ class TetraClient:
         """What to put right in all projects."""
         return self._request("GET", "/console/security")
 
+    def attacks_if_watched(self, period: str) -> Any:
+        """None when the plugin that watches is switched off."""
+        try:
+            return self.attacks_summary(period=period)
+        except TetraError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
     def attacks_summary(self, *, project: str = "", period: str = "7d") -> Any:
         asked = {"period": period, "project": project}
         return self._request("GET", "/console/security/attacks/summary", params={k: v for k, v in asked.items() if v})

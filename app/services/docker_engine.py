@@ -572,6 +572,15 @@ class DockerEngine:
         """Its programs stand still, so nothing they write is half done."""
         await self._docker("compose", "-p", sanitize_project_name(project), "pause")
 
+    async def gateways_of(self, container: str) -> set[str]:
+        """The addresses from which whatever runs on the server itself reaches a container. No
+        other container can have one."""
+        out = await self._docker(
+            "inspect", "--type", "container", "--format",
+            "{{range .NetworkSettings.Networks}}{{.Gateway}} {{.IPv6Gateway}} {{end}}", container,
+        )
+        return set(out.split())
+
     async def unpause_stack(self, project: str) -> None:
         await self._docker("compose", "-p", sanitize_project_name(project), "unpause")
 

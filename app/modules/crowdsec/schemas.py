@@ -45,11 +45,13 @@ class ProjectAttacksOut(Out):
 
 
 class SummaryOut(Out):
-    """``whole_server``: of all accounts, for a platform admin. ``by_project`` is always of the own team."""
+    """``whole_server``: of all accounts, for a platform admin. ``by_project`` is always of the own team.
+    ``ever``: whether any attack is kept, also one before this time."""
 
     watch: WatchOut
     period: str
     whole_server: bool
+    ever: bool
     attacks: int
     addresses: int
     apps: int

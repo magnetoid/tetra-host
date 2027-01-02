@@ -10,6 +10,8 @@ export type AttackSummary = {
   period: string
   /** Of all accounts, for a platform admin. `byProject` is always of the own team. */
   wholeServer: boolean
+  /** Whether any attack is kept, also one before this time. */
+  ever: boolean
   attacks: number
   addresses: number
   apps: number

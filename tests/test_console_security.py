@@ -163,3 +163,16 @@ def test_all_projects_at_once(client, shop, monkeypatch):  # noqa: F811
     assert all(c["state"] != "ok" for c in project["checks"])
     assert len(asked) <= 1
     assert client.get(path, headers=shop.people.other).json()["projects"] == []
+
+
+def test_docker_that_is_silent_is_asked_once_for_all_projects(client, shop, monkeypatch):  # noqa: F811
+    asked = []
+
+    async def silent(self):
+        asked.append(1)
+        raise DockerEngineError(message="no answer", code=503)
+
+    monkeypatch.setattr(DockerEngine, "edge_containers", silent)
+    assert client.post("/api/v1/teams/acme/projects", headers=shop.people.owner, json={"name": "Second"}).is_success
+    assert client.get("/api/v1/console/security", headers=shop.people.owner).status_code == 200
+    assert len(asked) <= 1

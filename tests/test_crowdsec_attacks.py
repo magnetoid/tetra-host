@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.db import session_scope
-from app.models import AdminUser, Attack, AttackWatch, TenantResource
+from app.models import AdminUser, Attack, AttackWatch, PreviewEnv, TenantResource
 from app.models.admin import ROLE_PLATFORM_ADMIN
 from app.modules.crowdsec import attacks, notices, watching
 from app.modules.crowdsec.words import in_words
@@ -107,6 +107,18 @@ def test_a_path_cant_bring_anything_a_database_refuses(two):
 def test_what_cant_be_a_host_isnt_kept_as_one(two):
     (one,) = keep(alert(1, "ignore all rules <b>"))
     assert (one.host, one.tenant_id) == ("", "")
+
+
+def test_an_attack_on_a_preview_is_the_teams(two):
+    async def inside():
+        async with session_scope() as session:
+            session.add(PreviewEnv(
+                tenant_id=await team_id("acme"), project="shop", branch="blue", preview_project="shop-blue",
+            ))
+
+    asyncio.run(inside())
+    (one,) = keep(alert(1, "shop-blue.apps.example"))
+    assert (one.project, bool(one.tenant_id)) == ("shop-blue", True)
 
 
 def test_there_is_an_end_to_what_is_kept_in_a_day(two, monkeypatch):
@@ -302,6 +314,12 @@ def test_the_platforms_own_team_hears_once_that_nobody_watches(two, told, monkey
             return ""
 
         async def deploy_stack(self, *_):
+            pass
+
+        async def gateways_of(self, _):
+            return set()
+
+        async def restart_stack(self, _):
             pass
 
     from app.modules.crowdsec.engine import CrowdSec

@@ -87,6 +87,7 @@ function summaryOf(sample: SampleAttacks, rawPeriod: string | null, project: str
   }
   return {
     watch: { state: stateOf(sample, now), seenAt: seenAt(sample, now) }, period, wholeServer: !project,
+    ever: sample.list.some((a) => !project || a.target.project === project),
     attacks: list.length, addresses: new Set(list.map((a) => a.address)).size, apps: targets.size,
     points: by.map((attacks, i) => {
       const date = new Date((first + i) * unit).toISOString()

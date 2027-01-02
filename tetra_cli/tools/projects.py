@@ -117,7 +117,7 @@ TOOLS: list[dict[str, Any]] = [
         }),
         "write": False,
         "handler": lambda c, a: {
-            "to_put_right": c.security(), "attacks": c.attacks_summary(period=a.get("period") or "7d"),
+            "to_put_right": c.security(), "attacks": c.attacks_if_watched(a.get("period") or "7d"),
         },
     },
     {

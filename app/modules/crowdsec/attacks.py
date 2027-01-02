@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import session_scope
 from app.models import Attack, AttackNotice
 from app.modules.analytics.countries import country_of
-from app.services.engine_apps import app_at
+from app.services.engine_apps import stack_at
 
 logger = logging.getLogger("tetra.security")
 
@@ -108,8 +108,7 @@ async def keep(alerts: list[dict[str, Any]], now: datetime) -> list[Attack]:
                 if len(new) >= room:
                     break
                 if host not in apps:
-                    app = await app_at(session, host) if host else None
-                    apps[host] = (app.tenant_id, app.project) if app else ("", "")
+                    apps[host] = (await stack_at(session, host) if host else None) or ("", "")
                 team, project = apps[host]
                 new.append(Attack(
                     ref=one.ref, host=host, kind=one.kind, address=one.address, country=country_of(one.address),

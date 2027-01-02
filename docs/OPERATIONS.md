@@ -658,11 +658,12 @@ the same without it. It is off until a platform admin starts it in Platform admi
   image needs about 300 MB, so look at the free disk first. The first start fetches the image and the rules from the
   internet; until then the page says that it starts.
 - **How.** Once a minute the panel sends it the new lines of the router's log and asks what it found. Of each request it
-  gets the time, address, method, path, status and browser, and nothing of what follows `?`. Lines older than an hour
-  are left out. A CrowdSec that doesn't answer is started again.
+  gets the time, address, host, method, path, protocol, status, browser and whether a password was asked for, and
+  nothing of what follows `?`. Lines older than an hour
+  are left out. A CrowdSec that doesn't answer for ten minutes is restarted.
 - **Nothing leaves the server.** CrowdSec's own service isn't connected, so there is no shared list of attackers either.
 - **Whose address it is** comes from `Cf-Connecting-Ip` only when Cloudflare sent the request, else from the last address in
-  `X-Forwarded-For` when the server's web server did. A request of which that isn't known isn't looked at. Cloudflare's
+  `X-Forwarded-For` when the server's web server did, which arrives from the gateway of one of the router's networks. A request of which that isn't known isn't looked at. Cloudflare's
   ranges are in `app/services/cloudflare_ranges.py`; renew them when https://www.cloudflare.com/ips/ changes.
 - **Which sites.** Those that go through the router and are in its log, as for Analytics.
 - **Who sees what.** A team sees attacks on its own apps: members the numbers, owners and admins the addresses too. Platform
