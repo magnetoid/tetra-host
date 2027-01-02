@@ -974,6 +974,18 @@ class TetraClient:
     def github_disconnect(self, connection_id: str) -> Any:
         return self._request("DELETE", f"/github/connections/{connection_id}")
 
+    def github_repositories(self, search: str = "", page: int = 1) -> Any:
+        return self._request("GET", "/github/repositories", params={"search": search, "page": page})
+
+    def github_make_app(self, body: dict) -> Any:
+        """An app from a connected repository. It is deployed right away."""
+        return self._request("POST", "/github/apps", json_body=body)
+
+    def github_app(self, method: str, project: str, env: str, app: str | None, body: dict | None = None) -> Any:
+        """Whether an app is made from a connected repository, and what a push does (GET, PUT, DELETE)."""
+        params = {"env": env, **({"app": app} if app else {})}
+        return self._request(method, f"/console/projects/{project}/github", json_body=body, params=params)
+
     def account_cancel_link(self, slug: str, invite_id: str) -> Any:
         return self._request("DELETE", f"/admin/accounts/{slug}/invites/{invite_id}")
 

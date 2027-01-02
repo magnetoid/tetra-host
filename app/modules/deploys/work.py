@@ -102,7 +102,7 @@ class DeploymentWork:
                 if code_host is not None:
                     way = await code_host.way_in(tenant_id or "", env_project or project)
                     # Nothing else is tried for such an app: what is at the old address may be somebody else's.
-                    builder, git_url, access = builder.with_token(way.token), way.address, None
+                    builder, git_url = builder.with_token(way.token), way.address
                 await say(f"→ cloning {without_password(git_url)} @ {commit or ref}")
 
                 async def on_source(source: Source) -> None:
@@ -228,10 +228,11 @@ class DeploymentWork:
             # Whose app it is counts, not who started it: its team reads what is built.
             owner = await session.get(Tenant, tenant_id) if tenant_id else None
             platform = owner is not None and owner.is_platform_scope
-            # The team's own key for this repository, if it has one, and then nothing else.
-            access = await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
-            volumes = await AppVolumes(session).all(tenant_id, app)
             code_host = await host_of(session, tenant_id, app)
+            # The team's own key for this repository, if it has one, and then nothing else. Not when a
+            # code host opens it: a key left from before, even a broken one, isn't in its way.
+            access = None if code_host else await DeployKeys(session, self.tools.builder).access(tenant_id or "", git_url)
+            volumes = await AppVolumes(session).all(tenant_id, app)
         return env, variables, left_out, config, live_port, platform, access, volumes, code_host
 
     async def roll_back(

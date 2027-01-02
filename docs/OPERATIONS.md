@@ -453,7 +453,7 @@ there don't depend on that.
   deployment says what is missing. Disconnecting in the panel takes nothing away at GitHub.
 - An app from before moves over in its Git settings, "Use the connection". Its own webhook ends in that moment; delete
   it at GitHub, where it would fail from then on.
-- `tetra github show|disconnect`. Connecting needs a browser. AI apps only see what is connected.
+- `tetra github show|repositories|deploy|app|disconnect`. Connecting needs a browser. AI apps only see what is connected.
 - Migration `0039_github` adds the tables.
 
 ### Volumes of apps from Git

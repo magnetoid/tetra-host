@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.config import get_settings
-from app.models import DeployHook
+from app.models import DeployHook, DeployKey
 from app.models.github import GitHubAppSetup, GitHubConnection, GitHubRepository
 from app.services import github_app
 from app.services.secrets import encrypt
@@ -17,6 +17,7 @@ from tests.github_fakes import connect_by, set_up_by
 from tests.github_shop import B, Shop, add, do, one
 from tests.plugin_people import team_id
 from tests.test_audit_sign_in import events
+from tests.test_private_deploys import a_key
 
 ON_GITHUB = "/console/projects/shop/github"
 
@@ -148,6 +149,16 @@ def test_an_app_moves_over_and_its_webhook_ends(by_address):
     assert one(select(DeployHook)) is None and len(shop.host.built) == built
     assert shop.client.post(f"/api/v1/webhooks/github/{hook.id}", content=b"{}").status_code == 404
     assert shop.push(B) == 202 and shop.host.built[-1].token == "ghs_50_1"
+
+
+def test_an_old_key_that_cant_be_read_isnt_in_the_way(by_address):
+    shop = by_address
+    asyncio.run(a_key(asyncio.run(team_id("acme")), "https://github.com/Acme/shop.git"))
+    shop.call("PUT", ON_GITHUB, {})
+    do(update(DeployKey).values(private_key="of another secret"))
+    assert shop.push(B) == 202
+    built = shop.host.built[-1]
+    assert (built.token, built.access) == ("ghs_50_1", None)
 
 
 def test_only_a_repository_of_the_team_can_be_moved_to(by_address):
