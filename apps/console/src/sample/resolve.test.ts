@@ -32,6 +32,13 @@ it("builds the tabs in order", () => {
   expect(labels([], "app_tabs")).toEqual(["Overview", "Deployments", "Logs", "Domains", "Variables", "Settings"])
 })
 
+it("leaves somebody who was given only some projects what is marked for them", () => {
+  const items = resolveItems(MANIFESTS, new Set(), "member", new Set(), true)
+  expect(items.menu.map((i) => i.label)).toEqual(["Projects"])
+  expect(items.project_tabs.map((i) => i.label)).toEqual(["Overview", "Analytics", "Mail"])
+  expect(items.new_items).toEqual([])
+})
+
 it("removes everything a switched-off plugin adds", () => {
   expect(labels(["analytics"], "menu")).not.toContain("Analytics")
   expect(labels(["analytics"], "project_tabs")).not.toContain("Analytics")

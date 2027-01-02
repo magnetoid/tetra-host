@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Card } from "@/components/project/card"
 import { Titles, Values, type What } from "@/components/usage/values"
 import type { ServiceUse, UseCard as Use } from "@/contract/usage"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { cn } from "@/lib/cn"
 
 import type { UseCardProps } from "../registry"
@@ -14,6 +15,7 @@ const SMALL = "text-[13px] text-muted-foreground"
 
 /** What each service of a project used in the last 24 hours, or one app. */
 export async function UseCard({ project, app }: UseCardProps) {
+  const limited = isLimited(await getCapabilities())
   return (
     <Card<Use> title="What it uses" project={project} segment="usage" app={app}>
       {({ services, total }) => (
@@ -26,7 +28,7 @@ export async function UseCard({ project, app }: UseCardProps) {
             </div>
           ) : <p className="text-muted-foreground">Not measured yet. The first numbers come within a few minutes.</p>}
           <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <Link href="/usage?period=24h" className="text-link hover:underline">See all use</Link>
+            {!limited && <Link href="/usage?period=24h" className="text-link hover:underline">See all use</Link>}
             <span className={SMALL}>The last 24 hours, memory and processor on average. Disk is measured once a day.</span>
           </div>
         </>

@@ -89,7 +89,7 @@ test.describe("somebody who was given some projects", () => {
       await page.goto(at)
       await expect(page.getByRole("main")).toBeVisible()
       await page.waitForLoadState("networkidle")
-      for (const words of ["couldn't be loaded", "isn't available", "Something went wrong", "You can use only", "Only platform admins"]) {
+      for (const words of ["couldn't be loaded", "isn't available", "Something went wrong", "is only for", "Only platform admins"]) {
         if (await page.getByText(words).count()) wrong.push(`"${words}" on ${at}`)
       }
       const offered = await page.getByRole("button", { name: CHANGES }).allInnerTexts()
