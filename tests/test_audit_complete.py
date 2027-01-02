@@ -24,6 +24,12 @@ from tests.test_audit_sign_in import events
 # A new way to change something goes into one of these lists on purpose: with how its event begins, or
 # with why it leaves none.
 LEAVES = [
+    (r"POST /admin/github/setup/finish$", "github_app.setup"),
+    (r"POST /github/connect/finish$", "github_app.connect"),
+    (r"DELETE /github/connections/", "github_app.disconnect"),
+    (r"POST /github/apps$", "github_app.link"),
+    (r"PUT /console/projects/\{slug\}/github$", "github_app."),
+    (r"DELETE /console/projects/\{slug\}/github$", "github_app.unlink"),
     (r"POST (/api/v1)?/auth/login$", "auth.sign_in"),
     (r"POST (/api/v1)?/auth/logout$", "auth.sign_out"),
     (r"POST /auth/reset$", "auth.password_reset"),
@@ -106,6 +112,7 @@ LEAVES = [
     (r"POST /importers/", "import."),
 ]
 LEAVES_NONE = [
+    (r"POST /(admin/)?github/(setup|connect)$", "Somebody goes to GitHub. What they come back with leaves one."),
     (r"POST /auth/forgot$", "It only mails a link. The new password leaves one."),
     (r"POST /account/2fa/setup$", "Nothing is on until a code is checked, which leaves one."),
     (r"POST /account/notifications/\{channel_id\}/test$", "A trial message."),
@@ -113,7 +120,7 @@ LEAVES_NONE = [
     (r"POST /admin/mail/test$", "A trial message."),
     (r"POST /repositories/check$", "A question."),
     (r"\w+ /console/projects/\{slug\}/map/places$", "Where the cards of a map are."),
-    (r"POST /webhooks/github/", "A push. Nobody of the team did it, and the deployment says so."),
+    (r"POST /webhooks/github(/|-app$)", "A push. Nobody of the team did it, and the deployment says so."),
     (r"POST /ai/chat$", "What an app asks a model. The spending is counted for itself."),
     (r"POST /oidc/token$", "Mailcow takes the sign-in that the panel gave it."),
     (r"POST /graphql$", "It only reads."),

@@ -49,6 +49,9 @@ PLUGIN_ROUTES = [
     (r"POST /billing/credits$", "usage", "platform"),
     (r"\w+ /billing/pricing(/|$)", "usage", "platform"),
     (r"\w+ /importers/", "importers", "platform"),
+    (r"\w+ /github(/|$)", "github", "team"),
+    (r"\w+ /console/projects/\{slug\}/github$", "github", "team"),
+    (r"\w+ /admin/github(/|$)", "github", "platform"),
     (r"\w+ /backups(/|$)", "backups", "team"),
     (r"\w+ /admin/backups(/|$)", "backups", "platform"),
 ]
@@ -67,7 +70,7 @@ CORE_ROUTES = [
     r"\w+ /apps/\{project\}/volumes(/|$)",
     r"POST /apps/\{project\}/(start|stop|restart)$",
     r"\w+ /(deploys|deploy-hooks|previews|repositories)(/|$)",
-    r"\w+ /console/projects(?!/\{slug\}/(analytics.*|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|security|ai-access.*)$)(/|$)",
+    r"\w+ /console/projects(?!/\{slug\}/(analytics.*|cards/(?!logs)\w+|errors/.*|uptime.*|cron-jobs.*|storage.*|security|ai-access.*|github)$)(/|$)",
     r"\w+ /console/(activity|team)$",
     r"\w+ /(team|teams|sso)(/|$)",
     r"\w+ /(tenants(?!/\{tenant_slug\}/plan$)|tenant-admins|tenant-resources)(/|$)",
@@ -77,7 +80,7 @@ CORE_ROUTES = [
     # Called by visitors' browsers, running apps and GitHub, not by people in the panel.
     r"GET /edge/ask$",
     r"POST /ai/chat$",
-    r"POST /webhooks/github/",
+    r"POST /webhooks/github(/|-app$)",
 ]
 
 

@@ -126,3 +126,28 @@ class FakeGitHub:
             sha = repo and repo.branches.get("/".join(parts[6:]))
             return httpx.Response(200, json={"object": {"sha": sha}}) if sha else httpx.Response(404, json={"message": "Not Found"})
         raise AssertionError(f"nobody should ask for {request.method} {path}")
+
+
+def set_up_by(client, platform, **more) -> None:
+    """A platform admin registers the panel's app."""
+    went = client.post("/api/v1/admin/github/setup", headers=platform, json=more)
+    assert went.status_code == 200, went.text
+    answer = client.post(
+        "/api/v1/admin/github/setup/finish", headers=platform,
+        json={"code": "abc", "state": state_of(went.json()["address"])},
+    )
+    assert answer.status_code == 200, answer.text
+
+
+def state_of(address: str) -> str:
+    return parse_qs(address.partition("?")[2])["state"][0]
+
+
+def connect_by(client, who, github: "FakeGitHub", login: str = "ada", **more) -> httpx.Response:
+    """Somebody signs in at GitHub as ``login`` and comes back."""
+    github.signed_in = login
+    went = client.post("/api/v1/github/connect", headers=who, json=more)
+    assert went.status_code == 200, went.text
+    return client.post(
+        "/api/v1/github/connect/finish", headers=who, json={"code": "good", "state": state_of(went.json()["address"])}
+    )

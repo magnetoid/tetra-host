@@ -1473,5 +1473,34 @@
         "most": 0
       }
     ]
+  },
+  {
+    "key": "github",
+    "label": "GitHub",
+    "description": "Connect GitHub with one click, pick a repository, and every push is deployed",
+    "version": "1.0.0",
+    "requires": [],
+    "audience": "team",
+    "core": false,
+    "pauses": "Apps go on running, but pushes aren't deployed. The connection is kept.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_services": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
+      "use_cards": [],
+      "project_numbers": [],
+      "domain_tabs": [],
+      "team_settings": [],
+      "admin_sections": [],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    },
+    "settings": []
   }
 ]

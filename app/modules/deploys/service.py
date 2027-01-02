@@ -61,6 +61,9 @@ from app.services.stack_names import LONGEST_NAME, STARTING
 
 logger = logging.getLogger(__name__)
 
+# Saves what belongs to a new app in the same transaction, given its stack's name.
+Together = Callable[[AsyncSession, str], Awaitable[None]]
+
 
 def preview_project_name(project: str, branch: str) -> str:
     """Vercel-style preview stack name: ``blog`` + ``feat/login`` → ``blog-git-feat-login``.
@@ -104,7 +107,7 @@ class DeploysService:
         port: int,
         environment_id: str | None = None,
         by: AdminUser | None = None,
-        together: Callable[[AsyncSession, str], Awaitable[None]] | None = None,
+        together: Together | None = None,
     ) -> str:
         """Create + commit a queued Deployment, kick off the background build, return its id.
 

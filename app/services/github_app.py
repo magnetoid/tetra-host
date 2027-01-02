@@ -17,19 +17,24 @@ import httpx
 from app.config import get_settings
 from app.services.http import ProviderAPIError, request_json
 from app.services.oidc_keys import load_signing_key, now_ts
+from app.services.refusals import Refused
 
 logger = logging.getLogger(__name__)
 
 API = "https://api.github.com"
 WEB = "https://github.com"
+# For tests: what answers in place of GitHub.
+TRANSPORT: httpx.AsyncBaseTransport | None = None
 _HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "tetra-host"}
 _PAGE = 100
 # A person who administers more than this sees a part of them.
 MOST_REPOSITORIES = 5000
 
 
-class GitHubProblem(Exception):
+class GitHubProblem(Refused):
     """Something at GitHub didn't work. Its text is for people."""
+
+    status_code = 409
 
 
 class AccessGone(GitHubProblem):
@@ -42,6 +47,8 @@ class Suspended(GitHubProblem):
 
 class NotNow(GitHubProblem):
     """No answer, or too many questions. It says nothing about access."""
+
+    status_code = 502
 
 
 class SetupBroken(GitHubProblem):
@@ -95,7 +102,7 @@ def _problem(exc: ProviderAPIError) -> GitHubProblem:
 
 class GitHubApp:
     def __init__(self, keys: AppKeys, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self.keys, self.transport = keys, transport
+        self.keys, self.transport = keys, transport or TRANSPORT
 
     def _jwt(self) -> str:
         now = now_ts()
@@ -240,7 +247,7 @@ async def convert(code: str, transport: httpx.AsyncBaseTransport | None = None) 
     if not code.isalnum() or len(code) > 200:
         raise NotNow("GitHub didn't confirm the registration. Start again.")
     try:
-        async with httpx.AsyncClient(timeout=get_settings().request_timeout_seconds, transport=transport) as client:
+        async with httpx.AsyncClient(timeout=get_settings().request_timeout_seconds, transport=transport or TRANSPORT) as client:
             made = await request_json(
                 client, service="GitHub", method="POST", url=f"{API}/app-manifests/{code}/conversions",
                 headers=_HEADERS, max_attempts=1,

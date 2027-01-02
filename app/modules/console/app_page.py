@@ -87,7 +87,9 @@ class AppPage:
         values = shown(config)
         out = {key: str(values[field]) for key, field in fields.items()}
         if section == "git":
-            out.update(await self._pushes(stack))
+            # Where the code comes through a plugin, that plugin says what a push does.
+            connected = await host_of(self.session, self.team, stack) is not None
+            out.update({"pushes": "connected", "pushUrl": ""} if connected else await self._pushes(stack))
         return out
 
     async def turn_on_pushes(
