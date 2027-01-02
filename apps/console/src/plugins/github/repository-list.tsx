@@ -93,6 +93,12 @@ export function RepositoryList({ start, canChange, actions, ...place }: Place & 
         </Field>
         {actions}
       </div>
+      {canChange && (
+        <p className="text-[13px] text-muted-foreground">
+          Deploy puts a repository's main branch online, and every later push to it. Options lets you choose another branch, name or project.
+          Is one missing? Add it at GitHub with "Choose repositories", come back here and refresh the list.
+        </p>
+      )}
       {!canChange && <p className="text-muted-foreground">An owner or admin of your team can deploy these.</p>}
       <Problem>{problem}</Problem>
       {list.repositories.length === 0 ? (
@@ -120,7 +126,7 @@ export function RepositoryList({ start, canChange, actions, ...place }: Place & 
                   <Button variant="link" aria-label={`Options for ${repository.name}`} disabled={deploying !== null} onClick={() => setOptions({ repository })}>
                     Options
                   </Button>
-                  <Button variant="primary" aria-label={`Deploy ${repository.name}`} disabled={deploying !== null} onClick={() => void deploy(repository)}>
+                  <Button aria-label={`Deploy ${repository.name}`} disabled={deploying !== null} onClick={() => void deploy(repository)}>
                     {deploying === repository.id ? "Deploying…" : "Deploy"}
                   </Button>
                 </div>

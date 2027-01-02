@@ -1,7 +1,7 @@
 /** How a trip to GitHub ended, by the code in the address. The text itself is never taken from there. */
 const NEWS = {
-  "set-up": ["info", "GitHub is set up. Teams can connect now."],
-  connected: ["info", "GitHub is connected."],
+  "set-up": ["ok", "GitHub is set up. Teams can connect now."],
+  connected: ["ok", "GitHub is connected."],
   cancelled: ["warn", "Nothing was changed: you came back from GitHub without finishing."],
   asked: ["info", "An owner of that account at GitHub has to agree first. When they have, connect again."],
   nothing: ["warn", "GitHub gave the panel no repository that you administer. Choose some there, or ask somebody who administers them to connect."],
@@ -12,7 +12,7 @@ const NEWS = {
 } as const
 export type GitHubNews = keyof typeof NEWS
 
-export function newsFromGitHub(code: string | null): { tone: "info" | "warn" | "error"; text: string } | null {
+export function newsFromGitHub(code: string | null): { tone: "ok" | "info" | "warn" | "error"; text: string } | null {
   if (!code || !Object.hasOwn(NEWS, code)) return null
   const [tone, text] = NEWS[code as GitHubNews]
   return { tone, text }

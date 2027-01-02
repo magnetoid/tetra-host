@@ -240,6 +240,7 @@ it("asks before setting it up again", async () => {
   expect(screen.getByText(/another address now/)).toBeInTheDocument()
   expect(screen.getByText(/doesn't take the panel's key/)).toBeInTheDocument()
   expect(screen.getByText("2 teams, 1 app")).toBeInTheDocument()
+  await userEvent.click(button("Set up again…"))
   await userEvent.click(button("Set up again"))
   expect(leave).not.toHaveBeenCalled()
   const ask = await screen.findByRole("alertdialog")

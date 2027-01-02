@@ -16,6 +16,7 @@ export function SetUp({ again }: { again?: { teams: number; apps: number } }) {
   const [organization, setOrganization] = useState("")
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [open, setOpen] = useState(!again)
   const [problem, setProblem] = useState<string | null>(null)
 
   async function go() {
@@ -38,9 +39,10 @@ export function SetUp({ again }: { again?: { teams: number; apps: number } }) {
     else void go()
   }
 
+  if (!open) return <Button onClick={() => setOpen(true)}>Set up again…</Button>
   return (
     <form noValidate onSubmit={submit} className="grid max-w-[420px] gap-4">
-      <Field label="Organization at GitHub" optional help="The app belongs to it then. Left empty, it belongs to your own account there.">
+      <Field label="Organization at GitHub" optional help="Who owns the panel's app there. Best your company's organization. Left empty, your own account owns it.">
         <Input value={organization} maxLength={39} autoComplete="off" spellCheck={false} onChange={(event) => setOrganization(event.target.value)} />
       </Field>
       <Problem>{problem}</Problem>
