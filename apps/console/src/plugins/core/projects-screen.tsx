@@ -18,7 +18,7 @@ export async function ProjectsScreen({ searchParams }: MenuScreenProps) {
   const period = usagePeriodOf(searchParams.period)
   const [projects, capabilities] = await Promise.all([api<ProjectSummary[]>("/console/projects"), getCapabilities()])
   const columns = projects.length === 0 ? [] : numberSources(capabilities).map(({ item, source }) => ({
-    segment: segmentOf(item), label: item.label, numbers: read(source, period),
+    segment: segmentOf(item), label: item.label, onlyLine: source.onlyLine, numbers: read(source, period),
   }))
   return (
     <ProjectList

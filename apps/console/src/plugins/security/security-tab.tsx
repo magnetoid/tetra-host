@@ -14,22 +14,24 @@ const ICONS = {
   ok: { icon: ShieldCheck, tone: "text-status-ok" },
 }
 
-export async function SecurityTab({ project }: ProjectScreenProps) {
+export async function SecurityTab({ project, securityCards }: ProjectScreenProps) {
   const { checks } = await api<Security>(`/console/projects/${encodeURIComponent(project.slug)}/security`)
   const toFix = checks.filter((c) => c.state !== "ok")
   const fine = checks.filter((c) => c.state === "ok")
   return (
-    <div className="grid max-w-[720px] gap-8">
+    <div className="grid max-w-[720px] grid-cols-[minmax(0,1fr)] gap-8">
       {toFix.length > 0 && <Checks title="Needs attention" checks={toFix} />}
       {fine.length > 0 && <Checks title="In order" checks={fine} />}
+      {securityCards}
     </div>
   )
 }
 
-function Checks({ title, checks }: { title: string; checks: SecurityCheck[] }) {
+/** `href`: the page of what the title names. */
+export function Checks({ title, href, checks }: { title: string; href?: string; checks: SecurityCheck[] }) {
   return (
     <section aria-label={title} className="min-w-0">
-      <h2 className="mb-3 text-base font-semibold">{title}</h2>
+      <h2 className="mb-3 text-base font-semibold">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</h2>
       <Card className="py-1">
         <ul className="divide-y divide-border">
           {checks.map((check) => <Check key={check.id} check={check} />)}

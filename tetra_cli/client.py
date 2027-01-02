@@ -352,6 +352,27 @@ class TetraClient:
             "GET", f"/console/analytics/report{'.csv' if as_csv else ''}", params={k: v for k, v in asked.items() if v}
         )
 
+    def security(self) -> Any:
+        """What to put right in all projects."""
+        return self._request("GET", "/console/security")
+
+    def attacks_summary(self, *, project: str = "", period: str = "7d") -> Any:
+        asked = {"period": period, "project": project}
+        return self._request("GET", "/console/security/attacks/summary", params={k: v for k, v in asked.items() if v})
+
+    def attacks(self, *, project: str = "", period: str = "7d", search: str = "", page: int = 1) -> Any:
+        asked = {"period": period, "project": project, "search": search, "page": page}
+        return self._request("GET", "/console/security/attacks", params={k: v for k, v in asked.items() if v})
+
+    def attacks_from(self, address: str) -> Any:
+        return self._request("GET", f"/console/security/attacks/from/{quote(address, safe='')}")
+
+    def attack_watch(self) -> Any:
+        return self._request("GET", "/admin/security")
+
+    def set_attack_watch(self, wanted: bool) -> Any:
+        return self._request("PUT", "/admin/security", json_body={"wanted": wanted})
+
     def app_errors(self, project: str) -> Any:
         return self._request("GET", f"/apps/{project}/errors")
 

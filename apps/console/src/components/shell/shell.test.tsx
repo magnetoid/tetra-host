@@ -34,11 +34,11 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe("main menu", () => {
-  it("links the seven parts in order", () => {
+  it("links the eight parts in order", () => {
     render(<MainMenu items={capabilities.items.menu} pathname="/projects" />)
     const links = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link")
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Projects", "/projects"], ["Marketplace", "/marketplace"], ["Domains", "/domains"], ["Analytics", "/analytics"], ["Activity", "/activity"],
+      ["Projects", "/projects"], ["Marketplace", "/marketplace"], ["Domains", "/domains"], ["Analytics", "/analytics"], ["Security", "/security"], ["Activity", "/activity"],
       ["Usage", "/usage"], ["Settings", "/settings"],
     ])
   })
@@ -64,7 +64,7 @@ describe("bottom of the menu", () => {
     const menu = within(screen.getByRole("navigation", { name: "Platform admin" }))
     expect(menu.getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Overview", "/admin/overview"], ["Accounts", "/admin/accounts"], ["Admins", "/admin/admins"], ["Plans", "/admin/plans"],
-      ["AI credits", "/admin/ai-credits"], ["Backups", "/admin/backups"], ["Email", "/admin/email"], ["Audit log", "/admin/audit-log"], ["Plugins", "/admin/plugins"],
+      ["AI credits", "/admin/ai-credits"], ["Backups", "/admin/backups"], ["Security", "/admin/security"], ["Email", "/admin/email"], ["Audit log", "/admin/audit-log"], ["Plugins", "/admin/plugins"],
     ])
     expect(menu.getByRole("link", { current: "page" })).toHaveTextContent("Accounts")
     expect(screen.getByRole("link", { name: "Back to Projects" })).toHaveAttribute("href", "/projects")

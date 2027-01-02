@@ -22,9 +22,10 @@ import { MANIFESTS } from "./manifests"
 import { liveApps, platform } from "./platform"
 import { allProblems, CRASHES, problemsOf } from "./problems"
 import { dependentsOf, isOn, isPluginOn, offFor, resolveItems, type Scope } from "./resolve"
-import { securityOf } from "./security"
+import { securityOf, toPutRight } from "./security"
 import { SAMPLE_TIMING, type Store, type StoredDeployment, type StoredProject, type StoredService } from "./store"
 import { account } from "./account"
+import { attacks } from "./attacks"
 import { allVisitors, atCloudflare, reportCsv, reportOf, visitorsOf } from "./analytics"
 import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
@@ -563,6 +564,14 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (parts[0] === "databases") {
     if (!isPluginOn(store, "databases")) return refuse(404, "plugin_disabled")
     return databases(store, method, parts, query, data, now)
+  }
+  if ((parts[0] === "admin" && parts[1] === "security") || (parts[1] === "security" && parts[2] === "attacks")) {
+    if (!isPluginOn(store, "crowdsec")) return refuse(404, "plugin_disabled")
+    return attacks(store.attacks, method, parts, query, data, (slug) => store.projects.some((p) => p.slug === slug), now) ?? refuse(404, "Not found.")
+  }
+  if (at("GET console/security")) {
+    if (!isPluginOn(store, "security")) return refuse(404, "plugin_disabled")
+    return ok(toPutRight(store.projects, store.account.email, store.account.twoFactor === "on"))
   }
   if (at("GET console/usage")) {
     if (!isPluginOn(store, "usage")) return refuse(404, "plugin_disabled")

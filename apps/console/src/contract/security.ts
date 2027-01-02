@@ -16,3 +16,9 @@ export type SecurityCheck = {
 }
 
 export type Security = { checks: SecurityCheck[] }
+
+/** `GET /console/security`: what isn't in order, in the team and in each project that has something. */
+export type ToPutRight = {
+  team: SecurityCheck[]
+  projects: { slug: string; name: string; checks: SecurityCheck[] }[]
+}

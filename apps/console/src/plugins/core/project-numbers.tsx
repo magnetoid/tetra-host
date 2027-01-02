@@ -80,6 +80,14 @@ export function NumberLine({ columns, project }: { columns: ArrivedColumn[]; pro
   )
 }
 
+/** What only some projects have, such as attacks on them. Nothing until it is known. */
+export function OnlyLines({ columns, project }: { columns: ArrivedColumn[]; project: string }) {
+  return columns.map(({ segment, numbers }) => {
+    const found = rowOf(numbers, project)
+    return found && <div key={segment} className="text-[13px] text-status-warn tabular-nums">{found.phone}</div>
+  })
+}
+
 /** Slugs are typed by people, and one may be called "constructor". */
 const rowOf = (numbers: Numbers | null | undefined, project: string) =>
   numbers && Object.hasOwn(numbers.rows, project) ? numbers.rows[project] : undefined

@@ -14,6 +14,8 @@ export const PLACES: [Place, string][] = [
   ["app_settings", "An app's settings"],
   ["domain_tabs", "On a domain"],
   ["service_pages", "A service's page"],
+  ["security_tabs", "Security page"],
+  ["security_cards", "Security overview"],
   ["team_settings", "Settings"],
   ["new_items", "+ New"],
 ]

@@ -26,7 +26,7 @@ import { USAGE_PERIODS } from "@/contract/usage"
 import { bandStart } from "@/lib/band"
 import { isRunning, versionName } from "@/lib/format"
 
-import { inOrder, NumberCell, NumberLine, NumberTotals } from "./project-numbers"
+import { inOrder, NumberCell, NumberLine, NumberTotals, OnlyLines } from "./project-numbers"
 
 const COLUMNS = "wide:grid-cols-(--columns) wide:gap-4 lg:gap-6"
 /** Beside the open menu a window of 821 pixels leaves 529 for a row. */
@@ -45,8 +45,9 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
   const [query, setQuery] = useState("")
   const path = usePathname()
   const search = useSearchParams()
-  const columns = useNumbers(asked, period)
-  const by = columns.find((column) => column.segment === search.get("sort"))
+  const all = useNumbers(asked, period)
+  const columns = all.filter((column) => !column.onlyLine)
+  const by = all.find((column) => column.segment === search.get("sort"))
   useStaysCurrent(projects.some((p) => p.busy || p.deployments.some(isRunning)))
   const wanted = query.trim().toLowerCase()
   const shown = projects.filter((p) => `${p.name}\n${p.address ?? ""}`.toLowerCase().includes(wanted))
@@ -84,14 +85,14 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
         </Empty>
       ) : (
         <div style={widths(columns.length)}>
-          {columns.length > 0 && (
+          {all.length > 0 && (
             <div className="mb-8">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <PeriodNav href={by ? `${path}?sort=${by.segment}` : path} period={period} periods={USAGE_PERIODS} />
                 <Field label="Sort by" className="flex items-center gap-2 text-[13px] text-muted-foreground *:font-normal">
                   <Select value={by?.segment ?? "name"} className="text-foreground" onChange={(event) => sortBy(event.target.value)}>
                     <option value="name">Name</option>
-                    {columns.map((column) => <option key={column.segment} value={column.segment}>{column.label}</option>)}
+                    {all.map((column) => <option key={column.segment} value={column.segment}>{column.label}</option>)}
                   </Select>
                 </Field>
               </div>
@@ -105,7 +106,7 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
             <div>Last change</div>
           </div>
           <ul className="rows-arrive border-t border-border">
-            {inOrder(shown, by).map((project) => <Row key={project.slug} project={project} now={today} columns={columns} />)}
+            {inOrder(shown, by).map((project) => <Row key={project.slug} project={project} now={today} columns={columns} lines={all.filter((column) => column.onlyLine)} />)}
           </ul>
           {shown.length === 0 ? (
             <p className="px-2 py-6 text-muted-foreground">No project matches that name.</p>
@@ -120,7 +121,7 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
   )
 }
 
-function Row({ project, now, columns }: { project: ProjectSummary; now: Date; columns: ArrivedColumn[] }) {
+function Row({ project, now, columns, lines }: { project: ProjectSummary; now: Date; columns: ArrivedColumn[]; lines: ArrivedColumn[] }) {
   const main = mainAppOf(project)
   const latest = project.deployments.find((d) => d.status !== "cancelled")
   const empty = !latest && project.state === "empty"
@@ -150,6 +151,7 @@ function Row({ project, now, columns }: { project: ProjectSummary; now: Date; co
         {project.problems.filter((p) => !p.main).map((p) => (
           <div key={`${p.ref} ${p.what}`} className="text-[13px] wrap-anywhere text-status-err">{problemOf(p)}</div>
         ))}
+        <OnlyLines columns={lines} project={project.slug} />
         {columns.length > 0 && <NumberLine columns={columns} project={project.slug} />}
       </div>
     </li>

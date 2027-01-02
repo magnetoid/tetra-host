@@ -22,13 +22,14 @@ from tetra_cli.commands import (
     monitoring,
     platform,
     projects,
+    security,
     team,
 )
 from tetra_cli.output import die
 
 # In the order in which `tetra --help` lists them.
 AREAS = (
-    account, projects, apps, deploys, databases, backups, domains, mail, monitoring, addons, team, ai_apps,
+    account, projects, apps, deploys, databases, backups, domains, mail, monitoring, security, addons, team, ai_apps,
     accounts, platform, imports,
 )
 _RAN_OUT = {"Invalid session token.", "Admin session is no longer valid."}

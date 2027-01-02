@@ -19,6 +19,9 @@ export const PLACES = [
   /** Numbers on Projects: one column of the list, and up to two totals above it. */
   "project_numbers",
   "domain_tabs",
+  /** The Security page: its tabs after Overview, and the cards on Overview, which a project's Security tab shows too. */
+  "security_tabs",
+  "security_cards",
   "team_settings",
   "admin_sections",
   /** The signed-in person's own page, at /account/{segment}. */

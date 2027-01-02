@@ -2,6 +2,7 @@ import type { AiApp } from "@/contract/ai-apps"
 import type { DnsRecord, ZoneSettings } from "@/contract/domains"
 import type { Environment, KeptData, Service } from "@/contract/projects"
 
+import { sampleAttacks, type SampleAttacks } from "./attacks"
 import { sampleDatabases, type StoredDatabase } from "./databases"
 import { sampleBackups, type SampleBackups } from "./backups"
 import { sampleAiApps } from "./ai-apps"
@@ -121,6 +122,8 @@ export type Store = {
   platform: SamplePlatform
   /** How the panel sends its own email, and what it sent. */
   panelMail: SamplePanelMail
+  /** What CrowdSec found, and whether it watches. */
+  attacks: SampleAttacks
   /** The team's cron jobs and uptime checks, each in a project or in none. */
   cronJobs: SampleJob[]
   uptimeChecks: SampleCheck[]
@@ -169,6 +172,7 @@ export function createStore(now: Date): Store {
     aiApps: sampleAiApps(now),
     platform: samplePlatform(now),
     panelMail: samplePanelMail(now),
+    attacks: sampleAttacks(now),
     ...sampleSchedules(now),
     ...sampleReseller(),
     addons: sampleAddons(),

@@ -6,6 +6,7 @@ aimed at, with only what was asked for there, and no team learns of another's.
 
 import json
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -29,6 +30,7 @@ PER_DAY = 50_000
 _ASKED = 20
 _LONGEST_PATH = 300
 _DAY = 86_400
+_HOST = re.compile(r"[a-z0-9_.:\[\]-]{1,255}")
 # Fewer values than SQLite takes in one question.
 _AT_ONCE = 500
 
@@ -64,7 +66,9 @@ def _read(alert: dict[str, Any]) -> _Found | None:
         )
         for event in alert.get("events") or []:
             said = {one["key"]: one["value"] for one in event.get("meta") or []}
-            found.hosts[_plain(said.get("target_fqdn"), 255).lower()].append((
+            host = str(said.get("target_fqdn") or "").lower()
+            # Whoever asks writes the host too. What can't be one isn't shown as if it were.
+            found.hosts[host if _HOST.fullmatch(host) else ""].append((
                 _plain(said.get("http_verb"), 10), _plain(str(said.get("http_path") or "").partition("?")[0], _LONGEST_PATH),
                 _plain(said.get("http_status"), 3),
             ))

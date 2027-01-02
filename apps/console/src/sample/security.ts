@@ -1,4 +1,4 @@
-import type { Security, SecurityCheck, SecurityFound } from "@/contract/security"
+import type { Security, SecurityCheck, SecurityFound, ToPutRight } from "@/contract/security"
 
 import type { StoredProject } from "./store"
 
@@ -53,4 +53,15 @@ export function securityOf(project: StoredProject, email: string, secondStep: bo
     ),
   ]
   return { checks: [...checks.filter((c) => c.state === "fix"), ...checks.filter((c) => c.state === "ok")] }
+}
+
+/** As the backend answers `GET /console/security`. */
+export function toPutRight(projects: StoredProject[], email: string, secondStep: boolean): ToPutRight {
+  const each = projects.map((project) => ({
+    slug: project.slug, name: project.name, checks: securityOf(project, email, secondStep).checks.filter((c) => c.state !== "ok"),
+  }))
+  return {
+    team: each[0]?.checks.filter((c) => c.id === "people") ?? [],
+    projects: each.map((p) => ({ ...p, checks: p.checks.filter((c) => c.id !== "people") })).filter((p) => p.checks.length > 0),
+  }
 }

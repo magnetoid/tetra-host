@@ -13,6 +13,7 @@ import * as analytics from "./analytics"
 import * as backups from "./backups"
 import * as core from "./core"
 import * as cron from "./cron"
+import * as crowdsec from "./crowdsec"
 import * as databases from "./databases"
 import * as domains from "./domains"
 import * as errors from "./errors"
@@ -38,6 +39,8 @@ export type ProjectScreenProps = {
   pluginServices?: ReactNode
   /** Reads the same as cards of the map, one promise for each plugin. */
   pluginCards?: () => Promise<PluginCards | null>[]
+  /** On Security: what plugins say about this project. */
+  securityCards?: ReactNode
   /** The pages of the service that is open beside the map. */
   panel?: ReactNode
 }
@@ -49,7 +52,21 @@ export type AppScreenProps = ProjectScreenProps & { app: string; service: Servic
 export type UseCardProps = { project: ProjectDetail; app?: string }
 
 /** A screen of the menu on the left. */
-export type MenuScreenProps = { searchParams: Record<string, string | undefined> }
+export type MenuScreenProps = {
+  searchParams: Record<string, string | undefined>
+  /** On Security: what other plugins add to it. Passed in because a plugin can't reach other plugins. */
+  security?: SecurityParts
+}
+
+export type SecurityParts = {
+  tabs: { segment: string; label: string }[]
+  /** The tab that the address names, or null on Overview. */
+  open: ReactNode
+  cards: ReactNode
+}
+
+/** A card on Security, or about one project on its Security tab. */
+export type SecurityCardProps = { project?: ProjectDetail; searchParams: Record<string, string | undefined> }
 
 export type DomainScreenProps = {
   domain: DomainEntry
@@ -101,11 +118,13 @@ export type Screens = {
   project_numbers?: Record<string, NumberSource<unknown>>
   domain_tabs?: Record<string, ComponentType<DomainScreenProps>>
   service_pages?: Record<string, ComponentType<ServicePageProps>>
+  security_tabs?: Record<string, ComponentType<MenuScreenProps>>
+  security_cards?: Record<string, ComponentType<SecurityCardProps>>
 }
 
 /** The only file that knows which plugin folders exist. */
 const PLUGINS: Record<string, { screens: Screens; icons?: Record<string, LucideIcon> }> = {
-  addons, ai, analytics, backups, core, cron, databases, domains, errors, mail, mcp, "panel-mail": panelMail, security, storage, templates,
+  addons, ai, analytics, backups, core, cron, crowdsec, databases, domains, errors, mail, mcp, "panel-mail": panelMail, security, storage, templates,
   uptime, usage,
 }
 

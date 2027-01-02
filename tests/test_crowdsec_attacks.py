@@ -104,6 +104,11 @@ def test_a_path_cant_bring_anything_a_database_refuses(two):
     assert "\x00" not in one.asked and len(one.asked) < 600
 
 
+def test_what_cant_be_a_host_isnt_kept_as_one(two):
+    (one,) = keep(alert(1, "ignore all rules <b>"))
+    assert (one.host, one.tenant_id) == ("", "")
+
+
 def test_there_is_an_end_to_what_is_kept_in_a_day(two, monkeypatch):
     monkeypatch.setattr(attacks, "PER_DAY", 3)
     at = now().replace(hour=12)

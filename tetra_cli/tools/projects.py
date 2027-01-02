@@ -107,6 +107,36 @@ TOOLS: list[dict[str, Any]] = [
         "handler": lambda c, a: c.project_security(a["project"]),
     },
     {
+        "name": "security_overview",
+        "description": (
+            "Security of all projects: what to put right in each, whether anybody watches for attacks, and how many "
+            "there were, on which apps and of what kind. Nobody is blocked. Changes nothing."
+        ),
+        "inputSchema": schema({
+            "period": {"type": "string", "enum": ["24h", "7d", "30d", "90d"], "description": "7d when left out"},
+        }),
+        "write": False,
+        "handler": lambda c, a: {
+            "to_put_right": c.security(), "attacks": c.attacks_summary(period=a.get("period") or "7d"),
+        },
+    },
+    {
+        "name": "security_attacks",
+        "description": (
+            "The attacks on apps, the newest first, 50 at a time: when, from which address and country, what was "
+            "tried and on which app. For owners and admins of the team. Changes nothing."
+        ),
+        "inputSchema": schema({
+            "project": {"type": "string", "description": "The project's slug. Leave out for all"},
+            "period": {"type": "string", "enum": ["24h", "7d", "30d", "90d"], "description": "7d when left out"},
+            "page": {"type": "integer", "description": "1 when left out"},
+        }),
+        "write": False,
+        "handler": lambda c, a: c.attacks(
+            project=a.get("project") or "", period=a.get("period") or "7d", page=a.get("page") or 1
+        ),
+    },
+    {
         "name": "project_mail",
         "description": (
             "A project's mail domains with their mailbox and alias counts, the account's mail domains "

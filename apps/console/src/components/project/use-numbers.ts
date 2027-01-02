@@ -22,7 +22,7 @@ export function useNumbers(columns: NumberColumn[], period: string): ArrivedColu
     ))
     for (const { segment, numbers } of columns) numbers.then((n) => arrive(segment, n), () => arrive(segment, null))
   }, [columns, period])
-  return columns.map(({ segment, label }) => ({
-    segment, label, numbers: answers[segment]?.period === period ? answers[segment].numbers : undefined,
+  return columns.map(({ segment, label, onlyLine }) => ({
+    segment, label, onlyLine, numbers: answers[segment]?.period === period ? answers[segment].numbers : undefined,
   }))
 }

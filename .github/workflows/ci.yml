@@ -161,6 +161,11 @@ jobs:
         run: pytest -q -s tests/test_real_state.py
         env:
           TETRA_REAL_DOCKER: "1"
+      - name: CrowdSec finds an attack on the right app
+        if: always()
+        run: pytest -q -s tests/test_real_attacks.py
+        env:
+          TETRA_REAL_DOCKER: "1"
       - name: Read a private repository from a real Git server
         if: always()
         run: |

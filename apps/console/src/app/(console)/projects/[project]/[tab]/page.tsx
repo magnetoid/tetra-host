@@ -4,6 +4,7 @@ import { ProjectFrame } from "@/components/project/project-frame"
 import { ServicePanel } from "@/components/project/service-panel"
 import { UseCards } from "@/components/project/use-cards"
 import { SwitchedOff } from "@/components/shell/not-available"
+import { SecurityCards } from "@/components/shell/security-parts"
 import { openScreen } from "@/lib/open-screen"
 import type { Search } from "@/lib/search"
 
@@ -19,6 +20,7 @@ export default async function TabPage({ params, searchParams }: Props) {
           cards: <OverviewCards {...props} />,
           useCards: <UseCards project={props.project} />,
           pluginServices: <AllPluginServices project={props.project} />,
+          securityCards: <SecurityCards project={props.project} searchParams={props.searchParams} />,
           pluginCards: () => pluginCards(capabilities, props.project),
           panel: tab === "overview" && props.searchParams.open
             ? <ServicePanel project={props.project} searchParams={props.searchParams} capabilities={capabilities} /> : undefined,
