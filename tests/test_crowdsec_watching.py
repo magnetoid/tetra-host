@@ -339,7 +339,7 @@ def test_what_is_said_to_it():
         asked.append(request)
         if request.url.path == "/v1/watchers/login":
             return httpx.Response(200, json={"code": 200, "token": "jwt"})
-        return httpx.Response(200, json=None) if request.url.path == "/v1/alerts" else httpx.Response(200)
+        return httpx.Response(200, json=None) if request.url.path == "/v1/alerts" else httpx.Response(200, text="OK")
 
     crowdsec = CrowdSec(get_settings(), "secret", "key", httpx.MockTransport(answer))
     asyncio.run(crowdsec.feed(['{"a": 1}', '{"b": 2}']))

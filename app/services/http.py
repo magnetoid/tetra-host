@@ -176,6 +176,7 @@ async def request_text(
     url: str,
     headers: dict[str, str] | None = None,
     params: dict[str, Any] | None = None,
+    content: bytes | None = None,
     max_attempts: int = 3,
 ) -> str:
     """Like ``request_json`` but returns the raw response body (e.g. BIND export)."""
@@ -186,6 +187,7 @@ async def request_text(
         url=url,
         headers=headers,
         params=params,
+        content=content,
         max_attempts=max_attempts,
     )
     return response.text

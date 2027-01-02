@@ -11,7 +11,7 @@ import httpx
 import yaml
 
 from app.config import Settings
-from app.services.http import request_json
+from app.services.http import request_json, request_text
 
 IMAGE = "crowdsecurity/crowdsec:v1.8.3"
 STACK = "tetra-crowdsec"
@@ -76,16 +76,20 @@ class CrowdSec:
         self._key = {KEY_HEADER: feed_key}
         self._transport = transport
 
-    async def _ask(self, method: str, url: str, **more: Any) -> Any:
+    async def _ask(self, method: str, url: str, *, ask: Any = request_json, **more: Any) -> Any:
         # The server's proxy settings are for what is outside.
         async with httpx.AsyncClient(transport=self._transport, timeout=30, trust_env=False) as client:
-            return await request_json(
+            return await ask(
                 client, service="CrowdSec", method=method, url=url, max_attempts=1, **more
             )
 
     async def feed(self, lines: list[str]) -> None:
         body = "\n".join(lines).encode()
-        await self._ask("POST", self._log, content=body, headers={**self._key, "Content-Type": "application/x-ndjson"})
+        # It answers with a plain OK.
+        await self._ask(
+            "POST", self._log, ask=request_text, content=body,
+            headers={**self._key, "Content-Type": "application/x-ndjson"},
+        )
 
     async def attacks_since(self, seconds: int) -> list[dict[str, Any]]:
         """Those that began in the last so many seconds."""

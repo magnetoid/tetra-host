@@ -33,6 +33,13 @@ def a_round(panel: Panel) -> dict:
     return panel.send("GET", "/admin/security")
 
 
+def what_it_says() -> str:
+    return subprocess.run(
+        ["docker", "compose", "-p", "tetra-crowdsec", "logs", "--tail", "80"],
+        capture_output=True, text=True, check=False,
+    ).stdout
+
+
 def scan(visitor: str, claims: str) -> None:
     """Asks for files that attackers look for, and says to be somebody else."""
     for path in ("/.env", "/.git/config", "/.aws/credentials", "/config.json", "/wp-config.php.bak", "/id_rsa"):
@@ -65,17 +72,15 @@ def test_a_scan_is_found_on_its_app_and_nobody_else_is_blamed(router, tmp_path):
             time.sleep(2)
         while (watch := a_round(panel))["state"] != "watching":
             if time.monotonic() > until:
-                pytest.fail(f"{watch}\n" + subprocess.run(
-                    ["docker", "compose", "-p", "tetra-crowdsec", "logs", "--tail", "80"],
-                    capture_output=True, text=True, check=False,
-                ).stdout)
+                pytest.fail(f"{watch}\n{what_it_says()}")
             time.sleep(5)
 
         scan("203.0.113.24", claims="198.51.100.7")
         until = time.monotonic() + 120
         while not (found := panel.send("GET", "/console/security/attacks"))["attacks"]:
-            assert time.monotonic() < until, a_round(panel)
-            a_round(panel)
+            watch = a_round(panel)
+            if time.monotonic() > until:
+                pytest.fail(f"{watch}\n{what_it_says()}")
             time.sleep(5)
         assert {a["address"] for a in found["attacks"]} == {"203.0.113.24"}
         assert {a["target"]["host"] for a in found["attacks"]} == {HOST}
