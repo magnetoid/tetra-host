@@ -31,6 +31,8 @@ class AppInstallRequest(BaseModel):
     environment_id: str | None = None
     # Or make a project of this name for it. It goes into that project's production.
     new_project: str | None = None
+    # False: answer as soon as it has begun. The deployment in the answer says how it goes.
+    wait: bool = True
 
     @model_validator(mode="after")
     def _one_place(self) -> "AppInstallRequest":
@@ -49,6 +51,10 @@ class AppActionResponse(BaseModel):
 class AppInstallResponse(AppActionResponse):
     # The project that was made for it, by its address.
     placed_in: str = ""
+    # Its steps and its log, in `/api/v1/deploys/{deployment_id}`.
+    deployment_id: str = ""
+    # Where it went, to try again there.
+    environment_id: str = ""
 
 
 class AppComputeSample(BaseModel):

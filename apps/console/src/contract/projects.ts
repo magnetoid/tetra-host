@@ -1,6 +1,7 @@
 /** Shapes of the project endpoints: `app/modules/console` in the backend, and the sample here. */
 
-export type StepName = "code" | "build" | "health" | "live"
+/** The last four are an installation from the marketplace. */
+export type StepName = "code" | "build" | "health" | "live" | "prepare" | "download" | "start" | "check"
 export type Step = {
   name: StepName
   state: "done" | "running" | "failed" | "waiting"

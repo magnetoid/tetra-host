@@ -58,7 +58,7 @@ def host(monkeypatch):
             raise BuildError(message="npm err! missing module", code=502)
         return BuildResult(image=f"tetra-{project}:{sha[:12]}", builder="dockerfile", commit=sha, port=3000)
 
-    async def up(self, project, compose_yaml, env=None):
+    async def up(self, project, compose_yaml, env=None, **_):
         state.did.append(("up", project))
         state.images[project] = compose_yaml
         if project in state.fall_over:

@@ -118,6 +118,8 @@ class PluginMeta:
     audience: Literal["team", "platform_admin"] = "team"
     # The core can't be switched off.
     core: bool = False
+    # Off for everyone until a platform admin switches it on for the platform.
+    starts_off: bool = False
     # What stops or goes on when it is switched off, shown before confirming.
     pauses: str = ""
     contributes: Contributes = Contributes()

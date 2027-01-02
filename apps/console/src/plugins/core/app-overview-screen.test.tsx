@@ -273,7 +273,7 @@ describe("what can be done with it", () => {
     cleanup()
     await open("old-journal")
     expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument()
-    expect(within(screen.getByRole("navigation", { name: "App" })).getAllByRole("link")).toHaveLength(5)
+    expect(within(screen.getByRole("navigation", { name: "App" })).getAllByRole("link")).toHaveLength(6)
   })
 })
 

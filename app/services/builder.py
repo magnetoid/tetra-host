@@ -9,20 +9,20 @@ repo, generates a build, and produces a local image via the Docker daemon. Comma
 
 import asyncio
 import base64
-import codecs
 import copy
 import json
 import logging
 import os
 import re
 import shutil
-import signal
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from app.services.child_env import child_env
 from app.services.git_ssh import GitAccess, ssh_for
 from app.services.git_web import TRACE, is_web_address, only_there, sent_on_to
+from app.services.line_by_line import LineSink, end_command
+from app.services.line_by_line import run_line_by_line as _default_stream_runner
 from app.services.public_address import NoSuchName, NotPublic
 from app.services.repository import KNOWN_HOSTS, repository_of
 
@@ -30,16 +30,11 @@ logger = logging.getLogger(__name__)
 
 # (argv, cwd[, env]) -> (returncode, stdout, stderr); env comes only with a command that needs one
 CommandRunner = Callable[..., Awaitable[tuple[int, str, str]]]
-# per-output-line sink, awaited for each build line as it is produced
-LineSink = Callable[[str], Awaitable[None]]
 # (argv, cwd, sink) -> (returncode, combined_output) — streams each line to `sink` live
 StreamRunner = Callable[[list[str], str | None, LineSink], Awaitable[tuple[int, str]]]
 
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
 _WHOLE_SHA = re.compile(r"^[0-9a-f]{40}$")
-
-# The log is kept in the database and saved again every second.
-MOST_OF_A_LINE = 4000
 
 _WEB_PORTS = (80, 8080, 3000)
 
@@ -85,26 +80,6 @@ class Source:
 SourceSink = Callable[[Source], Awaitable[None]]
 
 
-# How long a command that was killed may take to be gone.
-_GONE_SECONDS = 10.0
-
-
-async def _kill(proc: asyncio.subprocess.Process) -> None:
-    """Stop a command whose deploy was cancelled, so git/docker/nixpacks don't keep running.
-
-    With what it started: git's helper for https and ssh would go on, and as it holds git's output
-    open, waiting for git alone would never end. Commands run in a group of their own for this."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):  # gone already; macOS says it the second way
-        pass
-    try:
-        async with asyncio.timeout(_GONE_SECONDS):
-            await proc.wait()
-    except TimeoutError:
-        logger.warning("a command that was stopped is still running (process %s)", proc.pid)
-
-
 async def _default_runner(
     argv: list[str], cwd: str | None, env: dict[str, str] | None = None
 ) -> tuple[int, str, str]:
@@ -119,7 +94,7 @@ async def _default_runner(
     try:
         out_b, err_b = await proc.communicate()
     except asyncio.CancelledError:
-        await _kill(proc)
+        await end_command(proc)
         raise
     return proc.returncode or 0, out_b.decode("utf-8", "replace"), err_b.decode("utf-8", "replace")
 
@@ -127,58 +102,6 @@ async def _default_runner(
 def _cut(said: str) -> str:
     """What a command wrote when it failed: the start, and the end, which often says why."""
     return said if len(said) <= 700 else f"{said[:500]} … {said[-200:]}"
-
-
-def _shown(line: str) -> str:
-    return line.rstrip("\r") if len(line) <= MOST_OF_A_LINE else f"{line[:MOST_OF_A_LINE]} (cut)"
-
-
-async def _lines(stream: asyncio.StreamReader) -> AsyncIterator[str]:
-    """Its lines as they come, long ones cut. Reading line by line with asyncio fails on one that
-    is longer than its buffer, such as a warning that quotes minified code."""
-    decoder = codecs.getincrementaldecoder("utf-8")("replace")
-    line = ""
-    while chunk := await stream.read(65536):
-        first, *more = decoder.decode(chunk).split("\n")
-        line += first
-        for following in more:
-            yield _shown(line)
-            line = following
-        # What will be cut anyway isn't collected.
-        line = line[: MOST_OF_A_LINE + 1]
-    line += decoder.decode(b"", final=True)
-    if line:
-        yield _shown(line)
-
-
-async def _default_stream_runner(
-    argv: list[str], cwd: str | None, sink: LineSink
-) -> tuple[int, str]:
-    """Run ``argv`` and forward each output line to ``sink`` as it is produced.
-
-    stderr is merged into stdout so build progress (docker/nixpacks write it there)
-    streams in emission order. Returns ``(returncode, combined_output)`` — the joined
-    output preserves the existing ``_exec`` error-detail behaviour.
-    """
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=cwd,
-        env=child_env(),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True,
-    )
-    captured: list[str] = []
-    assert proc.stdout is not None
-    try:
-        async for line in _lines(proc.stdout):
-            captured.append(line)
-            await sink(line)
-        rc = await proc.wait()
-    except BaseException:  # also when the sink fails: nobody would wait for the command
-        await _kill(proc)
-        raise
-    return rc or 0, "\n".join(captured)
 
 
 _GITHUB = "https://github.com/"

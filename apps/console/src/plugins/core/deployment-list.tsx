@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react"
 
 import { StatusDot } from "@/components/project/status-dot"
 import { useStaysCurrent } from "@/components/project/use-refresh-while"
-import type { Deployment } from "@/contract/projects"
+import type { Deployment, Service } from "@/contract/projects"
 import { isRunning, stateOf, versionName } from "@/lib/format"
 import { appLink } from "@/lib/project-link"
 
@@ -19,12 +19,14 @@ export function DeploymentList({
   app,
   deployments,
   chosen: current,
+  origin,
 }: {
   project: string
   env: string
   app: string
   deployments: Deployment[]
   chosen: Deployment
+  origin: Service["origin"]
 }) {
   const detail = useRef<HTMLElement>(null)
   const live = deployments
@@ -81,6 +83,7 @@ export function DeploymentList({
         env={env}
         deployment={current}
         liveId={live?.id}
+        origin={origin}
       />
     </div>
   )

@@ -11,7 +11,7 @@ from app.times import utc_now
 class PluginSwitch(Base):
     """Somebody switched a plugin on or off, for one team or for the whole platform.
 
-    No row means on. ``tenant_id`` is ``""`` for the platform rather than NULL, because NULLs
+    No row means on, except for a plugin that ``starts_off``. ``tenant_id`` is ``""`` for the platform rather than NULL, because NULLs
     don't count as equal in a unique constraint.
     """
 

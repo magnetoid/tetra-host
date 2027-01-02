@@ -1,7 +1,7 @@
 """The deployments that run in this panel now: starting one, ending one, and the end of the panel."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, TypeVar
 
@@ -110,6 +110,21 @@ async def to_the_end(work: Coroutine[Any, Any, T]) -> T:
         if not task.cancelled():
             task.exception()  # Looked at, so that nobody warns about it.
         raise
+
+
+async def write_down(deployment_id: str, log: Sequence[str], *, status: str | None = None, **fields: Any) -> None:
+    """Saves how far a deployment is. Nothing once the panel stops: see ``_leaving``."""
+    if panel_stops():
+        return
+    async with session_scope() as session:
+        deployment = await session.get(Deployment, deployment_id)
+        if deployment is None:
+            return
+        if status:
+            deployment.status = status
+        for key, value in fields.items():
+            setattr(deployment, key, value)
+        deployment.log = "\n".join(log)
 
 
 def mark_cancelled(deployment: Deployment, reason: str) -> None:

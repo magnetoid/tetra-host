@@ -474,8 +474,12 @@ class TetraClient:
         domain: str | None = None,
         environment_id: str | None = None,
         new_project: str | None = None,
+        wait: bool = True,
     ) -> Any:
-        body: dict[str, str] = {"slug": slug}
+        """Without ``wait`` it answers once it has begun, with the ``deployment_id`` to follow."""
+        body: dict[str, Any] = {"slug": slug}
+        if not wait:
+            body["wait"] = False
         if new_project:
             body["new_project"] = new_project
         if name:

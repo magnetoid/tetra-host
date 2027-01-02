@@ -24,8 +24,10 @@ export function LiveVersion({ project, environment, service, live, last }: {
     return (
       <Card>
         <h2 className="text-base font-semibold">Nothing is live yet</h2>
-        <p className="mt-1 text-muted-foreground">Deploy the app to put its first version online.</p>
-        {last && <p className="mt-3"><Link href={logOf(last)} className="text-link hover:underline">See the last deployment</Link></p>}
+        <p className="mt-1 text-muted-foreground">
+          {origin === "template" ? "It comes from the marketplace and isn't installed yet." : "Deploy the app to put its first version online."}
+        </p>
+        {last && <p className="mt-3"><Link href={logOf(last)} className="text-link hover:underline">{origin === "template" ? "See the installation" : "See the last deployment"}</Link></p>}
       </Card>
     )
   }
@@ -70,7 +72,12 @@ export function LiveVersion({ project, environment, service, live, last }: {
             See the build log
           </Link>
         ) : (
-          <OriginNote origin={origin} />
+          <>
+            <OriginNote origin={origin} />
+            {origin === "template" && (
+              <p className="mt-3"><Link href={logOf(live)} className="text-link hover:underline">See the installation log</Link></p>
+            )}
+          </>
         )}
       </div>
     </Card>

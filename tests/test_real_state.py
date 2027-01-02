@@ -108,6 +108,30 @@ def test_a_helper_that_ended_counts_only_when_it_failed(client, owner):
     becomes("running")
 
 
+def test_an_app_that_keeps_stopping_is_taken_back_with_its_last_words(client, owner, monkeypatch):
+    monkeypatch.setattr("app.modules.apps.installing.CHECK_SECONDS", 25)
+    stops = """
+services:
+  web:
+    image: busybox:1.36
+    command: ["sh", "-c", "echo the license key is missing; echo $$KEY; exit 1"]
+    environment: ["KEY=${SERVICE_PASSWORD_WEB}"]
+    restart: unless-stopped
+"""
+
+    async def get_template(self, slug):
+        return AppTemplate(slug=slug, name="Wiki", compose_b64=base64.b64encode(stops.encode()).decode())
+
+    monkeypatch.setattr("app.services.app_catalog.AppCatalog.get_template", get_template)
+    answer = client.post("/api/v1/apps/install", headers=owner, json={"slug": "wiki", "name": WIKI})
+    assert (answer.status_code, answer.json()["detail"]) == (502, "web keeps stopping.")
+    [installation] = client.get("/api/v1/deploys", headers=owner).json()
+    log = client.get(f"/api/v1/deploys/{installation['id']}", headers=owner).json()["log"].splitlines()
+    assert "  web | the license key is missing" in log and "  web | ••••••" in log
+    assert any("Container" in line and "Started" in line for line in log), log
+    assert docker("ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={WIKI}") == ""
+
+
 # ── Variables that wait ───────────────────────────────────────────────────
 
 SAYS = 'echo "$(cat /code) $COLOR" > /www/index.html; exec httpd -f -p 8000 -h /www'

@@ -13,6 +13,7 @@ from app.services.builder import BuildError
 from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngineError
 from app.services.placement import ensure_stack_name_free, why_taken
+from tests.installs import installs_are_quick  # noqa: F401
 from tests.kept_fakes import volumes  # noqa: F401  (fixture)
 from tests.test_databases import _headers, _seed, engine_fakes  # noqa: F401  (fixture)
 
@@ -20,6 +21,10 @@ from tests.test_databases import _headers, _seed, engine_fakes  # noqa: F401  (f
 def _production_env(client, headers, team: str, project: str) -> str:
     created = client.post(f"/api/v1/teams/{team}/projects", json={"name": project}, headers=headers)
     assert created.status_code == 201, created.text
+    return _production_id(client, headers, team, project)
+
+
+def _production_id(client, headers, team: str, project: str) -> str:
     envs = client.get(
         f"/api/v1/teams/{team}/projects/{project}/environments", headers=headers
     ).json()
@@ -173,18 +178,21 @@ def test_a_refused_installation_leaves_no_empty_project(client, engine_fakes, vo
     assert r.status_code == 422, r.text
     assert (_projects(client, h, "acme"), _project_events()) == ([], [])
 
-    # The server couldn't start it, and the project had its app already.
-    async def broken(self, project, compose, env=None):
+    # The server couldn't start it: it stays there with what went wrong, and can be tried again.
+    async def broken(self, project, compose, env=None, **_):
         raise DockerEngineError(message="No such image.", code=502)
 
     with monkeypatch.context() as m:
         m.setattr("app.services.docker_engine.DockerEngine.deploy_public_stack", broken)
         r = client.post("/api/v1/apps/install", json=install, headers=h)
     assert r.status_code == 502, r.text
-    assert (_projects(client, h, "acme"), _project_events()) == ([], [])
-
-    # So the same can be tried again.
-    assert client.post("/api/v1/apps/install", json=install, headers=h).status_code == 200
+    assert "acme-blog" in _services(client, h, "acme", project="my-blog")
+    [failed] = client.get("/api/v1/deploys", headers=h).json()
+    assert (failed["status"], failed["error"]) == ("error", "No such image.")
+    there = {"environment_id": _production_id(client, h, "acme", "my-blog")}
+    again = {"slug": "ghost", "name": "acme-blog"} | there
+    assert client.post("/api/v1/apps/install", json=again, headers=h).status_code == 200
+    assert [d["status"] for d in client.get("/api/v1/deploys", headers=h).json()] == ["ready"]
 
 
 def test_a_new_project_for_a_template_needs_a_free_name_and_no_other_place(client, engine_fakes, volumes, monkeypatch):  # noqa: F811

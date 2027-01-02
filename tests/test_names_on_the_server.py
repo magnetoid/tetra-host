@@ -23,6 +23,7 @@ from app.services.deployment_history import forget_app
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.quota import QuotaService
 from tests.deploy_fakes import FIRST, GIT, SECOND, deployment, first_deploy, host, settled  # noqa: F401
+from tests.installs import installs_are_quick  # noqa: F401
 from tests.other_writer import somebody_else_saves
 from tests.plugin_people import seed_people, team_id
 

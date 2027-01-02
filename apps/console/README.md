@@ -129,6 +129,10 @@ Forms and settings don't.
 A new plugin also needs a line in `src/plugins/registry.ts`. Only `core`, `domains` and `usage` may add to the main menu.
 A test fails when an item has no screen. At runtime such an item is left out and reported in the log.
 
+`src/plugins/previews/` holds screens of what is planned, with invented examples, so that they can be looked at before
+anything is built behind them. They read nothing and save nothing. The plugin starts switched off (`starts_off` in its
+manifest), and only platform admins see it. When one of them gets its backend, it moves to a plugin of its own.
+
 ### How a service is, and its buttons
 
 The backend decides how a service is, and sends its `state`, what it is `busy` with and its `problems`.

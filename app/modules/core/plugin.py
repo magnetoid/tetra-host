@@ -25,7 +25,7 @@ plugin = Plugin(
             ),
             app_tabs=(
                 Item("core.overview", "Overview", 10),
-                Item("core.deployments", "Deployments", 20, for_git_apps=True),
+                Item("core.deployments", "Deployments", 20),
                 Item("core.logs", "Logs", 30),
                 Item("core.variables", "Variables", 50),
                 Item("core.settings", "Settings", 60),

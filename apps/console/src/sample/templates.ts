@@ -1,6 +1,7 @@
 import type { MarketplaceApp, MarketplaceEntry, MarketplaceKind, MarketplaceList, PopularApp, PopularApps } from "@/contract/templates"
 
 import { ok, refuse, type Answer } from "./answer"
+import { viewDeployment } from "./deployments"
 import { newProject } from "./new-project"
 import type { Store } from "./store"
 
@@ -85,19 +86,23 @@ export function marketplace(store: Store, method: string, parts: string[], data:
 
 /** A name another team has. The sample says it is taken without saying by whom, as the backend does. */
 const SOMEONE_ELSES = "shared"
+/** An app of this name fails its check, to see what that looks like. */
+const FAILS = "never-starts"
 
 const clean = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "") || "app"
 
 /** `/apps/install`. */
-export function install(store: Store, method: string, parts: string[], data: Record<string, unknown>): Answer {
+export function install(store: Store, method: string, parts: string[], data: Record<string, unknown>, now: Date, author: string): Answer {
   const at = `${method} ${parts.join("/")}`
   if (at !== "POST apps/install") return refuse(404, "Not found.")
   const template = APPS.find((a) => kindsOf(a).some((k) => k.slug === data.slug))
   if (!template) return refuse(404, "Template not found.")
   const name = clean(String(data.name || data.slug))
   if (name.endsWith("_domains")) return refuse(422, "A name can't end in _domains. Choose another name.")
-  const own = store.projects.some((p) => p.services.some((s) => s.kind === "app" && s.name === name))
-  if (own) return refuse(409, `App '${name}' is already installed.`)
+  const home = store.projects.find((p) => p.services.some((s) => s.kind === "app" && s.name === name))
+  const [last] = home?.deployments.filter((d) => d.app === name && d.installs).map((d) => viewDeployment(d, [], now)) ?? []
+  if (last?.status === "building") return refuse(409, `${name} is being installed. Try again when that is done.`)
+  if (home && last?.status !== "error") return refuse(409, `App '${name}' is already installed.`)
   if (name === SOMEONE_ELSES) return refuse(409, `The name '${name}' is taken. Choose another name.`)
   const made = data.new_project == null ? null : newProject(String(data.new_project).trim())
   if (made && !made.name) return refuse(422, "Enter a name of at most 120 characters.")
@@ -107,11 +112,25 @@ export function install(store: Store, method: string, parts: string[], data: Rec
   const environment = project?.environments.find((e) => e.slug === env)
   if (!project || !environment || environment.kind === "preview") return refuse(404, "Environment not found.")
   if (made) store.projects.push(made)
+  // What was tried under this name before goes, with its place.
+  if (home) {
+    home.services = home.services.filter((s) => s.name !== name)
+    home.deployments = home.deployments.filter((d) => d.app !== name)
+  }
+  const deployment = `d${++store.counter}`
+  project.deployments.push({
+    id: deployment, env, app: name, kind: "deployment", message: "Installed from the marketplace", author,
+    branch: "", commit: "", startedAt: now, cancelledAt: null, outcome: name === FAILS ? "install_error" : "ready",
+    timing: { code: 3, build: 2, health: 3 }, installs: template.name,
+  })
   project.services.push({
     id: `${env}-${name}`, kind: "app", name, detail: `${template.name} from a template`, origin: "template", env,
     state: "running", everRan: true,
   })
   project.mainApp ??= name
   const domain = data.domain ? String(data.domain) : ""
-  return ok({ ok: true, message: `${template.name} is installed as ${name}.`, project: name, domain, placed_in: made?.slug ?? "" })
+  return ok({
+    ok: true, message: "The installation has begun.", project: name, domain, placed_in: made?.slug ?? "",
+    deployment_id: deployment, environment_id: `${slug}:${env}`,
+  })
 }
