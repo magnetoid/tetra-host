@@ -31,7 +31,7 @@ export async function SecurityTab({ project, securityCards }: ProjectScreenProps
 export function Checks({ title, href, checks }: { title: string; href?: string; checks: SecurityCheck[] }) {
   return (
     <section aria-label={title} className="min-w-0">
-      <h2 className="mb-3 text-base font-semibold">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</h2>
+      <h2 className="mb-3 text-base font-semibold wrap-anywhere">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</h2>
       <Card className="py-1">
         <ul className="divide-y divide-border">
           {checks.map((check) => <Check key={check.id} check={check} />)}
