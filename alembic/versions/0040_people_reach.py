@@ -20,6 +20,7 @@ COLUMNS = {
     ],
     "tenant_invites": lambda: [sa.Column("reach", sa.Text(), nullable=False, server_default="")],
     "deploy_hooks": lambda: [sa.Column("created_by", sa.String(36), nullable=True)],
+    "notification_channels": lambda: [sa.Column("created_by", sa.String(36), nullable=True)],
     # Who uses single sign-on today goes on as it was. Those who set it up from now on choose.
     "tenant_sso_configs": lambda: [
         sa.Column("new_people_reach", sa.String(10), nullable=False, server_default="all"),

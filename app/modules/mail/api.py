@@ -45,6 +45,7 @@ from app.modules.mail.schemas import (
 from app.modules.mail.service import MailService, generate_password
 from app.services.audit import record
 from app.services.http import ProviderAPIError
+from app.services.reach import is_limited
 from app.services.tenant_resources import TenantResourceFilter
 
 SILENT = "Mail can't be reached right now."
@@ -99,7 +100,8 @@ class MailDomainDetail(BaseModel):
     mailboxes: list[MailboxSummary]
     aliases: list[MailAliasSummary]
     records: list[MailRecordCheck]
-    usage: MailUsageOut
+    # Null for somebody who was given only some projects: it is of the whole account.
+    usage: MailUsageOut | None = None
     webmail_url: str = ""
     client_settings: MailClientSettings | None = None
     # Null when none of its mailboxes was ever backed up.
@@ -143,7 +145,7 @@ async def api_mail_domain(
                 for m in detail["mailboxes"]
             ],
             "aliases": [MailAliasSummary(**a.model_dump()) for a in detail["aliases"]],
-            "usage": MailUsageOut(**asdict(detail["usage"])),
+            "usage": None if is_limited(admin) else MailUsageOut(**asdict(detail["usage"])),
         },
     )
 

@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from app.modules.team.reach import ProjectToGive, ReachIn, ReachOut
+from app.modules.team.reach import LeftOver, ProjectToGive, ReachIn, ReachOut
 
 
 class TeamMemberSummary(BaseModel):
@@ -69,9 +69,5 @@ class RoleChangeRequest(BaseModel):
     role: str
 
 
-class ReachChangeResponse(BaseModel):
+class ReachChangeResponse(LeftOver):
     member: TeamMemberSummary
-    # Apps that a push no longer deploys, because this person had set that up.
-    pushes_off: list[str]
-    # Those that a push deploys, set up before the panel kept by whom.
-    pushes_unknown: list[str]

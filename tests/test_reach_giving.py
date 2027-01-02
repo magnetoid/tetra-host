@@ -13,6 +13,7 @@ from app.models import (
     AdminUser,
     DeployHook,
     Domain,
+    NotificationChannel,
     ProjectAccess,
     TenantInvite,
     TenantResource,
@@ -118,17 +119,33 @@ def test_mail_on_an_address_of_the_project_is_written_down_when_given(client, te
 
     run(by_itself)
     offered = client.get(f"{API}/team", headers=team.people.owner).json()["projects"]
-    assert offered == [{"project": "blog", "name": "Blog", "mail": True}, {"project": "shop", "name": "Shop", "mail": True}]
+    assert offered == [{"project": "blog", "name": "Blog", "mail": ["blog.example"]}, {"project": "shop", "name": "Shop", "mail": [SHOP_MAIL]}]
     assert set_reach(client, team, MAIL).status_code == 200
     its = client.get(f"{API}/console/projects/shop/mail", headers=team.people.member).json()
     assert [d["name"] for d in its["domains"]] == [SHOP_MAIL]
     assert events("mail.project_add") == [("owner@acme.example", "mail.project_add", f"{asyncio.run(team_id('acme'))}/shop", SHOP_MAIL)]
 
 
+def test_mail_that_may_belong_to_two_projects_is_nobodys(client, team):
+    """One project is on the address above it and another on one below: an owner has to say whose it is."""
+
+    async def between(session):
+        mine = await team_id("acme")
+        for project, name in ((team.shop["app"], "wide.example"), (team.blog["app"], "app.part.wide.example")):
+            session.add(Domain(tenant_id=mine, project=project, hostname=name, status="verified"))
+        session.add(TenantResource(
+            tenant_id=mine, provider="mailcow", resource_type="mail_domain", external_id="part.wide.example",
+        ))
+
+    run(between)
+    offered = client.get(f"{API}/team", headers=team.people.owner).json()["projects"]
+    assert [p["mail"] for p in offered] == [["blog.example"], [SHOP_MAIL]]
+
+
 def test_what_can_be_given_is_told_only_to_owners(client, team):
     client.post(f"{API}/teams/acme/projects", headers=team.people.owner, json={"name": "Empty"})
     offered = client.get(f"{API}/team", headers=team.people.owner).json()["projects"]
-    assert {p["project"]: p["mail"] for p in offered} == {"blog": True, "shop": True, "empty": False}
+    assert {p["project"]: p["mail"] for p in offered} == {"blog": ["blog.example"], "shop": [SHOP_MAIL], "empty": []}
     for headers in (team.people.admin, team.people.member):
         assert client.get(f"{API}/team", headers=headers).json()["projects"] == []
 
@@ -214,6 +231,16 @@ def test_single_sign_on_gives_nothing_to_new_people_unless_told(client, team, mo
     assert client.get(f"{API}/sso", headers=team.people.owner).json()["new_people_reach"] == "all"
 
 
+@pytest.mark.parametrize("more", [{}, {"default_role": "admin"}])
+def test_single_sign_on_isnt_a_way_around_a_limit(client, team, monkeypatch, more):
+    """Somebody limited may have another address at the provider, or change theirs here, and come as a new person."""
+    provider(client, team, new_people_reach="all", **more)
+    set_reach(client, team, LOOK)
+    headers = by_provider(client, team, monkeypatch, "same-person@acme.example")
+    assert projects_of(client, headers) == []
+    assert person(client, team.people.owner, "same-person@acme.example")["role"] == "member"
+
+
 def test_an_invitation_counts_also_through_single_sign_on(client, team, monkeypatch):
     provider(client, team, new_people_reach="all")
     made = invite(client, team, LOOK)
@@ -239,6 +266,35 @@ def test_limiting_somebody_switches_off_their_hooks(client, team):
     assert left.all() == ["owners", "unknown"]
     again = set_reach(client, team, EVERYTHING).json()
     assert (again["pushes_off"], again["pushes_unknown"]) == ([], [])
+
+
+def test_who_comes_back_limited_doesnt_deploy_by_an_old_hook(client, team):
+    member = person(client, team.people.owner)["id"]
+
+    async def hook(session):
+        session.add(DeployHook(tenant_id=await team_id("acme"), project="theirs", created_by=member))
+
+    run(hook)
+    client.delete(f"{API}/team/members/{member}", headers=team.people.owner)
+    join(client, invite(client, team, LOOK, email=MEMBER))
+    assert run(lambda s: s.scalar(select(DeployHook.enabled))) is False
+
+
+def test_limiting_somebody_stops_the_notices_they_set_up(client, team):
+    """Those tell of every project of the account."""
+    for headers, name in ((team.people.member, "Theirs"), (team.people.owner, "Owner's")):
+        made = client.post(f"{API}/account/notifications", headers=headers, json={"name": name, "url": "https://hook.example/x"})
+        assert made.status_code == 201, made.text
+
+    async def from_before(session):
+        session.add(NotificationChannel(tenant_id=await team_id("acme"), name="", url="https://old.example/secret"))
+
+    run(from_before)
+    answer = set_reach(client, team, LOOK).json()
+    # Without a name it is told by its host: the rest of an address is often a key.
+    assert (answer["notices_off"], answer["notices_unknown"]) == (["Theirs"], ["old.example"])
+    left = run(lambda s: s.scalars(select(NotificationChannel.name).where(NotificationChannel.enabled.is_(True))))
+    assert sorted(left.all()) == ["", "Owner's"]
 
 
 def test_two_owners_change_it_at_once(client, team):

@@ -186,6 +186,13 @@ def test_an_open_log_ends_when_the_project_is_taken_away(client, team, monkeypat
     assert answer.text.rstrip().endswith('data: {"message": "Deployment not found."}')
 
 
+def test_mail_of_a_project_doesnt_tell_what_the_account_uses(client, team):
+    give(mail=["shop"])
+    its = client.get(f"{API}/mail/domains/{SHOP_MAIL}", headers=team.people.member)
+    assert its.status_code == 200 and its.json()["usage"] is None
+    assert client.get(f"{API}/mail/domains/{SHOP_MAIL}", headers=team.people.owner).json()["usage"]["mailboxes_used"] > 0
+
+
 def test_the_menu_has_only_what_works(client):
     people = seed_people(client)
     give()

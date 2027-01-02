@@ -66,6 +66,10 @@ def cmd_team_reach(args: argparse.Namespace) -> int:
         print(f"  A push no longer deploys {', '.join(r['pushes_off'])}: they had set that up. Turn it on again yourself.")
     if r.get("pushes_unknown"):
         print(f"  Nobody knows who set up pushes for {', '.join(r['pushes_unknown'])}. Set them up again if it was them.")
+    if r.get("notices_off"):
+        print(f"  No longer told of every project: {', '.join(r['notices_off'])}. They had set those notices up.")
+    if r.get("notices_unknown"):
+        print(f"  Nobody knows who set up the notices {', '.join(r['notices_unknown'])}. Remove them if it was them.")
     return 0
 
 

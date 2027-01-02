@@ -148,12 +148,12 @@ async def api_change_member_reach(
 ) -> ReachChangeResponse:
     """What a member can reach from now on: everything, or only some projects."""
     reaches = TeamReach(session, current_admin.tenant_id)
-    member, pushes_off, pushes_unknown = await reaches.give(member_id, payload)
+    member, left_over = await reaches.give(member_id, payload)
     reach = (await reaches.of([member]))[member.id]
     record(session, current_admin, "team.reach", member.email, in_words(reach))
     _say_written_down(session, current_admin, reaches)
     return ReachChangeResponse(
-        member=_team_member_summary(member, reach=reach), pushes_off=pushes_off, pushes_unknown=pushes_unknown
+        member=_team_member_summary(member, reach=reach), **left_over.model_dump()
     )
 
 

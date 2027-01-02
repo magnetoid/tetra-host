@@ -35,7 +35,7 @@ from app.modules.team.service import TeamService
 from app.services import secrets as secret_box
 from app.services.audit import record
 from app.services.http import ProviderAPIError, request_json
-from app.services.reach_given import set_as_invited, set_reach
+from app.services.reach_given import limits_somebody_with_a_password, set_as_invited, set_reach
 from app.services.refusals import Refused
 from app.times import utc_now
 
@@ -269,6 +269,11 @@ class SSOService:
         # Who was invited has what the invitation says, whichever way they come.
         invite = await TeamService(self.session).invitation_for(tenant.id, email)
         role = invite.role if invite else config.default_role
+        # Somebody limited, who signs in with a password, may come with another address than the one they
+        # have here. So in a team with such a person whoever is new waits for an owner.
+        waits = invite is None and await limits_somebody_with_a_password(self.session, tenant.id)
+        if waits:
+            role = ROLE_MEMBER
         # JIT provision. SSO users have no usable password (random hash); they can
         # only sign in through the IdP.
         admin = AdminUser(
@@ -286,7 +291,7 @@ class SSOService:
             invite.accepted_admin_id, invite.accepted_at = admin.id, utc_now()
             await set_as_invited(self.session, admin, invite)
         else:
-            gets_all = role != ROLE_MEMBER or config.new_people_reach == REACH_ALL
+            gets_all = not waits and (role != ROLE_MEMBER or config.new_people_reach == REACH_ALL)
             await set_reach(self.session, admin, everything=gets_all)
         record(self.session, admin, "team.join", email, f"{admin.role}, team sign-in")
         await self.session.flush()

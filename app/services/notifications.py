@@ -66,7 +66,8 @@ class NotificationService:
         return "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
 
     async def create(
-        self, tenant_id: str, *, name: str, url: str, events: str | None = "*"
+        self, tenant_id: str, *, name: str, url: str, events: str | None = "*",
+        created_by: str | None = None,
     ) -> NotificationChannel:
         channel = NotificationChannel(
             tenant_id=tenant_id,
@@ -74,6 +75,7 @@ class NotificationService:
             url=url.strip(),
             secret=self.generate_secret(),
             events=_normalize_events(events),
+            created_by=created_by,
         )
         self.session.add(channel)
         await self.session.flush()

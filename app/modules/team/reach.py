@@ -1,9 +1,10 @@
 """Giving a member only some projects, or the mail of some. What that opens is in ``app/services/reach.py``."""
 
 import json
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -11,6 +12,7 @@ from app.models import (
     DeployHook,
     Domain,
     Environment,
+    NotificationChannel,
     ProjectAccess,
     TenantInvite,
     TenantResource,
@@ -25,7 +27,7 @@ from app.modules.domains.overview import brings
 from app.modules.team.service import TeamError, TeamService, one_at_a_time
 from app.services.project_links import ProjectNotFound
 from app.services.reach import is_limited
-from app.services.reach_given import read_kept, set_reach
+from app.services.reach_given import read_kept, set_reach, stop_notices_of, stop_pushes_of
 
 ONLY_MEMBERS = "Admins and owners reach everything."
 NO_MAIL_DOMAIN = "Put the mail domain into the project first."
@@ -57,8 +59,20 @@ class ReachOut(BaseModel):
 class ProjectToGive(BaseModel):
     project: str
     name: str
-    # Whether it has a mail domain, so that its mail can be given.
-    mail: bool
+    # The mail domains that go with it when its mail is given.
+    mail: list[str]
+
+
+class LeftOver(BaseModel):
+    """Of somebody who is limited now: what they had set up, and what somebody did before the panel kept who."""
+
+    # Apps that a push no longer deploys.
+    pushes_off: list[str] = []
+    # Those that a push goes on deploying.
+    pushes_unknown: list[str] = []
+    # Notices, which tell of every project: stopped, and going on.
+    notices_off: list[str] = []
+    notices_unknown: list[str] = []
 
 
 class TeamReach:
@@ -75,7 +89,7 @@ class TeamReach:
         )
         mail = await self._mail_by_project()
         return sorted(
-            (ProjectToGive(project=p.slug, name=p.name, mail=bool(mail.get(p.id))) for p in projects),
+            (ProjectToGive(project=p.slug, name=p.name, mail=sorted(row.external_id for row in mail.get(p.id, []))) for p in projects),
             key=lambda p: p.name.lower(),
         )
 
@@ -100,7 +114,9 @@ class TeamReach:
         found: dict[str, list[TenantResource]] = {}
         for row in rows:
             on = {project for host, project in opened if f".{row.external_id.lower()}".endswith(f".{brings(host)}")}
-            project_id = row.project_id or (on.pop() if len(on) == 1 else None)
+            below = {project for host, project in opened if f".{brings(host)}".endswith(f".{row.external_id.lower()}")}
+            # Another project on an address below it may have the mail too: an owner says whose it is.
+            project_id = row.project_id or (on.pop() if len(on) == 1 and not below - on else None)
             if project_id:
                 found.setdefault(project_id, []).append(row)
         return found
@@ -159,9 +175,8 @@ class TeamReach:
             "projects": [] if reach.everything else await self._checked(reach),
         })
 
-    async def give(self, member_id: str, reach: ReachIn) -> tuple[AdminUser, list[str], list[str]]:
-        """The person, the apps whose pushes stopped deploying, as they had set those up, and the apps
-        that go on deploying though nobody knows who set that up."""
+    async def give(self, member_id: str, reach: ReachIn) -> tuple[AdminUser, LeftOver]:
+        """The person, and what came to light of the things that somebody sets up and that go on by themselves."""
         await one_at_a_time(self.session, self.tenant_id)
         person = await TeamService(self.session).member(self.tenant_id, member_id)
         if not person.is_active:
@@ -173,8 +188,13 @@ class TeamReach:
             looks_after_mail=reach.looks_after_mail, projects=[] if reach.everything else await self._checked(reach),
         )
         if reach.everything:
-            return person, [], []
-        return person, await self._stop_pushes_of(person), await self._pushes_of_nobody()
+            return person, LeftOver()
+        return person, LeftOver(
+            pushes_off=await stop_pushes_of(self.session, person),
+            pushes_unknown=await self._pushes_of_nobody(),
+            notices_off=sorted(map(_named, await stop_notices_of(self.session, person))),
+            notices_unknown=sorted(map(_named, await self._notices_of_nobody())),
+        )
 
     async def _checked(self, reach: ReachIn) -> list[tuple[str, bool, bool]]:
         ids = dict((await self.session.execute(
@@ -197,20 +217,22 @@ class TeamReach:
                     self.written_down.append((slug, row.external_id))
         return [(ids[slug], p.look, p.mail) for slug, p in wanted.items()]
 
-    async def _stop_pushes_of(self, person: AdminUser) -> list[str]:
-        theirs = (DeployHook.tenant_id == self.tenant_id, DeployHook.created_by == person.id, DeployHook.enabled.is_(True))
-        apps = await self.session.scalars(select(DeployHook.project).where(*theirs).order_by(DeployHook.project))
-        stopped = sorted(set(apps.all()))
-        await self.session.execute(
-            update(DeployHook).where(*theirs).values(enabled=False).execution_options(synchronize_session=False)
-        )
-        return stopped
-
     async def _pushes_of_nobody(self) -> list[str]:
         apps = await self.session.scalars(select(DeployHook.project).where(
             DeployHook.tenant_id == self.tenant_id, DeployHook.created_by.is_(None), DeployHook.enabled.is_(True)
         ))
         return sorted(set(apps.all()))
+
+    async def _notices_of_nobody(self) -> list[NotificationChannel]:
+        return list((await self.session.scalars(select(NotificationChannel).where(
+            NotificationChannel.tenant_id == self.tenant_id, NotificationChannel.created_by.is_(None),
+            NotificationChannel.enabled.is_(True),
+        ))).all())
+
+
+def _named(channel: NotificationChannel) -> str:
+    """By its host without a name. The rest of the address is often a key."""
+    return channel.name or urlsplit(channel.url).hostname or "without a name"
 
 
 def in_words(reach: ReachOut) -> str:

@@ -46,6 +46,19 @@ An account is one customer's: its people, projects, domains and mail. Its people
 - **An owner who can't get in**: make somebody else in the account an owner on its page, or send a link to another email with `owner-link`. An email that belongs to somebody in any account, also somebody who was removed, can't be used for a link.
 - **Owners** make other owners themselves under Settings, Members, or with `tetra team role ID owner`. An account always keeps at least one.
 
+### What a member can reach
+
+An owner chooses it under Settings, Members, in the invitation, or with `tetra team reach EMAIL`: everything in the account, or only some projects. Of each project a member then looks at it, looks after its mail, or both. Owners and admins always reach everything.
+
+- **A look** shows apps, deployments, logs, numbers, addresses and the names of variables. It changes nothing and shows no value.
+- **Mail** of a project is that of the mail domains written down as its own. Giving it writes down those that are in the project by themselves, through an address of an app. Setting mail up on a domain and stopping it stays with owners and admins.
+- **Looks after mail**, for a member who reaches everything, lets them change the mailboxes and forwarding of the whole account.
+- It counts at once, also for their API keys and AI apps. A build log that is open closes within a minute.
+- **Deploys on push** that they set up are switched off when they are limited, as they know the secret. For those from before migration `0040_people_reach` nobody knows who set them up: the panel names them, and turning one off and on again gives it a new secret.
+- **Notices** (`tetra notifications`) tell of every project. Those that they set up stop too, and the panel names the ones from before that migration.
+- **Single sign-on**: new people reach nothing until an owner gives them projects, in connections made since then. Under Settings, Members it can be everything instead. That doesn't count while the account has somebody limited who signs in with a password: whoever is new then starts as a member without projects, as it may be the same person with another address.
+- **A new endpoint** is closed to them. Give it a rule in `app/services/reach.py`, or sort it under `CLOSED` in `tests/test_reach_rules.py`, which fails until one of the two is done. After a changed rule run `UPDATE_SNAPSHOTS=1 pytest tests/test_reach_rules.py`, which writes the rules for the console's sample data.
+
 What a platform admin does to an account is recorded in the platform's audit log and in that account's own Activity. The page asks the mail server for the number of mailboxes for 5 seconds at most, and says "Unknown" when it doesn't answer.
 
 ## The audit log
