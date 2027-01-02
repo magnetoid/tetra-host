@@ -9,7 +9,7 @@ plugin = Plugin(
     PluginMeta(
         "mcp", "AI apps", "Connect Claude and other AI apps that look at projects and act for you",
         pauses="Every connected AI app stops at once. They work again when you switch it on.",
-        contributes=Contributes(account_sections=(Item("mcp.ai-apps", "AI apps", 20),)),
+        contributes=Contributes(account_sections=(Item("mcp.ai-apps", "AI apps", 20, for_limited=True),)),
         settings=(
             Setting(
                 "changes", "What AI apps may do", "yes",

@@ -19,6 +19,7 @@ from app.modules.auth.service import AuthService
 from app.services.api_tokens import ApiTokenService, looks_like_personal_token
 from app.services.password_mark import signed_in_since
 from app.services.plugin_state import PLATFORM, PluginStateService
+from app.services.reach import ensure_may, reach_of
 
 # Set in the scope of a request that the panel makes to itself for an AI app, to the id of the
 # app's key. A scope isn't part of what comes over the network, so nobody outside can set it.
@@ -95,6 +96,7 @@ async def get_current_api_admin(
     if admin is None or not admin.is_active or not signed_in_since(admin, mark):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin session is no longer valid.")
     _refuse_changes_of_a_stopped_team(request, admin)
+    await ensure_may(request, session, admin)
     return admin
 
 
@@ -114,6 +116,7 @@ async def _person_of_ai_app(request: Request, session: AsyncSession) -> AdminUse
         set_committed_value(person, "role", ROLE_OWNER)
     _refuse_changes_if_read_only(request, key)
     _refuse_changes_of_a_stopped_team(request, person)
+    await ensure_may(request, session, person)
     return person
 
 
@@ -183,6 +186,17 @@ async def require_tenant_owner(current_admin: AdminUser = Depends(get_current_ap
 async def require_team_manager(current_admin: AdminUser = Depends(get_current_api_admin)) -> AdminUser:
     """Owners and admins of a team, and platform admins."""
     if current_admin.role not in TEAM_MANAGERS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MANAGERS_ONLY)
+    return current_admin
+
+
+async def require_mail_keeper(
+    request: Request, current_admin: AdminUser = Depends(get_current_api_admin)
+) -> AdminUser:
+    """Who may change mailboxes and forwarding: owners and admins, members who look after the account's
+    mail, and those who were given the mail of a project. For them ``MailService`` checks the domain."""
+    given = not reach_of(request).everything  # Without mail of a project they don't get this far.
+    if current_admin.role not in TEAM_MANAGERS and not given and not current_admin.looks_after_mail:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MANAGERS_ONLY)
     return current_admin
 

@@ -10,7 +10,7 @@ plugin = Plugin(
         "usage", "Usage and billing", "Plans, limits and what you use",
         contributes=Contributes(
             menu=(Item("usage.usage", "Usage", 40),),
-            use_cards=(Item("usage.usage", "What it uses", 10),),
+            use_cards=(Item("usage.usage", "What it uses", 10, for_limited=True),),
             project_numbers=(Item("usage.memory", "Memory", 20),),
             admin_sections=(
                 Item("usage.plans", "Plans", 40),

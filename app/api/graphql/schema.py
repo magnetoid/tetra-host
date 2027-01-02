@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import strawberry
-from fastapi import Request
+from fastapi import HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from strawberry.fastapi import GraphQLRouter
@@ -29,6 +29,7 @@ from app.modules.mail.schemas import MailboxSummary, MailDomainSummary
 from app.modules.mail.service import MailService
 from app.services.http import ProviderAPIError
 from app.services.password_mark import signed_in_since
+from app.services.reach import ONLY_GIVEN, is_limited
 
 
 # ── Auth context ──────────────────────────────────────────────────────────
@@ -52,10 +53,13 @@ async def get_context(
     request: Request,
     session: AsyncSession = DB_SESSION,
 ) -> dict[str, Any]:
+    admin = await _optional_admin(request, session)
+    if admin is not None and is_limited(admin):
+        raise HTTPException(status_code=403, detail=ONLY_GIVEN)
     return {
         "request": request,
         "session": session,
-        "admin": await _optional_admin(request, session),
+        "admin": admin,
     }
 
 

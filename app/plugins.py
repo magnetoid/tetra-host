@@ -38,6 +38,8 @@ class Item:
     # On something new: what it is called inside a project, such as "App from Git". Without it,
     # it isn't a service, so a project doesn't offer it.
     in_project: str = ""
+    # Also for a member who was given only some projects. Its endpoints need rules in app/services/reach.py.
+    for_limited: bool = False
 
     @property
     def segment(self) -> str:

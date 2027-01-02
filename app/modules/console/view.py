@@ -15,6 +15,7 @@ from app.services.app_logs import Level
 from app.services.app_origin import Origin
 from app.services.build_diagnostics import analyze_build_log
 from app.services.docker_engine import StackPart
+from app.services.reach import ProjectAccessName
 from app.times import aware
 
 
@@ -130,6 +131,8 @@ class ProjectSummaryOut(Out):
     # What the main app is busy with, and the problems of all services in production.
     busy: Busy | None = None
     problems: list[ProjectProblemOut] = []
+    # Of one whose mail they only look after, just the name is told.
+    access: ProjectAccessName = "all"
 
 
 class KeptDataOut(Out):
@@ -151,6 +154,7 @@ class ProjectDetailOut(Out):
     live: DeploymentOut | None
     # Of the open environment.
     kept_data: list[KeptDataOut]
+    access: ProjectAccessName = "all"
 
 
 class PartOut(Out):

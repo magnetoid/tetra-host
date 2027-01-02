@@ -3,23 +3,36 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
+from time import monotonic
 
 from fastapi import Request
 
 from app.db import session_scope
 from app.modules.deploys.records import deployment_of
 from app.modules.deploys.running import TERMINAL_STATES
+from app.services.reach import still_may_follow
+
+# An open log ends at most this long after its person may no longer see it.
+ASK_AGAIN_SECONDS = 60
 
 # fetch() -> (status, log_text) for the deployment, or None if it is gone/inaccessible.
 DeploymentFetch = Callable[[], Awaitable[tuple[str, str] | None]]
 
 
-def stream_log(tenant_id: str | None, deployment_id: str, request: Request) -> AsyncIterator[str]:
+def stream_log(
+    tenant_id: str | None, deployment_id: str, request: Request, *, person_id: str
+) -> AsyncIterator[str]:
     """The log of one of the team's deployments. Each look has its own session: the request's
-    can't be held for as long as this lasts."""
+    can't be held for as long as this lasts. Whether the person may still see it is asked now and then."""
+    asked = monotonic()
 
     async def fetch() -> tuple[str, str] | None:
+        nonlocal asked
         async with session_scope() as session:
+            if monotonic() - asked >= ASK_AGAIN_SECONDS:
+                if not await still_may_follow(session, person_id, deployment_id):
+                    return None
+                asked = monotonic()
             deployment = await deployment_of(session, tenant_id, deployment_id)
             return (deployment.status, deployment.log) if deployment else None
 

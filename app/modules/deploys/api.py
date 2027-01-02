@@ -220,7 +220,7 @@ async def api_stream_deploy_logs(
     if deployment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deployment not found.")
     return StreamingResponse(
-        stream_log(current_admin.tenant_id, deployment_id, request),
+        stream_log(current_admin.tenant_id, deployment_id, request, person_id=current_admin.id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

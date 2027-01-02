@@ -188,6 +188,12 @@ class AppPage:
         preview = await self.console.preview_of(app.external_id)
         stack = preview.project if preview else app.external_id
         rows = await AppVariables(self.session, self.team, stack).all()
+        if not self.console.reach.everything:
+            # Who only looks sees which there are. A value can be a password that nobody marked as one.
+            return view.VariablesOut(
+                variables=[view.VariableOut(key=r.key, value=None, secret=True) for r in rows],
+                read_only=True, references=[], waiting=None, applies="", unreadable=[],
+            )
         found = await waiting(self.session, self.team, app.external_id)
         references = [] if preview else await ServiceReferences(self.session).available(self.team, stack)
         return view.VariablesOut(

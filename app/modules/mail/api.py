@@ -9,7 +9,12 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import ActionResponse, ProviderSummary, paginate, project_of, provider_summary
-from app.api.deps import get_current_api_admin, require_platform_admin, require_team_manager
+from app.api.deps import (
+    get_current_api_admin,
+    require_mail_keeper,
+    require_platform_admin,
+    require_team_manager,
+)
 from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.backups.mailboxes import Mailboxes
@@ -47,7 +52,9 @@ SILENT = "Mail can't be reached right now."
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
 # Changing mail is for a team's owners and admins; members look.
-_WRITE = [Depends(require_team_manager)]
+# A mail domain, and the DNS that goes with it.
+_SET_UP = [Depends(require_team_manager)]
+_WRITE = [Depends(require_mail_keeper)]
 
 
 class MailSetup(BaseModel):
@@ -153,7 +160,7 @@ async def _account(session: AsyncSession, admin: AdminUser, *names: str) -> str 
 
 @router.post(
     "/mail/domains/{domain}/records", response_model=MailRecordsAdded,
-    dependencies=[Depends(require_team_manager)],
+    dependencies=_SET_UP,
 )
 async def api_mail_add_records(
     domain: str,
@@ -245,7 +252,7 @@ async def api_mail(
     )
 
 
-@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_WRITE)
+@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_SET_UP)
 async def api_create_mail_domain(
     payload: MailDomainCreateRequest,
     request: Request,
@@ -270,7 +277,7 @@ async def api_create_mail_domain(
     )
 
 
-@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_WRITE)
+@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_SET_UP)
 async def api_delete_mail_domain(
     domain: str,
     request: Request,
