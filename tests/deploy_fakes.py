@@ -48,7 +48,7 @@ def host(monkeypatch):
         sha = commit or state.next
         state.built.append(SimpleNamespace(
             url=git_url, ref=ref, project=project, commit=sha, options=options,
-            panel_access=panel_access, access=access,
+            panel_access=panel_access, access=access, token=self.app_token,
         ))
         if on_source is not None:
             await on_source(Source(sha, "Ada Lind", f"Change {sha[0]}"))

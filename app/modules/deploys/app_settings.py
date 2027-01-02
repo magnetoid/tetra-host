@@ -11,14 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AdminUser, AppSettings, DeployHook, Deployment
 from app.models.deployment import KIND_DEPLOYMENT
+from app.models.team import TEAM_MANAGERS
 from app.modules.deploys.records import live_version
 from app.services.audit import record
 from app.services.builder import BuildOptions, is_git_address
+from app.services.code_hosts import host_of, source_changed
 from app.services.docker_engine import DockerEngineError
 from app.services.health import DEFAULT_SECONDS
 
 DEFAULT_PORT = 3000
 MAX_SECONDS = 600
+# They decide what of a repository can be read on the app's page.
+_WHAT_IS_TAKEN = {"repository", "branch", "folder", "build_command", "start_command"}
 
 _SCP_STYLE = re.compile(r"^[\w.-]+@[\w.-]+:[\w./~-]+$")
 _BAD_IN_BRANCH = re.compile(r"[\s~^:?*\[\\\x00-\x1f]|\.\.|@\{|//")
@@ -129,6 +133,10 @@ class AppSettingsService:
     ) -> AppConfig:
         before = await self.get(tenant_id, project)
         cleaned = {name: clean_setting(name, value) for name, value in changes.items()}
+        if by.role not in TEAM_MANAGERS and _WHAT_IS_TAKEN & cleaned.keys() and await host_of(self.session, tenant_id, project):
+            raise DockerEngineError(
+                message="Only owners and admins can change how an app from a connected repository is built.", code=403
+            )
         row = await self._row(tenant_id, project)
         if row is None:
             row = AppSettings(tenant_id=tenant_id or "", project=project)
@@ -139,6 +147,7 @@ class AppSettingsService:
         config = await self.get(tenant_id, project)
         if {"repository", "branch"} & cleaned.keys():
             await self._move_hooks(tenant_id, project, config)
+            await source_changed(self.session, tenant_id, project, config.repository, config.branch)
         if changed := [name for name in sorted(cleaned) if getattr(before, name) != getattr(config, name)]:
             record(self.session, by, "app.settings", project, ", ".join(changed))
         return config

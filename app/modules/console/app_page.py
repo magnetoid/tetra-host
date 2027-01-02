@@ -21,7 +21,7 @@ from app.modules.deploys.app_settings import (
     AppSettingsService,
     shown,
 )
-from app.modules.deploys.hooks import DeployHooks
+from app.modules.deploys.hooks import FROM_A_HOST, DeployHooks
 from app.modules.deploys.variables import AppVariables, NewValue
 from app.modules.deploys.variables_seen import waiting
 from app.modules.workspaces.references import ServiceReferences
@@ -29,6 +29,7 @@ from app.modules.workspaces.service import WorkspaceError, WorkspaceService
 from app.services import app_logs
 from app.services.app_origin import app_origin
 from app.services.audit import record
+from app.services.code_hosts import host_of
 from app.services.docker_engine import DockerEngineError
 from app.services.github_webhook import hook_url
 from app.services.secrets import decrypt
@@ -124,6 +125,8 @@ class AppPage:
             raise WorkspaceError("Only an app from Git can be deployed on a push.", 404)
         if await self.console.preview_of(stack):
             raise WorkspaceError("A preview follows its app. Change this in the app it was made from.", 409)
+        if await host_of(self.session, self.team, stack):
+            raise WorkspaceError(FROM_A_HOST, 409)
         return stack
 
     async def _pushes(self, stack: str) -> dict[str, str]:

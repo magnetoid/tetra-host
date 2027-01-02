@@ -9,9 +9,14 @@ from app.models import AdminUser, DeployHook
 from app.modules.deploys.app_settings import require_git_address
 from app.services.app_origin import refuse_other_origins
 from app.services.audit import record
+from app.services.code_hosts import host_of
 from app.services.docker_engine import sanitize_project_name
 from app.services.placement import refuse_another_teams
+from app.services.refusals import Refused
 from app.services.secrets import encrypt
+
+# It would be deployed twice, or from a repository that isn't its own.
+FROM_A_HOST = "This app is connected to its repository, so it needs no webhook. Change that in its Git settings."
 
 
 class DeployHooks:
@@ -27,6 +32,8 @@ class DeployHooks:
         project = sanitize_project_name(project)  # as its app is called on the server
         await refuse_other_origins(self.session, self.tenant_id, project)
         await refuse_another_teams(self.session, self.tenant_id, project)
+        if await host_of(self.session, self.tenant_id, project):
+            raise Refused(FROM_A_HOST, 409)
         secret = token_hex(20)
         hook = DeployHook(
             tenant_id=self.tenant_id, project=project, git_url=git_url, ref=ref, port=port,

@@ -25,6 +25,7 @@ from app.models import (
 )
 from app.models.deployment import STATUS_BUILDING, STATUS_QUEUED
 from app.models.import_run import IMPORT_ENDED, IMPORT_LIVE
+from app.services.code_hosts import app_gone
 from app.services.deploy_keys import drop_keys_without_an_app, repositories_of
 from app.times import utc_now
 
@@ -54,6 +55,7 @@ async def forget_app(session: AsyncSession, tenant_id: str | None, project: str)
         .values(removed_at=utc_now(), updated_at=Deployment.updated_at)
     )
     await _delete_all(session, AppSettings, tenant_id, project)
+    await app_gone(session, tenant_id, project)
 
 
 async def remove_app_data(session: AsyncSession, tenant_id: str | None, project: str) -> None:
