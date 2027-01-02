@@ -27,20 +27,17 @@ from app.models import (
     AnalyticsSite,
     AnalyticsSum,
     AppRequests,
-    Domain,
     PageView,
     RouterLogPlace,
 )
-from app.models.domain import DOMAIN_VERIFIED
 from app.modules.analytics.reading import Hit, read_line
 from app.modules.domains.verified import verified_hostnames
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import app_hostname, edge_enabled
-from app.services.engine_apps import EngineAppNotFound, resolve_engine_app
+from app.services.engine_apps import app_at
 from app.services.plugin_settings import plugin_settings
 from app.services.plugin_state import PluginStateService
 from app.services.router_log import new_lines
-from app.services.stack_names import stack_owner
 
 logger = logging.getLogger("tetra.analytics")
 
@@ -189,29 +186,18 @@ def _step(milliseconds: int) -> str:
 
 async def _app_at(session: AsyncSession, host: str) -> _App | None:
     """The app that opens at an address. None when there is none, or its team has analytics off."""
-    own = (
-        await session.execute(
-            select(Domain.tenant_id, Domain.project).where(
-                Domain.hostname == host, Domain.status == DOMAIN_VERIFIED
-            )
-        )
-    ).first()
-    if own:
-        tenant_id, project = own
-    else:
-        project = host.removesuffix(f".{get_settings().apps_base_domain}")
-        if project == host or (tenant_id := await stack_owner(session, project)) is None:
-            return None
-    try:
-        app = await resolve_engine_app(session, tenant_id, project)
-    except EngineAppNotFound:
+    app = await app_at(session, host)
+    if app is None:
         return None
     if not await PluginStateService(session, get_settings()).is_on("analytics", app.tenant_id):
         return None
-    hosts = {app_hostname(project), app.domain.lower(), *await verified_hostnames(session, app.tenant_id, project)}
+    hosts = {
+        app_hostname(app.project), app.domain.lower(),
+        *await verified_hostnames(session, app.tenant_id, app.project),
+    }
     chosen = await plugin_settings(session, "analytics", app.tenant_id)
     own = tuple(ip_network(a) for a in chosen["own_addresses"].split(", ") if a)
-    return _App(await site_of(session, app.tenant_id, project), frozenset(hosts), own)
+    return _App(await site_of(session, app.tenant_id, app.project), frozenset(hosts), own)
 
 
 def _is_from(address: str, own: tuple[IPv4Network | IPv6Network, ...]) -> bool:

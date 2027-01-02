@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import session_scope
 from app.models import AttackWatch
-from app.modules.crowdsec import attacks, engine
+from app.modules.crowdsec import attacks, engine, notices
 from app.modules.crowdsec.lines import for_engine
 from app.services.docker_engine import DockerEngine, DockerEngineError
 from app.services.edge import edge_enabled
@@ -36,6 +36,8 @@ PART = 2000
 _LATEST = timedelta(hours=1)
 # An attack is known by when it began, and is found only once it went on for a while.
 _LOOK_BACK = timedelta(hours=1)
+# When the platform's own team is told that nobody watches.
+_LATE = timedelta(minutes=15)
 # CrowdSec forgets after a week.
 _LONGEST = timedelta(days=7)
 
@@ -106,7 +108,7 @@ async def one_round(now: datetime, docker: DockerEngine, reach: Reach) -> None:
         on = wanted and await PluginStateService(session, get_settings()).is_on("crowdsec", PLATFORM)
         ran, read_to = row.runs, row.read_to
         password, feed_key = decrypt(row.password_enc), decrypt(row.feed_key_enc)
-        since = aware(row.seen_at or row.wanted_at or now)
+        since, told = aware(row.seen_at or row.wanted_at or now), row.told
     if not on:
         if ran:
             logger.info("stopping CrowdSec")
@@ -133,10 +135,14 @@ async def one_round(now: datetime, docker: DockerEngine, reach: Reach) -> None:
         logger.warning("CrowdSec can't be looked after: %s", exc)
         problem = f"Docker says: {exc.message}"[:300]
     if problem:
-        await _save(problem=problem)
+        late = not told and now - since > _LATE
+        await _save(problem=problem, told=told or late)
+        if late:
+            await notices.tell_unwatched(since)
         return
-    await attacks.keep(found, now)
+    new = await attacks.keep(found, now)
     await _save(problem="", seen_at=now, told=False)
+    await notices.tell_of_attacks(new, now)
 
 
 # ── Beside the scheduler ─────────────────────────────────────────────────

@@ -136,6 +136,14 @@ async def forget_old_addresses(now: datetime) -> None:
         logger.info("%d old sign-in(s) no longer say where from", await forget_addresses(now))
 
 
+async def forget_old_attacks(now: datetime) -> None:
+    """Once a night."""
+    if (now.hour, now.minute) == (3, 29):
+        from app.modules.crowdsec.attacks import forget_old
+
+        logger.info("deleted %d old attack(s)", await forget_old(now))
+
+
 async def drop_unused_deploy_keys(now: datetime) -> None:
     """Once an hour."""
     if now.minute == 41:
@@ -307,6 +315,11 @@ async def _loop(
                 await forget_old_addresses(minute)
         except Exception:  # noqa: BLE001 — as above
             logger.exception("addresses of old sign-ins couldn't be deleted")
+        try:
+            for minute in minutes:
+                await forget_old_attacks(minute)
+        except Exception:  # noqa: BLE001 — as above
+            logger.exception("old attacks couldn't be deleted")
         try:
             for minute in minutes:
                 await drop_unused_deploy_keys(minute)

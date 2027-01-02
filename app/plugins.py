@@ -17,7 +17,7 @@ from app.models.team import ROLE_ADMIN, ROLE_MEMBER
 ROLES = frozenset({ROLE_PLATFORM_ADMIN, ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER})
 
 # Anything else would crowd the main menu until it is as confusing as the one it replaces.
-MENU_ALLOWED = frozenset({"analytics", "core", "domains", "templates", "usage"})
+MENU_ALLOWED = frozenset({"analytics", "core", "domains", "security", "templates", "usage"})
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,10 @@ class Contributes:
     project_numbers: tuple[Item, ...] = ()
     # The tabs of one domain's page.
     domain_tabs: tuple[Item, ...] = ()
+    # The Security page: its tabs after Overview, and the cards on Overview, which a project's own
+    # Security tab shows too.
+    security_tabs: tuple[Item, ...] = ()
+    security_cards: tuple[Item, ...] = ()
     team_settings: tuple[Item, ...] = ()
     admin_sections: tuple[Item, ...] = ()
     # The signed-in person's own page, at /account/{segment}.
