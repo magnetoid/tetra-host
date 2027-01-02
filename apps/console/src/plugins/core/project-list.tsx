@@ -1,6 +1,6 @@
 "use client"
 
-import { FolderKanban } from "lucide-react"
+import { FolderKanban, Mail } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { Fragment, useState, type CSSProperties } from "react"
@@ -34,13 +34,15 @@ const widths = (numbers: number) => ({
   "--columns": `minmax(120px,1.1fr) minmax(80px,1.5fr) ${"minmax(72px,.7fr) ".repeat(numbers)}minmax(110px,1.2fr)`,
 }) as CSSProperties
 
-export function ProjectList({ projects, newItems, now, columns: asked, period }: {
+export function ProjectList({ projects, newItems, now, columns: asked, period, askOwnerOf }: {
   projects: ProjectSummary[]
   newItems: Item[]
   now: string
   /** What plugins count for each project. */
   columns: NumberColumn[]
   period: AnalyticsPeriod
+  /** The account's name, for somebody who has only the projects that they were given. */
+  askOwnerOf?: string
 }) {
   const [query, setQuery] = useState("")
   const path = usePathname()
@@ -75,7 +77,9 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
         )}
         <NewMenu items={newItems} />
       </PageHeader>
-      {projects.length === 0 ? (
+      {projects.length === 0 && askOwnerOf ? (
+        <Empty icon={FolderKanban} title="You don't have any projects here yet">Ask an owner of {askOwnerOf}.</Empty>
+      ) : projects.length === 0 ? (
         <Empty
           icon={FolderKanban} title="No projects yet"
           action={<Button asChild><Link href="/new/project">Add your first project</Link></Button>}
@@ -105,7 +109,7 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
             <div>Last change</div>
           </div>
           <ul className="rows-arrive border-t border-border">
-            {inOrder(shown, by).map((project) => <Row key={project.slug} project={project} now={today} columns={columns} />)}
+            {inOrder(shown, by).map((project) => project.access === "mail" ? <MailRow key={project.slug} project={project} /> : <Row key={project.slug} project={project} now={today} columns={columns} />)}
           </ul>
           {shown.length === 0 ? (
             <p className="px-2 py-6 text-muted-foreground">No project matches that name.</p>
@@ -117,6 +121,19 @@ export function ProjectList({ projects, newItems, now, columns: asked, period }:
         </div>
       )}
     </>
+  )
+}
+
+/** Somebody who was given only its mail isn't told about its apps. */
+function MailRow({ project }: { project: ProjectSummary }) {
+  return (
+    <li className={`relative grid grid-cols-[minmax(0,1fr)] items-center gap-2.5 border-b border-border px-2 py-[18px] hover:bg-sidebar ${COLUMNS}`}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Mail aria-hidden="true" className="-ml-0.5 size-3 shrink-0 text-muted-foreground" />
+        <Link href={`/projects/${project.slug}`} className="truncate text-[15px] font-semibold after:absolute after:inset-0">{project.name}</Link>
+      </div>
+      <p className="text-muted-foreground wide:col-span-2">You look after its mail</p>
+    </li>
   )
 }
 

@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 import { Toaster } from "@/components/ui/toaster"
 import type { DomainEntry } from "@/contract/domains"
 import type { MailDomainDetail, MailSetup } from "@/contract/mail"
-import type { Role } from "@/contract/plugins"
+import type { Capabilities, Role } from "@/contract/plugins"
 import type { ApiInit } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
 import { router } from "@/test/navigation"
@@ -15,7 +15,9 @@ import { MailTab } from "./mail-tab"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
+const who = vi.hoisted(() => ({ person: {} as Partial<Capabilities["person"]> }))
 vi.mock("@/lib/api-server", async (original) => ({ ...(await original<object>()), api }))
+vi.mock("@/lib/capabilities", async (original) => ({ ...(await original<object>()), getCapabilities: async () => ({ person: who.person }) }))
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 
 const GB = 1024 ** 3
@@ -71,8 +73,10 @@ beforeEach(() => {
 const entry = (more: Partial<DomainEntry> = {}): DomainEntry => ({
   name: "acme.example", zone: null, mail: [{ domain_name: "acme.example", mailboxes: 2, aliases: 1, active: true }], hostnames: [], ...more,
 })
-const open = async (domain = entry(), role: Role = "owner", silent: string[] = []) =>
-  renderServer(<>{await MailTab({ domain, silent, role, searchParams: {} })}<Toaster /></>)
+const open = async (domain = entry(), role: Role = "owner", silent: string[] = [], more: Partial<Capabilities["person"]> = {}) => {
+  who.person = { role, reach: "all", looks_after_mail: false, ...more }
+  return renderServer(<>{await MailTab({ domain, silent, role, searchParams: {} })}<Toaster /></>)
+}
 const changes = () => api.mock.calls.filter(([, init]) => init?.method).map(([path, init]) => [init.method, path, init.body])
 const mailboxRow = (address: string) => screen.getByRole("listitem", { name: address })
 const actionsOf = async (address: string, action: string) => {
@@ -130,7 +134,7 @@ it("says what the plan allows when a mailbox doesn't fit", async () => {
 })
 
 it("offers a smaller size when less than 3 GB is left", async () => {
-  detail.usage.storage_mb_used = 24576
+  detail.usage!.storage_mb_used = 24576
   await open()
   await userEvent.click(screen.getByRole("button", { name: "Add mailbox" }))
   expect(screen.getByRole("spinbutton", { name: "Size in GB" })).toHaveValue(1)
@@ -160,6 +164,21 @@ it("lets members look without changing anything", async () => {
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
   }
   expect(screen.getByRole("link", { name: "Open webmail" })).toHaveAttribute("href", "https://webmail.platform.example")
+})
+
+it("lets members whom an owner gave the mail change it, but not stop it", async () => {
+  await open(entry(), "member", [], { looks_after_mail: true })
+  expect(screen.getByRole("button", { name: "Add mailbox" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Change ann@acme.example" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Stop mail for this domain" })).not.toBeInTheDocument()
+})
+
+it("says nothing of the plan to somebody who was given only some projects", async () => {
+  detail.usage = null
+  await open(entry(), "member", [], { reach: "chosen", looks_after_mail: false })
+  expect(screen.queryByText(/given to mailboxes/)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Add mailbox" }))
+  expect(screen.getByRole("spinbutton", { name: "Size in GB" })).toHaveValue(3)
 })
 
 it("offers to set up mail only on the team's own domain", async () => {

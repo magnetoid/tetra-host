@@ -6,7 +6,7 @@ import { pageOf } from "@/components/project/service-page"
 import { JumpMenu } from "@/components/ui/jump-menu"
 import { segmentOf, type Capabilities, type Place } from "@/contract/plugins"
 import type { Service } from "@/contract/projects"
-import { findItem, getCapabilities } from "@/lib/capabilities"
+import { findItem, getCapabilities, inProject as withItemsOf } from "@/lib/capabilities"
 import { findProject } from "@/lib/find-project"
 import { appLink, projectLink } from "@/lib/project-link"
 
@@ -50,7 +50,7 @@ function inPart(capabilities: Capabilities, place: Place, label: string, href: s
   return [{ label, href }, { ...step, href: `${href}/${section}` }, { label: opened[opened.length - 1] }]
 }
 
-async function inProject(capabilities: Capabilities, [slug, tab = "overview", ...rest]: string[], asked?: string): Promise<Step[]> {
+async function inProject(all: Capabilities, [slug, tab = "overview", ...rest]: string[], asked?: string): Promise<Step[]> {
   let project
   try {
     project = await findProject(slug, asked)
@@ -59,6 +59,7 @@ async function inProject(capabilities: Capabilities, [slug, tab = "overview", ..
     return [] // The page itself says what is wrong.
   }
   if ("missing" in project) return []
+  const capabilities = withItemsOf(all, project)
   const env = project.environment.slug
   const pages = capabilities.items.service_pages
   const step = (path: string, menu?: ReactNode): Step => ({ label: project.name, href: projectLink(slug, "overview", { env }), menu: menu ?? <OtherProjects slug={slug} path={path} /> })

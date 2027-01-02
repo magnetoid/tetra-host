@@ -16,5 +16,5 @@ export const buildFailed = (more: Partial<Problem> = {}): Problem => ({
 const environment = { id: "e1", slug: "production", name: "Production", kind: "production" as const }
 export const project = (services: Service[], more: Partial<ProjectDetail> = {}): ProjectDetail => ({
   slug: "shop", name: "Shop", environments: [environment], environment, address: "shop.example", services,
-  mainApp: services.find((s) => s.kind === "app")?.name ?? null, live: null, keptData: [], ...more,
+  mainApp: services.find((s) => s.kind === "app")?.name ?? null, live: null, keptData: [], access: "all", ...more,
 })

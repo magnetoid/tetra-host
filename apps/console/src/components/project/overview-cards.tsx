@@ -1,7 +1,7 @@
 import { Suspense } from "react"
 
 import { segmentOf } from "@/contract/plugins"
-import { getCapabilities } from "@/lib/capabilities"
+import { getCapabilities, inProject } from "@/lib/capabilities"
 import { openScreen } from "@/lib/open-screen"
 import type { ProjectScreenProps } from "@/plugins/registry"
 
@@ -9,7 +9,7 @@ import { CardLoading } from "./card"
 
 /** What the plugins that are on add to Overview. Each card loads on its own. */
 export async function OverviewCards(props: ProjectScreenProps) {
-  const capabilities = await getCapabilities()
+  const capabilities = inProject(await getCapabilities(), props.project)
   const items = capabilities.items.overview_cards
   if (items.length === 0) return null
   return (

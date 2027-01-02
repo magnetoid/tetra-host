@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import type { MailSetup } from "@/contract/mail"
 import { api } from "@/lib/api-server"
+import { getCapabilities } from "@/lib/capabilities"
 import { ApiError } from "@/lib/errors"
 
 import type { DomainScreenProps } from "../registry"
@@ -21,7 +22,8 @@ type Read =
  * A domain's mail: its mailboxes, aliases, DNS and held messages, or the offer to set it up.
  * Mail on a subdomain shows on its zone's page, so a page may have several; `?mail=` picks one.
  */
-export async function MailTab({ domain, silent, role, searchParams }: DomainScreenProps) {
+export async function MailTab({ domain, silent, searchParams }: DomainScreenProps) {
+  const { person } = await getCapabilities()
   const withMail = domain.mail.map((m) => m.domain_name)
   const choices = [domain.name, ...withMail.filter((name) => name !== domain.name).sort()]
   const chosen = choices.find((name) => name === searchParams.mail)
@@ -45,9 +47,9 @@ export async function MailTab({ domain, silent, role, searchParams }: DomainScre
       {read.what === "silent" ? (
         <p className="max-w-[760px]">{SILENT} Nothing about the mail of this domain has changed.</p>
       ) : read.what === "setup" ? (
-        <SetUpMail domain={chosen} setup={read.setup} canChange={canManage(role)} />
+        <SetUpMail domain={chosen} setup={read.setup} canChange={canManage(person.role)} />
       ) : (
-        <MailDomain key={chosen} initial={read.mail} keptHere={domain.zone !== null} role={role} />
+        <MailDomain key={chosen} initial={read.mail} keptHere={domain.zone !== null} person={person} />
       )}
     </>
   )

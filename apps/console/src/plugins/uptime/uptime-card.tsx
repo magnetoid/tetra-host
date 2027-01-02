@@ -3,16 +3,18 @@ import Link from "next/link"
 import { Card } from "@/components/project/card"
 import { StatusDot } from "@/components/project/status-dot"
 import type { UptimeCard as Uptime } from "@/contract/projects"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { formatDay } from "@/lib/format"
 import { projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
 
 export async function UptimeCard({ project }: ProjectScreenProps) {
+  const limited = isLimited(await getCapabilities())
   return (
     <Card<Uptime> title="Uptime" project={project} segment="uptime">
       {({ checks, outages, since }) => {
-        if (checks.length === 0) return (
+        if (checks.length === 0) return limited ? <p className="text-muted-foreground">No checks yet.</p> : (
           <p className="text-muted-foreground">
             No checks yet. Add one in the{" "}
             <Link href={projectLink(project.slug, "settings/alerts", { env: project.environment.slug })} className="text-link underline">project's settings</Link>.

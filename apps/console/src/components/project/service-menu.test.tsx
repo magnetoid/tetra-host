@@ -18,7 +18,7 @@ beforeEach(() => {
   api.mockResolvedValue({ ok: true })
 })
 
-const owner = { preview: false, mayChange: true, databases: true }
+const owner = { preview: false, mayChange: true, databases: true, mayDeploy: true }
 const member = { ...owner, mayChange: false }
 const items = () => screen.getAllByRole("menuitem")
 const item = (name: string) => screen.getByRole("menuitem", { name })

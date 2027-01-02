@@ -25,14 +25,15 @@ export function MailboxForm({
 }: {
   domains: string[]
   domain: string
-  usage: MailUsage
+  /** Null when they aren't told what the account uses: then the backend says when it is too much. */
+  usage: MailUsage | null
   onAdd: (body: NewMailboxBody) => Promise<void>
   onClose?: () => void
 }) {
   const [domain, setDomain] = useState(first)
   const [local, setLocal] = useState("")
   const [name, setName] = useState("")
-  const [size, setSize] = useState(String(firstSize(usage)))
+  const [size, setSize] = useState(String(usage ? firstSize(usage) : 3))
   const [password, setPassword] = useState({ make: true, typed: "" })
   const [problem, setProblem] = useState("")
   const [busy, setBusy] = useState(false)
@@ -41,8 +42,8 @@ export function MailboxForm({
     event.preventDefault()
     setProblem("")
     const quota = Math.round(Number(size) * 1024)
-    const left = usage.storage_mb_limit - usage.storage_mb_used
-    if (!usage.unlimited && quota > left) {
+    const left = usage && !usage.unlimited ? usage.storage_mb_limit - usage.storage_mb_used : Infinity
+    if (quota > left) {
       setProblem(`Your plan has ${gb(Math.max(0, left))} left for mailboxes. Choose a smaller size, or ask for a larger plan.`)
       return
     }

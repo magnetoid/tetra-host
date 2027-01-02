@@ -30,13 +30,13 @@ import { aiApps } from "./ai-apps"
 import { logs, logsCard } from "./logs"
 import { forgetPlaces, projectMap, savePlaces } from "./map"
 import { newProject, slugOf } from "./new-project"
+import { accessTo, giveReach, projectsToGive, reachOf, refusalFor, toKeep } from "./reach"
 import { newcomers, team } from "./team"
 import { install, marketplace } from "./templates"
 import { changeVolumes, volumesOf } from "./volumes"
 import { teamsUse, usedInProject } from "./usage"
 import { given, rememberGiven, rememberRepository, waitingOf } from "./waiting"
 
-const PERSON = { name: "Sam Reed", email: "sam@northlight.example", role: "platform_admin" as const }
 const WINDOW_DAYS = 30
 
 /** Settings that belong to one app. They exist only for apps that come from Git. */
@@ -106,6 +106,10 @@ function pluginSettings(store: Store, method: string, key: string, changes: Reco
 }
 
 function summary(store: Store, project: StoredProject, now: Date): ProjectSummary {
+  const access = accessTo(store, project.slug) ?? "all"
+  if (access === "mail") {
+    return { slug: project.slug, name: project.name, address: null, state: "unknown", deployments: [], mainApp: null, busy: null, problems: [], access }
+  }
   const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000)
   const all = inApp(project, "production", project.mainApp)
   // The version that was live when the window opened started before it.
@@ -120,7 +124,7 @@ function summary(store: Store, project: StoredProject, now: Date): ProjectSummar
     deployments: viewAll(project, "production", project.mainApp, now).filter(
       (d) => new Date(d.createdAt) >= since || d.id === before?.id,
     ),
-    mainApp: project.mainApp, busy: main?.busy ?? null, problems: allProblems(services, project.mainApp),
+    mainApp: project.mainApp, busy: main?.busy ?? null, problems: allProblems(services, project.mainApp), access,
   }
 }
 
@@ -176,6 +180,7 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
   const environment = project.environments.find((e) => e.slug === envSlug)
   if (!environment) return refuse(404, "This environment no longer exists.")
   store.seen = { slug: project.slug, env: envSlug }
+  const access = accessTo(store, project.slug) ?? "all"
   const services = project.services.filter((s) => s.env === envSlug)
   const all = inApp(project, envSlug, project.mainApp)
   const live = liveVersions(all, now)[0]
@@ -183,7 +188,14 @@ function detail(store: Store, project: StoredProject, envSlug: string, now: Date
     ...rest,
     id: `${project.slug}:${rest.slug}`,
   })
+  if (access === "mail") {
+    return ok({
+      slug: project.slug, name: project.name, environments: [strip(environment)], environment: strip(environment), address: null,
+      services: [], mainApp: null, live: null, keptData: [], access,
+    } satisfies ProjectDetail)
+  }
   return ok({
+    access,
     slug: project.slug,
     name: project.name,
     environments: project.environments.map(strip),
@@ -220,7 +232,7 @@ function start(
   if (service.origin !== "git") return refuse(409, "Deploying from Git isn't available for this app.")
   if (inApp(project, env, app).some((d) => isRunning(d, now))) return refuse(409, "A deployment is already running.")
   const deployment: StoredDeployment = {
-    id: `d${++store.counter}`, env, app, author: PERSON.name, startedAt: now, cancelledAt: null,
+    id: `d${++store.counter}`, env, app, author: "Sam Reed", startedAt: now, cancelledAt: null,
     timing: SAMPLE_TIMING, got: given(project, app), ...what,
   }
   project.deployments.push(deployment)
@@ -343,7 +355,7 @@ function card(store: Store, project: StoredProject, segment: string, env: string
       if (asked && !project.services.some((s) => s.kind === "app" && s.env === env && s.name === asked)) return refuse(404, "App not found.")
       if (!app) return ok({ count: 0, note: "Add an app first. Crashes are collected per app.", app: null, dsn: "", issues: [] })
       const issues = app === project.mainApp ? crashesOf(project, now) : []
-      return ok({ count: issues.length, note: "", app, dsn: `https://key@errors.example/${project.slug}`, issues })
+      return ok({ count: issues.length, note: "", app, dsn: reachOf(store).everything ? `https://key@errors.example/${project.slug}` : "", issues })
     }
     case "usage": {
       if (!project.environments.some((e) => e.slug === env)) return refuse(404, "This environment no longer exists.")
@@ -487,10 +499,17 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (mailed) return mailed
   const joined = newcomers(store.team, method, parts, query, data)
   if (joined) return joined
-  const me = store.team.members.find((m) => m.email === PERSON.email)
+  const refusal = refusalFor(store, method, parts, query, data)
+  if (refusal) return refusal
+  const limited = !reachOf(store).everything
+  const given = giveReach(store, method, parts, data)
+  if (given) return given
+  const me = store.team.members.find((m) => m.id === store.account.member)
   if (me) me.ai_apps = store.aiApps.length
   if (me && at(`DELETE team/members/${me.id}/ai-apps`)) store.aiApps = []
-  const teams = team(store.team, method, parts, query, data, (slug) => aboutProject(store, slug))
+  const teams = team(store.team, method, parts, query, data, (slug) => aboutProject(store, slug), {
+    toGive: () => projectsToGive(store), toKeep: (role, asked) => toKeep(store, role, asked),
+  })
   // The panel mails an invitation too, when its email is set up.
   if (teams) return at("POST team/invites") && teams.status < 400 ? ok({ ...(teams.body as object), emailed: mailReady(store) }) : teams
   const own = account(store.account, method, parts, data, () => ++store.counter)
@@ -515,12 +534,15 @@ export function handle(store: Store, method: string, path: string, body: unknown
   if (at("GET meta/capabilities")) {
     return ok({
       team: { slug: store.team.slug, name: store.team.name, status: "active" },
-      person: { ...PERSON, name: store.account.name, email: store.account.email, photo: store.account.photo },
+      person: {
+        name: store.account.name, email: store.account.email, role: store.account.role, photo: store.account.photo,
+        reach: limited ? "chosen" : "all", looks_after_mail: reachOf(store).looks_after_mail,
+      },
       plugins: [
         ...pluginStates(store, "team"),
         ...pluginStates(store, "platform").filter((p) => p.audience === "platform_admin"),
       ].filter((p) => p.enabled).map((p) => p.key),
-      items: resolveItems(MANIFESTS, offFor(store, "team"), PERSON.role, store.offEverywhere),
+      items: resolveItems(MANIFESTS, offFor(store, "team"), store.account.role, store.offEverywhere, limited),
     } satisfies Capabilities)
   }
   if (at("GET plugins")) return ok(pluginStates(store, "team"))
@@ -578,7 +600,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
     if (!report) return refuse(404, "App not found.")
     return ok(at("GET console/analytics/report.csv") ? reportCsv(report) : report)
   }
-  if (at("GET console/projects")) return ok(store.projects.map((p) => summary(store, p, now)))
+  if (at("GET console/projects")) return ok(store.projects.filter((p) => accessTo(store, p.slug)).map((p) => summary(store, p, now)))
 
   if (at("POST console/projects")) return addApp(store, null, data, "production", now)
 
@@ -659,7 +681,13 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (at("GET console/projects/*/logs")) return logs(project.slug, query("app") ?? project.mainApp ?? "", now, query("lines"), query("period"))
   if (["GET console/projects/*/variables", "PUT console/projects/*/variables", "DELETE console/projects/*/variables/*"].some(at)) {
-    return variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body, now)
+    const answer = variables(project, query("env") ?? "production", query("app") ?? project.mainApp ?? "", method, parts[4], body, now)
+    if (!limited) return answer
+    // Only their names.
+    const { variables: kept } = answer.body as Variables
+    return ok({
+      variables: kept.map(({ key }) => ({ key, value: null, secret: true })), readOnly: true, references: [], unreadable: [], waiting: null, applies: "",
+    } satisfies Variables)
   }
   if (at("GET console/projects/*/domains") || at("POST console/projects/*/domains")) {
     return projectDomains(store, project, method, query("env") ?? "production", query("app"), data)

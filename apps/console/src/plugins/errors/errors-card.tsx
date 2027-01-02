@@ -2,6 +2,7 @@ import { Card } from "@/components/project/card"
 import { StatusDot } from "@/components/project/status-dot"
 import { CopyButton } from "@/components/ui/copy-button"
 import type { ErrorsCard as Errors } from "@/contract/errors"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { formatDay } from "@/lib/format"
 
 import type { AppScreenProps } from "../registry"
@@ -9,6 +10,7 @@ import { ExplainError } from "./explain-error"
 
 export async function ErrorsCard({ project, app }: AppScreenProps) {
   const env = project.environment?.slug
+  const canExplain = !isLimited(await getCapabilities())
   return (
     <Card<Errors> title="Errors" project={project} segment="errors" app={app}>
       {({ count, note, dsn, issues }) => {
@@ -31,7 +33,7 @@ export async function ErrorsCard({ project, app }: AppScreenProps) {
                             issue.lastSeen && `last ${formatDay(issue.lastSeen)}`].filter(Boolean).join(", ")}
                         </div>
                       </div>
-                      <ExplainError project={project.slug} env={env} app={app} issue={issue.id} />
+                      {canExplain && <ExplainError project={project.slug} env={env} app={app} issue={issue.id} />}
                     </div>
                   </li>
                 ))}

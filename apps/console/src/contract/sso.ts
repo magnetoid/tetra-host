@@ -9,6 +9,8 @@ export type SsoConfig = {
   /** Separated by commas. Empty means any. */
   allowed_domains: string
   default_role: string
+  /** What members reach who join this way without an invitation. `chosen` is nothing until an owner gives them projects. */
+  new_people_reach: "all" | "chosen"
 }
 
 /** `PUT /sso`. An empty `client_secret` keeps the one that is stored. */

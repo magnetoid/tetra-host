@@ -1,9 +1,13 @@
 import type { ApiKey, Webhook } from "@/contract/account"
+import type { Role } from "@/contract/plugins"
 
 import { ok, refuse, type Answer } from "./answer"
 
 /** The sample's signed-in person. Its password is `sample-password`. */
 export type SampleAccount = {
+  /** Which member of the team it is. */
+  member: string
+  role: Role
   name: string
   email: string
   photo: string
@@ -22,6 +26,8 @@ export const SAMPLE_CODE = "123456"
 export function sampleAccount(now: Date): SampleAccount {
   const ago = (days: number) => new Date(now.getTime() - days * DAY).toISOString()
   return {
+    member: "m-sam",
+    role: "platform_admin",
     name: "Sam Reed",
     email: "sam@northlight.example",
     photo: "",
@@ -44,7 +50,7 @@ export function account(
   a: SampleAccount, method: string, parts: string[], data: Record<string, never>, counter: () => number,
 ): Answer | null {
   const path = `${method} ${parts.join("/")}`
-  const me = () => ({ id: "p-sam", email: a.email, full_name: a.name, role: "platform_admin", photo: a.photo, last_login_at: a.lastSignIn })
+  const me = () => ({ id: "p-sam", email: a.email, full_name: a.name, role: a.role, photo: a.photo, last_login_at: a.lastSignIn })
   if (path === "GET auth/me") return ok(me())
   if (path === "PATCH account") {
     const name = String(data.full_name ?? "").trim()

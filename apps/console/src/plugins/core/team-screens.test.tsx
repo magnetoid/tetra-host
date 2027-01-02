@@ -132,7 +132,7 @@ describe("Single sign-on", () => {
     await waitFor(() => expect(router.refresh).toHaveBeenCalled())
     expect(api).toHaveBeenCalledWith("/sso", { method: "PUT", body: {
       provider_label: "OpenID Connect", issuer: "https://id.example", client_id: "tetra", client_secret: "made-up",
-      allowed_domains: "", default_role: "member", enabled: true,
+      allowed_domains: "", default_role: "member", new_people_reach: "chosen", enabled: true,
     } })
     // Not kept on the page.
     expect(screen.getByLabelText("Client secret")).toHaveValue("")

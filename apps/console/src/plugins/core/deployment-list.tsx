@@ -19,12 +19,15 @@ export function DeploymentList({
   app,
   deployments,
   chosen: current,
+  canDeploy,
 }: {
   project: string
   env: string
   app: string
   deployments: Deployment[]
   chosen: Deployment
+  /** False for somebody who was only given a look. */
+  canDeploy: boolean
 }) {
   const detail = useRef<HTMLElement>(null)
   const live = deployments
@@ -81,6 +84,7 @@ export function DeploymentList({
         env={env}
         deployment={current}
         liveId={live?.id}
+        canDeploy={canDeploy}
       />
     </div>
   )

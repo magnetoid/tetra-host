@@ -25,6 +25,7 @@ export function DeploymentDetail({
   env,
   deployment,
   liveId,
+  canDeploy,
   ref,
 }: {
   project: string
@@ -32,6 +33,7 @@ export function DeploymentDetail({
   deployment: Deployment
   /** The version visitors see now, if any. */
   liveId: string | undefined
+  canDeploy: boolean
   ref?: Ref<HTMLElement>
 }) {
   const router = useRouter()
@@ -86,7 +88,7 @@ export function DeploymentDetail({
   const live = d.id === liveId || (d !== deployment && d.status === "ready")
   const build = d.steps.find((s) => s.name === "build")
   // Until its image is built. One that waits for its turn has no steps yet, and a rollback builds nothing.
-  const canCancel = running && !gone && d.kind !== "rollback" && (!build || build.state === "waiting" || build.state === "running")
+  const canCancel = canDeploy && running && !gone && d.kind !== "rollback" && (!build || build.state === "waiting" || build.state === "running")
   const from = [d.branch && `${d.branch} branch`, d.commit && `commit ${shortCommit(d.commit)}`, d.author && `by ${d.author}`]
   return (
     <section ref={ref} aria-label="Chosen deployment" className="min-w-0 scroll-mt-4">
@@ -103,12 +105,12 @@ export function DeploymentDetail({
             Cancel
           </Button>
         )}
-        {(d.status === "error" || d.status === "cancelled") && (
+        {canDeploy && (d.status === "error" || d.status === "cancelled") && (
           <Button disabled={busy} onClick={() => start("deploy", { env, app: d.app, commit: d.commit }, env)}>
             Try again
           </Button>
         )}
-        {!live && d.canRollBack && (
+        {canDeploy && !live && d.canRollBack && (
           <Button disabled={busy} onClick={() => start(`deployments/${d.id}/rollback`, {}, env)}>
             Roll back to this version
           </Button>

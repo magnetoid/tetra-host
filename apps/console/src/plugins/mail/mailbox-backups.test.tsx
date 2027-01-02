@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { Toaster } from "@/components/ui/toaster"
-import type { Role } from "@/contract/plugins"
+import type { Capabilities, Role } from "@/contract/plugins"
 import { formatDayTime } from "@/lib/format"
 import { forgetBackups } from "@/sample/backups"
 import { setStage, stage } from "@/test/admin"
@@ -13,7 +13,9 @@ import { MailTab } from "./mail-tab"
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).mock)
 const api = vi.hoisted(() => vi.fn())
+const who = vi.hoisted(() => ({ person: {} as Partial<Capabilities["person"]> }))
 vi.mock("@/lib/api-server", async (original) => ({ ...(await original<object>()), api }))
+vi.mock("@/lib/capabilities", async (original) => ({ ...(await original<object>()), getCapabilities: async () => ({ person: who.person }) }))
 vi.mock("@/lib/api-client", async (original) => ({ ...(await original<object>()), api }))
 
 const DOMAIN = "northlight.example"
@@ -22,6 +24,7 @@ afterEach(() => vi.useRealTimers())
 
 const open = async (role: Role = "owner") => {
   const domain = { name: DOMAIN, zone: null, mail: [{ domain_name: DOMAIN, mailboxes: 3, aliases: 2, active: true }], hostnames: [] }
+  who.person = { role, reach: "all", looks_after_mail: false }
   return renderServer(<>{await MailTab({ domain, silent: [], role, searchParams: {} })}<Toaster /></>)
 }
 const openBackups = async (address: string) => {

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 
 import { handle } from "@/sample/backend"
 import { addHardCase } from "@/sample/hard-case"
+import { signInLimited } from "@/sample/reach"
 import { createStore, type Store } from "@/sample/store"
 
 import { callBackend, callBackendText } from "./backend"
@@ -20,10 +21,11 @@ export function usesSampleData(): boolean {
   return process.env.TETRA_SAMPLE_DATA === "1"
 }
 
-export function resetSampleStore({ hardCase = false } = {}): void {
+export function resetSampleStore({ hardCase = false, limited = false } = {}): void {
   const now = new Date()
   holder.__tetraSample = createStore(now)
   if (hardCase) addHardCase(holder.__tetraSample, now)
+  if (limited) signInLimited(holder.__tetraSample)
 }
 
 function fromSample(path: string, init: ApiInit) {

@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import type { Role } from "@/contract/plugins"
+import type { Capabilities } from "@/contract/plugins"
 import { api, reasonOf } from "@/lib/api-client"
 
 import { Aliases } from "./aliases"
@@ -14,7 +14,7 @@ import { LastBackup } from "./last-backup"
 import { Mailboxes } from "./mailboxes"
 import { MailRecords } from "./mail-records"
 import { readMailOf, type MailOfDomain } from "./read-mail"
-import { canManage } from "./rules"
+import { canManage, looksAfterMail } from "./rules"
 import { StopMail } from "./stop-mail"
 import { UsageLine } from "./usage-line"
 
@@ -24,14 +24,15 @@ export type Send = <T = { message: string }>(method: Method, path: string, body?
 
 /** Everything about one domain's mail. `keptHere` when its DNS is in the team's Cloudflare. */
 export function MailDomain({
-  initial, keptHere, role,
+  initial, keptHere, person,
 }: {
   initial: MailOfDomain
   keptHere: boolean
-  role: Role
+  person: Capabilities["person"]
 }) {
   const [{ detail, held, backups }, setMail] = useState(initial)
-  const canChange = canManage(role)
+  const canChange = looksAfterMail(person)
+  const canSetUp = canManage(person.role)
   const sending = useRef(false)
 
   const { domain } = initial.detail
@@ -61,17 +62,17 @@ export function MailDomain({
   return (
     <div className="grid gap-10">
       <section aria-labelledby="mail-usage">
-        <h2 id="mail-usage" className="sr-only">What your plan allows</h2>
-        <UsageLine usage={detail.usage} />
-        <p className="mt-2 text-[13px] text-muted-foreground"><LastBackup backups={backups} role={role} /></p>
+        <h2 id="mail-usage" className="sr-only">{detail.usage ? "What your plan allows" : "Backups of mail"}</h2>
+        {detail.usage && <UsageLine usage={detail.usage} />}
+        <p className="mt-2 text-[13px] text-muted-foreground"><LastBackup backups={backups} role={person.role} /></p>
       </section>
       <Mailboxes detail={detail} canChange={canChange} send={send} readAgain={readAgain} />
       {canChange && <DeletedMailboxes deleted={backups.deleted} send={send} readAgain={readAgain} />}
       <Aliases detail={detail} canChange={canChange} send={send} />
-      <MailRecords detail={detail} keptHere={keptHere} canChange={canChange} send={send} />
+      <MailRecords detail={detail} keptHere={keptHere} canChange={canSetUp} send={send} />
       <Held held={held} canChange={canChange} send={send} />
       <ForPeople detail={detail} />
-      {canChange && <StopMail domain={detail.domain} />}
+      {canSetUp && <StopMail domain={detail.domain} />}
     </div>
   )
 }

@@ -25,7 +25,7 @@ export function chosenFrom(search: Record<string, string | undefined>): Chosen {
 export const askedOf = ({ period, only }: Chosen) => new URLSearchParams({ period, ...only })
 
 /** Who is there now, the period and the file. */
-export function ReportTools({ report, href, chosen }: { report: AnalyticsReport; href: string; chosen: Chosen }) {
+export function ReportTools({ report, href, chosen, canSave = true }: { report: AnalyticsReport; href: string; chosen: Chosen; canSave?: boolean }) {
   const narrowed = isNarrowed(chosen)
   const csv = new URLSearchParams({ ...Object.fromEntries(askedOf(chosen)), ...(report.app && { app: report.app }) })
   return (
@@ -39,7 +39,7 @@ export function ReportTools({ report, href, chosen }: { report: AnalyticsReport;
         // The period is added by the menu itself.
         href={reportAddress(href, { ...chosen, period: "7d" })} period={chosen.period} periods={narrowed ? PERIODS : REPORT_PERIODS}
       />
-      {report.counted && <SaveCsv address={`/api/analytics-export?${csv}`} />}
+      {report.counted && canSave && <SaveCsv address={`/api/analytics-export?${csv}`} />}
     </>
   )
 }

@@ -4,6 +4,7 @@ import { DeployButton } from "@/components/project/deploy-button"
 import { Empty } from "@/components/ui/empty"
 import type { Deployment } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { isNotFound } from "@/lib/errors"
 
 import type { AppScreenProps } from "../registry"
@@ -13,12 +14,15 @@ export async function DeploymentsScreen({ project, service, searchParams }: AppS
   const { slug, environment } = project
   const env = environment.slug
   const path = `/console/projects/${encodeURIComponent(slug)}/deployments`
-  const deployments = await api<Deployment[]>(`${path}?${new URLSearchParams({ env, app: service.name })}`)
+  const [deployments, capabilities] = await Promise.all([
+    api<Deployment[]>(`${path}?${new URLSearchParams({ env, app: service.name })}`), getCapabilities(),
+  ])
+  const canDeploy = !isLimited(capabilities)
   if (deployments.length === 0) {
     return (
       <Empty
         icon={Rocket} title="Nothing deployed yet"
-        action={<DeployButton project={slug} env={env} app={service.name} label="Deploy" />}
+        action={canDeploy && <DeployButton project={slug} env={env} app={service.name} label="Deploy" />}
       >
         The first deployment puts {service.name} online.
       </Empty>
@@ -41,6 +45,7 @@ export async function DeploymentsScreen({ project, service, searchParams }: AppS
       app={service.name}
       deployments={deployments}
       chosen={chosen}
+      canDeploy={canDeploy}
     />
   )
 }

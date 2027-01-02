@@ -35,10 +35,12 @@ export function ProjectHeader({
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <h1 className="max-w-full truncate text-2xl leading-tight font-semibold tracking-[-0.015em]">{name}</h1>
-          <LinkMenu
-            label="Environment"
-            options={environmentOptions(project, (e) => projectLink(slug, path, { env: e }))}
-          />
+          {project.access !== "mail" && (
+            <LinkMenu
+              label="Environment"
+              options={environmentOptions(project, (e) => projectLink(slug, path, { env: e }))}
+            />
+          )}
           <div className="flex max-w-full min-w-0 gap-3 wide:ml-auto">
             {address && mainApp && (
               <Button asChild>
@@ -50,7 +52,7 @@ export function ProjectHeader({
             <NewMenu items={newItems} project={slug} env={env} />
           </div>
         </div>
-        <ProjectLine project={project} pages={pages} />
+        {project.access === "mail" ? <div className="mb-3" /> : <ProjectLine project={project} pages={pages} />}
         <Tabs
           label="Project"
           tabs={tabs.map((item) => ({

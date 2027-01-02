@@ -29,7 +29,8 @@ export function SsoSettings({ config, callback, link }: { config: SsoConfig; cal
   const [problem, setProblem] = useState<string | null>(null)
   const [typed, setTyped] = useState<SsoChange>({
     provider_label: config.provider_label, issuer: config.issuer, client_id: config.client_id, client_secret: "",
-    allowed_domains: config.allowed_domains, default_role: config.default_role, enabled: config.enabled,
+    allowed_domains: config.allowed_domains, default_role: config.default_role,
+    new_people_reach: config.new_people_reach, enabled: config.enabled,
   })
   // Without a secret the identity provider refuses every sign-in.
   const missing = typed.enabled && !(typed.issuer.trim() && typed.client_id.trim() && (config.has_secret || typed.client_secret))
@@ -59,7 +60,7 @@ export function SsoSettings({ config, callback, link }: { config: SsoConfig; cal
       await api("/sso", { method: "DELETE" })
       setTyped({
         provider_label: "OpenID Connect", issuer: "", client_id: "", client_secret: "", allowed_domains: "",
-        default_role: "member", enabled: false,
+        default_role: "member", new_people_reach: "chosen", enabled: false,
       })
       setOpen(false)
       toast("Single sign-on is removed.")
@@ -103,6 +104,17 @@ export function SsoSettings({ config, callback, link }: { config: SsoConfig; cal
               {ROLES.map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
             </Select>
           </Field>
+          {typed.default_role === "member" && (
+            <Field label="New people can reach" help="An invitation with its own choice counts more. While you limit somebody who has a password, whoever is new starts without projects.">
+              <Select
+                value={typed.new_people_reach}
+                onChange={(event) => setTyped({ ...typed, new_people_reach: event.target.value as SsoChange["new_people_reach"] })}
+              >
+                <option value="chosen">Nothing, until an owner gives them projects</option>
+                <option value="all">Everything in this account</option>
+              </Select>
+            </Field>
+          )}
           <SwitchField label="People can sign in this way" checked={typed.enabled} onCheckedChange={(enabled) => setTyped({ ...typed, enabled })} />
           {config.enabled && <Address label="Sign-in link for your team" value={link} what="Sign-in link" />}
           <Problem>{problem}</Problem>

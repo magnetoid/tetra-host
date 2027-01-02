@@ -3,6 +3,7 @@ import { Suspense } from "react"
 import { LinkMenu } from "@/components/ui/link-menu"
 import type { AnalyticsReport } from "@/contract/analytics"
 import { api } from "@/lib/api-server"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { projectLink } from "@/lib/project-link"
 
 import type { ProjectScreenProps } from "../registry"
@@ -16,7 +17,9 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
   const chosen = chosenFrom(searchParams)
   const whose = { env, ...(app && { app }) }
   const query = new URLSearchParams({ ...whose, ...Object.fromEntries(askedOf(chosen)) })
-  const seen = await api<AnalyticsReport>(`/console/projects/${encodeURIComponent(slug)}/analytics/report?${query}`)
+  const [seen, capabilities] = await Promise.all([
+    api<AnalyticsReport>(`/console/projects/${encodeURIComponent(slug)}/analytics/report?${query}`), getCapabilities(),
+  ])
   const apps = project.services.filter((s) => s.kind === "app")
   const link = (name: string | null) => projectLink(slug, "analytics", { env, app: name, mainApp })
 
@@ -29,7 +32,7 @@ export async function AnalyticsTab({ project, app, searchParams }: ProjectScreen
             options={apps.map((a) => ({ label: a.name, href: reportAddress(link(a.name), { ...chosen, only: {} }), current: a.name === app }))}
           />
         )}
-        <ReportTools report={seen} href={link(app)} chosen={chosen} />
+        <ReportTools report={seen} href={link(app)} chosen={chosen} canSave={!isLimited(capabilities)} />
       </div>
 
       {seen.note && !isNarrowed(chosen) ? (

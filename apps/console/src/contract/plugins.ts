@@ -45,6 +45,9 @@ export type Item = {
   kind: "" | "app" | "database"
   /** On something new: what it is called inside a project. Empty when a project can't hold it. */
   in_project: string
+  /** Whether somebody who was given only some projects sees it too: in those they look at, in those whose mail they
+   *  look after, or anyway. Empty when they don't. */
+  for_limited: "" | "any" | "look" | "mail"
 }
 
 /** Something a team may set for a plugin, on the plugin's own page. Values are text. */
@@ -81,7 +84,17 @@ export type PluginManifest = {
 export type Capabilities = {
   /** `status` says whether the platform lets the team work. Only an active one can change anything. */
   team: { slug: string; name: string; status: "active" | "pending" | "suspended" | "rejected" }
-  person: { name: string; email: string; role: Role; /** A `data:` address, "" for none. */ photo: string }
+  person: {
+    name: string
+    email: string
+    role: Role
+    /** A `data:` address, "" for none. */
+    photo: string
+    /** `chosen`: only the projects an owner gave them, to look at or to look after the mail of. */
+    reach: "all" | "chosen"
+    /** A member who may change mailboxes and forwarding of the whole account. */
+    looks_after_mail: boolean
+  }
   /** Keys of the plugins that are on, without the core. */
   plugins: string[]
   items: Record<Place, Item[]>
