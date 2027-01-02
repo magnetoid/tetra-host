@@ -215,7 +215,7 @@ class FakeEngine:
     def __init__(self):
         self.composes: list[str] = []
 
-    async def deploy_stack(self, project, compose, env=None):
+    async def deploy_stack(self, project, compose, env=None, **_):
         self.composes.append(compose)
         return {"ok": True}
 

@@ -63,15 +63,16 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_deployments",
-        "description": "Recent native deployments (builds) with status, ref, image and domain. "
-                       "get_deployment has the build log of one.",
+        "description": "Recent deployments and installations from the marketplace, with status, ref, image and domain. "
+                       "get_deployment has the log of one.",
         "inputSchema": schema(),
         "write": False,
         "handler": lambda c, a: _without_logs(c.native_deploys()),
     },
     {
         "name": "get_deployment",
-        "description": "One deployment's full status + build log — use it to explain why a build failed.",
+        "description": "One deployment or installation from the marketplace: its status, its steps and its whole log, "
+                       "also while it goes on. Use it to say how far one is, or why it failed.",
         "inputSchema": schema(
             {"deployment_id": {"type": "string", "description": "Deployment id"}},
             ["deployment_id"],

@@ -22,6 +22,7 @@ from app.modules.mcp.plugin import plugin as mcp
 from app.modules.oidc.plugin import plugin as oidc
 from app.modules.panel_mail.plugin import plugin as panel_mail
 from app.modules.platform_accounts.plugin import plugin as platform_accounts
+from app.modules.previews.plugin import plugin as previews
 from app.modules.public.plugin import plugin as public
 from app.modules.reseller.plugins import addons, ai, storage
 from app.modules.security.plugin import plugin as security
@@ -33,7 +34,7 @@ from app.plugins import TetraPlugin, registry
 INSTALLED: tuple[TetraPlugin, ...] = (
     core, public, auth, dashboard, mail, oidc, domains, account, admin, workspaces, deploys,
     console, platform_accounts, panel_mail, databases, backups, analytics, uptime, errors, cron,
-    templates, usage, storage, security, crowdsec, ai, addons, importers, mcp,
+    templates, usage, storage, security, crowdsec, ai, addons, importers, mcp, previews,
 )
 
 

@@ -2,7 +2,10 @@
 
 import argparse
 import re
+import time
 from collections.abc import Callable
+
+import httpx
 
 from tetra_cli.client import TetraClient, TetraError
 from tetra_cli.config import load_config
@@ -88,3 +91,26 @@ def add_placement_args(sp: argparse.ArgumentParser) -> None:
 
 
 PROJECT_FILTER_HELP = "only those of this project, by its address; - for those of no project"
+
+
+def follow_deployment(client: TetraClient, deployment_id: str) -> dict:
+    """Prints the log of a deployment until the deployment is over, and returns how it ended. A log can end
+    before that: the panel stops one after 15 minutes. The next starts over, from its first line."""
+    printed = 0
+    while True:
+        line = 0
+        try:
+            for event, data in client.stream_deploy_logs(deployment_id):
+                if event == "log":
+                    line += 1
+                    if line > printed:
+                        print(data)
+                        printed = line
+                elif event == "error":
+                    raise TetraError(data.get("message") or "log stream failed")
+        except httpx.TransportError:
+            pass  # Whether the panel is still there shows below.
+        status = client.deploy_status(deployment_id)
+        if status["status"] not in {"queued", "building"}:
+            return status
+        time.sleep(2)

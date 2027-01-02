@@ -64,6 +64,8 @@ for (const [kind, width, theme] of [["a desk", 1280, "light"], ["a phone in the 
       await page.getByRole("link", { name: "Ghost", exact: true }).click()
       await page.getByLabel("Name", { exact: true }).fill("cafe-blog")
       await page.getByRole("button", { name: "Install" }).click()
+      await expect(page.getByText("Ghost is installed.")).toBeVisible({ timeout: 15_000 })
+      await page.getByRole("link", { name: "Open project" }).click()
       await expect(page).toHaveURL("/projects/harbor-cafe/overview")
 
       await row(page, "cafe-blog").getByRole("button", { name: "Actions for cafe-blog" }).click()

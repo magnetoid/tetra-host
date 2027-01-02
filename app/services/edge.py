@@ -87,6 +87,13 @@ def _public_service(services: dict[str, Any]) -> tuple[str, dict[str, Any]] | No
     return None
 
 
+def public_service(compose_yaml: str) -> str:
+    """The name of the part of a stack that answers visitors."""
+    doc = yaml.safe_load(compose_yaml)
+    chosen = _public_service((doc.get("services") or {}) if isinstance(doc, dict) else {})
+    return chosen[0] if chosen else ""
+
+
 def apply_edge(compose_yaml: str, *, project: str, port: str) -> str:
     """Attach Caddy routing labels to a compose stack's public service. No-op (returns
     input unchanged) when the edge is not configured.

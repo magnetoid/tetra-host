@@ -19,7 +19,7 @@ class Engine:
         self.did: list[tuple[str, str]] = []
         self.compose = ""
 
-    async def deploy_stack(self, project, compose, env=None):
+    async def deploy_stack(self, project, compose, env=None, **_):
         self.did.append(("up", project))
         self.compose = compose
 
@@ -114,7 +114,7 @@ def test_stops_at_once_when_the_app_stops():
 
 def test_the_copy_is_removed_when_it_cannot_start_or_the_work_is_stopped():
     class Broken(Engine):
-        async def deploy_stack(self, project, compose, env=None):
+        async def deploy_stack(self, project, compose, env=None, **_):
             raise DockerEngineError(message="no space left", code=502)
 
     engine = Broken()

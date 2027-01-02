@@ -28,7 +28,7 @@ function countOf(rows: LogRow[], all: number): string {
 
 /** A log with everything to find your way in it: search, levels, one line in full, a download, the full screen. */
 export function LogPanel({
-  label, rows, name, level: firstLevel = "all", container, startAt, before, empty, controls, note, className,
+  label, rows, name, level: firstLevel = "all", container, startAt, before, empty, controls, note, className, inWindow,
 }: {
   label: string
   rows: LogRow[]
@@ -46,6 +46,8 @@ export function LogPanel({
   note?: string
   /** The height of the pane when it isn't as large as the screen. */
   className: string
+  /** It is in a window already, so it can't fill the screen. */
+  inWindow?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const [wanted, setWanted] = useState("")
@@ -97,7 +99,9 @@ export function LogPanel({
         <div className="flex gap-2">
           <IconButton icon={WrapText} label="Wrap long lines" aria-pressed={wrap} onClick={() => setWrap(!wrap)} />
           <IconButton icon={Download} label="Download these lines" disabled={shown.length === 0} onClick={download} />
-          <IconButton icon={full ? Minimize2 : Maximize2} label="Full screen" aria-pressed={full} onClick={() => setFull(!full)} />
+          {!inWindow && (
+            <IconButton icon={full ? Minimize2 : Maximize2} label="Full screen" aria-pressed={full} onClick={() => setFull(!full)} />
+          )}
         </div>
       </div>
       <LogPane

@@ -99,12 +99,13 @@ describe("Deploy", () => {
 })
 
 describe("an app that isn't from Git", () => {
-  it("has no Deployments, and says why at its address", async () => {
+  it("shows its installation under Deployments, without what only an app from Git can do", async () => {
     await installWiki()
     await open("atlas-docs", "wiki", "deployments")
-    expect(nav("App").map((l) => l.textContent)).not.toContain("Deployments")
-    expect(screen.getByText(/^Installed from a template\./)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument()
+    expect(nav("App").map((l) => l.textContent)).toContain("Deployments")
+    expect(screen.getByRole("heading", { name: "Installed from the marketplace" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Installation log" })).toBeInTheDocument()
+    for (const name of ["Deploy", "Cancel", "Try again"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
   })
 
   it("has only the settings that make sense for it", async () => {

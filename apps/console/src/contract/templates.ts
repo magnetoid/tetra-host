@@ -31,7 +31,13 @@ export type MarketplaceKind = {
 export type MarketplaceApp = MarketplaceEntry & { documentation: string; source: string; kinds: MarketplaceKind[] }
 
 /** `POST /apps/install`. `project` is the new app's name, `placed_in` the address of the project made for it, or empty. */
-export type AppInstalled = { ok: boolean; message: string; project: string; domain: string; placed_in: string }
+export type AppInstalled = {
+  ok: boolean; message: string; project: string; domain: string; placed_in: string
+  /** Says how far the installation is. */
+  deployment_id: string
+  /** Where it goes, to try again there. */
+  environment_id: string
+}
 
 /** A project on GitHub that people host themselves. Its name and description are written by its makers. */
 export type PopularApp = {

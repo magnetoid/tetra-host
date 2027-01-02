@@ -370,7 +370,8 @@ class ConsoleService:
         rows = await self._all_of(found.project)
         preview = await self.preview_of(found.project) is not None
         allowed = found.id in self._can_roll_back(rows, preview=preview)
-        await self.session.refresh(found, ["log", "error"])
+        # How far it is together with its log, which may have been saved again since.
+        await self.session.refresh(found, ["status", "steps", "live_at", "log", "error"])
         return view.view_deployment(found, can_roll_back=allowed, whole=True)
 
     async def deployments(self, slug: str, env: str, name: str | None) -> list[view.DeploymentOut]:

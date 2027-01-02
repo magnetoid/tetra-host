@@ -24,6 +24,7 @@ from app.config import get_settings
 from app.services.child_env import child_env
 from app.services.compose_guard import volume_names
 from app.services.compute import percent_and_memory
+from app.services.line_by_line import LineSink, run_line_by_line
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,11 @@ PipeRunner = Callable[[list[str], str | None, str | None], Awaitable[tuple[int, 
 # (argv that writes, argv that reads what it writes, whether there is still room) -> how each ended
 JoinedRunner = Callable[
     [list[str], list[str], Callable[[], bool]], Awaitable[tuple[int, str, int, str]]
+]
+
+# (argv, stdin, env, what to do with each line) -> (returncode, all it wrote)
+LineRunner = Callable[
+    [list[str], str | None, dict[str, str] | None, LineSink], Awaitable[tuple[int, str]]
 ]
 
 _CHUNK = 1 << 16
@@ -92,6 +98,20 @@ class StackPart:
     state: str  # Docker's word, as in ContainerState
     # What it last ended with. None while it runs, and when Docker doesn't say.
     exit_code: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Standing:
+    """How one container of a stack is doing right after it was started."""
+
+    id: str
+    name: str  # of its service
+    state: str  # Docker's word, as in ContainerState
+    exit_code: int
+    # How often Docker has started it again since.
+    restarts: int
+    # starting | healthy | unhealthy, or empty when its image has no check of its own.
+    health: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +176,12 @@ ROOM_SECONDS = 1.0
 MEASURER = "tetra-size-"
 # Before the name of a volume: the containers that look into it, clear it or fill it.
 FILLER = "tetra-fill-"
+
+
+async def _default_line_runner(
+    argv: list[str], stdin: str | None, env: dict[str, str] | None, on_line: LineSink
+) -> tuple[int, str]:
+    return await run_line_by_line(argv, None, on_line, stdin=stdin, env=env)
 
 
 async def _default_runner(
@@ -337,11 +363,13 @@ class DockerEngine:
         runner: CommandRunner | None = None,
         pipe_runner: PipeRunner | None = None,
         joined: JoinedRunner | None = None,
+        line_runner: LineRunner | None = None,
         docker_bin: str = "docker",
     ) -> None:
         self._run = runner or _default_runner
         self._pipe = pipe_runner or _default_pipe_runner
         self._joined = joined or _default_joined
+        self._by_line = line_runner or _default_line_runner
         self.docker = docker_bin
 
     async def _docker(
@@ -359,6 +387,20 @@ class DockerEngine:
             raise DockerEngineError(message=f"{detail[:500]} (docker exit {rc})", code=502)
         return out
 
+    async def _docker_by_line(
+        self, *args: str, stdin: str, env: dict[str, str] | None, on_line: LineSink
+    ) -> None:
+        """Like ``_docker``, and what it writes is heard while it works. When it fails, the end of that
+        says why."""
+        try:
+            rc, said = await self._by_line([self.docker, *args], stdin, env, on_line)
+        except OSError as exc:
+            logger.warning("docker binary unavailable: %s", exc)
+            raise DockerEngineError(message=f"Docker is not available: {exc}", code=503) from exc
+        if rc != 0:
+            last = next((line.strip() for line in reversed(said.splitlines()) if line.strip()), "docker failed")
+            raise DockerEngineError(message=f"{last[:400]} (docker exit {rc})", code=502)
+
     async def is_available(self) -> bool:
         try:
             await self.version()
@@ -372,8 +414,19 @@ class DockerEngine:
 
     # ── Stack lifecycle (one compose project per installed app) ───────────
 
+    async def pull_images(
+        self, project: str, compose_yaml: str, env: dict[str, str] | None, on_line: LineSink
+    ) -> None:
+        """Downloads what the stack is made from and isn't on the server yet."""
+        await self._docker_by_line(
+            "compose", "-p", sanitize_project_name(project), "-f", "-", "--env-file", "/dev/null",
+            "pull", "--policy", "missing",
+            stdin=compose_yaml, env=env, on_line=on_line,
+        )
+
     async def deploy_stack(
-        self, project: str, compose_yaml: str, env: dict[str, str] | None = None
+        self, project: str, compose_yaml: str, env: dict[str, str] | None = None,
+        *, on_line: LineSink | None = None,
     ) -> dict[str, Any]:
         """`docker compose -p <project> -f - up -d` with the compose piped on stdin.
 
@@ -388,20 +441,23 @@ class DockerEngine:
 
             logger.warning("requests to '%s' aren't written down: the router's log has no end", project)
             compose_yaml = without_request_log(compose_yaml)
-        await self._docker(
-            "compose", "-p", project, "-f", "-", "--env-file", "/dev/null",
-            "up", "-d", "--remove-orphans",
-            stdin=compose_yaml, env=env,
+        args = (
+            "compose", "-p", project, "-f", "-", "--env-file", "/dev/null", "up", "-d", "--remove-orphans",
         )
+        if on_line is None:
+            await self._docker(*args, stdin=compose_yaml, env=env)
+        else:
+            await self._docker_by_line(*args, stdin=compose_yaml, env=env, on_line=on_line)
         return {"ok": True, "project": project}
 
     async def deploy_public_stack(
-        self, project: str, compose_yaml: str, env: dict[str, str] | None = None
+        self, project: str, compose_yaml: str, env: dict[str, str] | None = None,
+        *, on_line: LineSink | None = None,
     ) -> dict[str, Any]:
         """One that visitors open: the router joins the app's own network. Before too, so that a
         new version of an app that runs has no moment without it."""
         await self.let_router_in(project)
-        result = await self.deploy_stack(project, compose_yaml, env)
+        result = await self.deploy_stack(project, compose_yaml, env, on_line=on_line)
         if not await self.let_router_in(project):
             logger.warning("the router isn't on the network of '%s'", project)
         return result
@@ -487,6 +543,29 @@ class DockerEngine:
         ids = [str(c.get("ID") or c.get("Id") or "") for c in await self.stack_ps(project)]
         ids = [cid for cid in ids if cid]
         return _parse_json_objects(await self._docker("inspect", *ids)) if ids else []
+
+    async def how_it_stands(self, project: str) -> list[Standing]:
+        """Every container of a stack, without what `docker compose run` starts beside it."""
+        found = []
+        for one in await self.inspect_stack(project):
+            labels = (one.get("Config") or {}).get("Labels") or {}
+            if str(labels.get("com.docker.compose.oneoff")).lower() == "true":
+                continue
+            state = one.get("State") or {}
+            found.append(Standing(
+                id=str(one.get("Id") or ""), name=str(labels.get("com.docker.compose.service") or ""),
+                state=str(state.get("Status") or ""), exit_code=int(state.get("ExitCode") or 0),
+                restarts=int(one.get("RestartCount") or 0),
+                health=str((state.get("Health") or {}).get("Status") or "").replace("none", ""),
+            ))
+        return sorted(found, key=lambda one: one.name)
+
+    async def last_lines(self, container: str, count: int = 20) -> list[str]:
+        """What a container wrote last, errors too."""
+        rc, out, err = await self._run([self.docker, "logs", "--tail", str(count), container], None, None)
+        if rc != 0:
+            raise DockerEngineError(message=f"{err.strip()[-500:]} (docker exit {rc})", code=502)
+        return (out + err).splitlines()[-count:]
 
     async def container_state(self, project: str) -> ContainerState:
         ids = [str(c.get("ID") or c.get("Id") or "") for c in await self.stack_ps(project)]

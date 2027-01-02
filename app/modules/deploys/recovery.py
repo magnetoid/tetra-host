@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.db import session_scope
 from app.models import Deployment
 from app.models.deployment import (
+    BUILDER_TEMPLATE,
     KIND_ROLLBACK,
     STATUS_BUILDING,
     STATUS_ERROR,
@@ -23,6 +24,7 @@ from app.services.docker_engine import FILLER, DockerEngineError
 logger = logging.getLogger(__name__)
 
 INTERRUPTED = "The panel restarted during this deployment."
+INSTALL_INTERRUPTED = "The panel restarted during this installation."
 
 
 def _cut_off(deployment: Deployment) -> list[dict]:
@@ -53,18 +55,21 @@ async def close_interrupted_deployments() -> None:
             )
         )
         for deployment in left:
-            copies.append(health_copy_name(deployment.project, deployment.id))
+            if deployment.builder != BUILDER_TEMPLATE:
+                copies.append(health_copy_name(deployment.project, deployment.id))
             running = next((s["name"] for s in deployment.steps or [] if s["state"] == "running"), None)
             removed = deployment.removed_at is not None
             if running == "live" and deployment.image and tools.actions_enabled and not removed:
                 unfinished.append(deployment.id)
                 continue
             deployment.status = STATUS_ERROR
-            deployment.error = INTERRUPTED
-            deployment.log = f"{deployment.log}\n✗ {INTERRUPTED}".lstrip("\n")
+            deployment.error = INSTALL_INTERRUPTED if deployment.builder == BUILDER_TEMPLATE else INTERRUPTED
+            deployment.log = f"{deployment.log}\n✗ {deployment.error}".lstrip("\n")
             deployment.steps = _cut_off(deployment)
         await session.flush()
-        for tenant_id, project in {(d.tenant_id, d.project) for d in left}:
+        # An app from the marketplace is found again by its place, and taken off the server
+        # (``take_back_unfinished``). That gives the place back too.
+        for tenant_id, project in {(d.tenant_id, d.project) for d in left if d.builder != BUILDER_TEMPLATE}:
             await give_place_back(session, tenant_id, project)
     if left:
         logger.warning("a restart interrupted %d deployments, %d go on", len(left), len(unfinished))

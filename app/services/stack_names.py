@@ -8,11 +8,18 @@ app is gone while its data is still there, because Docker would hand that data o
 
 from __future__ import annotations
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Deployment, ImportRun, ManagedDatabase, PreviewEnv, TenantResource
-from app.models.deployment import STATUS_READY
+from app.models import (
+    Deployment,
+    ImportRun,
+    ManagedDatabase,
+    PreviewEnv,
+    TenantResource,
+    WorkspaceApp,
+)
+from app.models.deployment import BUILDER_TEMPLATE, STATUS_ERROR, STATUS_READY
 from app.models.import_run import (
     IMPORT_CUTTING_OVER,
     IMPORT_ROLLING_BACK,
@@ -131,11 +138,18 @@ async def name_holder(
 async def another_waits(session: AsyncSession, tenant_id: str | None, project: str) -> bool:
     """Whether another team has an app of this name that never went live. It holds nothing on the
     server, but it is still in its project, with its history, addresses and backups, and can be
-    deployed again. Of several teams with one, from before this was asked, the first may."""
+    deployed again. Of several teams with one, from before this was asked, the first may. An app from the
+    marketplace that couldn't be installed and is in no project is only a log: nobody could remove it."""
+    placed = exists().where(
+        WorkspaceApp.tenant_id == Deployment.tenant_id, WorkspaceApp.external_id == Deployment.project
+    )
     went_live = func.count(case((Deployment.status == STATUS_READY, 1)))
     rows = await session.execute(
         select(Deployment.tenant_id, func.min(Deployment.created_at), went_live)
-        .where(Deployment.project == project, Deployment.removed_at.is_(None))
+        .where(
+            Deployment.project == project, Deployment.removed_at.is_(None),
+            or_(Deployment.builder != BUILDER_TEMPLATE, Deployment.status != STATUS_ERROR, placed),
+        )
         .group_by(Deployment.tenant_id)
     )
     since = {team: first for team, first, ready in rows if not ready}
