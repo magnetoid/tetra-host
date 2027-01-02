@@ -8,7 +8,7 @@ import type { ProjectMapData } from "@/contract/map"
 import type { Capabilities } from "@/contract/plugins"
 import type { ProjectDetail, Service } from "@/contract/projects"
 import { api } from "@/lib/api-server"
-import { newServices, rightsIn } from "@/lib/capabilities"
+import { isLimited, newServices, rightsIn } from "@/lib/capabilities"
 import { opened, pageAddress, panelAddress } from "@/lib/panel-address"
 import { appLink } from "@/lib/project-link"
 
@@ -50,7 +50,7 @@ export async function MapScreen({ project, searchParams, pluginCards, panel, cap
       newItems={newServices(capabilities, project)}
       note={read.dataNote}
       head={<OverviewSwitch project={slug} env={env} current="map" />}
-      team={capabilities.team.slug}
+      team={isLimited(capabilities) ? null : capabilities.team.slug}
       panel={open && page ? { title: card?.name ?? (open.kind === "app" ? open.ref : "Database"), page, address: shown.toString() } : null}
     >
       {/* Each page of a service loads on its own. Reading the same one again keeps what was typed into it. */}

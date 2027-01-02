@@ -28,6 +28,7 @@ from app.services.plugin_state import (
     PluginStateService,
     PluginView,
 )
+from app.services.reach import is_limited
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -43,6 +44,7 @@ class PluginItemOut(BaseModel):
     for_git_apps: bool
     kind: str
     in_project: str
+    for_limited: str
 
 
 class PluginItemsOut(BaseModel):
@@ -125,6 +127,10 @@ class CapabilitiesPerson(BaseModel):
     role: str
     # A data: address, empty for none.
     photo: str = ""
+    # "chosen": only the projects they were given.
+    reach: Literal["all", "chosen"] = "all"
+    # A member who may also change the account's mail.
+    looks_after_mail: bool = False
 
 
 class CapabilitiesOut(BaseModel):
@@ -177,14 +183,16 @@ async def api_capabilities(
 ) -> CapabilitiesOut:
     """Who is asking, and everything the panel shows them."""
     tenant, role = current_admin.tenant, current_admin.role
+    limited = is_limited(current_admin)
     return CapabilitiesOut(
         team=CapabilitiesTeam(slug=tenant.slug, name=tenant.name, status=tenant.status),
         person=CapabilitiesPerson(
             name=current_admin.full_name, email=current_admin.email, role=role,
-            photo=current_admin.photo or "",
+            photo=current_admin.photo or "", reach="chosen" if limited else "all",
+            looks_after_mail=current_admin.looks_after_mail,
         ),
         plugins=await state.keys_on(tenant.id, role),
-        items=_items_out(await state.items(tenant.id, role)),
+        items=_items_out(await state.items(tenant.id, role, limited=limited)),
     )
 
 

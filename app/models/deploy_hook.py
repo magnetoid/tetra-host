@@ -28,4 +28,6 @@ class DeployHook(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # Vercel-parity default: pushes to non-production branches get preview environments.
     previews: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Who made it, so that it stops with what they can reach. Unknown for older ones.
+    created_by: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

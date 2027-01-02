@@ -138,6 +138,12 @@ class ProjectMailService:
         # An open page is read again and again.
         everything = await self._all(now=False)
         domains, rows = await self._teams(everything)
+        if not self.console.reach.everything:
+            # Only what is written down as the project's, never what seems to be its own.
+            its = [d for d in domains if (row := rows.get(d.domain_name)) and row.project_id == project.id]
+            return ProjectMail(
+                domains=[await self._view(d, by_hand=False) for d in its], unlinked=[], can_set_up=[]
+            )
         opening, for_mail, elsewhere = await self._opening(project.id)
         here, unlinked = [], []
         for domain in domains:

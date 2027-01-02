@@ -1,5 +1,5 @@
 import type { SsoChange, SsoConfig } from "@/contract/sso"
-import type { ActivityEvent, InvitePreview, Team, TeamInvite, TeamMember } from "@/contract/team"
+import type { ActivityEvent, InvitePreview, ProjectToGive, Reach, Team, TeamInvite, TeamMember } from "@/contract/team"
 
 import { ok, refuse, type Answer } from "./answer"
 
@@ -15,8 +15,10 @@ export type SampleTeam = {
 
 const NO_SSO: SsoConfig = {
   configured: false, enabled: false, provider_label: "OpenID Connect", issuer: "", client_id: "", has_secret: false,
-  allowed_domains: "", default_role: "member",
+  allowed_domains: "", default_role: "member", new_people_reach: "chosen",
 }
+
+const ALL: Reach = { everything: true, looks_after_mail: false, projects: [] }
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -24,7 +26,7 @@ const HOUR = 60 * MINUTE
 export function sampleTeam(now: Date): SampleTeam {
   const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
   const member = (id: string, full_name: string, email: string, role: string, seen: number, ai_apps = 0): TeamMember => ({
-    id, full_name, email, role, is_active: true, last_login_at: ago(seen), created_at: ago(90 * 24 * HOUR), photo: "", ai_apps,
+    id, full_name, email, role, is_active: true, last_login_at: ago(seen), created_at: ago(90 * 24 * HOUR), photo: "", ai_apps, reach: ALL,
   })
   const actions: [string, string, string, string, number, string?][] = [
     ["ada@northlight.example", "app.pushes.on", "northlight/harbor-cafe-web", "previews", 12 * MINUTE],
@@ -48,7 +50,7 @@ export function sampleTeam(now: Date): SampleTeam {
       member("m-jon", "Jon Park", "jon@northlight.example", "member", 4 * 24 * HOUR),
     ],
     invites: [
-      { id: "i-lee", email: "lee@northlight.example", role: "member", status: "pending", created_at: ago(24 * HOUR), expires_at: ago(-13 * 24 * HOUR) },
+      { id: "i-lee", email: "lee@northlight.example", role: "member", status: "pending", created_at: ago(24 * HOUR), expires_at: ago(-13 * 24 * HOUR), reach: ALL },
     ],
     sso: { ...NO_SSO },
     events: actions.map(([actor, action, target, details, ms, through = ""], i) => ({ id: `e${i}`, actor, action, target, details, at: ago(ms), through })),
@@ -59,6 +61,7 @@ export function sampleTeam(now: Date): SampleTeam {
 export function team(
   t: SampleTeam, method: string, parts: string[], query: (name: string) => string | null, data: Record<string, never>,
   aboutProject: (slug: string) => ((event: ActivityEvent) => boolean) | null,
+  reaches: { toGive: () => ProjectToGive[]; toKeep: (role: string, given: never) => Reach | Answer },
 ): Answer | null {
   const path = `${method} ${parts.join("/")}`
   if (path === "GET console/activity") {
@@ -79,7 +82,7 @@ export function team(
     t.name = name
     return ok({ name: t.name, slug: t.slug })
   }
-  if (path === "GET team") return ok({ members: t.members, invites: t.invites.filter((i) => i.status === "pending") } satisfies Team)
+  if (path === "GET team") return ok({ members: t.members, invites: t.invites.filter((i) => i.status === "pending"), projects: reaches.toGive() } satisfies Team)
   if (path === "GET sso") return ok(t.sso)
   if (path === "PUT sso") {
     const { client_secret, ...given } = data as unknown as SsoChange
@@ -97,8 +100,10 @@ export function team(
     if (!["admin", "member"].includes(role)) return refuse(400, "Role must be 'admin' or 'member'.")
     if (!email.includes("@")) return refuse(400, "A valid email is required.")
     if (t.members.some((m) => m.email === email && m.is_active)) return refuse(409, "That person is already a member of this tenant.")
+    const reach = data.reach ? reaches.toKeep(role, data.reach) : ALL
+    if ("status" in reach) return reach
     const now = new Date()
-    const invite = { id: `i-${t.invites.length + 1}`, email, role, status: "pending", created_at: now.toISOString(), expires_at: new Date(now.getTime() + 14 * 24 * HOUR).toISOString() }
+    const invite = { id: `i-${t.invites.length + 1}`, email, role, status: "pending", created_at: now.toISOString(), expires_at: new Date(now.getTime() + 14 * 24 * HOUR).toISOString(), reach }
     t.invites = [...t.invites.filter((i) => i.email !== email), invite]
     const token = `sample-${invite.id}`
     return ok({ invite, token, accept_url: `/auth/accept-invite?token=${token}` })
@@ -118,6 +123,7 @@ export function team(
       if (!["owner", "admin", "member"].includes(role)) return refuse(400, "Role must be 'owner', 'admin' or 'member'.")
       if (member.role === "owner" && role !== "owner" && owners <= 1) return refuse(400, "An account must keep at least one owner.")
       member.role = role
+      member.reach = ALL
       return ok(member)
     }
     if (method === "DELETE" && parts[3] === "ai-apps") {
@@ -154,7 +160,7 @@ export function newcomers(
     invite.status = "accepted"
     t.members.push({
       id: `m-${invite.id}`, email: invite.email, full_name: String(data.full_name), role: invite.role,
-      is_active: true, last_login_at: now, created_at: now, photo: "", ai_apps: 0,
+      is_active: true, last_login_at: now, created_at: now, photo: "", ai_apps: 0, reach: invite.reach,
     })
     return ok({ token: "sample" })
   }

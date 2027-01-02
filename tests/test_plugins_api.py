@@ -41,7 +41,7 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     body = capabilities(client, people.owner)
     assert body["team"] == {"slug": "acme", "name": "Acme", "status": "active"}
     assert body["person"] == {
-        "name": "Acme Owner", "email": "owner@acme.example", "role": "owner", "photo": "",
+        "name": "Acme Owner", "email": "owner@acme.example", "role": "owner", "photo": "", "reach": "all", "looks_after_mail": False,
     }
     assert "uptime" in body["plugins"] and "importers" not in body["plugins"]
     assert [item["id"] for item in body["items"]["menu"]] == [
@@ -51,7 +51,7 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     assert body["items"]["new_items"][0] == {
         "id": "core.project", "label": "Project from Git", "order": 10,
         "description": "Connect a repository and deploy it", "roles": [], "for_git_apps": False, "kind": "",
-        "in_project": "App from Git",
+        "in_project": "App from Git", "for_limited": "",
     }
 
 

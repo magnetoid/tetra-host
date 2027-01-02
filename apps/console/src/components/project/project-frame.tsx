@@ -3,8 +3,8 @@ import type { ReactNode } from "react"
 
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
-import type { Capabilities } from "@/contract/plugins"
-import { findItem, getCapabilities, newServices } from "@/lib/capabilities"
+import { segmentOf, type Capabilities } from "@/contract/plugins"
+import { findItem, getCapabilities, inProject, newServices } from "@/lib/capabilities"
 import { findProject } from "@/lib/find-project"
 import { oldAppAddress } from "@/lib/old-app-address"
 import { projectLink } from "@/lib/project-link"
@@ -32,7 +32,7 @@ export async function ProjectFrame({
 }) {
   const searchParams = firstOfEach(search)
   const path = page ? "overview" : section ? `${tab}/${section}` : tab
-  const [capabilities, project] = await Promise.all([getCapabilities(), findProject(slug, searchParams.env)])
+  const [all, project] = await Promise.all([getCapabilities(), findProject(slug, searchParams.env)])
   if ("missing" in project) {
     return (
       <Page>
@@ -47,6 +47,12 @@ export async function ProjectFrame({
       </Page>
     )
   }
+  const capabilities = inProject(all, project)
+  const tabs = capabilities.items.project_tabs
+  // Somebody who was given only its mail has no Overview, which is where every link to a project leads.
+  if (path === "overview" && !page && !findItem(capabilities, "project_tabs", tab) && tabs.length > 0) {
+    redirect(projectLink(slug, segmentOf(tabs[0])))
+  }
   const moved = page ? null : oldAppAddress(path, project, searchParams)
   if (moved) redirect(moved)
   const asked = project.services.find((s) => s.kind === "app" && s.name === searchParams.app)
@@ -55,7 +61,7 @@ export async function ProjectFrame({
     <>
       <ProjectHeader
         project={project}
-        tabs={capabilities.items.project_tabs}
+        tabs={tabs}
         tab={page ? "overview" : tab}
         path={path}
         newItems={newServices(capabilities, project)}
@@ -64,7 +70,7 @@ export async function ProjectFrame({
       <Page underTabs>
         {!findItem(capabilities, page ? "service_pages" : "project_tabs", tab) ? (
           <SwitchedOff role={capabilities.person.role} />
-                ) : (
+        ) : (
           children({ project, app, searchParams }, capabilities)
         )}
       </Page>

@@ -4,16 +4,16 @@ import { whyNot } from "./service-state"
 
 export type Action = "deploy" | "restart" | "stop" | "start" | "remove"
 /**
- * Who asks, and where. A preview follows its branch, so there is nothing else to do with it. `databases`: whether their
+ * Who asks, and where. Every member may deploy, except those who were only given a look. A preview follows its branch, so there is nothing else to do with it. `databases`: whether their
  * plugin is on, which is what does everything with a database.
  */
-export type Rights = { preview: boolean; mayChange: boolean; databases: boolean }
+export type Rights = { preview: boolean; mayChange: boolean; mayDeploy: boolean; databases: boolean }
 
 /** What this person can do with a service as it is now. */
-export function actionsFor(service: Service, { preview, mayChange, databases }: Rights): Action[] {
+export function actionsFor(service: Service, { preview, mayChange, mayDeploy, databases }: Rights): Action[] {
   const { kind, state, origin, everRan } = service
   if (kind === "database" && !databases) return []
-  const deploy: Action[] = origin === "git" ? ["deploy"] : []
+  const deploy: Action[] = origin === "git" && mayDeploy ? ["deploy"] : []
   if (preview || !mayChange) return deploy
   if (!everRan) return [...deploy, "remove"]
   // What keeps crashing or stands still counts as stopped, but nobody stopped it.

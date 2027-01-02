@@ -9,7 +9,12 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.answers import ActionResponse, ProviderSummary, paginate, project_of, provider_summary
-from app.api.deps import get_current_api_admin, require_platform_admin, require_team_manager
+from app.api.deps import (
+    get_current_api_admin,
+    require_mail_keeper,
+    require_platform_admin,
+    require_team_manager,
+)
 from app.db import DB_SESSION
 from app.models import AdminUser
 from app.modules.backups.mailboxes import Mailboxes
@@ -40,6 +45,7 @@ from app.modules.mail.schemas import (
 from app.modules.mail.service import MailService, generate_password
 from app.services.audit import record
 from app.services.http import ProviderAPIError
+from app.services.reach import is_limited
 from app.services.tenant_resources import TenantResourceFilter
 
 SILENT = "Mail can't be reached right now."
@@ -47,7 +53,9 @@ SILENT = "Mail can't be reached right now."
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
 # Changing mail is for a team's owners and admins; members look.
-_WRITE = [Depends(require_team_manager)]
+# A mail domain, and the DNS that goes with it.
+_SET_UP = [Depends(require_team_manager)]
+_WRITE = [Depends(require_mail_keeper)]
 
 
 class MailSetup(BaseModel):
@@ -92,7 +100,8 @@ class MailDomainDetail(BaseModel):
     mailboxes: list[MailboxSummary]
     aliases: list[MailAliasSummary]
     records: list[MailRecordCheck]
-    usage: MailUsageOut
+    # Null for somebody who was given only some projects: it is of the whole account.
+    usage: MailUsageOut | None = None
     webmail_url: str = ""
     client_settings: MailClientSettings | None = None
     # Null when none of its mailboxes was ever backed up.
@@ -136,7 +145,7 @@ async def api_mail_domain(
                 for m in detail["mailboxes"]
             ],
             "aliases": [MailAliasSummary(**a.model_dump()) for a in detail["aliases"]],
-            "usage": MailUsageOut(**asdict(detail["usage"])),
+            "usage": None if is_limited(admin) else MailUsageOut(**asdict(detail["usage"])),
         },
     )
 
@@ -153,7 +162,7 @@ async def _account(session: AsyncSession, admin: AdminUser, *names: str) -> str 
 
 @router.post(
     "/mail/domains/{domain}/records", response_model=MailRecordsAdded,
-    dependencies=[Depends(require_team_manager)],
+    dependencies=_SET_UP,
 )
 async def api_mail_add_records(
     domain: str,
@@ -245,7 +254,7 @@ async def api_mail(
     )
 
 
-@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_WRITE)
+@router.post("/mail/domains", response_model=MailDomainCreateResponse, dependencies=_SET_UP)
 async def api_create_mail_domain(
     payload: MailDomainCreateRequest,
     request: Request,
@@ -270,7 +279,7 @@ async def api_create_mail_domain(
     )
 
 
-@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_WRITE)
+@router.delete("/mail/domains/{domain}", response_model=ActionResponse, dependencies=_SET_UP)
 async def api_delete_mail_domain(
     domain: str,
     request: Request,

@@ -2,7 +2,7 @@ import Link from "next/link"
 
 import type { ProjectMail } from "@/contract/mail"
 import { api } from "@/lib/api-server"
-import { getCapabilities } from "@/lib/capabilities"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { ApiError } from "@/lib/errors"
 
 import type { ProjectScreenProps } from "../registry"
@@ -14,9 +14,11 @@ import { SetUpMail } from "./set-up-mail"
 
 /** The mail of a project: everything about each of its mail domains, and those it can take in. */
 export async function ProjectMailTab({ project: { slug }, searchParams }: ProjectScreenProps) {
-  const [read, { person }] = await Promise.all([readMail(slug, searchParams.mail), getCapabilities()])
+  const [read, capabilities] = await Promise.all([readMail(slug, searchParams.mail), getCapabilities()])
   if (!read) return <p className="max-w-[760px]">Mail can't be reached right now. Nothing about this project's mail has changed.</p>
   const { mail, open } = read
+  const { person } = capabilities
+  const limited = isLimited(capabilities)
   const canChange = canManage(person.role)
   return (
     <div className="grid gap-10">
@@ -40,7 +42,7 @@ export async function ProjectMailTab({ project: { slug }, searchParams }: Projec
             <h2 className="mr-auto text-lg font-semibold wrap-anywhere">{open.domain}</h2>
             {canChange && open.byHand && <LetMailGo project={slug} domain={open.domain} />}
           </div>
-          <MailDomain key={open.domain} initial={open.all} keptHere={open.keptHere} role={person.role} />
+          <MailDomain key={open.domain} initial={open.all} keptHere={open.keptHere} person={person} />
         </div>
       ) : (
         <section aria-labelledby="no-project-mail">
@@ -48,9 +50,11 @@ export async function ProjectMailTab({ project: { slug }, searchParams }: Projec
           <p className="mt-1.5 text-muted-foreground">
             {mail.unlinked.length || mail.canSetUp.length
               ? "Choose a domain below. Its mailboxes, aliases and mail records are then managed here."
-              : "Mail works on a domain of your own. Add one to an app of this project first, or under Domains."}
+              : limited
+                ? "An owner of the account can set it up."
+                : "Mail works on a domain of your own. Add one to an app of this project first, or under Domains."}
           </p>
-          {!mail.unlinked.length && !mail.canSetUp.length && (
+          {!limited && !mail.unlinked.length && !mail.canSetUp.length && (
             <p className="mt-3 flex gap-4">
               <Link href={`/projects/${encodeURIComponent(slug)}/domains`} className="text-link hover:underline">This project's domains</Link>
               <Link href="/domains" className="text-link hover:underline">All domains</Link>

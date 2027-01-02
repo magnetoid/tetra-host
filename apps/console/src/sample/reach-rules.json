@@ -1,0 +1,214 @@
+{
+  "GET /auth/me": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /auth/logout": {
+    "need": "own",
+    "by": ""
+  },
+  "GET /meta/capabilities": {
+    "need": "own",
+    "by": ""
+  },
+  "PATCH /account": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /account/password": {
+    "need": "own",
+    "by": ""
+  },
+  "PUT /account/photo": {
+    "need": "own",
+    "by": ""
+  },
+  "GET /account/2fa": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /account/2fa/setup": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /account/2fa/enable": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /account/2fa/disable": {
+    "need": "own",
+    "by": ""
+  },
+  "GET /account/tokens": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /account/tokens": {
+    "need": "own",
+    "by": ""
+  },
+  "DELETE /account/tokens/{token_id}": {
+    "need": "own",
+    "by": ""
+  },
+  "GET /console/ai-apps": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /console/ai-apps": {
+    "need": "own",
+    "by": ""
+  },
+  "DELETE /console/ai-apps/{key_id}": {
+    "need": "own",
+    "by": ""
+  },
+  "GET /console/ai-apps/request": {
+    "need": "own",
+    "by": ""
+  },
+  "POST /console/ai-apps/approve": {
+    "need": "own",
+    "by": ""
+  },
+  "GET /console/projects": {
+    "need": "filtered",
+    "by": ""
+  },
+  "GET /console/projects/{slug}": {
+    "need": "any",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/map": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/apps/{app}": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/deployments": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/deployments/{deployment_id}": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/logs": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/volumes": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/variables": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/domains": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/analytics": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/analytics/report": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/analytics/cloudflare": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/cards/logs": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/cards/visitors": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/cards/uptime": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/cards/usage": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /console/projects/{slug}/cards/errors": {
+    "need": "look",
+    "by": "slug"
+  },
+  "GET /deploys/{deployment_id}/logs/stream": {
+    "need": "look",
+    "by": "deployment_id"
+  },
+  "GET /console/projects/{slug}/mail": {
+    "need": "mail",
+    "by": "slug"
+  },
+  "GET /mail/domains/{domain}": {
+    "need": "mail",
+    "by": "domain"
+  },
+  "GET /mail/domains/{domain}/backups": {
+    "need": "mail",
+    "by": "domain"
+  },
+  "POST /mail/mailboxes": {
+    "need": "mail",
+    "by": ""
+  },
+  "PATCH /mail/mailboxes/{username}": {
+    "need": "mail",
+    "by": "username"
+  },
+  "DELETE /mail/mailboxes/{username}": {
+    "need": "mail",
+    "by": "username"
+  },
+  "GET /mail/mailboxes/{username}/app-passwords": {
+    "need": "mail",
+    "by": "username"
+  },
+  "POST /mail/mailboxes/{username}/app-passwords": {
+    "need": "mail",
+    "by": "username"
+  },
+  "DELETE /mail/mailboxes/{username}/app-passwords/{app_passwd_id}": {
+    "need": "mail",
+    "by": "username"
+  },
+  "GET /mail/mailboxes/{address}/backups": {
+    "need": "mail",
+    "by": "address"
+  },
+  "POST /mail/mailboxes/{address}/restore": {
+    "need": "mail",
+    "by": "address"
+  },
+  "POST /mail/aliases": {
+    "need": "mail",
+    "by": ""
+  },
+  "DELETE /mail/aliases/{alias_id}": {
+    "need": "mail",
+    "by": ""
+  },
+  "GET /mail/quarantine": {
+    "need": "mail",
+    "by": "query_domain"
+  },
+  "POST /mail/quarantine/actions": {
+    "need": "mail",
+    "by": ""
+  },
+  "POST /mail/quarantine/delete": {
+    "need": "mail",
+    "by": ""
+  }
+}

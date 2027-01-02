@@ -140,6 +140,7 @@ const SAID: Record<string, string> = {
   "team.invite": "invited {t}",
   "team.invite_cancel": "cancelled the invitation of {t}",
   "team.role": "changed the role of {t}",
+  "team.reach": "changed what {t} can reach",
   "team.remove": "removed {t} from the team",
   "team.ai_apps": "disconnected the AI apps of {t}",
   "team.join": "joined the team",

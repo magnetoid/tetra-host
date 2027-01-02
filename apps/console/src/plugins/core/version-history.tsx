@@ -19,6 +19,7 @@ export function VersionHistory({
   app,
   deployments,
   fromGit,
+  canDeploy,
   now,
 }: {
   project: string
@@ -26,6 +27,7 @@ export function VersionHistory({
   app: string
   deployments: Deployment[]
   fromGit: boolean
+  canDeploy: boolean
   now: string
 }) {
   const [chosen, setChosen] = useState<string[]>([])
@@ -62,7 +64,7 @@ export function VersionHistory({
       return { title, text: `Live since ${formatDay(d.liveAt)}.${failed}` }
     }
     const period = `Live from ${formatDay(d.liveAt)} to ${formatDay(versions[versions.indexOf(d) - 1].liveAt!)}.`
-    if (!fromGit) return { title, text: period }
+    if (!fromGit || !canDeploy) return { title, text: period }
     if (d.commit === live.commit) return { title, text: `${period} The same version is live now.` }
     if (d.canRollBack) {
       return {
@@ -105,7 +107,7 @@ export function VersionHistory({
           </>
         ) : (
           <p className="text-muted-foreground">
-            {fromGit ? "Choose a block to see that version or roll back to it." : "Choose a block to see that version."}
+            {fromGit && canDeploy ? "Choose a block to see that version or roll back to it." : "Choose a block to see that version."}
           </p>
         )}
       </div>

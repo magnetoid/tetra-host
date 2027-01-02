@@ -40,6 +40,7 @@ from app.services.mailcow import (
     is_address,
 )
 from app.services.quota import MailUsage, QuotaExceeded, QuotaService
+from app.services.reach import domain_of, reach_of
 from app.services.tenant_resources import TenantResourceFilter
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,8 @@ class MailService:
     async def _domain_accessible(
         self, session: AsyncSession, tenant_id: str | None, domain: str
     ) -> bool:
+        if not reach_of(self.request).has_mail_of(domain):
+            return False
         return await TenantResourceFilter(session, tenant_id).is_resource_accessible(
             provider=PROVIDER_MAILCOW,
             resource_type=RESOURCE_TYPE_MAIL_DOMAIN,
@@ -162,6 +165,8 @@ class MailService:
     ) -> bool:
         """A mailbox is accessible if it's directly owned OR its domain is owned
         (domain owners implicitly own every mailbox under the domain)."""
+        if not reach_of(self.request).has_mail_of(domain_of(username)):
+            return False
         allowed = await TenantResourceFilter(session, tenant_id).is_resource_accessible(
             provider=PROVIDER_MAILCOW,
             resource_type=RESOURCE_TYPE_MAILBOX,
@@ -554,6 +559,9 @@ class MailService:
         Derived from the authoritative TenantResource ownership rows — NOT from
         the live mailcow inventory (which could be stale/unconfigured and would
         wrongly narrow scope)."""
+        reach = reach_of(self.request)
+        if not reach.everything:
+            return set(reach.mail_domains), set()
         if tenant_id is None:
             return None
         result = await session.execute(

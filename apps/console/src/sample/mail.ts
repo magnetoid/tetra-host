@@ -3,6 +3,7 @@ import type { AppPassword, HeldMessage, MailAlias, Mailbox, MailRecordCheck, Mai
 
 import { ok, refuse, type Answer } from "./answer"
 import { mailBackups } from "./mail-backups"
+import { reachOf } from "./reach"
 import type { Store, StoredProject } from "./store"
 
 /** The sample platform's mail server and the records its domains need, as the backend's settings would say. */
@@ -169,7 +170,7 @@ export function mail(store: Store, method: string, parts: string[], query: (name
       domain: name, active: true,
       mailboxes: m.mailboxes.filter((b) => b.domain === name),
       aliases: m.aliases.filter((a) => a.domain === name),
-      records: records(store, name), usage: usage(m), webmail_url: "https://webmail.example",
+      records: records(store, name), usage: reachOf(store).everything ? usage(m) : null, webmail_url: "https://webmail.example",
       client_settings: { imap_host: HOST, imap_port: 993, smtp_host: HOST, smtp_ports: [465, 587] },
       last_backup_at: store.backups.mail.made.find((b) => b.held.some((h) => h.address.endsWith(`@${name}`)))?.created_at ?? null,
     })
@@ -276,6 +277,9 @@ export function projectMail(store: Store, project: StoredProject, method: string
     return { name: d.name, active: d.active, mailboxes, aliases, keptHere: !!zoneOf(store, d.name), byHand }
   }
   if (method === "GET" && !name) {
+    if (!reachOf(store).everything) {
+      return ok({ domains: domains.filter((d) => d.project === project.slug).map((d) => view(d, false)), unlinked: [], canSetUp: [] } satisfies ProjectMail)
+    }
     const here = (d: SampleMail["domains"][number]) => d.project === project.slug || (!d.project && opens(d.name))
     return ok({
       domains: domains.filter(here).map((d) => view(d, !opens(d.name))),

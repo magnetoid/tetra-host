@@ -27,8 +27,8 @@ const isField = (element: HTMLElement) => element.matches("input, textarea, sele
 export function ProjectMap({ head, note, team, panel, children, ...map }: MapProps & {
   head: ReactNode
   note: string
-  /** The team's slug. */
-  team: string
+  /** The team's slug. Null for somebody who can't read what changed. */
+  team: string | null
   /** What is open: its name, its own page and what of it is shown. `children` is that. */
   panel: { title: string; page: string; address: string } | null
   children?: ReactNode
@@ -79,9 +79,9 @@ export function ProjectMap({ head, note, team, panel, children, ...map }: MapPro
             <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start gap-3 *:pointer-events-auto">
               <div className="shrink-0">{head}</div>
               {note && <p className="min-w-0 rounded-md bg-background px-2 py-1.5 text-[13px] text-muted-foreground">{note}</p>}
-              <Button aria-expanded={activity} onClick={() => setActivity(!activity)} className="ml-auto h-8.5 shrink-0 bg-background text-[13px]">Activity</Button>
+              {team && <Button aria-expanded={activity} onClick={() => setActivity(!activity)} className="ml-auto h-8.5 shrink-0 bg-background text-[13px]">Activity</Button>}
             </div>
-            {activity && <MapActivity project={project} team={team} />}
+            {activity && team && <MapActivity project={project} team={team} />}
           </div>
           {panel && <MapPanel project={project} {...panel} onClose={close}>{children}</MapPanel>}
         </div>

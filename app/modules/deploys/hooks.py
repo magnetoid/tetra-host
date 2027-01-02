@@ -20,9 +20,10 @@ class DeployHooks:
 
     async def create(
         self, project: str, *, git_url: str, ref: str = "main", port: int = 3000, previews: bool = True,
-        by: AdminUser | None = None,
+        by: AdminUser | None = None, in_the_log: bool = True,
     ) -> tuple[DeployHook, str]:
-        """The hook, and its secret for GitHub, which is shown only now."""
+        """The hook, and its secret for GitHub, which is shown only now.
+        ``in_the_log``: whether it is an event of its own, or the caller has one that says more."""
         require_git_address(git_url)
         project = sanitize_project_name(project)  # as its app is called on the server
         await refuse_other_origins(self.session, self.tenant_id, project)
@@ -31,9 +32,10 @@ class DeployHooks:
         hook = DeployHook(
             tenant_id=self.tenant_id, project=project, git_url=git_url, ref=ref, port=port,
             secret=encrypt(secret), enabled=True, previews=previews,
+            created_by=by.id if by else None,
         )
         self.session.add(hook)
-        if by is not None:
+        if by is not None and in_the_log:
             record(self.session, by, "deploy_hook.create", project, ref)
         await self.session.flush()
         return hook, secret

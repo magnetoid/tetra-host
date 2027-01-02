@@ -1,7 +1,12 @@
-import type { Role } from "@/contract/plugins"
+import type { Capabilities, Role } from "@/contract/plugins"
 
-/** Owners and admins change mail. Members look. The server has the last word. */
+/** Owners and admins set mail up and stop it. The server has the last word. */
 export const canManage = (role: Role) => role !== "member"
+
+/** Mailboxes and forwarding are also for members whom an owner gave the mail of the account, or of this project: somebody
+ *  limited reads only mail that they look after. */
+export const looksAfterMail = ({ role, reach, looks_after_mail }: Capabilities["person"]) =>
+  canManage(role) || looks_after_mail || reach === "chosen"
 
 /** "12 GB", "1.5 GB", from megabytes. */
 export const gb = (mb: number) => `${Number((mb / 1024).toFixed(1))} GB`

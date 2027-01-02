@@ -10,6 +10,11 @@ from app.times import utc_now
 ROLE_PLATFORM_ADMIN = "platform_admin"
 ROLE_OWNER = "owner"
 
+# What a person can reach in their account: everything, or the projects in ``project_access``.
+# Only members are ever limited.
+REACH_ALL = "all"
+REACH_CHOSEN = "chosen"
+
 
 class AdminUser(Base):
     __tablename__ = "admin_users"
@@ -47,5 +52,11 @@ class AdminUser(Base):
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     # False for people who sign in through their company's sign-in only: they get no link for a new password.
     has_password: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
+
+    reach: Mapped[str] = mapped_column(String(10), default=REACH_ALL, server_default=REACH_ALL, nullable=False)
+    # A member with everything who may also change the account's mail.
+    looks_after_mail: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     tenant = relationship("Tenant", back_populates="admins")

@@ -4,10 +4,10 @@ All were the team's alone before projects had them, and those keep no project: t
 them to the team's projects.
 """
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ScheduledJob, TenantResource, UptimeMonitor, WorkspaceProject
+from app.models import ProjectAccess, ScheduledJob, TenantResource, UptimeMonitor, WorkspaceProject
 from app.services.refusals import Refused
 
 
@@ -57,7 +57,9 @@ async def unlink_gone_projects(session: AsyncSession) -> None:
 
 
 async def unlink_project(session: AsyncSession, project_id: str) -> None:
-    """A project is going: its jobs, checks, buckets, keys and mail keep working, in no project."""
+    """A project is going: its jobs, checks, buckets, keys and mail keep working, in no project.
+    What people were given of it goes with it."""
+    await session.execute(delete(ProjectAccess).where(ProjectAccess.project_id == project_id))
     for model in (ScheduledJob, UptimeMonitor, TenantResource):
         await session.execute(
             update(model).where(model.project_id == project_id).values(project_id=None)

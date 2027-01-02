@@ -44,6 +44,7 @@ from app.models.plan import Plan
 from app.models.plugin_state import PluginSettings, PluginSwitch
 from app.models.popular_repo import PopularRepo
 from app.models.preview_env import PreviewEnv
+from app.models.reach import ProjectAccess
 from app.models.sso import TenantSSOConfig
 from app.models.team import TenantInvite
 from app.models.tenant import Tenant
@@ -99,6 +100,7 @@ __all__ = [
     "PluginSwitch",
     "ScheduledJob",
     "PreviewEnv",
+    "ProjectAccess",
     "PricingRule",
     "ResellerCharge",
     "Tenant",

@@ -19,6 +19,8 @@ import { api, reasonOf } from "@/lib/api-client"
 import { formatDay } from "@/lib/format"
 import { roleOf } from "@/lib/role-words"
 
+import { ChangeReach, choiceOf, ReachFields, reachWords, toSend } from "./reach-form"
+
 const aiApps = (count: number) => `${count} AI ${count === 1 ? "app" : "apps"}`
 
 /** `account` is the name of the account whose people these are. */
@@ -26,9 +28,11 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<TeamMember | null>(null)
+  const [giving, setGiving] = useState<TeamMember | null>(null)
   const [cutting, setCutting] = useState<TeamMember | null>(null)
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<string>("member")
+  const [reach, setReach] = useState(choiceOf(null))
   const [link, setLink] = useState<{ email: string; url: string; emailed: boolean } | null>(null)
   const members = team.members.filter((m) => m.is_active)
   const oneOwner = members.filter((m) => m.role === "owner").length === 1
@@ -51,9 +55,12 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
     if (!email.trim() || busy) return
     setBusy(true)
     try {
-      const made = await api<InviteCreated>("/team/invites", { method: "POST", body: { email: email.trim(), role } })
+      const made = await api<InviteCreated>("/team/invites", { method: "POST", body: {
+        email: email.trim(), role, ...(role === "member" && { reach: toSend(reach, team.projects) }),
+      } })
       setLink({ email: made.invite.email, url: `${window.location.origin}${made.accept_url}`, emailed: made.emailed })
       setEmail("")
+      setReach(choiceOf(null))
     } catch (error) {
       toast.error(reasonOf(error))
     } finally {
@@ -63,7 +70,7 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
-      <Table label="People in the team" columns={canManage ? ["Person", "Role", "What you can do"] : ["Person", "Role"]}>
+      <Table label="People in the team" columns={canManage ? ["Person", "Role", "Can reach", "What you can do"] : ["Person", "Role"]}>
         {members.map((m) => {
           const name = m.full_name || m.email
           const fixed = !canManage || m.email === me || m.role === "platform_admin" || (m.role === "owner" && oneOwner)
@@ -95,6 +102,16 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
                 )}
               </Cell>
               {canManage && (
+                <Cell className="text-[13px]">
+                  {m.reach ? reachWords(m.reach) : "Everything"}{" "}
+                  {m.role === "member" && (
+                    <Button variant="link" aria-label={`Change what ${name} can reach`} disabled={busy} onClick={() => setGiving(m)}>
+                      Change
+                    </Button>
+                  )}
+                </Cell>
+              )}
+              {canManage && (
                 <Cell>
                   {!fixed && (
                     <Button variant="link" aria-label={`Remove ${name}`} disabled={busy} onClick={() => setRemoving(m)}>
@@ -114,7 +131,10 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
           <ul className="divide-y divide-border border-y border-border">
             {team.invites.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-                <span className="min-w-0 flex-1 truncate">{i.email}</span>
+                <span className="min-w-0 flex-1 basis-48">
+                  <span className="block truncate">{i.email}</span>
+                  {i.reach && !i.reach.everything && <span className="block text-[13px] wrap-anywhere text-muted-foreground">{reachWords(i.reach)}</span>}
+                </span>
                 <span className="text-[13px] text-muted-foreground">{`${roleOf(i.role)}, until ${formatDay(i.expires_at)}`}</span>
                 {canManage && (
                   <Button variant="link" aria-label={`Cancel the invitation of ${i.email}`} disabled={busy}
@@ -142,6 +162,7 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
             </Field>
             <Button type="submit" variant="primary" disabled={busy || !email.trim()}>Make an invitation link</Button>
           </div>
+          {role === "member" && <ReachFields legend="Can reach" choice={reach} onChange={setReach} projects={team.projects} />}
         </form>
       ) : (
         <p className="text-[13px] text-muted-foreground">Only team owners invite people and change roles.</p>
@@ -173,6 +194,12 @@ export function MembersManager({ team, me, canManage, account }: { team: Team; m
         }}
         onClose={() => setCutting(null)}
       />
+      {giving && (
+        <ChangeReach
+          member={giving} projects={team.projects} onClose={() => setGiving(null)}
+          onSaved={() => (toast(`What ${giving.full_name || giving.email} can reach is saved.`), router.refresh())}
+        />
+      )}
       {link && (
         <ShownOnce
           title={link.emailed ? `An invitation is on its way to ${link.email}` : `Send this link to ${link.email}`}

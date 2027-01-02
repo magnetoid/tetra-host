@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert"
 import { StaysCurrent } from "@/components/project/use-refresh-while"
 import type { AppDetail, Deployment } from "@/contract/projects"
 import { api } from "@/lib/api-server"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { isRunning, versionName } from "@/lib/format"
 import { appLink } from "@/lib/project-link"
 import { requestTime } from "@/lib/request-time"
@@ -20,10 +21,12 @@ export async function AppOverviewScreen({ project, app, service, cards, useCards
   const { slug, environment } = project
   const env = environment.slug
   const path = `/console/projects/${encodeURIComponent(slug)}`
-  const [detail, deployments] = await Promise.all([
+  const [detail, deployments, capabilities] = await Promise.all([
     api<AppDetail>(`${path}/apps/${encodeURIComponent(app)}?${new URLSearchParams({ env })}`),
     api<Deployment[]>(`${path}/deployments?${new URLSearchParams({ env, app })}`),
+    getCapabilities(),
   ])
+  const canDeploy = !isLimited(capabilities)
   const fromGit = service.origin === "git"
   const preview = environment.kind === "preview"
   const coming = deployments.find(isRunning)
@@ -34,7 +37,7 @@ export async function AppOverviewScreen({ project, app, service, cards, useCards
         <Alert
           tone="info"
           // Making a preview live is always about its main app.
-          action={detail.live && fromGit && app === project.mainApp && <MakeLiveButton project={slug} env={env} />}
+          action={canDeploy && detail.live && fromGit && app === project.mainApp && <MakeLiveButton project={slug} env={env} />}
         >
           You're looking at the {environment.name} branch. Visitors don't see this version.
         </Alert>
@@ -59,7 +62,7 @@ export async function AppOverviewScreen({ project, app, service, cards, useCards
       <LiveVersion project={slug} environment={environment} service={service} live={detail.live} last={fromGit ? deployments[0] : undefined} />
       {!preview && deployments.length > 0 && (
         <VersionHistory
-          project={slug} env={env} app={app} deployments={deployments} fromGit={fromGit} now={requestTime().toISOString()}
+          project={slug} env={env} app={app} deployments={deployments} fromGit={fromGit} canDeploy={canDeploy} now={requestTime().toISOString()}
         />
       )}
       <AppParts parts={detail.parts} partsNote={detail.partsNote} />

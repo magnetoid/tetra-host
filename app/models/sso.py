@@ -5,6 +5,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.models.admin import REACH_ALL, REACH_CHOSEN
 from app.times import utc_now
 
 
@@ -32,6 +33,11 @@ class TenantSSOConfig(Base):
     # Empty = allow any email the IdP returns (owner opted into an open IdP).
     allowed_domains: Mapped[str] = mapped_column(String(500), default="")
     default_role: Mapped[str] = mapped_column(String(20), default="member")
+    # What somebody reaches who comes this way without an invitation: everything, or nothing until an
+    # owner gives it. Configurations from before there was a choice keep everything.
+    new_people_reach: Mapped[str] = mapped_column(
+        String(10), default=REACH_CHOSEN, server_default=REACH_ALL, nullable=False
+    )
     enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False

@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { NotAvailable, SwitchedOff } from "@/components/shell/not-available"
 import { Page } from "@/components/shell/page-header"
 import { segmentOf, type Capabilities } from "@/contract/plugins"
-import { findItem, fitsApp, getCapabilities, rightsIn } from "@/lib/capabilities"
+import { findItem, fitsApp, getCapabilities, inProject, rightsIn } from "@/lib/capabilities"
 import { findProject } from "@/lib/find-project"
 import { appLink, projectLink } from "@/lib/project-link"
 import { firstOfEach, type Search } from "@/lib/search"
@@ -28,7 +28,7 @@ export async function AppFrame({
   children?: (props: AppScreenProps, capabilities: Capabilities) => ReactNode
 }) {
   const searchParams = firstOfEach(search)
-  const [capabilities, project] = await Promise.all([getCapabilities(), findProject(slug, searchParams.env)])
+  const [all, project] = await Promise.all([getCapabilities(), findProject(slug, searchParams.env)])
   if ("missing" in project) {
     return (
       <Page>
@@ -43,6 +43,7 @@ export async function AppFrame({
       </Page>
     )
   }
+  const capabilities = inProject(all, project)
   const env = project.environment.slug
   const service = project.services.find((s) => s.kind === "app" && s.name === app)
   if (!service) {

@@ -209,7 +209,7 @@ describe("steps and log", () => {
     const whole = (await backend(`/console/projects/field-notes/deployments/${d.id}`)) as Deployment
     const steps = whole.steps.map((s) => ({ ...s, state: s.name === "live" ? ("failed" as const) : ("done" as const) }))
     render(
-      <DeploymentDetail origin="git" project="field-notes" env="production" deployment={{ ...whole, steps }} liveId="other" />,
+      <DeploymentDetail canDeploy origin="git" project="field-notes" env="production" deployment={{ ...whole, steps }} liveId="other" />,
     )
     expect(screen.getByText(/The old version may have stopped\. Open the site to check\./)).toBeInTheDocument()
     expect(screen.queryByText(/Visitors still see the old version/)).not.toBeInTheDocument()
@@ -219,7 +219,7 @@ describe("steps and log", () => {
     const d = ((await backend("/console/projects/field-notes/deployments")) as Deployment[])[0]
     const whole = (await backend(`/console/projects/field-notes/deployments/${d.id}`)) as Deployment
     const failed = { ...whole, liveAt: now.toISOString() }
-    render(<DeploymentDetail origin="git" project="field-notes" env="production" deployment={failed} liveId={failed.id} />)
+    render(<DeploymentDetail canDeploy origin="git" project="field-notes" env="production" deployment={failed} liveId={failed.id} />)
     expect(screen.getByText(/It stays up, so visitors see this version\./)).toBeInTheDocument()
     expect(screen.queryByText(/old version/)).not.toBeInTheDocument()
     expect(screen.getByRole("status")).toHaveTextContent("Failed 15 Dec, still live")
@@ -261,7 +261,7 @@ describe("actions", () => {
   it("cancels one that waits for its turn too, which has no steps yet, but no rollback", async () => {
     const waiting = ready("next", 0, { status: "queued", liveAt: null, seconds: null })
     const show = (deployment: Deployment) =>
-      render(<DeploymentDetail origin="git" project="harbor-cafe" env="production" deployment={deployment} liveId="other" />)
+      render(<DeploymentDetail canDeploy origin="git" project="harbor-cafe" env="production" deployment={deployment} liveId="other" />)
     show(waiting)
     api.mockResolvedValueOnce({ ...waiting, status: "cancelled" })
     await user.click(detail().getByRole("button", { name: "Cancel" }))

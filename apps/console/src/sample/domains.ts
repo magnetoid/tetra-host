@@ -113,7 +113,7 @@ export function projectDomains(
     app,
     addresses: store.addresses.filter((a) => a.project === project.slug && a.env === env && a.app === app).map(viewAddress),
     automatic: app === project.mainApp ? environment.address : null,
-    canAdd: !note,
+    canAdd: !note && store.account.role !== "member",
     note,
   } satisfies ProjectAddresses)
 }

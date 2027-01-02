@@ -87,6 +87,9 @@ export type Part = {
  */
 export type AppDetail = { service: Service; live: Deployment | null; parts: Part[]; partsNote: string; waiting: boolean | null }
 
+/** What the person asking has of it. Somebody who wasn't limited has `all`, as their role allows. */
+export type ProjectAccess = "all" | "look" | "mail" | "look_and_mail"
+
 export type ProjectSummary = {
   slug: string
   name: string
@@ -99,6 +102,7 @@ export type ProjectSummary = {
   busy: Service["busy"]
   /** Of all services in production, those of the main app first. */
   problems: ProjectProblem[]
+  access: ProjectAccess
 }
 
 /** `ref` finds the service's own page. */
@@ -115,6 +119,7 @@ export type ProjectDetail = {
   live: Deployment | null
   /** Of the open environment. */
   keptData: KeptData[]
+  access: ProjectAccess
 }
 
 /** A removed app whose data is still on the server. Its name stays taken until that is deleted. */

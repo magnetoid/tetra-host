@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_api_admin, require_team_manager
+from app.api.deps import get_current_api_admin, require_mail_keeper
 from app.config import get_settings
 from app.db import DB_SESSION, session_scope
 from app.models import AdminUser, Tenant
@@ -185,7 +185,7 @@ async def mailbox_backups(
 )
 async def restore_mailbox(
     address: str, body: MailboxRestoreIn, request: Request, session: AsyncSession = DB_SESSION,
-    admin: AdminUser = Depends(require_team_manager),
+    admin: AdminUser = Depends(require_mail_keeper),
 ) -> MailboxRestoreStarted:
     if not get_settings().enable_provider_actions:
         raise HTTPException(403, "Provider actions are disabled (ENABLE_PROVIDER_ACTIONS=false).")

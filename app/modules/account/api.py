@@ -273,7 +273,7 @@ async def api_create_notification(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a full address that starts with http:// or https://."
         )
     channel = await NotificationService(session).create(
-        current_admin.tenant_id, name=body.name, url=url, events=body.events
+        current_admin.tenant_id, name=body.name, url=url, events=body.events, created_by=current_admin.id
     )
     record(session, current_admin, "notification.create", channel.name)
     await session.flush()

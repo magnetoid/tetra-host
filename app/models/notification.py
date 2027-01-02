@@ -30,6 +30,8 @@ class NotificationChannel(Base):
     # Comma-separated event types to deliver, or "*" for all.
     events: Mapped[str] = mapped_column(String(255), default="*", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Who set it up, as it stops when they are limited to some projects. Not known of those from before.
+    created_by: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Short result of the most recent delivery attempt, e.g. "ok", "http 500", "unreachable".

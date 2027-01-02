@@ -23,13 +23,15 @@ type Change = { key: string; value: string; secret: boolean }
 type Open = { what: "new" } | { what: "many" } | { what: "edit"; variable: Variable } | null
 
 /** The variables of one app. Secret values never come back from the server, so they can only be replaced. */
-export function VariablesEditor({ project, env, app, base, query, initial }: {
+export function VariablesEditor({ project, env, app, base, query, initial, onlyNames = false }: {
   project: string
   env: string
   app: string
   base: string
   query: string
   initial: Variables
+  /** For somebody who was only given a look, and gets no values. */
+  onlyNames?: boolean
 }) {
   const router = useRouter()
   const [data, setData] = useState(initial)
@@ -97,11 +99,13 @@ export function VariablesEditor({ project, env, app, base, query, initial }: {
         )}
       </div>
       <p className="mb-4 text-muted-foreground">
-        {readOnly
+        {onlyNames
+          ? "Your app reads these when it starts. You see only their names."
+          : readOnly
           ? "A preview uses the variables of its app. Change them in Production. The preview gets changes with its next deployment."
           : "Your app reads these when it starts. Changes count from the next deployment."}
       </p>
-      <ApplyChanges project={project} env={env} app={app} variables={data} readAgain={readAgain} onGone={() => heading.current?.focus()} />
+      {!onlyNames && <ApplyChanges project={project} env={env} app={app} variables={data} readAgain={readAgain} onGone={() => heading.current?.focus()} />}
       {open?.what === "new" && (
         <VariableForm references={references} taken={variables.map((v) => v.key)} onSave={save} onClose={() => setOpen(null)} />
       )}
@@ -117,7 +121,7 @@ export function VariablesEditor({ project, env, app, base, query, initial }: {
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <div className="min-w-0 flex-[1_1_220px]">
                     <div className="font-mono text-[13px] font-medium wrap-anywhere">{v.key}</div>
-                    {unreadable.includes(v.key) && !v.value ? (
+                    {onlyNames ? null : unreadable.includes(v.key) && !v.value ? (
                       <div className="text-[13px] text-status-err">Can't be read. Enter it again.</div>
                     ) : (
                       <div className="line-clamp-3 font-mono text-[13px] wrap-anywhere whitespace-pre-wrap text-muted-foreground">

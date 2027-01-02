@@ -167,7 +167,7 @@ class PluginStateService:
             views += [v for v in await self.for_platform() if v.meta.audience == "platform_admin"]
         return [view.meta.key for view in views if view.enabled]
 
-    async def items(self, tenant_id: str, role: str) -> dict[str, list[Item]]:
+    async def items(self, tenant_id: str, role: str, *, limited: bool = False) -> dict[str, list[Item]]:
         """What the panel shows this person, by place."""
         everywhere, here = await self.off(PLATFORM), await self.off(tenant_id)
         is_platform_admin = role == ROLE_PLATFORM_ADMIN
@@ -186,7 +186,7 @@ class PluginStateService:
                     for meta in metas
                     if visible(meta, place)
                     for item in getattr(meta.contributes, place)
-                    if not item.roles or role in item.roles
+                    if (not item.roles or role in item.roles) and (item.for_limited or not limited)
                 ),
                 key=lambda item: item.order,
             )

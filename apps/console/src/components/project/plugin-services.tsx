@@ -4,7 +4,7 @@ import { Suspense, createElement } from "react"
 import type { Capabilities, Item } from "@/contract/plugins"
 import type { ProjectDetail } from "@/contract/projects"
 import { api } from "@/lib/api-server"
-import { getCapabilities } from "@/lib/capabilities"
+import { getCapabilities, inProject } from "@/lib/capabilities"
 import { NotBuiltError } from "@/lib/errors"
 import { serviceSources } from "@/lib/open-screen"
 import type { ServiceSource } from "@/plugins/registry"
@@ -13,7 +13,7 @@ import { ServiceGroup, ServiceGroupLoading, ServiceRows, type PluginCards, type 
 
 /** What a project has besides apps and databases, from the plugins that are on. */
 export async function AllPluginServices({ project }: { project: ProjectDetail }) {
-  return serviceSources(await getCapabilities()).map(({ item, source }) => (
+  return serviceSources(inProject(await getCapabilities(), project)).map(({ item, source }) => (
     <Suspense key={item.id} fallback={<ServiceGroupLoading title={item.label} />}>
       <PluginServices item={item} source={source} project={project} />
     </Suspense>

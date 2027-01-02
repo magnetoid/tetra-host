@@ -265,7 +265,8 @@ def _print_records(records: list[dict]) -> None:
 def cmd_mail_show(args: argparse.Namespace) -> int:
     d = panel.client().mail_domain(args.domain)
     print(c(d.get("domain", args.domain), "1") + ("" if d.get("active") else c(" (inactive)", "90")))
-    print(_usage_line(d.get("usage") or {}))
+    if d.get("usage"):
+        print(_usage_line(d["usage"]))
     print(c("\nMailboxes", "1"))
     for m in d.get("mailboxes", []):
         pct = int(m.get("percent_used") or 0)

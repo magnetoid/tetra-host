@@ -6,7 +6,7 @@ import { segmentOf } from "@/contract/plugins"
 import type { ProjectSummary } from "@/contract/projects"
 import { usagePeriodOf } from "@/contract/usage"
 import { api } from "@/lib/api-server"
-import { getCapabilities } from "@/lib/capabilities"
+import { getCapabilities, isLimited } from "@/lib/capabilities"
 import { numberSources } from "@/lib/open-screen"
 import { requestTime } from "@/lib/request-time"
 
@@ -23,7 +23,7 @@ export async function ProjectsScreen({ searchParams }: MenuScreenProps) {
   return (
     <ProjectList
       projects={projects} newItems={capabilities.items.new_items} now={requestTime().toISOString()}
-      columns={columns} period={period}
+      columns={columns} period={period} askOwnerOf={isLimited(capabilities) ? capabilities.team.name : undefined}
     />
   )
 }

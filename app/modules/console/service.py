@@ -60,6 +60,7 @@ from app.services.app_turns import (
 from app.services.audit import record
 from app.services.docker_engine import LIST_STACKS_SECONDS, DockerEngineError, StackPart
 from app.services.plugin_state import PluginStateService
+from app.services.reach import access_name, reach_of
 from app.services.secrets import decrypt
 from app.services.stack_names import name_holder
 from app.times import aware
@@ -130,6 +131,8 @@ class ConsoleService:
         self.admin = admin
         self.team = team or admin.tenant_id or ""
         self.request = request
+        # What the person may see of it (``app/services/reach.py``).
+        self.reach = reach_of(request)
         self.workspaces = WorkspaceService(session)
         self.deploys = DeploysService(request)
 
@@ -457,8 +460,23 @@ class ConsoleService:
                 .order_by(func.lower(WorkspaceProject.name))
             )
         )
+        if not self.reach.everything:
+            only_mail = [
+                view.ProjectSummaryOut(
+                    slug=p.slug, name=p.name, address=None, state="unknown", deployments=[], access="mail"
+                )
+                for p in projects if p.id in self.reach.projects and not self.reach.looks_at(p.id)
+            ]
+            looked_at = await self._summaries([p for p in projects if self.reach.looks_at(p.id)])
+            return sorted([*looked_at, *only_mail], key=lambda p: p.name.lower())
+        return await self._summaries(projects)
+
+    async def _summaries(self, projects: list[WorkspaceProject]) -> list[view.ProjectSummaryOut]:
+        ids = [p.id for p in projects]
         environments = list(
-            await self.session.scalars(select(Environment).where(Environment.tenant_id == self.team))
+            await self.session.scalars(
+                select(Environment).where(Environment.tenant_id == self.team, Environment.project_id.in_(ids))
+            )
         )
         services = await self._services([e.id for e in environments])
         production = {e.project_id: e for e in environments if e.slug == ENV_PRODUCTION}
@@ -498,6 +516,7 @@ class ConsoleService:
                     main_app=app.external_id if app else None,
                     busy=its.busy if its else None,
                     problems=self._problems_of(seen[project.id], app),
+                    access=access_name(self.reach, project.id),
                 )
             )
         return out
@@ -548,6 +567,15 @@ class ConsoleService:
     async def project(self, slug: str, env_slug: str) -> view.ProjectDetailOut:
         await self.refresh_index()
         project = await self._project(slug)
+        access = access_name(self.reach, project.id)
+        if access == "mail":
+            # That it has other environments isn't for them, so whichever they ask for is this one.
+            env = await self._environment(project, ENV_PRODUCTION)
+            return view.ProjectDetailOut(
+                slug=project.slug, name=project.name, environments=[self._view_environment(env)],
+                environment=self._view_environment(env), address=None, services=[], main_app=None, live=None,
+                kept_data=[], access=access,
+            )
         env = await self._environment(project, env_slug)
         environments = [row.environment for row in await self.workspaces.list_environments(project)]
         services = await self._services([env.id])
@@ -566,6 +594,7 @@ class ConsoleService:
                 view.KeptDataOut(id=row.id, name=row.stack, removed_at=aware(row.removed_at))
                 for row in await kept_data.in_environments(self.session, [env.id])
             ],
+            access=access,
         )
 
     async def live_of(self, stack: str) -> view.DeploymentOut | None:

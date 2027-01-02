@@ -20,6 +20,19 @@ export const getCapabilities = cache(async (): Promise<Capabilities> => {
   return { ...capabilities, items }
 })
 
+/** Somebody who was given only some projects. Nothing that changes an app is for them. */
+export const isLimited = ({ person }: Pick<Capabilities, "person">) => person.reach === "chosen"
+
+/** With only the tabs and cards for what this person has of the project: a look at it, its mail, or both. */
+export function inProject(capabilities: Capabilities, { access }: Pick<ProjectDetail, "access">): Capabilities {
+  if (!isLimited(capabilities)) return capabilities
+  const given = ["any", ...access.split("_and_")]
+  const items = Object.fromEntries(
+    PLACES.map((place) => [place, capabilities.items[place].filter((item) => given.includes(item.for_limited))]),
+  ) as Capabilities["items"]
+  return { ...capabilities, items }
+}
+
 export function findItem(capabilities: Capabilities, place: Place, segment: string): Item | undefined {
   return capabilities.items[place].find((item) => segmentOf(item) === segment)
 }
@@ -33,7 +46,7 @@ const canAddServices = ({ person }: Capabilities, { environment }: Pick<ProjectD
 
 /** For `actionsFor`: what may be done with the services here. */
 export const rightsIn = ({ person, plugins }: Capabilities, { environment }: Pick<ProjectDetail, "environment">): Rights => ({
-  preview: environment.kind === "preview", mayChange: person.role !== "member",
+  preview: environment.kind === "preview", mayChange: person.role !== "member", mayDeploy: person.reach !== "chosen",
   databases: plugins.includes("databases"),
 })
 

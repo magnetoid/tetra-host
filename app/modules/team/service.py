@@ -26,12 +26,14 @@ from app.models.team import (
     INVITE_PENDING,
     INVITE_REVOKED,
     INVITE_TTL_DAYS,
+    ROLE_MEMBER,
 )
 from app.modules.auth.service import AuthService
 from app.services import mail_texts
 from app.services.api_tokens import ApiTokenService
 from app.services.audit import record
 from app.services.outbox import Outbox, console_link, one_address
+from app.services.reach_given import set_as_invited, set_reach
 from app.services.refusals import Refused
 from app.services.sign_in_limits import WrongSecret
 
@@ -121,11 +123,12 @@ class TeamService:
 
     # ── Invites ──────────────────────────────────────────────────────────
     async def create_invite(
-        self, tenant_id: str, inviter: AdminUser, email: str, role: str = "", *, as_owner: bool = False
+        self, tenant_id: str, inviter: AdminUser, email: str, role: str = "", *, as_owner: bool = False,
+        reach: str = "",
     ) -> tuple[TenantInvite, str]:
         """Create a pending invite. Returns (invite, raw_token). The raw token
         is shown to the inviter exactly once; only its hash is stored. ``as_owner`` is for
-        platform admins: a team invites admins and members."""
+        platform admins: a team invites admins and members. ``reach`` is from ``TeamReach.to_keep``."""
         role = ROLE_OWNER if as_owner else (role or "").strip().lower()
         if not as_owner and role not in INVITABLE_ROLES:
             raise TeamError("Role must be 'admin' or 'member'.")
@@ -164,6 +167,7 @@ class TeamService:
             token_hash=_hash_token(raw_token),
             status=INVITE_PENDING,
             invited_by_id=inviter.id,
+            reach=reach,
         )
         self.session.add(invite)
         await self.session.flush()
@@ -245,6 +249,18 @@ class TeamService:
             return None
         return invite
 
+    async def invitation_for(self, tenant_id: str, email: str) -> TenantInvite | None:
+        """One that somebody who comes another way uses up by coming. One for an owner needs its link."""
+        for invite in await self.session.scalars(
+            select(TenantInvite).where(
+                TenantInvite.tenant_id == tenant_id, TenantInvite.email == email,
+                TenantInvite.status == INVITE_PENDING, TenantInvite.role.in_(INVITABLE_ROLES),
+            )
+        ):
+            if invite.is_redeemable() and await self._take(invite, INVITE_ACCEPTED):
+                return invite
+        return None
+
     async def accept_invite(
         self, raw_token: str, full_name: str, password: str
     ) -> AdminUser:
@@ -295,6 +311,7 @@ class TeamService:
             await self.session.rollback()
             raise TeamError("An account already exists for this email.", status_code=409) from exc
 
+        await set_as_invited(self.session, admin, invite)
         record(self.session, admin, "team.join", admin.email, admin.role)
         invite.accepted_admin_id = admin.id
         invite.accepted_at = datetime.now(UTC)
@@ -320,6 +337,8 @@ class TeamService:
         if stops_owning and await self._active_owner_count(tenant_id) <= 1:
             raise TeamError(LAST_OWNER)
         member.role = role
+        if role != ROLE_MEMBER:
+            await set_reach(self.session, member, everything=True)
         await self.session.flush()
         logger.info("member %s role changed to %s (tenant %s)", member_id, role, tenant_id)
         return member

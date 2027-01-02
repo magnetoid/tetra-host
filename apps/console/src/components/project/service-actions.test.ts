@@ -5,9 +5,9 @@ import { app, buildFailed, database, now } from "@/test/services"
 
 import { actionsFor, offWhile } from "./service-actions"
 
-const owner = { preview: false, mayChange: true, databases: true }
-const member = { preview: false, mayChange: false, databases: true }
-const inPreview = { preview: true, mayChange: true, databases: true }
+const owner = { preview: false, mayChange: true, databases: true, mayDeploy: true }
+const member = { preview: false, mayChange: false, databases: true, mayDeploy: true }
+const inPreview = { preview: true, mayChange: true, databases: true, mayDeploy: true }
 
 describe("what an owner can do with an app from Git", () => {
   it.each<[string, Partial<Service>, string[]]>([

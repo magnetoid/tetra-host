@@ -42,7 +42,8 @@ export type MailDomainDetail = {
   mailboxes: Mailbox[]
   aliases: MailAlias[]
   records: MailRecordCheck[]
-  usage: MailUsage
+  /** Null for somebody who was given only some projects: it is of the whole account. */
+  usage: MailUsage | null
   /** Empty when there is no webmail to link to. */
   webmail_url: string
   /** Null when the platform has no mail host set. */

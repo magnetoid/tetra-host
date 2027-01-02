@@ -10,24 +10,24 @@ plugin = Plugin(
         core=True,
         contributes=Contributes(
             menu=(
-                Item("core.projects", "Projects", 10),
+                Item("core.projects", "Projects", 10, for_limited="any"),
                 Item("core.activity", "Activity", 30),
                 Item("core.settings", "Settings", 50),
             ),
             project_tabs=(
-                Item("core.overview", "Overview", 10),
+                Item("core.overview", "Overview", 10, for_limited="look"),
                 Item("core.activity", "Activity", 30),
                 Item("core.settings", "Settings", 70),
             ),
-            overview_cards=(Item("core.logs", "Latest log lines", 35),),
+            overview_cards=(Item("core.logs", "Latest log lines", 35, for_limited="look"),),
             project_settings=(
                 Item("core.general", "General", 10),
             ),
             app_tabs=(
-                Item("core.overview", "Overview", 10),
-                Item("core.deployments", "Deployments", 20),
-                Item("core.logs", "Logs", 30),
-                Item("core.variables", "Variables", 50),
+                Item("core.overview", "Overview", 10, for_limited="look"),
+                Item("core.deployments", "Deployments", 20, for_limited="look"),
+                Item("core.logs", "Logs", 30, for_limited="look"),
+                Item("core.variables", "Variables", 50, for_limited="look"),
                 Item("core.settings", "Settings", 60),
             ),
             app_settings=(
@@ -50,7 +50,7 @@ plugin = Plugin(
                 Item("core.audit-log", "Audit log", 60),
                 Item("core.plugins", "Plugins", 90),
             ),
-            account_sections=(Item("core.profile", "Your profile", 10),),
+            account_sections=(Item("core.profile", "Your profile", 10, for_limited="any"),),
             new_items=(
                 Item("core.project", "Project from Git", 10, "Connect a repository and deploy it", in_project="App from Git"),
             ),

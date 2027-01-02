@@ -97,7 +97,9 @@ async def api_console_errors_card(
     issues = data["issues"]
     seen = [i for i in issues if since is None or ((w := _when(i["last_seen"])) and w >= since)]
     return ErrorsCardOut(
-        count=len(seen), app=stack, dsn=data.get("dsn") or "",
+        count=len(seen), app=stack,
+        # Crashes are sent with it, so it is part of the app's variables.
+        dsn=(data.get("dsn") or "") if console.reach.everything else "",
         issues=[IssueOut(**{k: i[k] for k in IssueOut.model_fields}) for i in issues[:SHOWN]],
     )
 

@@ -13,6 +13,7 @@ from app.models.tenant import TENANT_ACTIVE
 from app.modules.auth.service import AuthService
 from app.services.password_mark import password_mark, signed_in_since
 from app.services.plugin_state import PluginStateService
+from app.services.reach import ONLY_GIVEN, is_limited
 
 
 async def get_auth_service(session: AsyncSession = DB_SESSION) -> AuthService:
@@ -79,6 +80,8 @@ async def require_admin(
     current_admin: AdminUser | None = Depends(get_current_admin),
 ) -> AdminUser:
     if current_admin is not None:
+        if is_limited(current_admin):  # These pages, and signing in elsewhere, know only whole accounts.
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ONLY_GIVEN)
         return current_admin
 
     destination = quote(str(request.url.path))
