@@ -556,7 +556,7 @@ export function handle(store: Store, method: string, path: string, body: unknown
   }
   if (parts[0] === "marketplace" || (parts[0] === "apps" && parts[1] === "install")) {
     if (!isPluginOn(store, "templates")) return refuse(404, "plugin_disabled")
-    return parts[0] === "marketplace" ? marketplace(store, method, parts, data, now) : install(store, method, parts, data)
+    return parts[0] === "marketplace" ? marketplace(store, method, parts, data, now) : install(store, method, parts, data, now, PERSON.name)
   }
   if (parts[0] === "backups") {
     if (!isPluginOn(store, "backups")) return refuse(404, "plugin_disabled")

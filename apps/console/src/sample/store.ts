@@ -32,10 +32,12 @@ export type StoredDeployment = {
   startedAt: Date
   cancelledAt: Date | null
   /** What happens once enough time has passed. */
-  outcome: "ready" | "build_error" | "health_error" | "imported"
+  outcome: "ready" | "build_error" | "health_error" | "install_error" | "imported"
   timing: { code: number; build: number; health: number }
   /** The variables that it gave the app. Null when nobody knows, and not there while none of them were changed. */
   got?: string | null
+  /** An installation from the marketplace: the app's name there. `timing` is then of its download, start and check. */
+  installs?: string
   /** The repository it came from. Not there while that is the one in the app's settings. */
   repository?: string
 }

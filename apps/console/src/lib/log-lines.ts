@@ -37,10 +37,13 @@ export function appRows(lines: LogLine[]): LogRow[] {
   })
 }
 
-export const STEPS: Record<StepName, string> = { code: "Get code", build: "Build", health: "Health check", live: "Go live" }
+export const STEPS: Record<StepName, string> = {
+  code: "Get code", build: "Build", health: "Health check", live: "Go live",
+  prepare: "Prepare", download: "Download", start: "Start", check: "Check",
+}
 
 const BAD = /^✗|\b(\w*error|\w*exception|fatal|panic|traceback|critical|failed)\b/i
-const ODD = /^⚠|\b(\w*warning|warn|deprecated)\b/i
+const ODD = /^[⚠!] |\b(\w*warning|warn|deprecated)\b/i
 
 /** A build log's lines, under the step that wrote them when the backend knows where each began. */
 export function buildRows({ log, steps }: Pick<Deployment, "log" | "steps">): LogRow[] {

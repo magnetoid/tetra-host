@@ -10,7 +10,7 @@ import type { Logs } from "@/contract/projects"
 import { api, reasonOf } from "@/lib/api-client"
 import { appRows, type LevelFilter } from "@/lib/log-lines"
 
-import { LogPanel } from "./log-panel"
+import { LogPanel } from "@/components/project/log-panel"
 
 /** How many lines are read, one step further each time older ones are asked for. The backend gives no more. */
 const AMOUNTS = [500, 1500, 5000]

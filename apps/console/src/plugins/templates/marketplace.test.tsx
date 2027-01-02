@@ -9,7 +9,7 @@ import NewPage from "@/app/(console)/new/[item]/page"
 import type { MarketplaceEntry, MarketplaceList } from "@/contract/templates"
 import { api as backend, resetSampleStore } from "@/lib/api-server"
 import { ApiError } from "@/lib/errors"
-import { place, Redirected, router } from "@/test/navigation"
+import { place, Redirected } from "@/test/navigation"
 import { renderServer } from "@/test/render-server"
 
 import { AppShelf } from "./app-shelf"
@@ -139,7 +139,7 @@ it("says what an app is made of, for the kind that is chosen", async () => {
   expect(about().slice(0, 2)).toEqual(["WordPress (newest when installed)", "Up to 512 MB"])
   await userEvent.click(screen.getByRole("button", { name: "Install" }))
   expect(api.mock.calls.filter(([, init]) => init?.method === "POST")[0][1].body)
-    .toEqual({ slug: "wordpress-without-database", name: "wordpress", domain: null, environment_id: "harbor-cafe:production" })
+    .toEqual({ slug: "wordpress-without-database", name: "wordpress", domain: null, wait: false, environment_id: "harbor-cafe:production" })
 })
 
 it("says before the installation which ports of the server an app opens", async () => {
@@ -148,7 +148,7 @@ it("says before the installation which ports of the server an app opens", async 
   expect(screen.queryByRole("radio")).not.toBeInTheDocument()
 })
 
-it("installs into the environment it was opened from, then opens Overview", async () => {
+it("installs into the environment it was opened from, and shows how it goes", async () => {
   await open({ project: "atlas-docs", env: "staging", app: "ghost" })
   expect(screen.getByText("Goes to Atlas Docs, Staging.")).toBeInTheDocument()
   expect(screen.getByLabelText("Name")).toHaveValue("ghost")
@@ -156,9 +156,12 @@ it("installs into the environment it was opened from, then opens Overview", asyn
   await userEvent.type(screen.getByLabelText("Name"), "docs-blog")
   await userEvent.dblClick(screen.getByRole("button", { name: "Install" }))
   expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([
-    ["/apps/install", { method: "POST", body: { slug: "ghost", name: "docs-blog", domain: null, environment_id: "atlas-docs:staging" } }],
+    ["/apps/install", { method: "POST", body: { slug: "ghost", name: "docs-blog", domain: null, wait: false, environment_id: "atlas-docs:staging" } }],
   ])
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/atlas-docs/overview?env=staging"))
+  expect(await screen.findByText("Installing Ghost…")).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Open project" })).toHaveAttribute("href", "/projects/atlas-docs/overview?env=staging")
+  expect(screen.getByText("You can close this window. The installation goes on.")).toBeInTheDocument()
+  expect(screen.queryByLabelText("Name")).not.toBeInTheDocument()
 })
 
 it("shows a taken name as the backend says it", async () => {
@@ -177,7 +180,7 @@ it("asks for a project when opened from outside one", async () => {
   expect(screen.getByRole("button", { name: "Install" })).toBeEnabled()
 })
 
-it("makes a new project for an app and opens it", async () => {
+it("makes a new project for an app", async () => {
   await open({ app: "ghost" })
   await userEvent.selectOptions(screen.getByLabelText("Project"), "New project")
   const name = screen.getByLabelText("Name of the new project")
@@ -187,9 +190,9 @@ it("makes a new project for an app and opens it", async () => {
   await userEvent.type(name, "My Blog")
   await userEvent.click(screen.getByRole("button", { name: "Install" }))
   expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([
-    ["/apps/install", { method: "POST", body: { slug: "ghost", name: "ghost", domain: null, new_project: "My Blog" } }],
+    ["/apps/install", { method: "POST", body: { slug: "ghost", name: "ghost", domain: null, wait: false, new_project: "My Blog" } }],
   ])
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/my-blog/overview"))
+  expect(await screen.findByRole("link", { name: "Open project" })).toHaveAttribute("href", "/projects/my-blog/overview")
   expect((await backend<{ slug: string; name: string }[]>("/console/projects")).find((p) => p.slug === "my-blog")?.name).toBe("My Blog")
 })
 
@@ -201,7 +204,7 @@ it("goes back to a project that exists after all", async () => {
   expect(screen.queryByLabelText("Name of the new project")).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "Install" }))
   expect(api.mock.calls.filter(([, init]) => init?.method === "POST")[0][1].body)
-    .toEqual({ slug: "ghost", name: "ghost", domain: null, environment_id: "harbor-cafe:production" })
+    .toEqual({ slug: "ghost", name: "ghost", domain: null, wait: false, environment_id: "harbor-cafe:production" })
 })
 
 it("says where to look when a new project gave no answer in time", async () => {
@@ -214,7 +217,7 @@ it("says where to look when a new project gave no answer in time", async () => {
 })
 
 it("asks a team without projects only for the name of its first", async () => {
-  render(<InstallForm slug="ghost" startName="ghost" title="Ghost" projects={[]} />)
+  render(<InstallForm slug="ghost" startName="ghost" title="Ghost" projects={[]} onBegun={() => {}} />)
   expect(screen.queryByLabelText("Project")).not.toBeInTheDocument()
   expect(screen.getByLabelText("Name of the new project")).toHaveValue("Ghost")
   expect(screen.getByRole("button", { name: "Install" })).toBeEnabled()
