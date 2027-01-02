@@ -285,7 +285,7 @@ class Mailcow:
 
 class Mail(MailService):
     def __init__(self):
-        self.client, self.actions_enabled = Mailcow(), True
+        self.client, self.actions_enabled, self.request = Mailcow(), True, None
 
 
 def test_mailboxes_of_a_domain_go_whatever_their_letters():
