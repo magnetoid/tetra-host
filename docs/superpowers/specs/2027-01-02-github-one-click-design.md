@@ -51,6 +51,17 @@ log and to the site. This is the second step.
 
 No person's token is kept. So nothing stops when somebody leaves, which is why ADR 0031 ruled out signing in with GitHub.
 
+## It is a plugin
+
+The owner decided on 2 January 2027 that GitHub is a plugin of its own. It adds its tab to "App from Git", its part to an
+app's Git settings, its page in the team's settings and its section in Platform admin. The core knows nothing of it:
+it only offers the places, and asks whoever is there for access to a repository.
+
+Switched off, for everybody or for one team, nothing of it is shown, pushes aren't deployed, and GitHub gets no news. Apps go
+on running and the connection is kept, so switching it on again needs no new setup. An app whose private repository was read
+through it says at the next deployment that the GitHub plugin is off. Deploy keys, own webhooks and "Another address"
+belong to the core and work without it.
+
 ## Approaches
 
 | | Good | Bad |
