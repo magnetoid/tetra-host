@@ -140,6 +140,12 @@ it("offers a smaller size when less than 3 GB is left", async () => {
   expect(screen.getByRole("spinbutton", { name: "Size in GB" })).toHaveValue(1)
 })
 
+it("promises the records only to somebody who can add them", async () => {
+  await open(entry({ zone: { id: "z1", status: "active", paused: false } }), "member")
+  expect(screen.getByText("This domain's DNS is kept here. An owner or admin can add missing records.")).toBeInTheDocument()
+  expect(screen.queryByText(/can be added for you/)).not.toBeInTheDocument()
+})
+
 it("shows each record's state, and adds missing ones only where the DNS is kept here", async () => {
   const { unmount } = await open(entry({ zone: { id: "z1", status: "active", paused: false } }))
   const records = screen.getByRole("list", { name: "DNS for mail" })

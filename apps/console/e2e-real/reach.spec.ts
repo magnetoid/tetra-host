@@ -12,6 +12,8 @@ test("somebody invited to one project sees that one, until the owner gives anoth
 
   await page.goto("/settings/members")
   await signIn(page, team.owner)
+  // The sign-in page has an Email too.
+  await expect(page.getByRole("heading", { name: "Invite someone" })).toBeVisible()
   const iva = `iva@${team.slug}.example`
   await page.getByLabel("Email", { exact: true }).fill(iva)
   await page.getByRole("radio", { name: "Only what I choose" }).check()

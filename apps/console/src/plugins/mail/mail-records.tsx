@@ -74,7 +74,9 @@ export function MailRecords({
       </div>
       <p className="mb-3 text-muted-foreground">
         {keptHere
-          ? "This domain's DNS is kept here, so the missing records can be added for you."
+          ? canChange
+            ? "This domain's DNS is kept here, so the missing records can be added for you."
+            : "This domain's DNS is kept here. An owner or admin can add missing records."
           : `Add these records where you keep the DNS of ${domain}. It can take an hour before they count.`}
       </p>
       <Problem className="mb-3">{problem}</Problem>
