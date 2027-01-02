@@ -133,6 +133,10 @@ class Settings(BaseSettings):
     edge_network: str = ""
     # The router's container, which scripts/install-edge.sh makes.
     edge_container: str = "tetra-caddy"
+    # Where CrowdSec answers on this machine, once a platform admin starts it: about attacks, and
+    # where the panel sends the router's log (app/modules/crowdsec).
+    crowdsec_port: int = 8094
+    crowdsec_log_port: int = 8095
     # The idle container that carries an app's own addresses (app/modules/domains/routes_stack.py).
     # Any image with ``sleep`` does. The router's own is on the server already.
     edge_route_image: str = "lucaslorentz/caddy-docker-proxy:alpine"

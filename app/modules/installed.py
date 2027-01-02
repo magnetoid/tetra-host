@@ -9,6 +9,7 @@ from app.modules.backups.plugin import plugin as backups
 from app.modules.billing.plugin import plugin as usage
 from app.modules.console.plugin import plugin as console
 from app.modules.core.plugin import plugin as core
+from app.modules.crowdsec.plugin import plugin as crowdsec
 from app.modules.dashboard.plugin import plugin as dashboard
 from app.modules.databases.plugin import plugin as databases
 from app.modules.deploys.plugin import plugin as deploys
@@ -33,7 +34,7 @@ from app.plugins import TetraPlugin, registry
 INSTALLED: tuple[TetraPlugin, ...] = (
     core, public, auth, dashboard, mail, oidc, domains, account, admin, workspaces, deploys,
     console, platform_accounts, panel_mail, databases, backups, analytics, uptime, errors, cron,
-    templates, usage, storage, security, ai, addons, importers, mcp, previews,
+    templates, usage, storage, security, crowdsec, ai, addons, importers, mcp, previews,
 )
 
 

@@ -121,6 +121,8 @@ const SAID: Record<string, string> = {
   "cloudflare.service": "turned on a Cloudflare service for {t}: {d}",
   "plugin.switch_on": "turned on {t}",
   "plugin.switch_off": "turned off {t}",
+  "security.watch_started": "started watching for attacks with {t}",
+  "security.watch_stopped": "stopped watching for attacks with {t}",
   "plugin.settings": "changed the settings of {t}",
   "marketplace.hide": "hid {t} from the marketplace's popular lists",
   "marketplace.unhide": "showed {t} in the marketplace's popular lists again",

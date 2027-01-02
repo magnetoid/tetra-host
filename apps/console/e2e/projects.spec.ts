@@ -53,7 +53,7 @@ test("numbers of a plugin that is off are gone", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Analytics" })).toHaveCount(0)
   await page.goto("/projects")
   await expect(all(page).getByRole("link")).toHaveText(["Memory", "Disk"])
-  await expect(page.getByLabel("Sort by").getByRole("option")).toHaveText(["Name", "Memory"])
+  await expect(page.getByLabel("Sort by").getByRole("option")).toHaveText(["Name", "Memory", "Attacks"])
 })
 
 test("nothing blinks when the page reads itself again", async ({ page }) => {

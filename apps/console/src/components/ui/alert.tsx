@@ -1,9 +1,10 @@
-import { CircleAlert, Info, TriangleAlert } from "lucide-react"
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { cn } from "@/lib/cn"
 
 const TONES = {
+  ok: [CircleCheck, "bg-status-ok-soft", "text-status-ok"],
   info: [Info, "bg-status-live-soft", "text-status-live"],
   warn: [TriangleAlert, "bg-status-warn-soft", "text-status-warn"],
   error: [CircleAlert, "bg-status-err-soft", "text-status-err"],

@@ -186,7 +186,7 @@ describe("Notifications", () => {
     await userEvent.click(screen.getByLabelText("A deployment went live"))
     await userEvent.click(screen.getByRole("button", { name: "Add webhook" }))
     expect(api).toHaveBeenCalledWith("/account/notifications", {
-      method: "POST", body: { name: "https://hooks.example.com/ops", url: "https://hooks.example.com/ops", events: "deploy.failed,app.down,app.up,backup.failed,backup.copy_late" },
+      method: "POST", body: { name: "https://hooks.example.com/ops", url: "https://hooks.example.com/ops", events: "deploy.failed,app.down,app.up,backup.failed,backup.copy_late,security.attacks,security.unwatched" },
     })
     const secret = await screen.findByRole("alertdialog", { name: /signing secret/ })
     await userEvent.click(within(secret).getByRole("button", { name: "Done" }))

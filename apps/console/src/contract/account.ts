@@ -50,4 +50,6 @@ export const EVENTS = [
   { key: "app.up", label: "A site came back" },
   { key: "backup.failed", label: "A backup failed" },
   { key: "backup.copy_late", label: "A backup has no copy off the server after a day" },
+  { key: "security.attacks", label: "An app is attacked many times in an hour" },
+  { key: "security.unwatched", label: "Nobody watches for attacks (platform admins)" },
 ] as const

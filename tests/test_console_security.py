@@ -8,7 +8,7 @@ from app.db import session_scope
 from app.models import AdminUser, Deployment
 from app.models.app_env import AppEnvVar
 from app.modules.security.checks import _looks_secret
-from app.services.docker_engine import DockerEngineError, EdgeContainer
+from app.services.docker_engine import DockerEngine, DockerEngineError, EdgeContainer
 from app.services.secrets import encrypt
 from tests.deploy_fakes import host  # noqa: F401
 from tests.plugin_people import team_id
@@ -135,3 +135,44 @@ def test_owners_without_a_second_step_are_named(shop):  # noqa: F811
 def test_a_member_may_look_and_another_team_may_not(shop):  # noqa: F811
     assert look(shop, who=shop.people.member)
     assert shop.call("GET", "/security", who=shop.people.other).status_code == 404
+
+
+def test_all_projects_at_once(client, shop, monkeypatch):  # noqa: F811
+    team = asyncio.run(team_id("acme"))
+    path = "/api/v1/console/security"
+    asked = []
+    real = DockerEngine.edge_containers
+
+    async def counted(self):
+        asked.append(1)
+        return await real(self)
+
+    monkeypatch.setattr(DockerEngine, "edge_containers", counted)
+
+    async def add(session):
+        session.add(AppEnvVar(
+            tenant_id=team, project=shop.made["app"], key="SMTP_PASSWORD", value=encrypt("hunter2"), is_secret=False
+        ))
+
+    run(add)
+    answer = client.get(path, headers=shop.people.owner)
+    assert answer.status_code == 200 and "hunter2" not in answer.text
+    (project,) = answer.json()["projects"]
+    assert (project["slug"], project["name"]) == ("shop", "Shop")
+    assert "variables" in {c["id"] for c in project["checks"]}
+    assert all(c["state"] != "ok" for c in project["checks"])
+    assert len(asked) <= 1
+    assert client.get(path, headers=shop.people.other).json()["projects"] == []
+
+
+def test_docker_that_is_silent_is_asked_once_for_all_projects(client, shop, monkeypatch):  # noqa: F811
+    asked = []
+
+    async def silent(self):
+        asked.append(1)
+        raise DockerEngineError(message="no answer", code=503)
+
+    monkeypatch.setattr(DockerEngine, "edge_containers", silent)
+    assert client.post("/api/v1/teams/acme/projects", headers=shop.people.owner, json={"name": "Second"}).is_success
+    assert client.get("/api/v1/console/security", headers=shop.people.owner).status_code == 200
+    assert len(asked) <= 1

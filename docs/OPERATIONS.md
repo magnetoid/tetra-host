@@ -647,6 +647,32 @@ install.
 - Migrations `0018_analytics`, `0019_router_requests` and `0034_analytics_sums` add the tables. The line that sites had before
   (`/static/count.js`) does nothing any more and can be removed from them.
 
+## Attacks
+
+CrowdSec reads the router's log and says which address attacks. It only watches: nobody is blocked, and sites work
+the same without it. It is off until a platform admin starts it in Platform admin, Security, or with
+`tetra security watch on`.
+
+- **What runs.** A stack of the panel's own, `tetra-crowdsec`, with at most 512 MB of memory, no access to Docker and no
+  folder of the server. It answers on this machine only, at `CROWDSEC_PORT` (8094) and `CROWDSEC_LOG_PORT` (8095). Its
+  image needs about 300 MB, so look at the free disk first. The first start fetches the image and the rules from the
+  internet; until then the page says that it starts.
+- **How.** Once a minute the panel sends it the new lines of the router's log and asks what it found. Of each request it
+  gets the time, address, host, method, path, protocol, status, browser and whether a password was asked for, and
+  nothing of what follows `?`. Lines older than an hour
+  are left out. A CrowdSec that doesn't answer for ten minutes is restarted.
+- **Nothing leaves the server.** CrowdSec's own service isn't connected, so there is no shared list of attackers either.
+- **Whose address it is** comes from `Cf-Connecting-Ip` only when Cloudflare sent the request, else from the last address in
+  `X-Forwarded-For` when the server's web server did, which arrives from the gateway of one of the router's networks. A request of which that isn't known isn't looked at. Cloudflare's
+  ranges are in `app/services/cloudflare_ranges.py`; renew them when https://www.cloudflare.com/ips/ changes.
+- **Which sites.** Those that go through the router and are in its log, as for Analytics.
+- **Who sees what.** A team sees attacks on its own apps: members the numbers, owners and admins the addresses too. Platform
+  admins see all. Attacks stay for 90 days, and at most 50,000 a day are kept. Old ones go at 03:29 UTC.
+- **Webhooks.** `security.attacks` when an app had 20 attacks within an hour, once a day for each app;
+  `security.unwatched` to the platform's own team when nobody has watched for 15 minutes.
+- **Stop it** in the same place. The stack goes, and what was found stays. Switching the plugin off for everybody does the same.
+- Migration `0036_attacks` adds the tables.
+
 ## Usage
 
 What apps and databases really use, measured by the panel (`app/modules/billing/measuring.py`). There is nothing to

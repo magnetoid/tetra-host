@@ -45,8 +45,8 @@ def test_capabilities_say_who_is_asking_and_what_is_on(client, people):
     }
     assert "uptime" in body["plugins"] and "importers" not in body["plugins"]
     assert [item["id"] for item in body["items"]["menu"]] == [
-        "core.projects", "templates.marketplace", "domains.domains", "analytics.analytics", "core.activity",
-        "usage.usage", "core.settings",
+        "core.projects", "templates.marketplace", "domains.domains", "analytics.analytics",
+        "security.security", "core.activity", "usage.usage", "core.settings",
     ]
     assert body["items"]["new_items"][0] == {
         "id": "core.project", "label": "Project from Git", "order": 10,
@@ -65,9 +65,9 @@ def test_numbers_on_projects_come_from_the_plugins_that_are_on(client, people):
     def numbers() -> list[str]:
         return [item["id"] for item in capabilities(client, people.owner)["items"]["project_numbers"]]
 
-    assert numbers() == ["analytics.visitors", "usage.memory"]
+    assert numbers() == ["analytics.visitors", "usage.memory", "crowdsec.attacks"]
     assert switch(client, people.platform, "analytics", False, path="/admin/plugins").status_code == 200
-    assert numbers() == ["usage.memory"]
+    assert numbers() == ["usage.memory", "crowdsec.attacks"]
 
 
 def test_a_database_has_a_page(client, people):
@@ -141,7 +141,7 @@ def test_only_platform_admins_get_admin_items(client, people):
     body = capabilities(client, people.platform)
     assert [i["id"] for i in body["items"]["admin_sections"]] == [
         "core.overview", "core.accounts", "core.admins", "usage.plans", "usage.ai-credits",
-        "backups.backups", "panel-mail.email", "core.audit-log", "core.plugins",
+        "backups.backups", "crowdsec.security", "panel-mail.email", "core.audit-log", "core.plugins",
     ]
     assert "importers" in body["plugins"]
 

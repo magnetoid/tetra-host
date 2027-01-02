@@ -57,6 +57,7 @@ async def _send_with_retries(
     json_body: dict[str, Any] | None = None,
     data: dict[str, Any] | None = None,
     files: dict[str, Any] | None = None,
+    content: bytes | None = None,
     max_attempts: int = 3,
     timeout: float | None = None,
     once: bool = False,
@@ -85,6 +86,7 @@ async def _send_with_retries(
                 json=json_body,
                 data=data,
                 files=files,
+                content=content,
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             )
         except httpx.HTTPError as exc:
@@ -134,6 +136,7 @@ async def request_json(
     json_body: dict[str, Any] | None = None,
     data: dict[str, Any] | None = None,
     files: dict[str, Any] | None = None,
+    content: bytes | None = None,
     max_attempts: int = 3,
     timeout: float | None = None,
     once: bool = False,
@@ -148,6 +151,7 @@ async def request_json(
         json_body=json_body,
         data=data,
         files=files,
+        content=content,
         max_attempts=max_attempts,
         timeout=timeout,
         once=once,
@@ -172,6 +176,7 @@ async def request_text(
     url: str,
     headers: dict[str, str] | None = None,
     params: dict[str, Any] | None = None,
+    content: bytes | None = None,
     max_attempts: int = 3,
 ) -> str:
     """Like ``request_json`` but returns the raw response body (e.g. BIND export)."""
@@ -182,6 +187,7 @@ async def request_text(
         url=url,
         headers=headers,
         params=params,
+        content=content,
         max_attempts=max_attempts,
     )
     return response.text

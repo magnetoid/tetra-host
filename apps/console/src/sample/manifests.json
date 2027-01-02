@@ -207,6 +207,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "core.general",
@@ -386,6 +388,8 @@
           "in_project": ""
         }
       ],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -496,6 +500,8 @@
           "in_project": ""
         }
       ],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -541,6 +547,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [
         {
@@ -593,6 +601,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -688,6 +698,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [
         {
@@ -773,6 +785,8 @@
         }
       ],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -863,6 +877,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "uptime.uptime",
@@ -943,6 +959,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -984,6 +1002,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "cron.cron-jobs",
@@ -1060,6 +1080,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -1134,6 +1156,8 @@
         }
       ],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [
         {
@@ -1207,6 +1231,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "storage.storage",
@@ -1252,7 +1278,18 @@
     "starts_off": false,
     "pauses": "",
     "contributes": {
-      "menu": [],
+      "menu": [
+        {
+          "id": "security.security",
+          "label": "Security",
+          "order": 27,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "project_tabs": [
         {
           "id": "security.security",
@@ -1274,8 +1311,92 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
+      "account_sections": [],
+      "new_items": [],
+      "service_pages": []
+    },
+    "settings": []
+  },
+  {
+    "key": "crowdsec",
+    "label": "Attacks",
+    "description": "Who attacks your apps, found by CrowdSec in the server's log",
+    "version": "1.0.0",
+    "requires": [
+      "security"
+    ],
+    "audience": "team",
+    "core": false,
+    "starts_off": false,
+    "pauses": "Nobody watches for attacks. Those that were found are kept.",
+    "contributes": {
+      "menu": [],
+      "project_tabs": [],
+      "overview_services": [],
+      "overview_cards": [],
+      "project_settings": [],
+      "app_tabs": [],
+      "app_settings": [],
+      "app_cards": [],
+      "use_cards": [],
+      "project_numbers": [
+        {
+          "id": "crowdsec.attacks",
+          "label": "Attacks",
+          "order": 30,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "domain_tabs": [],
+      "security_tabs": [
+        {
+          "id": "crowdsec.attacks",
+          "label": "Attacks",
+          "order": 20,
+          "description": "",
+          "roles": [
+            "platform_admin",
+            "owner",
+            "admin"
+          ],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "security_cards": [
+        {
+          "id": "crowdsec.attacks",
+          "label": "Attacks",
+          "order": 10,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
+      "team_settings": [],
+      "admin_sections": [
+        {
+          "id": "crowdsec.security",
+          "label": "Security",
+          "order": 56,
+          "description": "",
+          "roles": [],
+          "for_git_apps": false,
+          "kind": "",
+          "in_project": ""
+        }
+      ],
       "account_sections": [],
       "new_items": [],
       "service_pages": []
@@ -1315,6 +1436,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "ai.ai-access",
@@ -1382,6 +1505,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "addons.add-ons",
@@ -1423,6 +1548,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [],
@@ -1453,6 +1580,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [],
       "admin_sections": [],
       "account_sections": [
@@ -1536,6 +1665,8 @@
       "use_cards": [],
       "project_numbers": [],
       "domain_tabs": [],
+      "security_tabs": [],
+      "security_cards": [],
       "team_settings": [
         {
           "id": "previews.access",

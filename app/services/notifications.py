@@ -32,8 +32,12 @@ APP_DOWN = "app.down"
 APP_UP = "app.up"
 BACKUP_FAILED = "backup.failed"
 BACKUP_COPY_LATE = "backup.copy_late"
+ATTACKS = "security.attacks"
+ATTACKS_UNWATCHED = "security.unwatched"
 TEST_EVENT = "test"
-KNOWN_EVENTS = (DEPLOY_SUCCEEDED, DEPLOY_FAILED, APP_DOWN, APP_UP, BACKUP_FAILED, BACKUP_COPY_LATE)
+KNOWN_EVENTS = (
+    DEPLOY_SUCCEEDED, DEPLOY_FAILED, APP_DOWN, APP_UP, BACKUP_FAILED, BACKUP_COPY_LATE, ATTACKS, ATTACKS_UNWATCHED,
+)
 
 
 def _normalize_events(events: str | None) -> str:

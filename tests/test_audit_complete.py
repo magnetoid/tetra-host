@@ -104,6 +104,7 @@ LEAVES = [
     (r"POST /mail/mailboxes/\{address\}/restore$", "mail.restore"),
     (r"\w+ /mail/(?!mailboxes/\{address\}/restore)", "mail."),
     (r"POST /importers/", "import."),
+    (r"PUT /admin/security$", "security.watch_started"),
 ]
 LEAVES_NONE = [
     (r"POST /auth/forgot$", "It only mails a link. The new password leaves one."),
@@ -158,7 +159,7 @@ WORKED_OUT = {
 # These look like an event's name, and are something else: texts of emails, prices, files, places in a manifest.
 NOT_EVENTS = {
     "account.ready", "account.refused", "ai.usage", "backup.copy_late", "backup.failed", "import.txt",
-    "mail.mail", "mail.mailbox", "storage.storage", "uptime.alerts", "uptime.uptime",
+    "mail.mail", "mail.mailbox", "security.attacks", "security.security", "security.unwatched", "storage.storage", "uptime.alerts", "uptime.uptime",
 }
 
 

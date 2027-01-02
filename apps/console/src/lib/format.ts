@@ -79,3 +79,10 @@ export function formatSize(bytes: number): string {
   if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} MB`
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 }
+
+/** "14 Dec", or "14:00" for the hours of the last day. */
+export function pointName(date: string, period: string): string {
+  if (period !== "24h") return formatDay(date)
+  const at = new Date(date.includes("T") || date.endsWith("Z") ? date : `${date.replace(" ", "T")}Z`)
+  return `${String(at.getUTCHours()).padStart(2, "0")}:00`
+}

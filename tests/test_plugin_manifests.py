@@ -116,7 +116,7 @@ def test_plugins_cannot_need_each_other_in_a_circle():
 def test_switchable_plugins():
     assert {m.key for m in registry.switchable()} == {
         "backups", "databases", "analytics", "errors", "uptime", "cron", "templates",
-        "storage", "security", "ai", "addons", "usage", "importers", "mcp", "previews",
+        "storage", "security", "crowdsec", "ai", "addons", "usage", "importers", "mcp", "previews",
     }
 
 

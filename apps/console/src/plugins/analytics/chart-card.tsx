@@ -7,20 +7,13 @@ import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { number } from "@/components/ui/totals"
 import type { ReportPeriod, ReportPoint } from "@/contract/analytics"
-import { formatDay } from "@/lib/format"
+import { pointName } from "@/lib/format"
 
 // Only these pages load the library that draws it.
 const VisitorsChart = dynamic(() => import("./visitors-chart"), { ssr: false, loading: () => <Skeleton className="h-64 w-full" /> })
 
 const WHAT = { visits: "Visits", pageviews: "Page views", requests: "Requests" } as const
 type What = keyof typeof WHAT
-
-/** "14 Dec", or "14:00" for the hours of the last day. */
-export function pointName(date: string, period: ReportPeriod): string {
-  if (period !== "24h") return formatDay(date)
-  const at = new Date(date.includes("T") || date.endsWith("Z") ? date : `${date.replace(" ", "T")}Z`)
-  return `${String(at.getUTCHours()).padStart(2, "0")}:00`
-}
 
 export function ChartCard({ days, before, period, periodName }: {
   days: ReportPoint[]; before: ReportPoint[] | null; period: ReportPeriod; periodName: string

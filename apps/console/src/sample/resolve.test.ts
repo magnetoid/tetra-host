@@ -22,7 +22,7 @@ const demo = (place: Place, item: Partial<Item>, audience: PluginManifest["audie
 })
 
 it("builds the menu in order", () => {
-  expect(labels([], "menu")).toEqual(["Projects", "Marketplace", "Domains", "Analytics", "Activity", "Usage", "Settings"])
+  expect(labels([], "menu")).toEqual(["Projects", "Marketplace", "Domains", "Analytics", "Security", "Activity", "Usage", "Settings"])
 })
 
 it("builds the tabs in order", () => {

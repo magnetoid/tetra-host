@@ -40,7 +40,7 @@ _TRIAL = "-staging"
 
 # Containers and images of the panel's own, which it clears away by how their name begins, and a new
 # version that is tried beside the one that runs.
-_HELPERS = ("tetra-fill-", "tetra-size-", "tetra-import-", "tetra-backup-")
+_HELPERS = ("tetra-fill-", "tetra-size-", "tetra-import-", "tetra-backup-", "tetra-crowdsec")
 STARTING = "_next-"
 
 

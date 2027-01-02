@@ -5,20 +5,10 @@ import { Card } from "@/components/ui/card"
 import { TabLinks } from "@/components/ui/tab-links"
 import { number } from "@/components/ui/totals"
 import type { AnalyticsReport, Narrow } from "@/contract/analytics"
+import { countryName } from "@/lib/country"
 
 import { isNarrowed, reportAddress, type Chosen } from "./report-address"
 import { part } from "./stat-cards"
-
-const countries = new Intl.DisplayNames("en", { type: "region" })
-
-/** Two letters that are no country's stay as they are. */
-function countryName(code: string): string {
-  try {
-    return countries.of(code) ?? code
-  } catch {
-    return code
-  }
-}
 
 /** What the backend calls the names of a day that were too many to keep. They can't be looked at by themselves. */
 const REST = "Other"

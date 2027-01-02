@@ -11,9 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Deployment, TenantResource
+from app.models import Deployment, Domain, TenantResource
+from app.models.domain import DOMAIN_VERIFIED
 from app.models.tenant_resource import PROVIDER_DOCKER, RESOURCE_TYPE_APP
 from app.services.refusals import Refused
+from app.services.stack_names import stack_owner
 from app.services.tenant_resources import TenantResourceFilter
 
 
@@ -67,3 +69,33 @@ async def resolve_engine_app(
         project=project, name=resource.display_name or project, domain=domain,
         tenant_id=resource.tenant_id,
     )
+
+
+async def stack_at(session: AsyncSession, host: str) -> tuple[str, str] | None:
+    """The team and the stack that open at an address, its own domain or the one from the panel, a
+    preview too. None when there is none."""
+    own = (
+        await session.execute(
+            select(Domain.tenant_id, Domain.project).where(
+                Domain.hostname == host, Domain.status == DOMAIN_VERIFIED
+            )
+        )
+    ).first()
+    if own:
+        return own.tenant_id, own.project
+    project = host.removesuffix(f".{get_settings().apps_base_domain}")
+    if project == host or (tenant_id := await stack_owner(session, project)) is None:
+        return None
+    return tenant_id, project
+
+
+async def app_at(session: AsyncSession, host: str) -> EngineAppRef | None:
+    """The app that opens at an address. None for a preview, or when there is none."""
+    found = await stack_at(session, host)
+    if found is None:
+        return None
+    tenant_id, project = found
+    try:
+        return await resolve_engine_app(session, tenant_id, project)
+    except EngineAppNotFound:
+        return None

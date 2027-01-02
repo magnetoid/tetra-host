@@ -13,6 +13,7 @@ from app.models.api_token import ApiToken
 from app.models.app_env import AppEnvVar
 from app.models.app_settings import AppSettings
 from app.models.app_volume import AppVolume
+from app.models.attack import Attack, AttackNotice, AttackWatch
 from app.models.audit import AuditEvent
 from app.models.backup import (
     Backup,
@@ -70,6 +71,9 @@ __all__ = [
     "AppEnvVar",
     "AppSettings",
     "AppVolume",
+    "Attack",
+    "AttackNotice",
+    "AttackWatch",
     "AuditEvent",
     "Backup",
     "BackupMailbox",

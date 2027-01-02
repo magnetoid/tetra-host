@@ -538,6 +538,14 @@
     "request": null,
     "response": "list[PluginOut]"
   },
+  "GET /api/v1/admin/security": {
+    "operationId": "api_attack_watch_api_v1_admin_security_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "EngineOut"
+  },
   "GET /api/v1/admin/usage/{slug}": {
     "operationId": "api_account_usage_api_v1_admin_usage__slug__get",
     "parameters": [
@@ -1216,6 +1224,46 @@
     ],
     "request": null,
     "response": "VolumesOut"
+  },
+  "GET /api/v1/console/security": {
+    "operationId": "api_console_security_to_fix_api_v1_console_security_get",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": null,
+    "response": "ToFixOut"
+  },
+  "GET /api/v1/console/security/attacks": {
+    "operationId": "api_attacks_api_v1_console_security_attacks_get",
+    "parameters": [
+      "header:authorization",
+      "query:page",
+      "query:period",
+      "query:project",
+      "query:search",
+      "query:tried"
+    ],
+    "request": null,
+    "response": "AttacksOut"
+  },
+  "GET /api/v1/console/security/attacks/from/{address}": {
+    "operationId": "api_attacks_from_api_v1_console_security_attacks_from__address__get",
+    "parameters": [
+      "header:authorization",
+      "path:address!"
+    ],
+    "request": null,
+    "response": "FromAddressOut"
+  },
+  "GET /api/v1/console/security/attacks/summary": {
+    "operationId": "api_attacks_summary_api_v1_console_security_attacks_summary_get",
+    "parameters": [
+      "header:authorization",
+      "query:period",
+      "query:project"
+    ],
+    "request": null,
+    "response": "SummaryOut"
   },
   "GET /api/v1/console/team": {
     "operationId": "api_console_team_api_v1_console_team_get",
@@ -3130,6 +3178,14 @@
     ],
     "request": "PluginSwitchIn",
     "response": "list[PluginOut]"
+  },
+  "PUT /api/v1/admin/security": {
+    "operationId": "api_switch_attack_watch_api_v1_admin_security_put",
+    "parameters": [
+      "header:authorization"
+    ],
+    "request": "EngineIn",
+    "response": "EngineOut"
   },
   "PUT /api/v1/backups/plan": {
     "operationId": "set_backup_plan_api_v1_backups_plan_put",

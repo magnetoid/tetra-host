@@ -7,7 +7,7 @@ from urllib.parse import quote, urlencode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AdminUser, Deployment, Environment, WorkspaceApp
+from app.models import AdminUser, Deployment, Environment, WorkspaceApp, WorkspaceProject
 from app.models.app_env import AppEnvVar
 from app.models.deployment import BUILDER_TEMPLATE
 from app.models.team import TEAM_MANAGERS
@@ -53,10 +53,27 @@ class SecurityChecks:
         self.console = console
         self.session = session
         self.team = console.team
+        self._shared: set[str] | DockerEngineError | None = None
 
     async def run(self, slug: str) -> list[Check]:
         await self.console.refresh_index()
         project = await self.console.find_project(slug)
+        checks = [*await self._of_project(project), await self._people()]
+        order = {"fix": 0, "unknown": 1, "ok": 2}
+        return sorted(checks, key=lambda check: order[check.state])
+
+    async def to_fix(self) -> tuple[list[Check], list[tuple[WorkspaceProject, list[Check]]]]:
+        """Of the whole team, and of each project that has something."""
+        await self.console.refresh_index()
+        projects = (await self.session.scalars(
+            select(WorkspaceProject).where(WorkspaceProject.tenant_id == self.team)
+            .order_by(WorkspaceProject.name, WorkspaceProject.slug)
+        )).all()
+        each = [(p, [c for c in await self._of_project(p) if c.state != "ok"]) for p in projects]
+        people = await self._people()
+        return [people] if people.state != "ok" else [], [(p, checks) for p, checks in each if checks]
+
+    async def _of_project(self, project: WorkspaceProject) -> list[Check]:
         rows = await self.session.execute(
             select(WorkspaceApp, Environment)
             .join(Environment, Environment.id == WorkspaceApp.environment_id)
@@ -64,14 +81,24 @@ class SecurityChecks:
             .order_by(WorkspaceApp.created_at, WorkspaceApp.name)
         )
         apps = [(app, env) for app, env in rows]
-        checks = [
-            await self._templates(slug, apps),
-            await self._networks(slug, apps),
-            await self._variables(slug, apps),
-            await self._people(),
+        return [
+            await self._templates(project.slug, apps),
+            await self._networks(project.slug, apps),
+            await self._variables(project.slug, apps),
         ]
-        order = {"fix": 0, "unknown": 1, "ok": 2}
-        return sorted(checks, key=lambda check: order[check.state])
+
+    async def _on_shared_network(self) -> set[str]:
+        """Of the team's apps. Docker is asked once, for however many projects."""
+        if self._shared is None:
+            try:
+                routed = await self.console.deploys.tools.engine.edge_containers()
+            except DockerEngineError as exc:
+                self._shared = exc
+            else:
+                self._shared = {c.stack for c in routed if c.on_shared_network} & await self.console.own_stacks()
+        if isinstance(self._shared, DockerEngineError):
+            raise self._shared
+        return self._shared
 
     @staticmethod
     def _path(slug: str, tab: str, app: WorkspaceApp, env: Environment) -> str:
@@ -108,12 +135,11 @@ class SecurityChecks:
 
     async def _networks(self, slug: str, apps: list[tuple[WorkspaceApp, Environment]]) -> Check:
         try:
-            routed = await self.console.deploys.tools.engine.edge_containers()
+            shared = await self._on_shared_network()
         except DockerEngineError:
             return Check(
                 "network", "Networks couldn't be checked", "Docker didn't answer. Try again later.", "unknown"
             )
-        shared = {c.stack for c in routed if c.on_shared_network} & await self.console.own_stacks()
         found = [
             Found(app.name, "", self._path(slug, "deployments", app, env))
             for app, env in apps
