@@ -8,11 +8,12 @@ from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.models import DeployHook
-from app.models.github import GitHubAppSetup, GitHubRepository
+from app.models.github import GitHubAppSetup, GitHubConnection, GitHubRepository
+from app.services import github_app
 from app.services.secrets import encrypt
 from app.times import utc_now
 from tests.deploy_fakes import GIT, host  # noqa: F401 (a fixture)
-from tests.github_fakes import connect_by
+from tests.github_fakes import connect_by, set_up_by
 from tests.github_shop import B, Shop, add, do, one
 from tests.plugin_people import team_id
 from tests.test_audit_sign_in import events
@@ -183,6 +184,51 @@ def test_other_git_settings_move_or_end_it(shop):
     assert shop.link().repository_id == 2
     shop.call("PATCH", settings, {"repository": "https://github.com/somebody/else"})
     assert shop.link() is None
+
+
+@pytest.mark.parametrize("why", ["old", "paused"])
+def test_another_repository_needs_a_proof_as_good_as_a_new_app_does(shop, why):
+    shop.make()
+    if why == "old":
+        do(update(GitHubRepository).where(GitHubRepository.repository_id == 2).values(proven_at=utc_now() - timedelta(days=400)))
+    else:
+        do(update(GitHubConnection).values(suspended=True))
+    settings = "/console/projects/shop/settings/git"
+    answer = shop.call("PATCH", settings, {"repository": "https://github.com/acme/docs"})
+    assert answer.status_code == 409 and shop.link().repository_id == 1
+    assert shop.call("GET", settings).json()["repository"] == "https://github.com/acme/shop"
+    # Its own branch has nothing to do with that.
+    assert shop.call("PATCH", settings, {"branch": "next"}).status_code == 200
+
+
+@pytest.mark.parametrize("how", ["end", "set up again"])
+def test_without_the_connection_the_newest_name_counts(shop, how):
+    """Somebody else may have taken the old one."""
+    shop.make()
+    do(update(GitHubRepository).where(GitHubRepository.repository_id == 1).values(full_name="new-acme/shop"))
+    if how == "end":
+        shop.call("DELETE", ON_GITHUB)
+    else:
+        set_up_by(shop.client, shop.people.platform, replace=True)
+    assert shop.link() is None
+    assert shop.call("GET", "/console/projects/shop/settings/git").json()["repository"] == "https://github.com/new-acme/shop"
+
+
+@pytest.mark.parametrize(("times", "works"), [(1, True), (9, False)])
+def test_github_is_away_for_a_moment(shop, monkeypatch, times, works):
+    left = [times]
+    real = github_app.GitHubApp.token
+
+    async def token(self, *args):
+        if left[0]:
+            left[0] -= 1
+            raise github_app.NotNow(github_app.AWAY)
+        return await real(self, *args)
+
+    shop.make()
+    monkeypatch.setattr(github_app.GitHubApp, "token", token)
+    shop.push(B)
+    assert (shop.commits() == ["a", "b"]) is works
 
 
 def test_an_app_that_is_removed_takes_its_link_along(shop):

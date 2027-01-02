@@ -1,5 +1,6 @@
 """Which app is made from which repository, and the way in for every build of it."""
 
+import asyncio
 from dataclasses import dataclass
 
 from sqlalchemy import delete, func, select, update
@@ -14,12 +15,12 @@ from app.modules.console.view import AppAddedOut
 from app.modules.deploys.app_settings import AppSettingsService, clean_setting
 from app.modules.github.connecting import is_fresh
 from app.modules.github.schemas import AppGitHubOut, AppIn, CanLinkOut
-from app.modules.github.setup import client_of, must_be_set_up, the_app
+from app.modules.github.setup import back_to_addresses, client_of, must_be_set_up, the_app
 from app.services.app_origin import app_origin
 from app.services.audit import record
 from app.services.builder import BuildError
 from app.services.code_hosts import WayIn
-from app.services.github_app import WEB, GitHubProblem, SetupBroken
+from app.services.github_app import WEB, GitHubApp, GitHubProblem, NotNow, SetupBroken
 from app.services.github_webhook import hook_url
 from app.services.plugin_state import PluginStateService
 from app.services.quota import QuotaService
@@ -33,6 +34,8 @@ PAUSED = "The panel's access is paused at GitHub. The owner of the account can l
 NOT_YOURS = "Your team has no such repository. Connect GitHub again to refresh the list."
 OLD = "The list of repositories is more than a week old. Connect GitHub again to refresh it."
 NO_BRANCH = "The repository has no branch with this name."
+# Seconds before GitHub is asked again when it stumbled.
+WAITS = (2, 6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,9 +98,7 @@ class GitHubHost:
         if access.setup is None or access.proof is None:
             raise BuildError(message=access.problem, code=409)
         try:
-            token, name = await client_of(access.setup).token(
-                access.proof.installation_id, access.proof.repository_id
-            )
+            token, name = await _token(client_of(access.setup), access.proof)
         except GitHubProblem as exc:
             if isinstance(exc, SetupBroken):
                 await mark_broken(True)
@@ -112,7 +113,7 @@ class GitHubHost:
         link = await link_of(session, tenant_id, app)
         if link is None:
             return
-        link.head_seen, link.tried_again, link.note = "", False, ""
+        link.head_seen, link.carried_by, link.tried_again, link.note = "", "", False, ""
         known = await proof_of(session, tenant_id, link.repository_id)
         wanted = _name_in(repository)
         # It may be called otherwise now than in the app's settings.
@@ -122,6 +123,8 @@ class GitHubHost:
         if other is None:
             await session.delete(link)
         else:
+            # The same rule as for a new app, or an old proof would open code that they lost long ago.
+            other = await _may_be_linked(session, tenant_id, other.repository_id)
             link.repository_id, link.full_name = other.repository_id, other.full_name
         await session.flush()
 
@@ -130,6 +133,16 @@ class GitHubHost:
             delete(GitHubLink).where(GitHubLink.tenant_id == tenant_id, GitHubLink.project == app)
             .execution_options(synchronize_session=False)
         )
+
+
+async def _token(client: GitHubApp, proof: GitHubRepository) -> tuple[str, str]:
+    """Asked again when GitHub stumbles: nobody is there to press Deploy after a push."""
+    for wait in WAITS:
+        try:
+            return await client.token(proof.installation_id, proof.repository_id)
+        except NotNow:
+            await asyncio.sleep(wait)
+    return await client.token(proof.installation_id, proof.repository_id)
 
 
 def _name_in(address: str) -> str:
@@ -250,7 +263,7 @@ class AppOnGitHub:
             return await self._move_over(app, pushes, previews)
         if pushes and not link.pushes:
             # What was pushed in between was left out on purpose. The next push counts.
-            link.head_seen, link.tried_again = "", False
+            link.head_seen, link.carried_by, link.tried_again = "", "", False
         link.pushes, link.previews, link.note = pushes, previews, ""
         record(self.session, self.console.admin, "github_app.change", app, _said(link))
         await self.session.commit()
@@ -291,6 +304,7 @@ class AppOnGitHub:
         link = await link_of(self.session, self.team, app)
         if link is not None:
             record(self.session, self.console.admin, "github_app.unlink", app, link.full_name)
+            await back_to_addresses(self.session, [link])
             await self.session.delete(link)
             await self.session.commit()
         return await self.show()

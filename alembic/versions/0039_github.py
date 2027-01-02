@@ -95,6 +95,7 @@ def upgrade() -> None:
         sa.Column("pushes", sa.Boolean(), nullable=False),
         sa.Column("previews", sa.Boolean(), nullable=False),
         sa.Column("head_seen", sa.String(64), nullable=False),
+        sa.Column("carried_by", sa.String(36), nullable=False),
         sa.Column("tried_again", sa.Boolean(), nullable=False),
         sa.Column("note", sa.String(300), nullable=False),
         _time("made_at"),

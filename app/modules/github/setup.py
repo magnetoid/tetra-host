@@ -2,15 +2,17 @@
 
 import json
 import re
+from collections.abc import Iterable
 from ipaddress import ip_address
 from secrets import token_hex
 from urllib.parse import urlsplit
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_scope
+from app.models import AppSettings
 from app.models.github import (
     THE_APP,
     TRIP_SETUP,
@@ -20,6 +22,7 @@ from app.models.github import (
     GitHubLink,
     GitHubRepository,
 )
+from app.modules.deploys.app_settings import AppSettingsService
 from app.modules.github import trips
 from app.modules.github.schemas import SetupOut, ToGitHubOut
 from app.modules.github.trips import Traveller
@@ -117,6 +120,22 @@ async def begin(session: AsyncSession, who: Traveller, organization: str, replac
     return ToGitHubOut(address=f"{WEB}/{whose}settings/apps/new?state={state}", manifest=_manifest())
 
 
+async def back_to_addresses(session: AsyncSession, links: Iterable[GitHubLink]) -> None:
+    """Their apps are read by address from now on. It has to be today's: after a renaming somebody
+    else can have the old name at GitHub, and with it a repository of their own."""
+    settings = AppSettingsService(session)
+    for link in links:
+        name = await session.scalar(select(GitHubRepository.full_name).where(
+            GitHubRepository.tenant_id == link.tenant_id, GitHubRepository.repository_id == link.repository_id
+        ))
+        if name and name != link.full_name:
+            await settings.keep_source(link.tenant_id, link.project)
+            await session.execute(
+                update(AppSettings).where(AppSettings.tenant_id == link.tenant_id, AppSettings.project == link.project)
+                .values(repository=f"{WEB}/{name}").execution_options(synchronize_session="fetch")
+            )
+
+
 async def finish(who: Traveller, code: str, state: str) -> None:
     trip = await trips.end(TRIP_SETUP, who, state)
     async with session_scope() as session:
@@ -127,6 +146,7 @@ async def finish(who: Traveller, code: str, state: str) -> None:
         if await the_app(session) is not None:
             if not trip.replaces:
                 raise Refused(TAKEN, 409)
+            await back_to_addresses(session, await session.scalars(select(GitHubLink)))
             # Their numbers belong to the app that goes.
             for model in (GitHubLink, GitHubRepository, GitHubConnection, GitHubDelivery, GitHubAppSetup):
                 await session.execute(delete(model))

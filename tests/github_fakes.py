@@ -36,6 +36,7 @@ class FakeGitHub:
         self.answers: dict[str, tuple[int, str]] = {}
         self.asked: list[httpx.Request] = []
         self.given_back: list[str] = []
+        self.missing = 0  # How many more there are than it lists.
 
     @property
     def transport(self) -> httpx.MockTransport:
@@ -74,7 +75,7 @@ class FakeGitHub:
 
         def listed(name: str, all_of_it: list) -> httpx.Response:
             return httpx.Response(200, json={
-                "total_count": len(all_of_it), name: all_of_it[(page - 1) * size : page * size]
+                "total_count": len(all_of_it) + self.missing, name: all_of_it[(page - 1) * size : page * size]
             })
 
         if path == "/login/oauth/access_token":

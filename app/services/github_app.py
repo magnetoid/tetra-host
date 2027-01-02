@@ -55,6 +55,11 @@ class SetupBroken(GitHubProblem):
     """GitHub doesn't know the panel's own key any more."""
 
 
+GONE = "GitHub no longer lets the panel read this repository. Connect GitHub again in Settings."
+PAUSED = "The panel's access is paused at GitHub. Its owner can let it go on there."
+AWAY = "GitHub didn't answer as it should. Try again in a moment."
+
+
 @dataclass(frozen=True, slots=True)
 class AppKeys:
     client_id: str
@@ -94,10 +99,11 @@ def _problem(exc: ProviderAPIError) -> GitHubProblem:
     if exc.refused:
         return SetupBroken("GitHub doesn't accept the panel's key. A platform admin has to set up GitHub again.")
     if code == 403 and "suspended" in said:
-        return Suspended("The panel's access is paused at GitHub. Its owner can let it go on there.")
-    if code in {404, 422} or (code == 403 and "rate limit" not in said):
-        return AccessGone("GitHub no longer lets the panel read this repository. Connect GitHub again in Settings.")
-    return NotNow("GitHub didn't answer as it should. Try again in a moment.")
+        return Suspended(PAUSED)
+    # 409 with "empty" is a repository without a commit: it has no branch that could be read.
+    if code in {404, 422} or (code == 403 and "rate limit" not in said) or (code == 409 and "empty" in said):
+        return AccessGone(GONE)
+    return NotNow(AWAY)
 
 
 class GitHubApp:
@@ -140,7 +146,7 @@ class GitHubApp:
         made = await self._token(installation_id, repository_ids=[repository_id], permissions={"contents": "read"})
         found = made.get("repositories") or []
         if len(found) != 1 or found[0].get("id") != repository_id or not found[0].get("full_name"):
-            raise AccessGone("GitHub no longer lets the panel read this repository. Connect GitHub again in Settings.")
+            raise AccessGone(GONE)
         return str(made["token"]), str(found[0]["full_name"])
 
     async def head(self, installation_id: int, repository_id: int, branch: str) -> str | None:
@@ -153,11 +159,12 @@ class GitHubApp:
         return str(found["object"]["sha"]) if isinstance(found, dict) and "object" in found else None
 
     async def readable(self, installation_id: int) -> set[int]:
-        """The numbers of all repositories that the account gives the panel."""
+        """The numbers of all repositories that the account gives the panel. All or an error: what is
+        missing here is taken away from the teams."""
         token = (await self._token(installation_id, permissions={"metadata": "read"}))["token"]
-        return {one["id"] async for one in self._pages("/installation/repositories", "repositories", token)}
+        return {one["id"] async for one in self._pages("/installation/repositories", "repositories", token, whole=True)}
 
-    async def _pages(self, path: str, what: str, bearer: str) -> AsyncIterator[dict[str, Any]]:
+    async def _pages(self, path: str, what: str, bearer: str, *, whole: bool = False) -> AsyncIterator[dict[str, Any]]:
         seen = page = 0
         while True:
             page += 1
@@ -165,7 +172,10 @@ class GitHubApp:
             for one in found[what]:
                 yield one
             seen += len(found[what])
-            if not found[what] or seen >= min(found.get("total_count") or 0, MOST_REPOSITORIES):
+            total = found.get("total_count") or 0
+            if not found[what] or seen >= min(total, MOST_REPOSITORIES):
+                if whole and seen < total:
+                    raise NotNow(AWAY)
                 return
 
     @asynccontextmanager

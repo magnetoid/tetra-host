@@ -80,6 +80,7 @@ async def begin(session: AsyncSession, who: Traveller, back_to: str, choose: boo
 async def finish(session: AsyncSession, who: Traveller, code: str, state: str) -> ConnectedOut:
     row = await must_be_set_up(session)
     trip = await trips.end(TRIP_CONNECT, who, state)
+    await session.commit()  # Nothing is held open while GitHub answers.
     async with client_of(row).person(code, decrypt(trip.verifier_enc)) as person:
         login, found = await person.login(), await person.installations()
     theirs = [one for one in found if one.repositories]

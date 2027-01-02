@@ -79,7 +79,7 @@ def test_one_that_is_refused_can_be_sent_again(shop, monkeypatch):
     with monkeypatch.context() as now:
         now.setattr("app.modules.deploys.service.DeploysService.redeploy_for_tenant", no)
         assert shop.push(B, delivery="one") == 202
-    assert one(CLAIMS) == 0 and (shop.link().head_seen, shop.link().note) == (A, "Not now.")
+    assert one(CLAIMS) == 0 and (shop.link().head_seen, shop.link().note) == (B, "Not now.")
     assert shop.push(B, delivery="one") == 202
     assert shop.commits() == ["a", "b"] and shop.link().note == ""
 

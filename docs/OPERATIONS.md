@@ -437,8 +437,8 @@ https and reachable from the internet, or the page says what is in the way.
   Recent deliveries: it shows each message and what the panel answered.
 - When the panel moves to another address, change the webhook, the callback and the setup address of the app at GitHub.
   The page says so until GitHub has sent something to the new address and somebody has connected again.
-- "Set up again" makes a new app and disconnects every team. Each has to connect again, and then its apps work as
-  before. Delete the old app at GitHub.
+- "Set up again" makes a new app and disconnects every team. Each has to connect again, and press "Use the connection" in
+  the Git settings of each of its apps. Delete the old app at GitHub.
 
 **What counts.** Only repositories that the person who connects administers, because GitHub also lists those where they
 merely help. The list is a week old at most when a new app is made from it: "Refresh the list" signs in again. Apps that are
@@ -447,7 +447,8 @@ there don't depend on that.
 - A push deploys when its signature, its repository and its branch match. The same message twice deploys once. Branches
   from forks are never built.
 - Pushes that came while the panel was down are found at its start, and then every hour: the newest commit of the branch is
-  deployed once. What can't be deployed is said in the app's Git settings.
+  deployed once. So are pushes whose deployment never came about, because the panel stopped or GitHub didn't answer. What
+  can't be deployed is said in the app's Git settings.
 - When access ends at GitHub, when a team disconnects or while the plugin is off, apps go on running. Their next
   deployment says what is missing. Disconnecting in the panel takes nothing away at GitHub.
 - An app from before moves over in its Git settings, "Use the connection". Its own webhook ends in that moment; delete

@@ -119,7 +119,10 @@ class GitHubLink(Base):
     # The newest commit of its branch that the panel has acted on. Not the one that is live: after a
     # rollback that is an older one, and it should stay.
     head_seen: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    # Whether that commit was tried again after the panel stopped in the middle of it.
+    # The deployment that has that commit, so that one which never came to it is noticed. Or "starting"
+    # and "failed" (app/modules/github/hearing.py), or "" when nothing had to be deployed.
+    carried_by: Mapped[str] = mapped_column(String(36), default="", nullable=False)
+    # Whether that commit was tried again, which happens once.
     tried_again: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Why the last push did nothing, for people.
     note: Mapped[str] = mapped_column(String(300), default="", nullable=False)

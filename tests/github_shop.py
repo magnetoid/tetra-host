@@ -26,6 +26,7 @@ class Shop:
         self.client, self.host = client, host
         monkeypatch.setattr(get_settings(), "base_url", "https://panel.example")
         monkeypatch.setattr(get_settings(), "console_url", "https://console.example")
+        monkeypatch.setattr("app.modules.github.links.WAITS", (0, 0))
         self.github = github = FakeGitHub()
         github.repo(1, "acme/shop", people={"ada": "admin", "eve": "admin"}, branches={"main": A, "next": B})
         github.repo(2, "acme/docs", people={"ada": "admin"}, branches={"main": A})

@@ -1,6 +1,8 @@
 """Pushes from while the panel was down."""
 
+import asyncio
 from datetime import timedelta
+from functools import partial
 
 import pytest
 from sqlalchemy import func, select, update
@@ -8,10 +10,12 @@ from sqlalchemy import func, select, update
 from app.models import Deployment, Tenant
 from app.models.github import GitHubAppSetup, GitHubDelivery, GitHubRepository, GitHubTrip
 from app.modules.deploys.recovery import INTERRUPTED
-from app.modules.github import missed
+from app.modules.github import hearing, missed
+from app.services.refusals import Refused
 from app.times import utc_now
 from tests.deploy_fakes import host  # noqa: F401 (a fixture)
 from tests.github_shop import A, B, C, Shop, do, one
+from tests.plugin_people import team_id
 
 
 @pytest.fixture
@@ -80,12 +84,81 @@ def test_one_that_was_cut_off_is_tried_once_more(shop):
     assert shop.commits()[-1] == "c"
 
 
-@pytest.mark.parametrize("more", [{"started_by": "Olive"}, {"kind": "made_live"}, {"kind": "rollback"}])
-def test_what_somebody_started_is_theirs_to_start_again(shop, more):
+def test_what_somebody_started_is_theirs_to_start_again(shop):
     shop.push(B)
-    cut_off(**more)
+    shop.call("POST", "/console/projects/shop/deploy", {})
+    shop.settle()
+    cut_off()
+    look(shop, B, times=2)
+    assert shop.commits() == ["a", "b", "b"]
+
+
+def waiting(shop, **then) -> None:
+    """Somebody's deployment waits for its turn while a push comes, and then something ends it."""
+    shop.call("POST", "/console/projects/shop/deploy", {})
+    shop.settle()
+    newest = one(select(Deployment.id).order_by(Deployment.created_at.desc()).limit(1))
+    this = update(Deployment).where(Deployment.id == newest)
+    do(this.values(status="queued", commit="", started_by="Olive"))
+    assert shop.push(B) == 202 and len(shop.rows()) == 2
+    do(this.values(**then))
+
+
+def test_a_push_that_leaned_on_a_waiting_one_isnt_lost(shop):
+    waiting(shop, status="error", error=INTERRUPTED)
+    look(shop, B, times=2)
+    assert shop.commits() == ["a", "a", "b"]
+
+
+def test_who_cancels_a_waiting_one_cancels_the_push_too(shop):
+    waiting(shop, status="cancelled")
+    look(shop, B, times=2)
+    assert shop.commits() == ["a", "a"]
+
+
+def test_a_push_isnt_lost_when_the_panel_stops_before_it_started(shop, monkeypatch):
+    async def stops(*_):
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(hearing, "start", stops)
+        shop.push(B)
+    assert shop.commits() == ["a"]
     look(shop, B, times=2)
     assert shop.commits() == ["a", "b"]
+
+
+@pytest.mark.parametrize("before", [A, ""])
+def test_a_push_that_was_refused_is_tried_again(shop, monkeypatch, before):
+    async def refuses(*_):
+        raise Refused("Not now.", 409)
+
+    shop.change(head_seen=before)
+    with monkeypatch.context() as patched:
+        patched.setattr(hearing, "start", refuses)
+        shop.push(B)
+        look(shop, B)
+    assert shop.commits() == ["a"] and shop.link().note == "Not now."
+    look(shop, B, times=2)
+    assert shop.commits() == ["a", "b"] and shop.link().note == ""
+
+
+def test_github_was_away_when_it_was_to_be_built(shop):
+    shop.github.answers["/app/installations"] = (502, "bad gateway")
+    shop.push(B)
+    assert shop.commits() == ["a"] and shop.rows()[-1].status == "error"
+    shop.github.answers.clear()
+    look(shop, B, times=2)
+    assert shop.commits() == ["a", "b"]
+
+
+def test_an_older_commit_was_built(shop):
+    """GitHub told of the push before it gave it out."""
+    shop.push(B)
+    newest = one(select(Deployment.id).order_by(Deployment.created_at.desc()).limit(1))
+    do(update(Deployment).where(Deployment.id == newest).values(commit=A))
+    look(shop, B, times=2)
+    assert shop.commits() == ["a", "b", "b"]
 
 
 def test_the_first_look_only_remembers(shop):
@@ -141,6 +214,27 @@ def test_a_branch_that_is_gone_says_so(shop):
     del shop.github.repos[1].branches["main"]
     look(shop)
     assert "no branch" in shop.link().note
+    look(shop, A)
+    assert shop.link().note == ""
+    shop.change(note="Not now.")  # Of a push, and not of a look.
+    look(shop)
+    assert shop.link().note == "Not now."
+
+
+def test_a_push_comes_between_the_look_and_what_it_does(shop):
+    shop.push(B)
+    late = partial(hearing.deploy_newest, asyncio.run(team_id("acme")), "shop", C, since=A)
+    shop.client.portal.call(late)
+    shop.settle()
+    assert shop.commits() == ["a", "b"] and shop.link().head_seen == B
+
+
+def test_a_list_that_isnt_whole_takes_nothing_away(shop, monkeypatch):
+    """GitHub counts two and names one."""
+    shop.github.installed[50].repos = [1]
+    monkeypatch.setattr(shop.github, "missing", 1)
+    look(shop)
+    assert one(select(func.count()).select_from(GitHubRepository)) == 2
 
 
 def test_old_trips_and_pushes_are_deleted(shop):

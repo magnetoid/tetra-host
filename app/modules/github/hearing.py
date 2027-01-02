@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 LARGEST = 25 * 1024 * 1024
 _LONGEST_BRANCH = 120
 _IGNORED = {"ok": True, "ignored": True}
+# Instead of a deployment, in GitHubLink.carried_by.
+STARTING, FAILED = "starting", "failed"
+_starting: set[tuple[str, str]] = set()
 TOO_LONG = f"The branch's name has more than {_LONGEST_BRANCH} characters."
 
 _going: set[asyncio.Task] = set()
@@ -58,8 +61,15 @@ def _beside(work: Coroutine[Any, Any, None]) -> None:
 
 
 async def done() -> None:
+    """Every push that GitHub was told is taken has started its deployment, or said why not."""
     while _going:
         await asyncio.gather(*list(_going), return_exceptions=True)
+
+
+async def leave_pushes() -> None:
+    """While the panel stops. One that takes too long is found by the look after the start."""
+    if _going:
+        await asyncio.wait(list(_going), timeout=10)
 
 
 async def signed_by_github(session: AsyncSession, body: bytes, signature: str | None) -> None:
@@ -282,40 +292,81 @@ async def _write(team: str, app: str, **values: object) -> None:
         )
 
 
-async def deploy_newest(team: str, app: str, head: str) -> bool:
+async def deploy_newest(team: str, app: str, head: str, *, since: str | None = None) -> bool:
     """Deploys the newest commit of the app's branch, which is ``head``, once: a push and the look
-    for missed ones can both find it."""
+    for missed ones can both find it. ``since`` is what the look saw before, and when a push came in
+    between, the look is out of date."""
     this_app = (GitHubLink.tenant_id == team, GitHubLink.project == app)
     async with session_scope() as session:
-        before = await session.scalar(select(GitHubLink.head_seen).where(*this_app))
-        if before is None or before == head:
+        link = (await session.execute(select(GitHubLink.head_seen, GitHubLink.carried_by).where(*this_app))).first()
+        if link is None or (link.head_seen == head and link.carried_by != FAILED):
             return True
+        if since is not None and link.head_seen != since:
+            return True
+        config = await AppSettingsService(session).get(team, app)
         mine = await session.execute(
-            update(GitHubLink).where(*this_app, GitHubLink.head_seen == before)
-            .values(head_seen=head, tried_again=False, note="").execution_options(synchronize_session=False)
+            update(GitHubLink)
+            .where(*this_app, GitHubLink.head_seen == link.head_seen, GitHubLink.carried_by == link.carried_by)
+            .values(head_seen=head, carried_by=STARTING, tried_again=False, note="")
+            .execution_options(synchronize_session=False)
         )
         if mine.rowcount != 1:
             return True
-        config = await AppSettingsService(session).get(team, app)
         # One that still waits for its turn reads the branch later than now, so it will have this commit.
         waits = await session.scalar(select(Deployment.id).where(
             Deployment.tenant_id == team, Deployment.project == app, Deployment.status == STATUS_QUEUED,
             Deployment.kind == KIND_DEPLOYMENT, Deployment.commit == "", Deployment.ref == config.branch,
             Deployment.removed_at.is_(None),
         ).limit(1))
-    if waits:
-        return True
+        if waits:
+            await session.execute(
+                update(GitHubLink).where(*this_app).values(carried_by=waits)
+                .execution_options(synchronize_session=False)
+            )
+            return True
+    return await _start(team, app, head)
+
+
+async def deploy_again(team: str, app: str, head: str, carrier: str) -> None:
+    """``head`` was acted on, but ``carrier`` never came to it."""
+    if carrier == STARTING and (team, app) in _starting:
+        return
+    async with session_scope() as session:
+        mine = await session.execute(
+            update(GitHubLink).where(
+                GitHubLink.tenant_id == team, GitHubLink.project == app, GitHubLink.head_seen == head,
+                GitHubLink.carried_by == carrier,
+            ).values(carried_by=STARTING, tried_again=carrier not in (STARTING, FAILED), note="")
+            .execution_options(synchronize_session=False)
+        )
+    if mine.rowcount == 1:
+        await _start(team, app, head)
+
+
+async def _start(team: str, app: str, head: str) -> bool:
+    """However it ends, it is written down. When not even that works, it stays "starting", and the
+    next look takes it up."""
+    _starting.add((team, app))
     try:
-        await start(team, app)
-        return True
-    except (DockerEngineError, BuildError, Refused, QuotaExceeded) as exc:
-        logger.info("a push to '%s' wasn't deployed: %s", app, _why(exc))
+        why = ""
+        try:
+            carrier = await start(team, app)
+        except (DockerEngineError, BuildError, Refused, QuotaExceeded) as exc:
+            carrier, why = FAILED, _why(exc)
+            logger.info("a push to '%s' wasn't deployed: %s", app, why)
+        except Exception as exc:  # noqa: BLE001 — such as a database that is busy
+            carrier, why = FAILED, _why(exc)
+            logger.exception("a push to '%s' couldn't be deployed", app)
         async with session_scope() as session:
             await session.execute(
-                update(GitHubLink).where(*this_app, GitHubLink.head_seen == head)
-                .values(head_seen=before, note=_why(exc)).execution_options(synchronize_session=False)
+                update(GitHubLink).where(
+                    GitHubLink.tenant_id == team, GitHubLink.project == app, GitHubLink.head_seen == head,
+                    GitHubLink.carried_by == STARTING,
+                ).values(carried_by=carrier, note=why).execution_options(synchronize_session=False)
             )
-        return False
+        return carrier != FAILED
+    finally:
+        _starting.discard((team, app))
 
 
 async def start(team: str, app: str) -> str:
